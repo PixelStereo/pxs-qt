@@ -449,10 +449,12 @@ std::optional<int> Devices::dmxLevel(quint64 id, const QString &path) const
 
 pxs::core::midi::Bytes Devices::midiOutput(quint64 id, const QString &path) const
 {
-    const auto link = m_links.find(id);
-    if (link == m_links.end()) return {};
-    const auto message = link->second->lastMidi.find(utf8(path));
-    return message == link->second->lastMidi.end() ? pxs::core::midi::Bytes{} : message->second;
+    const Device *device = m_registry.find(id);
+    if (!device || device->kind != Kind::Midi) return {};
+    const auto key = utf8(path);
+    const auto *address = device->address(key);
+    const auto value = m_registry.last(id, key);
+    return address && value ? core::midiBytes(*device, *address, *value) : pxs::core::midi::Bytes{};
 }
 
 bool Devices::send(quint64 id, const QString &path, double value)

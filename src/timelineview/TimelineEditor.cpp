@@ -1743,6 +1743,27 @@ AnimEditor::AnimEditor(TimelineHost *host, QUndoStack *undo, Layout layout, bool
         connect(m_editTrack, &QComboBox::currentIndexChanged, this, &AnimEditor::updateOverlay);
     }
 
+    if (side) {
+        auto *overlayOptions = new QHBoxLayout;
+        m_overlay = new QCheckBox(QStringLiteral("Overlay tracks"));
+        m_overlay->setObjectName(QStringLiteral("overlayTracks"));
+        m_editTrack = new QComboBox;
+        m_editTrack->setObjectName(QStringLiteral("overlayEditTrack"));
+        m_editTrack->setAccessibleName(QStringLiteral("Track to edit"));
+        m_pickCurve = new QCheckBox(QStringLiteral("Click curve to select"));
+        m_pickCurve->setObjectName(QStringLiteral("overlayClickSelect"));
+        m_pickCurve->setChecked(true);
+        overlayOptions->addWidget(m_overlay);
+        overlayOptions->addWidget(m_editTrack, 1);
+        overlayOptions->addWidget(m_pickCurve);
+        m_editTrack->hide();
+        m_pickCurve->hide();
+        v->addLayout(overlayOptions);
+        connect(m_overlay, &QCheckBox::toggled, this, &AnimEditor::updateOverlay);
+        connect(m_pickCurve, &QCheckBox::toggled, this, &AnimEditor::updateOverlay);
+        connect(m_editTrack, &QComboBox::currentIndexChanged, this, &AnimEditor::updateOverlay);
+    }
+
     // Playback is separate from view scrolling. Text never contributes a changing
     // width to the layout, even when minutes or loop counts gain more digits.
     auto *playback = new QWidget;
@@ -2030,7 +2051,7 @@ void AnimEditor::rebuildRows()
         m_editTrack->clear();
         for (int k = 0; k < int(m_edit.tracks.size()); ++k)
             if (canOverlay(m_edit.tracks[k]))
-                m_editTrack->addItem(trackLabel(m_edit.tracks[k]), k);
+                m_editTrack->addItem(QStringLiteral("%1 · %2").arg(k + 1).arg(trackLabel(m_edit.tracks[k])), k);
         const int selection = m_editTrack->findData(previous);
         if (selection >= 0) m_editTrack->setCurrentIndex(selection);
         m_overlay->setVisible(m_editTrack->count() > 1);
@@ -2064,7 +2085,7 @@ void AnimEditor::updateOverlay()
         const int index = m_editTrack->itemData(i).toInt();
         if (index >= int(m_rows.size()) || index >= int(m_edit.tracks.size())) continue;
         const auto &track = m_edit.tracks[index];
-        m_editTrack->setItemText(i, trackLabel(track));
+        m_editTrack->setItemText(i, QStringLiteral("%1 · %2").arg(index + 1).arg(trackLabel(track)));
         m_editTrack->setItemData(i, index == m_overlayIndex ? QVariant{} : QVariant(color(index)), Qt::ForegroundRole);
         if (!active) continue;
         const auto [lo, hi] = m_rows[index]->fullRange();
