@@ -1,4 +1,5 @@
 #include "pxs/PresetView.h"
+#include <Interactions.h>
 
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -76,6 +77,78 @@ QString labelFor(const pxs::core::tree::Tree &tree, const std::string &path)
 }
 
 } // namespace
+
+namespace {
+const QString kTimelinesScope = QStringLiteral("timelines");
+const QString kTimelineScope = QStringLiteral("timeline:");
+
+std::optional<Animation> readDefinition(const std::string &text)
+{
+    return animationDefinitionFromJson(QJsonDocument::fromJson(QByteArray::fromStdString(text)).object());
+}
+
+std::string writeDefinition(const Animation &animation)
+{
+    return QJsonDocument(animationDefinitionToJson(animation)).toJson(QJsonDocument::Compact).toStdString();
+}
+
+void showTrack(QTreeWidgetItem *parent, const AnimTrack &track, const QString &name)
+{
+    const auto target = track.param.isEmpty() ? QStringLiteral("Unassigned") : track.param;
+    const QString source = track.oscillator
+        ? QStringLiteral("%1 · %2 s period").arg(animWaveName(track.wave)).arg(track.period)
+        : QStringLiteral("%1 key(s)").arg(track.keys.size());
+    auto *row = new QTreeWidgetItem(parent, {name, target + QStringLiteral(" · ") + source});
+    for (size_t k = 0; k < track.keys.size(); ++k) {
+        const auto &key = track.keys[k];
+        const auto value = key.isCurrentValue ? QStringLiteral("Current value") : track.color
+            ? QStringLiteral("RGB %1, %2, %3").arg(key.rgb[0]).arg(key.rgb[1]).arg(key.rgb[2])
+            : QString::number(key.v);
+        new QTreeWidgetItem(row, {QStringLiteral("Key at %1 s").arg(key.t), value});
+    }
+    for (const auto &data : track.dataFilters) {
+        const auto filter = InteractionStage::fromJson(data.toObject());
+        QString description;
+        for (int i = 0; i < kFilterSettingCount; ++i) {
+            const auto setting = interactionFilterSetting(filter.kind, i);
+            if (setting.name.isEmpty()) continue;
+            if (!description.isEmpty()) description += QStringLiteral(" · ");
+            description += QStringLiteral("%1 %2").arg(setting.name).arg(filter.setting(i));
+        }
+        new QTreeWidgetItem(row, {filter.displayName() + (filter.enabled ? QString() : QStringLiteral(" (bypassed)")), description});
+    }
+    for (size_t i = 0; i < track.axes.size(); ++i)
+        showTrack(row, track.axes[i], i == 0 ? QStringLiteral("X") : QStringLiteral("Y"));
+    row->setExpanded(true);
+}
+}
+
+std::optional<std::vector<Animation>> prepareTimelines(const pxs::core::tree::Preset &preset,
+                                                       const std::function<bool(quint64)> &exists)
+{
+    std::vector<Animation> timelines;
+    for (const auto &[id, definition] : preset.timelines) {
+        const auto timeline = readDefinition(definition);
+        if (!timeline || std::to_string(timeline->id) != id || !exists(timeline->id)) return std::nullopt;
+        timelines.push_back(*timeline);
+    }
+    return timelines;
+}
+
+void addTimelineDetails(QTreeWidget &tree, const pxs::core::tree::Preset &preset)
+{
+    if (preset.timelines.empty()) return;
+    auto *section = new QTreeWidgetItem(&tree, {QStringLiteral("Timelines"), QString::number(preset.timelines.size())});
+    section->setExpanded(true);
+    for (const auto &[id, definition] : preset.timelines) {
+        const auto timeline = readDefinition(definition);
+        if (!timeline) continue;
+        auto *row = new QTreeWidgetItem(section, {timeline->name, QStringLiteral("%1 s · %2 track(s)").arg(timeline->duration).arg(timeline->tracks.size())});
+        row->setExpanded(true);
+        for (size_t i = 0; i < timeline->tracks.size(); ++i)
+            showTrack(row, timeline->tracks[i], QStringLiteral("Track %1").arg(i + 1));
+    }
+}
 
 void addParameterEditors(QTreeWidget &tree, QTreeWidgetItem &item, const std::string &path,
                          const pxs::core::tree::Preset &base, pxs::core::tree::Preset &edits,
@@ -221,7 +294,7 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, QUndoStack *undo, PresetHost
 
     m_updateBtn = new QPushButton(QStringLiteral("Update Preset"));
     m_updateBtn->setObjectName(QStringLiteral("updatePreset"));
-    m_updateBtn->setToolTip(QStringLiteral("Read the saved parameter rows again from the current show"));
+    m_updateBtn->setToolTip(QStringLiteral("Refresh the captured parameters and timelines from the show"));
     m_updateBtn->setEnabled(false);
 
     m_recallBtn = new QPushButton(QStringLiteral("▶ Recall (GO)"));
@@ -374,6 +447,39 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, QUndoStack *undo, PresetHost
     connect(m_paramsTree, &QTreeWidget::currentItemChanged, this, [this](const QTreeWidgetItem *item) {
         m_removeParameter->setEnabled(item && item->data(0, Qt::UserRole).isValid());
     });
+    connect(m_paramsTree, &QTreeWidget::itemChanged, this, &PresetView::applyPresetTreeItemChange);
+
+    connect(m_checkAllBtn, &QPushButton::clicked, this, [this] {
+        const int row = m_presetList->currentRow();
+        if (row < 0 || row >= int(m_presets.size())) return;
+        m_updatingTree = true;
+        for (int i = 0; i < m_paramsTree->topLevelItemCount(); ++i) {
+            auto *top = m_paramsTree->topLevelItem(i);
+            for (int k = 0; k < top->childCount(); ++k) {
+                auto *leaf = top->child(k);
+                const auto address = leaf->data(0, Qt::UserRole).toString().toStdString();
+                if (address.empty()) continue;
+                leaf->setCheckState(0, Qt::Checked);
+                m_presets[row].values.try_emplace(address, leaf->data(1, Qt::UserRole).toString().toStdString());
+            }
+        }
+        m_updatingTree = false;
+        updateActivePresetFromLive();
+    });
+
+    connect(m_uncheckAllBtn, &QPushButton::clicked, this, [this] {
+        const int row = m_presetList->currentRow();
+        if (row < 0 || row >= int(m_presets.size())) return;
+        m_updatingTree = true;
+        for (int i = 0; i < m_paramsTree->topLevelItemCount(); ++i) {
+            auto *top = m_paramsTree->topLevelItem(i);
+            for (int k = 0; k < top->childCount(); ++k)
+                if (top->child(k)->data(0, Qt::UserRole).isValid()) top->child(k)->setCheckState(0, Qt::Unchecked);
+        }
+        m_updatingTree = false;
+        m_presets[size_t(row)].values.clear();
+        emit presetsChanged();
+    });
     showPresetDetails(-1);
 }
 
@@ -385,6 +491,21 @@ void PresetView::rebuildScopes()
     m_scopeCombo->clear();
     const auto scopes = m_host ? m_host->scopes() : std::vector<std::pair<QString, QString>>{{{}, QStringLiteral("All parameters")}};
     for (const auto &[prefix, label] : scopes) m_scopeCombo->addItem(label, prefix);
+    if (m_scopeCombo->count() == 1) {
+        // Also automatically discover primary top-level branches
+        for (const auto &child : m_tree.root().children()) {
+            if (child.second->kind() == pxs::core::tree::Kind::Container || child.second->kind() == pxs::core::tree::Kind::Parameter) {
+                const QString path = QString::fromStdString(child.second->path());
+                m_scopeCombo->addItem(QStringLiteral("Branche : %1").arg(path), path);
+            }
+        }
+    }
+    if (m_host) {
+        const auto timelines = m_host->timelineScopes();
+        if (!timelines.empty()) m_scopeCombo->addItem(QStringLiteral("All timelines"), kTimelinesScope);
+        for (const auto &[id, name] : timelines)
+            m_scopeCombo->addItem(QStringLiteral("Timeline · %1").arg(name), kTimelineScope + QString::number(id));
+    }
     const int index = m_scopeCombo->findData(previous);
     if (index >= 0) m_scopeCombo->setCurrentIndex(index);
     m_captureBtn->setEnabled(!scopes.empty());
@@ -421,7 +542,8 @@ void PresetView::refreshPresetsList()
     for (size_t i = 0; i < m_presets.size(); ++i) {
         const auto &p = m_presets[i];
         const QString name = p.name.empty() ? QStringLiteral("Preset %1").arg(i + 1) : QString::fromStdString(p.name);
-        auto *item = new QListWidgetItem(name);
+        auto *item = new QListWidgetItem(p.timelines.empty() ? QStringLiteral("%1   (%2 params)").arg(name).arg(p.values.size())
+                                                                  : QStringLiteral("%1   (%2 timelines)").arg(name).arg(p.timelines.size()));
         item->setToolTip(QStringLiteral("%1 parameters").arg(p.values.size()));
         item->setData(Qt::UserRole, QByteArray::fromStdString(p.id));
         m_presetList->addItem(item);
@@ -477,6 +599,12 @@ bool PresetView::recallPreset(int index)
             return false;
         }
     } else {
+        const auto timelines = prepareTimelines(p, [this](quint64 id) { return m_host && m_host->readTimeline(id).has_value(); });
+        if (!timelines) {
+            m_statusLabel->setText(QStringLiteral("Timeline unavailable"));
+            return false;
+        }
+        for (const auto &timeline : *timelines) m_host->restoreTimeline(timeline);
         m_playback.start(m_tree, p);
         if (m_playback.active() && !m_playbackTimer->isActive()) {
             m_recallClock.start();
@@ -505,14 +633,22 @@ void PresetView::showPresetDetails(int index)
     if (!selected) {
         m_nameEdit->clear();
         m_scopeSummary->clear();
+        m_updateBtn->setEnabled(false);
+        m_recallBtn->setEnabled(false);
+        m_updatingTree = false;
         return;
     }
     auto &preset = m_presets[size_t(index)];
     m_fade->setValue(preset.fade);
+    m_nameEdit->setEnabled(true);
     m_nameEdit->setText(QString::fromStdString(preset.name));
+    m_updateBtn->setEnabled(true);
     const int scope = m_scopeCombo->findData(QString::fromStdString(preset.scope));
-    m_scopeSummary->setText(scope >= 0 ? m_scopeCombo->itemText(scope) : QString::fromStdString(preset.scope));
+    const auto scopeName = scope >= 0 ? m_scopeCombo->itemText(scope) : QString::fromStdString(preset.scope);
+    m_updateBtn->setToolTip(QStringLiteral("Update from captured scope: %1").arg(scopeName));
+    m_scopeSummary->setText(QStringLiteral("Captured scope · %1").arg(scopeName));
     m_addParameter->setEnabled(scope >= 0);
+    m_recallBtn->setEnabled(true);
 
     std::map<std::string, QTreeWidgetItem *> groups;
     for (const auto &[path, value] : preset.values) {
@@ -539,6 +675,8 @@ void PresetView::showPresetDetails(int index)
             leaf->setText(3, QString::number(preset.delayAt(path)));
         }
     }
+    addTimelineDetails(*m_paramsTree, p);
+    m_updatingTree = false;
 }
 
 void PresetView::updateActivePresetFromLive()
@@ -546,16 +684,30 @@ void PresetView::updateActivePresetFromLive()
     const int row = currentPresetIndex();
     if (row < 0 || row >= int(m_presets.size())) return;
     auto &preset = m_presets[size_t(row)];
-    std::vector<std::string> paths;
-    for (const auto &entry : preset.values) paths.push_back(entry.first);
-    if (paths.empty()) return;
-    const auto captured = pxs::core::tree::capture(m_tree, paths);
-    if (captured.values.empty()) {
+    std::vector<std::string> addresses;
+    addresses.reserve(preset.values.size());
+    for (const auto &[path, value] : preset.values) addresses.push_back(path);
+    bool updated = false;
+    if (!addresses.empty()) {
+        for (const auto &[path, value] : pxs::core::tree::capture(m_tree, addresses).values) {
+            preset.values[path] = value;
+            updated = true;
+        }
+    }
+    if (m_host) {
+        for (auto &[id, definition] : preset.timelines) {
+            if (const auto timeline = m_host->readTimeline(QString::fromStdString(id).toULongLong())) {
+                definition = writeDefinition(*timeline);
+                updated = true;
+            }
+        }
+    }
+    if (!updated) {
         m_statusLabel->setText(QStringLiteral("No captured targets are available"));
         return;
     }
-    for (const auto &[path, value] : captured.values) preset.values[path] = value;
     showPresetDetails(row);
+    refreshPresetsList();
     m_statusLabel->setText(QStringLiteral("Updated %1").arg(QString::fromStdString(preset.name)));
     emit presetsChanged();
 }
