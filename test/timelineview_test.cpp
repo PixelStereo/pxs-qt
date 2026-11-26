@@ -254,7 +254,6 @@ int main(int argc, char **argv)
         CHECK(!editor.actions.empty() && editor.actions.back() == AnimAction::Seek && editor.lastTime == 13);
     }
 
-
     if (failures) std::fprintf(stderr, "timelineview: %d check(s) failed\n", failures);
     else std::printf("timelineview: ok\n");
     return failures ? 1 : 0;
