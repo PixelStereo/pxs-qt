@@ -1122,12 +1122,15 @@ void TrackRow::build()
         changed();
     });
 
-    m_curveScale = new QCheckBox(QStringLiteral("0–1 curve scale"));
+    m_curveScale = new QComboBox;
+    m_curveScale->addItems({QStringLiteral("Target range"), QStringLiteral("0–1")});
+    m_curveScale->setAccessibleName(QStringLiteral("Curve scale"));
     m_curveScale->setToolTip(QStringLiteral("Changes the graph scale only. Use Remap to change the output."));
-    g->addWidget(m_curveScale, r++, 0, 1, 4);
-    connect(m_curveScale, &QCheckBox::toggled, this, [this](bool enabled) {
+    g->addWidget(new QLabel(QStringLiteral("Curve scale")), r, 0, 1, 2);
+    g->addWidget(m_curveScale, r++, 2, 1, 2);
+    connect(m_curveScale, &QComboBox::currentIndexChanged, this, [this](int index) {
         if (m_filling) return;
-        editedTrack().unitCurve = enabled;
+        editedTrack().unitCurve = index == 1;
         m_ed->laneView(m_i).zoom = 1;
         m_ed->laneView(m_i).center = NAN;
         changed();
@@ -1478,7 +1481,7 @@ void TrackRow::showSignals()
 void TrackRow::fill()
 {
     m_filling = true;
-    m_curveScale->setChecked(editedTrack().unitCurve);
+    m_curveScale->setCurrentIndex(editedTrack().unitCurve ? 1 : 0);
     const AnimTrack &t = editedTrack();
     m_axis->setVisible(track().isPoint());
     m_axisOn->setVisible(track().isPoint());
@@ -1564,11 +1567,6 @@ double TrackRow::currentValue() const
     const AnimTrack &t = editedTrack();
     double v = 0;
     if (!m_host->animParamValue(t.layer, t.param, &v)) return range().first;
-    if (t.normalizedOutput) {
-        for (const auto &parameter : m_ed->paramsOf(t.layer))
-            if (parameter.path == t.param && parameter.max > parameter.min)
-                return std::clamp((v - parameter.min) / (parameter.max - parameter.min), 0.0, 1.0);
-    }
     return v;
 }
 
