@@ -52,6 +52,7 @@ void appendTrackRemap(AnimTrack &track, double inMin, double inMax, double outMi
 void animTrackToJson(const AnimTrack &t, QJsonObject &o)
 {
     if (t.unitCurve) o["unit_curve"] = true;
+    if (t.normalizedOutput) o["normalized_output"] = true;
     if (!t.dataFilters.isEmpty()) o["data_filters"] = t.dataFilters;
     if (t.isPoint()) {
         o["type"] = QStringLiteral("point2d");
@@ -112,6 +113,7 @@ void animTrackFromJson(AnimTrack &t, const QJsonObject &o, double duration)
 {
     t.dataFilters = o.value("data_filters").toArray();
     t.unitCurve = o.value("unit_curve").toBool();
+    t.normalizedOutput = o.value("normalized_output").toBool();
     t.axes.clear();
     if (o.value("type").toString() == QLatin1String("point2d")) {
         t.color = false;
