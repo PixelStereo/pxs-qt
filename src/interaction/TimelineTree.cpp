@@ -275,13 +275,15 @@ void nameTracks(Animation &animation, const std::set<std::string> &reserved)
 std::vector<std::string> declareTrackTree(core::tree::Tree &tree, const std::string &path,
     const Animation &layout, const std::function<const Animation *()> &read,
     const std::function<void(size_t, AnimTrack)> &write,
+    const std::function<std::string(const AnimTrack &)> &label,
     const std::function<double(size_t)> &output)
 {
     tree.add(path).label = "Tracks";
     std::vector<std::string> paths;
     for (size_t i = 0; i < layout.tracks.size(); ++i) {
+        const auto title = label(layout.tracks[i]);
         auto trackPath = path + "/" + layout.tracks[i].slug;
-        tree.add(trackPath).label = layout.tracks[i].name.toStdString();
+        tree.add(trackPath).label = title;
         declareFields(tree, trackPath, layout.tracks[i], [read, i]() -> const AnimTrack * {
             const auto *animation = read();
             return animation && i < animation->tracks.size() ? &animation->tracks[i] : nullptr;
