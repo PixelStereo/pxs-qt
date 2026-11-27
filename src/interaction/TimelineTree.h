@@ -15,7 +15,6 @@ void nameTracks(Animation &animation, const std::set<std::string> &reserved = {}
 std::vector<std::string> declareTrackTree(pxs::core::tree::Tree &tree, const std::string &path,
     const Animation &layout, const std::function<const Animation *()> &read,
     const std::function<void(size_t, AnimTrack)> &write,
-    const std::function<std::string(const AnimTrack &)> &label,
     const std::function<double(size_t)> &output);
 
 bool sameTrackTree(const Animation &left, const Animation &right);

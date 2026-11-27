@@ -1,5 +1,4 @@
 #include "pxs/PresetView.h"
-#include <Interactions.h>
 
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -77,81 +76,6 @@ QString labelFor(const pxs::core::tree::Tree &tree, const std::string &path)
 }
 
 } // namespace
-
-namespace {
-const QString kTimelinesScope = QStringLiteral("timelines");
-const QString kTimelineScope = QStringLiteral("timeline:");
-
-std::optional<Animation> readDefinition(const std::string &text)
-{
-    return animationSnapshotFromJson(QJsonDocument::fromJson(QByteArray::fromStdString(text)).object());
-}
-
-std::string writeDefinition(const Animation &animation)
-{
-    return QJsonDocument(animationSnapshotToJson(animation)).toJson(QJsonDocument::Compact).toStdString();
-}
-
-void showTrack(QTreeWidgetItem *parent, const AnimTrack &track, const QString &name)
-{
-    const auto target = track.param.isEmpty() ? QStringLiteral("Unassigned") : track.param;
-    const QString source = track.oscillator
-        ? QStringLiteral("%1 · %2 s period").arg(animWaveKeys().value(int(track.wave)).replace(QLatin1Char('_'), QLatin1Char(' '))).arg(track.period)
-        : QStringLiteral("%1 key(s)").arg(track.keys.size());
-    auto *row = new QTreeWidgetItem(parent, {name, target + QStringLiteral(" · ") + source});
-    for (size_t k = 0; k < track.keys.size(); ++k) {
-        const auto &key = track.keys[k];
-        const auto value = key.isCurrentValue ? QStringLiteral("Current value") : track.color
-            ? QStringLiteral("RGB %1, %2, %3").arg(key.rgb[0]).arg(key.rgb[1]).arg(key.rgb[2])
-            : QString::number(key.v);
-        new QTreeWidgetItem(row, {QStringLiteral("Key at %1 s").arg(key.t), value});
-    }
-    for (const auto &data : track.dataFilters) {
-        const auto filter = InteractionStage::fromJson(data.toObject());
-        QString description;
-        for (int i = 0; i < kFilterSettingCount; ++i) {
-            const auto setting = interactionFilterSetting(filter.kind, i);
-            if (setting.name.isEmpty()) continue;
-            if (!description.isEmpty()) description += QStringLiteral(" · ");
-            description += QStringLiteral("%1 %2").arg(setting.name).arg(filter.setting(i));
-        }
-        new QTreeWidgetItem(row, {filter.displayName() + (filter.enabled ? QString() : QStringLiteral(" (bypassed)")), description});
-    }
-    for (size_t i = 0; i < track.axes.size(); ++i)
-        showTrack(row, track.axes[i], i == 0 ? QStringLiteral("X") : QStringLiteral("Y"));
-    row->setExpanded(true);
-}
-}
-
-std::optional<std::vector<Animation>> prepareTimelines(const pxs::core::tree::Preset &preset,
-                                                       const std::function<bool(quint64)> &exists)
-{
-    std::vector<Animation> timelines;
-    for (const auto &[id, definition] : preset.timelines) {
-        const auto timeline = readDefinition(definition);
-        if (!timeline || std::to_string(timeline->id) != id || !exists(timeline->id)) return std::nullopt;
-        timelines.push_back(*timeline);
-    }
-    return timelines;
-}
-
-void addTimelineDetails(QTreeWidget &tree, const pxs::core::tree::Preset &preset)
-{
-    if (preset.timelines.empty()) return;
-    auto *section = new QTreeWidgetItem(&tree, {QStringLiteral("Timelines"), QString::number(preset.timelines.size())});
-    section->setExpanded(true);
-    for (const auto &[id, definition] : preset.timelines) {
-        const auto timeline = readDefinition(definition);
-        if (!timeline) continue;
-        const auto state = timeline->state == AnimState::Playing ? QStringLiteral("Playing")
-            : timeline->state == AnimState::Paused ? QStringLiteral("Paused") : QStringLiteral("Stopped");
-        auto *row = new QTreeWidgetItem(section, {timeline->name, QStringLiteral("%1 · %2 s · %3 track(s)")
-            .arg(state).arg(timeline->duration).arg(timeline->tracks.size())});
-        row->setExpanded(true);
-        for (size_t i = 0; i < timeline->tracks.size(); ++i)
-            showTrack(row, timeline->tracks[i], QStringLiteral("Track %1").arg(i + 1));
-    }
-}
 
 void addParameterEditors(QTreeWidget &tree, QTreeWidgetItem &item, const std::string &path,
                          const pxs::core::tree::Preset &base, pxs::core::tree::Preset &edits,
@@ -275,9 +199,7 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, QUndoStack *undo, PresetHost
     connect(timer, &QTimer::timeout, this, [this, timer] {
         const double seconds = m_recallClock.restart() / 1000.0;
         m_playback.advance(m_tree, seconds);
-        if (m_host)
-            if (auto *privateTree = m_host->deviceParameters()) m_devicePlayback.advance(*privateTree, seconds);
-        if (!m_playback.active() && !m_devicePlayback.active()) timer->stop();
+        if (!m_playback.active()) timer->stop();
     });
     m_playbackTimer = timer;
     m_presetList->setDragDropMode(QAbstractItemView::DragOnly);
@@ -299,7 +221,7 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, QUndoStack *undo, PresetHost
 
     m_updateBtn = new QPushButton(QStringLiteral("Update Preset"));
     m_updateBtn->setObjectName(QStringLiteral("updatePreset"));
-    m_updateBtn->setToolTip(QStringLiteral("Refresh the captured parameters and timelines from the show"));
+    m_updateBtn->setToolTip(QStringLiteral("Read the saved parameter rows again from the current show"));
     m_updateBtn->setEnabled(false);
 
     m_recallBtn = new QPushButton(QStringLiteral("▶ Recall (GO)"));
@@ -471,19 +393,10 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, QUndoStack *undo, PresetHost
         m_updatingTree = false;
         updateActivePresetFromLive();
     });
-
-    connect(m_uncheckAllBtn, &QPushButton::clicked, this, [this] {
-        const int row = m_presetList->currentRow();
-        if (row < 0 || row >= int(m_presets.size())) return;
-        m_updatingTree = true;
-        for (int i = 0; i < m_paramsTree->topLevelItemCount(); ++i) {
-            auto *top = m_paramsTree->topLevelItem(i);
-            for (int k = 0; k < top->childCount(); ++k)
-                if (top->child(k)->data(0, Qt::UserRole).isValid()) top->child(k)->setCheckState(0, Qt::Unchecked);
-        }
-        m_updatingTree = false;
-        m_presets[size_t(row)].values.clear();
-        emit presetsChanged();
+    connect(m_addParameter, &QPushButton::clicked, this, &PresetView::chooseParameter);
+    connect(m_removeParameter, &QPushButton::clicked, this, &PresetView::removeSelectedParameter);
+    connect(m_paramsTree, &QTreeWidget::currentItemChanged, this, [this](const QTreeWidgetItem *item) {
+        m_removeParameter->setEnabled(item && item->data(0, Qt::UserRole).isValid());
     });
     showPresetDetails(-1);
 }
@@ -496,21 +409,6 @@ void PresetView::rebuildScopes()
     m_scopeCombo->clear();
     const auto scopes = m_host ? m_host->scopes() : std::vector<std::pair<QString, QString>>{{{}, QStringLiteral("All parameters")}};
     for (const auto &[prefix, label] : scopes) m_scopeCombo->addItem(label, prefix);
-    if (m_scopeCombo->count() == 1) {
-        // Also automatically discover primary top-level branches
-        for (const auto &child : m_tree.root().children()) {
-            if (child.second->kind() == pxs::core::tree::Kind::Container || child.second->kind() == pxs::core::tree::Kind::Parameter) {
-                const QString path = QString::fromStdString(child.second->path());
-                m_scopeCombo->addItem(QStringLiteral("Branche : %1").arg(path), path);
-            }
-        }
-    }
-    if (m_host) {
-        const auto timelines = m_host->timelineScopes();
-        if (!timelines.empty()) m_scopeCombo->addItem(QStringLiteral("All timelines"), kTimelinesScope);
-        for (const auto &[id, name] : timelines)
-            m_scopeCombo->addItem(QStringLiteral("Timeline · %1").arg(name), kTimelineScope + QString::number(id));
-    }
     const int index = m_scopeCombo->findData(previous);
     if (index >= 0) m_scopeCombo->setCurrentIndex(index);
     m_captureBtn->setEnabled(!scopes.empty());
@@ -604,24 +502,8 @@ bool PresetView::recallPreset(int index)
             return false;
         }
     } else {
-        const auto timelines = prepareTimelines(p, [this](quint64 id) { return m_host && m_host->readTimeline(id).has_value(); });
-        if (!timelines) {
-            m_statusLabel->setText(QStringLiteral("Timeline unavailable"));
-            return false;
-        }
-        for (const auto &timeline : *timelines) m_host->restoreTimeline(timeline);
-        auto local = p, devices = p;
-        local.values.clear();
-        devices.values.clear();
-        auto *privateTree = m_host ? m_host->deviceParameters() : nullptr;
-        for (const auto &[path, value] : p.values)
-            (privateTree && privateTree->find(path) ? devices : local).values.emplace(path, value);
-        m_playback.start(m_tree, local);
-        if (privateTree) {
-            devices.actions.clear();
-            m_devicePlayback.start(*privateTree, devices);
-        }
-        if ((m_playback.active() || m_devicePlayback.active()) && !m_playbackTimer->isActive()) {
+        m_playback.start(m_tree, p);
+        if (m_playback.active() && !m_playbackTimer->isActive()) {
             m_recallClock.start();
             m_playbackTimer->start();
         }
@@ -648,9 +530,6 @@ void PresetView::showPresetDetails(int index)
     if (!selected) {
         m_nameEdit->clear();
         m_scopeSummary->clear();
-        m_updateBtn->setEnabled(false);
-        m_recallBtn->setEnabled(false);
-        m_updatingTree = false;
         return;
     }
     auto &preset = m_presets[size_t(index)];
@@ -690,32 +569,32 @@ void PresetView::showPresetDetails(int index)
             leaf->setText(3, QString::number(preset.delayAt(path)));
         }
     }
-    addTimelineDetails(*m_paramsTree, p);
-    m_updatingTree = false;
 }
 
 void PresetView::updateActivePresetFromLive()
 {
     const int row = currentPresetIndex();
     if (row < 0 || row >= int(m_presets.size())) return;
-    auto &p = m_presets[size_t(row)];
+    auto &preset = m_presets[size_t(row)];
 
-    std::vector<std::string> addresses, deviceAddresses;
+    std::vector<std::string> paths, deviceAddresses;
     auto *privateTree = m_host ? m_host->deviceParameters() : nullptr;
-    for (const auto &[path, value] : p.values) {
+    for (const auto &[path, value] : preset.values) {
         if (privateTree && privateTree->find(path)) deviceAddresses.push_back(path);
-        else addresses.push_back(path);
+        else paths.push_back(path);
     }
+    const auto captured = pxs::core::tree::capture(m_tree, paths);
     bool updated = false;
-    const auto refresh = [&](pxs::core::tree::Tree &tree, const std::vector<std::string> &paths) {
-        if (paths.empty()) return;
-        for (const auto &[path, value] : pxs::core::tree::capture(tree, paths).values) {
-            p.values[path] = value;
+    for (const auto &[path, value] : captured.values) {
+        preset.values[path] = value;
+        updated = true;
+    }
+    if (privateTree && !deviceAddresses.empty()) {
+        for (const auto &[path, value] : pxs::core::tree::capture(*privateTree, deviceAddresses).values) {
+            preset.values[path] = value;
             updated = true;
         }
-    };
-    refresh(m_tree, addresses);
-    if (privateTree) refresh(*privateTree, deviceAddresses);
+    }
     if (m_host) {
         for (auto &[id, definition] : preset.timelines) {
             if (const auto timeline = m_host->readTimeline(QString::fromStdString(id).toULongLong())) {
@@ -728,6 +607,7 @@ void PresetView::updateActivePresetFromLive()
         m_statusLabel->setText(QStringLiteral("No captured targets are available"));
         return;
     }
+    for (const auto &[path, value] : captured.values) preset.values[path] = value;
     showPresetDetails(row);
     refreshPresetsList();
     m_statusLabel->setText(QStringLiteral("Updated %1").arg(QString::fromStdString(preset.name)));
