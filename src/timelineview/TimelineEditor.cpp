@@ -1322,10 +1322,27 @@ QJsonArray &TrackRow::editedFilters()
     return track().additionalTargets[size_t(m_filterTarget - 1)].filters;
 }
 
+namespace {
+
+// A track's filters as the shared editor shows them (the same stages, in the same order)
+pxs::filterview::FilterChain chainOf(const QJsonArray &array)
+{
+    pxs::filterview::FilterChain chain;
+    for (const auto &value : array) chain.push_back(InteractionStage::fromJson(value.toObject()));
+    return chain;
+}
+
+QJsonArray jsonOf(const pxs::filterview::FilterChain &chain)
+{
+    QJsonArray array;
+    for (const InteractionStage &stage : chain) array.append(stage.toJson());
+    return array;
+}
+
+} // namespace
+
 void TrackRow::rebuildFilters()
 {
-    m_filterMeters.clear();
-    m_meterStages.clear();
     if (m_filters) {
         m_outer->removeWidget(m_filters);
         m_filters->hide();
@@ -1339,33 +1356,26 @@ void TrackRow::rebuildFilters()
     const int axis = track().isPoint() ? m_axisIndex : -1;
     if (editedTrack().event) {
         m_filters->hide();
+        m_filterEditor = nullptr;
+        m_targets = nullptr;
         return;
     }
     const auto holders = track().supportsMultipleTargets() ? m_ed->targetHolders()
                                                           : std::vector<std::pair<quint64, QString>>{};
     if (holders.empty() || m_filterTarget > int(track().additionalTargets.size())) m_filterTarget = -1;
+    const auto label = [&](quint64 layer, const QString &path) {
+        for (const auto &[id, name] : holders) if (id == layer) return name + QStringLiteral(" › ") + path;
+        return path;
+    };
+    // The target row: what the filters are for (the shared ones, or one target), its add and remove, in every application
+    m_targets = nullptr;
     if (!holders.empty()) {
-        auto *row = new QHBoxLayout;
-        layout->addLayout(row);
-        auto *chain = new QComboBox;
-        chain->addItem(QStringLiteral("Shared filters"));
-        const auto label = [&](quint64 layer, const QString &path) {
-            for (const auto &[id, name] : holders) if (id == layer) return name + QStringLiteral(" › ") + path;
-            return path;
-        };
-        chain->addItem(label(track().layer, track().param));
-        for (const auto &target : track().additionalTargets) chain->addItem(label(target.layer, target.param));
-        chain->setCurrentIndex(m_filterTarget + 1);
-        row->addWidget(chain, 1);
-        connect(chain, qOverload<int>(&QComboBox::activated), this, [this](int index) {
-            m_filterTarget = index - 1;
-            rebuildFilters();
-        });
-        auto *addTarget = new QPushButton(QStringLiteral("Add Target…"));
-        row->addWidget(addTarget);
-        connect(addTarget, &QPushButton::clicked, this, [this, addTarget, holders] {
-            auto *menu = new QMenu(addTarget);
-            menu->setAttribute(Qt::WA_DeleteOnClose);
+        m_targets = new pxs::filterview::TargetChooser;
+        QStringList labels{QStringLiteral("Shared filters"), label(track().layer, track().param)};
+        for (const auto &target : track().additionalTargets) labels << label(target.layer, target.param);
+        m_targets->setEntries(labels, m_filterTarget + 1);
+        m_targets->setRemovableFrom(2);
+        m_targets->setAddMenu([this, holders](QMenu *menu) {
             for (const auto &[layer, name] : holders) {
                 const quint64 holder = layer;
                 auto params = m_host->animatableParams(holder);
@@ -1385,143 +1395,47 @@ void TrackRow::rebuildFilters()
                     });
                 });
             }
-            if (menu->isEmpty()) menu->addAction(QStringLiteral("No available targets"))->setEnabled(false);
-            menu->popup(addTarget->mapToGlobal(QPoint(0, addTarget->height())));
         });
-        if (m_filterTarget > 0) {
-            auto *remove = new QPushButton(QStringLiteral("Remove Target"));
-            row->addWidget(remove);
-            connect(remove, &QPushButton::clicked, this, [this] {
-                auto &targets = track().additionalTargets;
-                targets.erase(targets.begin() + m_filterTarget - 1);
-                m_filterTarget = -1;
-                changed(false);
-                rebuildFilters();
-            });
-        }
+        connect(m_targets, &pxs::filterview::TargetChooser::selected, this, [this](int index) {
+            m_filterTarget = index - 1;
+            rebuildFilters();
+        });
+        connect(m_targets, &pxs::filterview::TargetChooser::removeRequested, this, [this](int index) {
+            auto &targets = track().additionalTargets;
+            if (index - 2 >= 0 && index - 2 < int(targets.size())) targets.erase(targets.begin() + index - 2);
+            m_filterTarget = -1;
+            changed(false);
+            rebuildFilters();
+        });
+        layout->addWidget(m_targets);
     }
-    auto *add = new QPushButton(QStringLiteral("Add Data Filter…"));
-    add->setObjectName("addAnimationDataFilter");
-    layout->addWidget(add);
-    connect(add, &QPushButton::clicked, this, [this, add] {
-        auto *menu = new QMenu(add);
-        menu->setAttribute(Qt::WA_DeleteOnClose);
-        for (int k = 0; k < kInteractionFilterCount; ++k) {
-            const auto kind = InteractionFilter(k);
-            menu->addAction(interactionFilterName(kind), this, [this, kind] {
-                const auto [lo, hi] = range();
-                if (kind == InteractionFilter::Remap) {
-                    auto target = std::pair{lo, hi};
-                    const auto holder = m_filterTarget > 0 ? track().additionalTargets[size_t(m_filterTarget - 1)].layer : editedTrack().layer;
-                    const auto path = m_filterTarget > 0 ? track().additionalTargets[size_t(m_filterTarget - 1)].param : editedTrack().param;
-                    if (m_filterTarget >= 0 || !track().supportsMultipleTargets() || m_ed->targetHolders().empty())
-                        for (const auto &param : m_ed->paramsOf(holder))
-                            if (param.path == path) { target = {param.min, param.max}; break; }
-                    editedFilters().append(InteractionStage::remap(lo, hi, target.first, target.second).toJson());
-                } else {
-                    auto stage = InteractionStage::made(kind);
-                    if (kind == InteractionFilter::Clamp) {
-                        stage.a = lo;
-                        stage.b = hi;
-                    }
-                    editedFilters().append(stage.toJson());
-                }
-                changed(false);
-                rebuildFilters();
+    // The chain: the shared editor (cards, folds, the bars in and out, the add), with the track's driver bindings
+    auto *editor = new pxs::filterview::FilterEditor;
+    editor->setObjectName(QStringLiteral("animationFilters"));
+    editor->setFitContent(true);
+    const auto [lo, hi] = m_lane->signalSpan(range());
+    pxs::filterview::Signal signal;
+    signal.title = m_ed->trackLabel(editedTrack());
+    signal.tooltip = QStringLiteral("Applied one after the other, from the top, between the track's range and its value");
+    signal.unfolded = true;
+    signal.lo = lo;
+    signal.hi = hi;
+    signal.text = [](double v) { return QString::number(v, 'g', 5); };
+    signal.decorate = [this, axis](int index, const QString &key, QWidget *, QWidget *field) {
+        if (m_filterTarget >= 0 || !field) return; // a target's own filters are not driven
+        const QString base = QStringLiteral("filters/%1/").arg(index + 1);
+        if (key == QLatin1String("enable")) m_ed->bindDriverWidget(field, axis, base + QStringLiteral("enable"));
+        else if (key == QLatin1String("op")) m_ed->bindDriverWidget(field, axis, base + QStringLiteral("operation"));
+        else m_ed->bindDriverWidget(field, axis, base + key);
+    };
+    editor->setSignal(signal, chainOf(editedFilters()));
+    connect(editor, &pxs::filterview::FilterEditor::chainEdited, this,
+            [this](const pxs::filterview::FilterChain &chain, const QString &, const QString &merge) {
+                editedFilters() = jsonOf(chain);
+                changed(false, merge.isEmpty() ? merge : QString::number(m_filterTarget) + QLatin1Char(':') + merge);
             });
-        }
-        menu->popup(add->mapToGlobal(QPoint(0, add->height())));
-    });
-    const auto filters = editedFilters();
-    for (int k = 0; k < filters.size(); ++k) {
-        const auto stage = InteractionStage::fromJson(filters[k].toObject());
-        auto *group = new QWidget;
-        auto *column = new QVBoxLayout(group);
-        column->setContentsMargins(0, 0, 0, 0);
-        auto *row = new QHBoxLayout;
-        column->addLayout(row);
-        layout->insertWidget(layout->count() - 1, group);
-        auto write = [this, k](const std::function<void(InteractionStage &)> &fn, const QString &merge = QString()) {
-            auto &array = editedFilters();
-            if (k >= array.size()) return;
-            auto value = InteractionStage::fromJson(array[k].toObject());
-            fn(value);
-            array[k] = value.toJson();
-            m_meterStages[size_t(k)] = value;
-            changed(false, merge.isEmpty() ? merge : QString::number(m_filterTarget) + QLatin1Char(':') + merge);
-        };
-        auto *enabled = new QCheckBox(QStringLiteral("%1 · %2").arg(k + 1).arg(interactionFilterName(stage.kind)));
-        enabled->setChecked(stage.enabled);
-        row->addWidget(enabled, 1);
-        auto *settings = new QGridLayout;
-        column->addLayout(settings);
-        connect(enabled, &QCheckBox::toggled, this, [write](bool on) { write([on](auto &f) { f.enabled = on; }); });
-        if (m_filterTarget < 0) m_ed->bindDriverWidget(enabled, axis, QStringLiteral("filters/%1/enable").arg(k + 1));
-        if (stage.kind == InteractionFilter::Math) {
-            auto *op = new QComboBox;
-            for (int n = 0; n < kMathOpCount; ++n)
-                op->addItem(mathOpName(MathOp(n)));
-            op->setCurrentIndex(int(stage.op));
-            settings->addWidget(op, 0, 0, 1, 2);
-            if (m_filterTarget < 0) m_ed->bindDriverWidget(op, axis, QStringLiteral("filters/%1/operation").arg(k + 1));
-            connect(op, qOverload<int>(&QComboBox::activated), this, [this, write](int n) {
-                write([n](auto &f) { f.op = MathOp(n); });
-                rebuildFilters();
-            });
-        }
-        for (int w = 0; w < kFilterSettingCount; ++w) {
-            const auto setting = interactionFilterSetting(stage.kind, w);
-            if (setting.name.isEmpty() || (stage.kind == InteractionFilter::Math && !mathOpUsesValue(stage.op)))
-                continue;
-            settings->addWidget(new QLabel(setting.name), w + 1, 0);
-            auto *value = numberBox(-1e9, 1e9, stage.kind == InteractionFilter::Steps ? 0 : 4,
-                                    (setting.max - setting.min) / 100, setting.suffix);
-            value->setValue(stage.setting(w));
-            settings->addWidget(value, w + 1, 1);
-            if (m_filterTarget < 0) m_ed->bindDriverWidget(value, axis, QStringLiteral("filters/%1/%2").arg(k + 1).arg(QChar('a' + w)));
-            connect(value, qOverload<double>(&NumberBox::valueChanged), this, [write, w, k](double v) {
-                write([w, v](auto &f) { f.setting(w) = v; }, QStringLiteral("filter%1/%2").arg(k).arg(w));
-            });
-        }
-        row->addStretch();
-        for (int direction : {-1, 1, 0}) {
-            auto *button = new QPushButton(direction < 0   ? QStringLiteral("↑")
-                                           : direction > 0 ? QStringLiteral("↓")
-                                                           : QStringLiteral("×"));
-            button->setFixedWidth(26);
-            button->setToolTip(direction ? QStringLiteral("Move filter") : QStringLiteral("Remove filter"));
-            button->setEnabled(!direction || (k + direction >= 0 && k + direction < filters.size()));
-            row->addWidget(button);
-            connect(button, &QPushButton::clicked, this, [this, k, direction] {
-                auto &array = editedFilters();
-                if (k >= array.size()) return;
-                if (!direction)
-                    array.removeAt(k);
-                else if (k + direction >= 0 && k + direction < array.size()) {
-                    const auto v = array[k];
-                    array[k] = array[k + direction];
-                    array[k + direction] = v;
-                }
-                changed(false);
-                rebuildFilters();
-            });
-        }
-        auto *meter = new TrackSignalMeter(QStringLiteral("Out"), QStringLiteral("animationFilterSignal"));
-        column->addWidget(meter);
-        m_filterMeters.push_back(meter);
-        m_meterStages.push_back(stage);
-        if (stage.kind == InteractionFilter::Curve) {
-            auto *curve = new CurveLane;
-            curve->setTrack(stage.curve, 1, 0, 1);
-            curve->setView(-.03, 1.03, -.08, 1.08);
-            curve->setFixedHeight(160);
-            column->addWidget(curve);
-            connect(curve, &CurveLane::edited, this, [write, k, row = m_i](const AnimTrack &t, int gesture) {
-                write([t](auto &f) { f.curve = t; },
-                      gesture ? QStringLiteral("track%1/filterCurve%2/%3").arg(row).arg(k).arg(gesture) : QString());
-            });
-        }
-    }
+    layout->addWidget(editor);
+    m_filterEditor = editor;
 }
 
 void TrackRow::showSignals()
@@ -1537,7 +1451,7 @@ void TrackRow::showSignals()
     }
     filterPath = t.filterStatePath(filterPath, size_t(m_i));
     std::vector<double> stages;
-    if (!m_filterMeters.empty()) {
+    if (m_filterEditor) {
         double filteredInput = 0;
         // A timeline uses its own id. Layer animations use id 0.
         if (m_host->animationFilterSignal(t.layer, m_ed->m_edit.id, filterPath, &filteredInput, &stages) ||
@@ -1549,10 +1463,7 @@ void TrackRow::showSignals()
         for (const auto &value : t.dataFilters)
             span = InteractionStage::fromJson(value.toObject()).outputSpan(span);
     m_rawMeter->showValue(input, span);
-    for (size_t k = 0; k < m_filterMeters.size(); ++k) {
-        span = m_meterStages[k].outputSpan(span);
-        m_filterMeters[k]->showValue(k < stages.size() ? stages[k] : NAN, span);
-    }
+    if (m_filterEditor) m_filterEditor->setTrace(true, input, stages);
 }
 
 void TrackRow::fill()

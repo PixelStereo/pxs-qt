@@ -188,7 +188,8 @@ target_include_directories(pxs_curveview PUBLIC src/curveview)
 target_link_libraries(pxs_curveview PUBLIC pxs::interaction Qt6::Widgets)
 
 # The chain of filters of one signal on screen: cards to fold, move by drag and set, with the signal before and after. From MpOsc. Qt Widgets.
-add_library(pxs_filterview STATIC src/filterview/FilterEditor.cpp src/filterview/pxs/FilterEditor.h src/filterview/pxs/SignalMeter.h)
+add_library(pxs_filterview STATIC src/filterview/FilterEditor.cpp src/filterview/pxs/FilterEditor.h src/filterview/pxs/SignalMeter.h
+    src/filterview/TargetChooser.cpp src/filterview/pxs/TargetChooser.h)
 add_library(pxs::filterview ALIAS pxs_filterview)
 set_target_properties(pxs_filterview PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_filterview PUBLIC src/filterview)
@@ -200,7 +201,7 @@ add_library(pxs_timelineview STATIC src/timelineview/TimelineEditor.cpp src/time
 add_library(pxs::timelineview ALIAS pxs_timelineview)
 set_target_properties(pxs_timelineview PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_timelineview PUBLIC src/timelineview)
-target_link_libraries(pxs_timelineview PUBLIC pxs::interaction pxs::params pxs::curveview pxs::widgets Qt6::Widgets)
+target_link_libraries(pxs_timelineview PUBLIC pxs::interaction pxs::params pxs::curveview pxs::widgets pxs::filterview Qt6::Widgets)
 
 # The panel that edits a list of DMX outputs, the same in every application that sends DMX. Qt Widgets.
 add_library(pxs_dmxoutview STATIC src/dmxoutview/OutputsPanel.cpp src/dmxoutview/pxs/OutputsPanel.h)
