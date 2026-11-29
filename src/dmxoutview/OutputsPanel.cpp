@@ -102,10 +102,6 @@ OutputsPanel::OutputsPanel(QWidget *parent) : QWidget(parent)
     m_sourceNameEdit->setToolTip(QStringLiteral("The name receivers show for this sACN source"));
     m_transmission = combo("dmxOutputTransmission", QStringLiteral("Partial sends each universe only up to its last used channel: less traffic, for the receivers that take a short frame"));
     m_transmission->addItems({QStringLiteral("Full (512 channels)"), QStringLiteral("Partial (used channels)")});
-    m_patchFirst = spin(0, 65535, "dmxOutputPatchFirst", QStringLiteral("The first universe of the application that this output sends"));
-    m_wireFirst = spin(0, 63999, "dmxOutputUniverse", QStringLiteral("The network universe it goes out as (Art-Net from 0, sACN from 1)"));
-    m_count = spin(0, 65535, "dmxOutputCount", QStringLiteral("How many universes it sends: all from the first when 0"));
-    m_count->setSpecialValueText(QStringLiteral("All"));
     m_form->addRow(QStringLiteral("Protocol"), m_protocol);
     m_form->addRow(QStringLiteral("Mode"), m_mode);
     m_form->addRow(QStringLiteral("Network card"), m_interface);
@@ -115,9 +111,6 @@ OutputsPanel::OutputsPanel(QWidget *parent) : QWidget(parent)
     m_form->addRow(QStringLiteral("Priority"), m_priority);
     m_form->addRow(QStringLiteral("Source name"), m_sourceNameEdit);
     m_form->addRow(QStringLiteral("Frames"), m_transmission);
-    m_form->addRow(QStringLiteral("From universe"), m_patchFirst);
-    m_form->addRow(QStringLiteral("To network universe"), m_wireFirst);
-    m_form->addRow(QStringLiteral("Universe count"), m_count);
     m_problem = new QLabel;
     m_problem->setObjectName(QStringLiteral("dmxOutputProblem"));
     m_problem->setWordWrap(true);
@@ -180,7 +173,6 @@ OutputsPanel::OutputsPanel(QWidget *parent) : QWidget(parent)
             const Protocol p = i == 1 ? Protocol::Sacn : Protocol::ArtNet;
             if (p == o.protocol) return;
             o.protocol = p;
-            o.firstUniverse = std::clamp(o.firstUniverse, p == Protocol::ArtNet ? 0 : 1, p == Protocol::ArtNet ? 32767 : 63999);
             o.rate = std::min(o.rate, o.maxRate());
         });
     });
@@ -213,15 +205,6 @@ OutputsPanel::OutputsPanel(QWidget *parent) : QWidget(parent)
     connect(m_transmission, &QComboBox::activated, this, [this](int i) {
         edit(QStringLiteral("Output Frames"), {}, [i](Output &o) { o.transmission = i == 1 ? Transmission::Partial : Transmission::Full; });
     });
-    connect(m_patchFirst, &QSpinBox::valueChanged, this, [this](int v) {
-        edit(QStringLiteral("Output Universes"), QStringLiteral("from"), [v](Output &o) { o.firstSourceUniverse = v; });
-    });
-    connect(m_wireFirst, &QSpinBox::valueChanged, this, [this](int v) {
-        edit(QStringLiteral("Output Universes"), QStringLiteral("to"), [v](Output &o) { o.firstUniverse = v; });
-    });
-    connect(m_count, &QSpinBox::valueChanged, this, [this](int v) {
-        edit(QStringLiteral("Output Universes"), QStringLiteral("count"), [v](Output &o) { o.universeCount = v; });
-    });
 
     m_timer = new QTimer(this);
     m_timer->setInterval(400);
@@ -229,15 +212,6 @@ OutputsPanel::OutputsPanel(QWidget *parent) : QWidget(parent)
         if (isVisible()) refreshStates();
     });
     m_timer->start();
-    setMappingShown(false);
-}
-
-void OutputsPanel::setMappingShown(bool shown)
-{
-    m_mapping = shown;
-    m_form->setRowVisible(m_patchFirst, shown);
-    m_form->setRowVisible(m_wireFirst, shown);
-    m_form->setRowVisible(m_count, shown);
 }
 
 int OutputsPanel::selectedRow() const
@@ -331,8 +305,7 @@ void OutputsPanel::refreshEditor()
     const Output &o = m_outputs[row];
     const bool art = o.protocol == Protocol::ArtNet, unicast = o.delivery == Delivery::Unicast;
     m_updating = true;
-    QSignalBlocker b1(m_protocol), b2(m_mode), b3(m_interface), b4(m_port), b5(m_rate), b6(m_priority), b7(m_transmission),
-        b8(m_patchFirst), b9(m_wireFirst), b10(m_count);
+    QSignalBlocker b1(m_protocol), b2(m_mode), b3(m_interface), b4(m_port), b5(m_rate), b6(m_priority), b7(m_transmission);
     m_protocol->setCurrentIndex(art ? 0 : 1);
     m_mode->clear();
     m_mode->addItems({art ? QStringLiteral("Broadcast") : QStringLiteral("Multicast"), QStringLiteral("Unicast")});
@@ -361,18 +334,10 @@ void OutputsPanel::refreshEditor()
     m_priority->setValue(o.priority);
     if (!m_sourceNameEdit->hasFocus()) m_sourceNameEdit->setText(o.sourceName);
     m_transmission->setCurrentIndex(o.transmission == Transmission::Partial ? 1 : 0);
-    m_wireFirst->setRange(art ? 0 : 1, o.highestUniverse());
-    m_patchFirst->setValue(o.firstSourceUniverse);
-    m_wireFirst->setValue(o.firstUniverse);
-    m_count->setValue(o.universeCount);
     m_form->setRowVisible(m_addresses, unicast);
     m_form->setRowVisible(m_priority, !art);
     m_form->setRowVisible(m_sourceNameEdit, !art);
-    m_form->setRowVisible(m_patchFirst, m_mapping);
-    m_form->setRowVisible(m_wireFirst, m_mapping);
-    m_form->setRowVisible(m_count, m_mapping);
-    QString problem = o.validate();
-    if (problem.isEmpty() && m_mapping) problem = o.validateMapping();
+    const QString problem = o.validate();
     m_problem->setText(problem);
     m_problem->setVisible(!problem.isEmpty());
     m_updating = false;

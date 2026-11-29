@@ -1,14 +1,13 @@
 #pragma once
-// The devices an application drives, the same in every application: pxs-core's device model (pxs/core/device/device.h) with its transport.
-//   OSCQuery  found on the network (mDNS) or added by its address: its namespace is read (pxs::oscquery::Client), and its numbers are
-//             written over OSC to the port its HOST_INFO says
-//   OSC       a plain OSC receiver made by hand: a host, a UDP port, and the addresses it takes (or none: it takes any address, sent as the
-//             sender says, sendTo)
-//   DMX       a fixture patched in one of the application's universes from a start address, its channels on 8 or 16 bits: the
-//             universes are kept here (dmxUniverses) and the application's DMX outputs send them (pxs::dmx::route, Sender)
-//   MIDI      an instrument on an output port and a channel: control changes, notes, pitch bends, program changes
-// Each device has an id kept across launches by what it is, so that what drives it still does the next time. Id 0 is the application
-// itself. Where the devices are saved (the settings, a show file) is the application's: toJson / fromJson.
+// The devices an application drives, and the endpoints they are patched on, the same in every application. pxs-core's model (the
+// logic: pxs/core/device/device.h) with its transport:
+//   Endpoint  a point of the transport, IN or OUT: an OSC host and port, an OSCQuery server (found on the network, or added by its
+//             address), a MIDI port, a DMX output (its settings are the application's: the output is the same id)
+//   Device    what is driven: an OSC namespace, a MIDI instrument, a DMX fixture (one circuit, or several), an OSCQuery namespace.
+//             It is patched on endpoints: a DMX fixture in one or more universes of DMX outputs, an OSC or MIDI device on one endpoint.
+// The transport is opened here: OSCQuery clients and discovery, UDP, MIDI ports, and the DMX universes that the outputs send
+// (`dmxUniverses`). IN endpoints are listed; receiving into a device is not wired yet, so they are never online.
+#include <pxs/DmxOut.h>
 #include <pxs/Parameter.h>
 #include <pxs/core/device/device.h>
 
@@ -21,6 +20,7 @@
 
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <vector>
 
@@ -37,82 +37,112 @@ class Output;
 namespace pxs::devices {
 
 using Device = pxs::core::device::Device;
+using Endpoint = pxs::core::device::Endpoint;
 using Address = pxs::core::device::Address;
 using Kind = pxs::core::device::Kind;
+using Direction = pxs::core::device::Direction;
+using Patch = pxs::core::device::Patch;
 
 class Devices : public QObject
 {
     Q_OBJECT
 public:
-    // `selfName`, `selfPort`: the application's own OSCQuery announcement, never offered as a device
+    // `selfName`, `selfPort`: the application's own OSCQuery announcement, never offered as a server
     explicit Devices(const QString &selfName = {}, quint16 selfPort = 0, QObject *parent = nullptr);
     ~Devices() override;
 
-    void startDiscovery(); // the OSCQuery devices of the network come and go
-    void setReferencedDevices(std::set<quint64> ids); // keep these discovered devices visible while absent
+    void startDiscovery(); // the OSCQuery servers of the network come and go
+    void setReferencedDevices(std::set<quint64> ids); // keep these found devices visible while absent
 
-    std::vector<const Device *> all() const; // OSCQuery, OSC, DMX, MIDI, each by name
+    // ---- endpoints: IN then OUT, by kind and name
+    std::vector<const Endpoint *> endpoints() const;
+    const Endpoint *endpoint(quint64 id) const;
+    // It carries values: an OSC out whose host is resolved, an OSCQuery server whose namespace is read, a MIDI port that is open, a
+    // DMX output. An IN endpoint is never online: nothing receives into devices yet
+    bool endpointOnline(quint64 id) const;
+    QString endpointStatus(quint64 id) const;
+    quint64 addEndpoint(Endpoint endpoint); // made by hand; its id
+    bool setEndpoint(const Endpoint &endpoint); // edits one made by hand (its id): false: none, or not made by hand
+    void removeEndpoint(quint64 id);        // made by hand; the devices patched on it lose that patch
+    void refreshEndpoint(quint64 id);       // read again (OSCQuery), resolved again (OSC), its port opened again (MIDI)
+
+    // The application's DMX outputs. Each is an OUT endpoint: its id is `dmxEndpointOf(output)`, a range of its own, so that it never
+    // takes the id of a device. An output that goes takes its endpoint with it; the devices patched on it are offline until it is back
+    void setDmxOutputs(const std::vector<pxs::dmx::Output> &outputs);
+    const std::vector<pxs::dmx::Output> &dmxOutputs() const { return m_outputs; }
+    static constexpr quint64 kDmxEndpointBase = quint64(1) << 32;
+    static quint64 dmxEndpointOf(quint64 output) { return kDmxEndpointBase + output; }
+    static quint64 outputOf(quint64 endpoint) { return endpoint >= kDmxEndpointBase ? endpoint - kDmxEndpointBase : 0; }
+
+    // ---- devices
+    std::vector<const Device *> all() const; // every device, by kind and name
     const Device *find(quint64 id) const;
     QString nameOf(quint64 id) const; // the application's name for 0; "" for none
-    // It can be sent to: an OSCQuery device whose namespace is read, an OSC device whose host is resolved, a MIDI device whose port is
-    // open; a DMX device always (its outputs are the application's)
+    // It can be sent to: every patch of a DMX fixture exists, an OSC or MIDI device is patched on an online endpoint, an OSCQuery one
+    // reads its namespace
     bool online(quint64 id) const;
-    QString status(quint64 id) const; // why it is not online, or what it is ("12 addresses", "Universe 1, 1–6")
+    QString status(quint64 id) const; // why it is not online, or what it is ("12 addresses", "Universe 1, channels 10–11")
 
-    // Made by hand (any kind; an OSCQuery device by its host and HTTP port). A name already taken gets " 2", " 3"… Its id
+    // Made by hand. A name already taken gets " 2", " 3"… An OSCQuery device is made from its server: see addOscQuery
+    quint64 add(Kind kind);
     quint64 add(Device device);
-    quint64 add(Kind kind); // a device with the usual starting address for its kind
     quint64 addOscQuery(const QString &host, quint16 httpPort);
-    // Edits a device made by hand (by its id): what it is, where it is, its addresses. False: no such device, or not made by hand
+    // Edits a device made by hand (by its id): what it is, its addresses, its patches. False: no such device, or not made by hand
     bool set(const Device &device);
-    void remove(quint64 id); // only devices added by hand can be removed
-    void refresh(quint64 id); // read again (OSCQuery), resolved again (OSC), its port opened again (MIDI)
+    void remove(quint64 id); // only devices made by hand
+    void refresh(quint64 id);
 
-    // The numbers of a device that can be driven: an OSCQuery device has writable numeric nodes, the others' addresses
+    // The values a device takes: an OSCQuery device has writable numeric nodes, the others their addresses
     std::vector<ParamInfo> params(quint64 id) const;
     bool value(quint64 id, const QString &path, double *v) const; // the last one known (read from the device, or sent)
-    // Sends a value in the target protocol's units. Sent again only when it changed (DMX: written in its
-    // universe, sent by the outputs). False: no such device or address, or it cannot be reached now
+    // Sends a value in the device's units. Sent again only when it changed (DMX: written in its universes, streamed by the outputs).
+    // False: no such device or address, or it cannot be reached now
     bool send(quint64 id, const QString &path, double value);
-    // To an OSC device, at any path, as `type` says (f, d, i, h, T): the address does not need to be declared. False: not an OSC device,
-    // or not reachable now. Every value is sent (a stream of signals)
-    bool sendTo(quint64 id, const QString &path, char type, double value);
+    // To an OSC endpoint, at any path, as `type` says (f, d, i, h, T): the address does not need to be declared
+    bool sendTo(quint64 endpoint, const QString &path, char type, double value);
     int sent() const { return m_sent; } // messages sent since the start (shown)
 
-    // Encoded 8- or 16-bit level in the current DMX universe buffer, when available.
+    // The DMX level of a fixture's circuit on its first patch, when it is patched
     std::optional<int> dmxLevel(quint64 id, const QString &path) const;
+    // The MIDI message last sent for a device's address
     pxs::core::midi::Bytes midiOutput(quint64 id, const QString &path) const;
+    // The levels of every (DMX output, application universe) that a fixture is patched on: 512 bytes each
+    pxs::dmx::AppUniverses dmxUniverses() const;
 
-    // The DMX universes, by the application's numbering, 512 bytes each: what its DMX devices were last sent
-    std::map<int, QByteArray> dmxUniverses() const { return m_universes; }
-
-    // The devices made by hand and the id of every device; and back (they replace the devices made by hand; the ones found on the
-    // network stay, with the ids the file keeps for them)
+    // Devices made by hand and endpoints made by hand, with every id; and back. The servers found on the network are read again
     QJsonObject toJson() const;
     bool fromJson(const QJsonObject &json);
 
 signals:
-    void changed();    // a device came, went, was read or edited
+    void changed();    // a device or an endpoint came, went, was read or edited
     void dmxChanged(); // a universe changed: the outputs have something new to send
 
 private:
     struct Link;
-    Link &link(quint64 id);
-    void connectDevice(quint64 id); // its transport, as it is now
-    void openClient(quint64 id);
-    void resolve(quint64 id);
+    Link &link(quint64 endpoint);
+    const Link *linkOf(quint64 endpoint) const;
+    void openClient(quint64 endpoint);
+    void resolve(quint64 endpoint);
+    void connectEndpoint(quint64 endpoint); // its transport, as it is now
     void found(const pxs::oscquery::Device &device);
-    bool announced(const Device &device) const;
+    bool announced(const QString &name) const;
     QString uniqueName(const Device &device) const;
+    void rebuildDmx(); // the universes from the values of every fixture
+    const Endpoint *endpointAt(quint64 id) const; // any endpoint, the DMX outputs' too
+    std::vector<const Endpoint *> endpointList() const;
 
     QString m_selfName;
     quint16 m_selfPort;
     pxs::core::device::Registry m_registry;
-    std::map<quint64, std::unique_ptr<Link>> m_links;
-    std::set<std::string> m_announced;
-    std::set<quint64> m_referenced;
+    std::map<quint64, std::unique_ptr<Link>> m_links; // by endpoint
     std::map<QString, std::unique_ptr<pxs::midi::Output>> m_midi; // by port name
-    std::map<int, QByteArray> m_universes;
+    std::set<QString> m_announced;                       // the OSCQuery servers on the network, by name
+    std::set<quint64> m_referenced;                      // found devices kept while absent
+    std::map<std::pair<quint64, QString>, double> m_values; // a fixture's circuit: its last value
+    std::map<std::pair<quint64, std::string>, pxs::core::midi::Bytes> m_midiSent; // by device and path
+    pxs::dmx::AppUniverses m_dmx;                        // (output, universe) → levels
+    std::vector<pxs::dmx::Output> m_outputs;             // the DMX outputs, as the application has them
+    std::map<quint64, Endpoint> m_dmxEndpoints;          // the DMX outputs as endpoints, by dmxEndpointOf
     pxs::oscquery::Discovery *m_discovery = nullptr;
     QUdpSocket m_udp;
     int m_sent = 0;

@@ -37,8 +37,6 @@ int main(int argc, char **argv)
     auto *priority = panel.findChild<QSpinBox *>("dmxOutputPriority");
     auto *sourceName = panel.findChild<QLineEdit *>("dmxOutputSourceName");
     auto *transmission = panel.findChild<QComboBox *>("dmxOutputTransmission");
-    auto *patchFirst = panel.findChild<QSpinBox *>("dmxOutputPatchFirst");
-    auto *wireFirst = panel.findChild<QSpinBox *>("dmxOutputUniverse");
     auto *problem = panel.findChild<QLabel *>("dmxOutputProblem");
     CHECK(table && add && remove && off && protocol && mode && addresses && port && rate && priority && sourceName && transmission && problem);
     QSignalSpy changed(&panel, &OutputsPanel::outputsChanged);
@@ -51,10 +49,9 @@ int main(int argc, char **argv)
     CHECK(changed.size() == 1 && table->rowCount() == 1);
     QList<Output> list = qvariant_cast<QList<Output>>(changed.last().at(0));
     CHECK(list.size() == 1 && !list[0].enabled && list[0].protocol == Protocol::ArtNet && list[0].id == 1 &&
-          list[0].sourceName == "Test console" && list[0].firstUniverse == 0);
+          list[0].sourceName == "Test console");
     CHECK(changed.last().at(1).toString() == "New DMX Output");
     CHECK(protocol->isVisibleTo(&panel) && !addresses->isVisibleTo(&panel) && !priority->isVisibleTo(&panel) && !sourceName->isVisibleTo(&panel));
-    CHECK(!patchFirst->isVisibleTo(&panel)); // the map of universes only when the application routes
 
     // Unicast shows its addresses, and says it needs one
     mode->setCurrentIndex(1);
@@ -73,7 +70,7 @@ int main(int argc, char **argv)
     protocol->setCurrentIndex(1);
     emit protocol->activated(1);
     list = qvariant_cast<QList<Output>>(changed.last().at(0));
-    CHECK(list[0].protocol == Protocol::Sacn && list[0].firstUniverse == 1);
+    CHECK(list[0].protocol == Protocol::Sacn);
     CHECK(priority->isVisibleTo(&panel) && sourceName->isVisibleTo(&panel) && rate->maximum() == 120);
     priority->setValue(150);
     rate->setValue(100);
@@ -89,7 +86,7 @@ int main(int argc, char **argv)
     protocol->setCurrentIndex(0);
     emit protocol->activated(0);
     list = qvariant_cast<QList<Output>>(changed.last().at(0));
-    CHECK(list[0].protocol == Protocol::ArtNet && list[0].rate == 44 && rate->maximum() == 44 && list[0].firstUniverse == 1);
+    CHECK(list[0].protocol == Protocol::ArtNet && list[0].rate == 44 && rate->maximum() == 44);
 
     // On, and a name, from the table; a run of edits of one setting carries its field (an undo step merges them)
     table->item(0, 0)->setCheckState(Qt::Checked);
@@ -120,20 +117,6 @@ int main(int argc, char **argv)
     });
     panel.setOutputs(list);
     CHECK(table->item(0, 3)->text().startsWith("Error: Cannot send"));
-
-    // The map of universes, for an application that routes
-    panel.setMappingShown(true);
-    CHECK(patchFirst->isVisibleTo(&panel) && wireFirst->isVisibleTo(&panel));
-    patchFirst->setValue(3);
-    wireFirst->setValue(7);
-    list = qvariant_cast<QList<Output>>(changed.last().at(0));
-    CHECK(list[0].firstSourceUniverse == 3 && list[0].firstUniverse == 7);
-    const auto outputId = list[0].id;
-    protocol->setCurrentIndex(1);
-    emit protocol->activated(1);
-    list = qvariant_cast<QList<Output>>(changed.last().at(0));
-    CHECK(list[0].id == outputId && list[0].protocol == Protocol::Sacn &&
-          list[0].firstSourceUniverse == 3 && list[0].firstUniverse == 7);
 
     // Several outputs; all off; delete
     add->click();

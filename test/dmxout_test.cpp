@@ -34,7 +34,10 @@ int main(int argc, char **argv)
     // The defaults suit each protocol; what is not valid is said
     {
         const Output art = Output::defaults(Protocol::ArtNet), sacn = Output::defaults(Protocol::Sacn);
-        CHECK(art.firstUniverse == 0 && sacn.firstUniverse == 1 && art.effectivePort() == 6454 && sacn.effectivePort() == 5568);
+        CHECK(art.effectivePort() == 6454 && sacn.effectivePort() == 5568);
+        // Universes are numbered from 1 in the application; the protocol's numbering is only on the wire
+        CHECK(art.wireUniverse(1) == 0 && art.wireUniverse(32768) == 32767 && art.firstWireUniverse() == 0);
+        CHECK(sacn.wireUniverse(1) == 1 && sacn.wireUniverse(63999) == 63999 && sacn.firstWireUniverse() == 1);
         CHECK(art.validate().isEmpty() && sacn.validate().isEmpty());
         Output o = art;
         o.rate = 60;
@@ -56,14 +59,6 @@ int main(int argc, char **argv)
         o = sacn;
         o.priority = 201;
         CHECK(!o.validate().isEmpty());
-        o = art;
-        o.firstUniverse = 32767;
-        o.universeCount = 2;
-        CHECK(!o.validateMapping().isEmpty()); // goes past Art-Net's last universe
-        CHECK(o.validate().isEmpty());         // the map is not the transport's
-        o = sacn;
-        o.firstUniverse = 0;
-        CHECK(!o.validateMapping().isEmpty() && o.validate().isEmpty());
     }
 
     // JSON round trip, and what is missing takes the protocol's default
@@ -80,33 +75,28 @@ int main(int argc, char **argv)
         o.priority = 150;
         o.sourceName = "Console";
         o.transmission = Transmission::Partial;
-        o.firstSourceUniverse = 3;
-        o.firstUniverse = 20;
-        o.universeCount = 4;
         CHECK(Output::fromJson(o.toJson()) == o);
         const Output art = Output::fromJson(QJsonObject{{"protocol", "artnet"}});
-        CHECK(art.firstUniverse == 0 && art.delivery == Delivery::Group && art.rate == 40 && art.priority == 100);
+        CHECK(art.delivery == Delivery::Group && art.rate == 40 && art.priority == 100);
         CHECK(Output::fromJson(QJsonObject{{"rate", 500}, {"priority", 900}}).rate == 44);
         CHECK(Output::fromJson(QJsonObject{{"protocol", "sacn"}, {"rate", 500}}).rate == 120);
     }
 
-    // Routing: the application's universes shifted onto each output's range
+    // Routing: each (output, application universe) goes to the output's own universe, numbered as its protocol numbers it
     {
         Output a = Output::defaults(Protocol::ArtNet), b = Output::defaults(Protocol::Sacn);
-        a.id = 1; // patch universes 1.. to Art-Net 0..
+        a.id = 1;
         b.id = 2;
-        b.firstSourceUniverse = 3;
-        b.universeCount = 2;
-        b.firstUniverse = 22; // patch 3, 4 to sACN 22, 23
         Output off = a;
         off.id = 3;
         off.enabled = false;
-        const std::map<int, QByteArray> sources{{1, QByteArray(512, 1)}, {2, QByteArray(512, 2)}, {3, QByteArray(512, 3)}, {4, QByteArray(512, 4)}, {5, QByteArray(512, 5)}};
-        const Universes routed = route(sources, {a, b, off});
-        CHECK(routed.size() == 5 + 2);
-        CHECK(routed.at({1, 0})[0] == 1 && routed.at({1, 4})[0] == 5);
-        CHECK(routed.at({2, 22})[0] == 3 && routed.at({2, 23})[0] == 4 && !routed.count({2, 24}) && !routed.count({2, 20}));
-        CHECK(!routed.count({3, 0}));
+        const AppUniverses frame{{{1, 1}, QByteArray(512, 1)}, {{1, 5}, QByteArray(512, 5)}, {{2, 3}, QByteArray(512, 3)},
+                                 {{2, 4}, QByteArray(512, 4)}, {{3, 1}, QByteArray(512, 9)}, {{1, 40000}, QByteArray(512, 7)}};
+        const Universes wire = toWire(frame, {a, b, off});
+        CHECK(wire.size() == 4); // the disabled output is left out; Art-Net's universe 40000 is past its last one
+        CHECK(wire.at({1, 0})[0] == 1 && wire.at({1, 4})[0] == 5);
+        CHECK(wire.at({2, 3})[0] == 3 && wire.at({2, 4})[0] == 4);
+        CHECK(!wire.count({3, 0}) && !wire.count({1, 39999}));
     }
 
     // The sender: Art-Net unicast to the loopback, at its rate, with its own sequence; partial frames; state

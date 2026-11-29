@@ -21,7 +21,6 @@ Output Output::defaults(Protocol protocol)
 {
     Output o;
     o.protocol = protocol;
-    o.firstUniverse = protocol == Protocol::ArtNet ? 0 : 1; // Art-Net counts from 0, sACN from 1
     return o;
 }
 
@@ -39,23 +38,11 @@ QString Output::validate() const
     return {};
 }
 
-QString Output::validateMapping() const
-{
-    const int low = protocol == Protocol::ArtNet ? 0 : 1;
-    if (firstUniverse < low || firstUniverse > highestUniverse())
-        return QStringLiteral("The first network universe is %1 to %2").arg(low).arg(highestUniverse());
-    if (firstSourceUniverse < 0 || universeCount < 0) return QStringLiteral("The universe range is not valid");
-    if (universeCount && firstUniverse + universeCount - 1 > highestUniverse())
-        return QStringLiteral("The universes go past the protocol's last one (%1)").arg(highestUniverse());
-    return {};
-}
-
 bool Output::operator==(const Output &o) const
 {
     return id == o.id && name == o.name && enabled == o.enabled && protocol == o.protocol && delivery == o.delivery &&
            destinations == o.destinations && interfaceAddress == o.interfaceAddress && port == o.port && rate == o.rate &&
-           priority == o.priority && sourceName == o.sourceName && transmission == o.transmission &&
-           firstSourceUniverse == o.firstSourceUniverse && firstUniverse == o.firstUniverse && universeCount == o.universeCount;
+           priority == o.priority && sourceName == o.sourceName && transmission == o.transmission;
 }
 
 QJsonObject Output::toJson() const
@@ -71,10 +58,7 @@ QJsonObject Output::toJson() const
                        {"rate", rate},
                        {"priority", priority},
                        {"sourceName", sourceName},
-                       {"transmission", transmission == Transmission::Partial ? "partial" : "full"},
-                       {"firstSourceUniverse", firstSourceUniverse},
-                       {"firstUniverse", firstUniverse},
-                       {"universeCount", universeCount}};
+                       {"transmission", transmission == Transmission::Partial ? "partial" : "full"}};
 }
 
 Output Output::fromJson(const QJsonObject &j)
@@ -91,22 +75,18 @@ Output Output::fromJson(const QJsonObject &j)
     o.priority = std::clamp(j.value("priority").toInt(o.priority), 0, 200);
     o.sourceName = j.value("sourceName").toString(o.sourceName);
     o.transmission = j.value("transmission").toString() == QLatin1String("partial") ? Transmission::Partial : Transmission::Full;
-    o.firstSourceUniverse = j.value("firstSourceUniverse").toInt(o.firstSourceUniverse);
-    o.firstUniverse = j.value("firstUniverse").toInt(o.firstUniverse);
-    o.universeCount = j.value("universeCount").toInt(0);
     return o;
 }
 
-Universes route(const std::map<int, QByteArray> &sources, const std::vector<Output> &outputs)
+Universes toWire(const AppUniverses &frame, const std::vector<Output> &outputs)
 {
     Universes out;
     for (const Output &o : outputs) {
         if (!o.enabled) continue;
-        for (const auto &[universe, levels] : sources) {
-            const int offset = universe - o.firstSourceUniverse;
-            if (offset < 0 || (o.universeCount && offset >= o.universeCount)) continue;
-            const int wire = o.firstUniverse + offset;
-            if (wire > o.highestUniverse()) continue;
+        for (const auto &[key, levels] : frame) {
+            if (key.first != o.id || key.second < 1) continue;
+            const int wire = o.wireUniverse(key.second);
+            if (wire < o.firstWireUniverse() || wire > o.highestUniverse()) continue;
             out[{o.id, wire}] = levels;
         }
     }
