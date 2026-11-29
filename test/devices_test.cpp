@@ -73,7 +73,7 @@ static void parameterMenu()
     leaf.path = "/color/red";
     leaf.channel = 2;
     device.addresses = {branch, leaf};
-    device.patches = {pxs::core::device::Patch{Devices::dmxEndpointOf(1), 1, 10}};
+    device.patches = {pxs::core::device::Patch{Devices::dmxEndpointOf(1), Direction::Out, 1, 10, 1}};
     const quint64 id = devices.add(device);
     QMenu menu;
     quint64 selected = 0;
@@ -102,7 +102,7 @@ static void oscDevices()
     QUdpSocket receiver;
     CHECK(receiver.bind(QHostAddress::LocalHost, 0));
     Devices devices(QStringLiteral("Test"));
-    pxs::core::device::Endpoint out = *pxs::core::device::defaultEndpoint(Kind::Osc, Direction::Out);
+    pxs::core::device::Endpoint out = *pxs::core::device::defaultEndpoint(Kind::Osc);
     out.host = "127.0.0.1";
     out.port = receiver.localPort();
     const quint64 endpoint = devices.addEndpoint(out);
@@ -122,7 +122,7 @@ static void oscDevices()
     scene.type = 'i';
     scene.max = 10;
     d.addresses = {fader, mute, scene};
-    d.patches = {pxs::core::device::Patch{endpoint, 1, 1}};
+    d.patches = {pxs::core::device::Patch{endpoint, Direction::Out, 1, 1, 1}};
     const quint64 id = devices.add(d);
     CHECK(id != 0 && devices.online(id));
     CHECK(devices.nameOf(0) == QStringLiteral("Test") && devices.nameOf(id) == QStringLiteral("Mixer"));
@@ -173,7 +173,7 @@ static void dmxDevices()
     pan.channel = 2;
     pan.fine = true;
     spot.addresses = {dimmer, pan};
-    spot.patches = {pxs::core::device::Patch{Devices::dmxEndpointOf(7), 2, 101}};
+    spot.patches = {pxs::core::device::Patch{Devices::dmxEndpointOf(7), Direction::Out, 2, 101, 1}};
     const quint64 id = devices.add(spot);
     CHECK(devices.online(id));
     CHECK(devices.status(id) == QStringLiteral("Universe 2, channels 101–103"));
@@ -191,13 +191,13 @@ static void dmxDevices()
 
     // Moved to another start address: what it took is let go, and taken where it is now
     Device moved = *devices.find(id);
-    moved.patches = {pxs::core::device::Patch{Devices::dmxEndpointOf(7), 2, 1}};
+    moved.patches = {pxs::core::device::Patch{Devices::dmxEndpointOf(7), Direction::Out, 2, 1, 1}};
     CHECK(devices.set(moved));
     CHECK(quint8(devices.dmxUniverses().at({7, 2})[100]) == 0 && quint8(devices.dmxUniverses().at({7, 2})[0]) == 1); // the dimmer at 1 now
 
     // Patched on a second output too: its universe takes the level as well
     devices.setDmxOutputs({dmxOutput(7, QStringLiteral("Art-Net")), dmxOutput(8, QStringLiteral("sACN"))});
-    moved.patches.push_back(pxs::core::device::Patch{Devices::dmxEndpointOf(8), 1, 40});
+    moved.patches.push_back(pxs::core::device::Patch{Devices::dmxEndpointOf(8), Direction::Out, 1, 40, 1});
     CHECK(devices.set(moved) && devices.send(id, "/dimmer", 200));
     CHECK(quint8(devices.dmxUniverses().at({8, 1})[39]) == 200);
 
@@ -212,7 +212,7 @@ static void dmxDevices()
     Device fixture;
     fixture.kind = Kind::Dmx;
     fixture.name = "Fixture";
-    fixture.patches = {pxs::core::device::Patch{Devices::dmxEndpointOf(8), 1, 1}};
+    fixture.patches = {pxs::core::device::Patch{Devices::dmxEndpointOf(8), Direction::Out, 1, 1, 1}};
     const quint64 first = devices.add(fixture);
     Device renamed = *devices.find(first);
     renamed.name = "Wash";
@@ -234,10 +234,10 @@ static void saved()
     note.number = 36;
     note.midiChannel = 3;
     midi.addresses = {note};
-    pxs::core::device::Endpoint port = *pxs::core::device::defaultEndpoint(Kind::Midi, Direction::Out);
+    pxs::core::device::Endpoint port = *pxs::core::device::defaultEndpoint(Kind::Midi);
     port.midiPort = "";
     const quint64 midiPort = one.addEndpoint(port);
-    midi.patches = {pxs::core::device::Patch{midiPort, 1, 1}};
+    midi.patches = {pxs::core::device::Patch{midiPort, Direction::Out, 1, 1, 1}};
     Device osc;
     osc.kind = Kind::Osc;
     osc.name = "Video";
@@ -266,7 +266,7 @@ static void panel()
 {
     Devices devices;
     devices.setDmxOutputs({dmxOutput(4, QStringLiteral("Art-Net"))});
-    pxs::core::device::Endpoint out = *pxs::core::device::defaultEndpoint(Kind::Osc, Direction::Out);
+    pxs::core::device::Endpoint out = *pxs::core::device::defaultEndpoint(Kind::Osc);
     const quint64 o = devices.addEndpoint(out);
     Device osc;
     osc.kind = Kind::Osc;
@@ -274,13 +274,13 @@ static void panel()
     Address a;
     a.path = "/fader";
     osc.addresses = {a};
-    osc.patches = {pxs::core::device::Patch{o, 1, 1}};
+    osc.patches = {pxs::core::device::Patch{o, Direction::Out, 1, 1, 1}};
     const quint64 mixer = devices.add(osc);
     Device dmx;
     dmx.kind = Kind::Dmx;
     dmx.name = "Par";
     dmx.addresses = {a};
-    dmx.patches = {pxs::core::device::Patch{Devices::dmxEndpointOf(4), 1, 1}};
+    dmx.patches = {pxs::core::device::Patch{Devices::dmxEndpointOf(4), Direction::Out, 1, 1, 1}};
     const quint64 par = devices.add(dmx);
 
     DevicesPanel panel(&devices, QStringLiteral("What the signals are sent to."));
@@ -366,13 +366,12 @@ static void discoveryLifecycle()
 }
 
 // A device patched on an input and on an output: the values go out on the output, whatever the order of the patches; a patch that does
-// not fit its endpoint is refused
+// not fit its endpoint is refused. The direction is the patch's: one endpoint may be an input for one device and an output for another
 static void directions()
 {
     Devices devices;
-    pxs::core::device::Endpoint in = *pxs::core::device::defaultEndpoint(Kind::Osc, Direction::In);
-    const quint64 input = devices.addEndpoint(in);
-    pxs::core::device::Endpoint out = *pxs::core::device::defaultEndpoint(Kind::Osc, Direction::Out);
+    const quint64 input = devices.addEndpoint(*pxs::core::device::defaultEndpoint(Kind::Osc));
+    pxs::core::device::Endpoint out = *pxs::core::device::defaultEndpoint(Kind::Osc);
     out.port = 9100;
     const quint64 output = devices.addEndpoint(out);
     CHECK(input && output && input != output);
@@ -383,36 +382,50 @@ static void directions()
     Address fader;
     fader.path = "/fader";
     d.addresses = {fader};
-    d.patches = {pxs::core::device::Patch{input, 1, 1}, pxs::core::device::Patch{output, 1, 1}}; // the input comes first
+    d.patches = {Patch{input, Direction::In, 1, 1, 1}, Patch{output, Direction::Out, 1, 1, 1}}; // the input comes first
     const quint64 id = devices.add(d);
     CHECK(id != 0 && devices.patchProblem(*devices.find(id)).isEmpty());
     CHECK(devices.online(id)); // the output decides: online, though the input is not wired
     CHECK(devices.status(id) != QStringLiteral("Receiving is not wired yet"));
 
-    // A DMX fixture cannot be patched on an input; a MIDI device not on a MIDI port
+    // A DMX fixture cannot be patched on an OSC endpoint, a MIDI device not on an OSC one
     Device fixture;
     fixture.kind = Kind::Dmx;
     fixture.name = "Fixture";
     fixture.addresses = {fader};
-    fixture.patches = {pxs::core::device::Patch{input, 1, 1}};
+    fixture.patches = {Patch{input, Direction::Out, 1, 1, 1}};
     CHECK(!devices.patchProblem(fixture).isEmpty());
     CHECK(devices.add(fixture) == 0);
     Device midi;
     midi.kind = Kind::Midi;
     midi.name = "Pad";
-    midi.patches = {pxs::core::device::Patch{output, 1, 1}};
+    midi.patches = {Patch{output, Direction::Out, 1, 1, 1}};
     CHECK(!devices.patchProblem(midi).isEmpty());
     Device refused = *devices.find(id);
-    refused.patches = {pxs::core::device::Patch{output, 1, 1}, pxs::core::device::Patch{devices.addEndpoint(*pxs::core::device::defaultEndpoint(Kind::Midi, Direction::Out)), 1, 1}};
+    refused.patches = {Patch{output, Direction::Out, 1, 1, 1}, Patch{devices.addEndpoint(*pxs::core::device::defaultEndpoint(Kind::Midi)), Direction::Out, 1, 1, 1}};
     CHECK(!devices.set(refused)); // an OSC device on a MIDI port
     CHECK(devices.find(id)->patches.size() == 2);
 
     // Only the input: nothing goes out, and the status says why
     Device listening = d;
     listening.name = "Listener";
-    listening.patches = {pxs::core::device::Patch{input, 1, 1}};
+    listening.patches = {Patch{input, Direction::In, 1, 1, 1}};
     const quint64 only = devices.add(listening);
     CHECK(only && !devices.online(only) && devices.status(only) == QStringLiteral("Receiving is not wired yet"));
+
+    // A timecode is LTC on an audio endpoint, or MTC on a MIDI one; an audio device is not opened until the timecode sends on it
+    const quint64 audio = devices.addEndpoint(*pxs::core::device::defaultEndpoint(Kind::Audio));
+    CHECK(audio && !devices.endpointOnline(audio));
+    Device clock;
+    clock.kind = Kind::Timecode;
+    clock.name = "Show clock";
+    clock.patches = {Patch{audio, Direction::Out, 1, 1, 2}};
+    CHECK(devices.patchProblem(clock).isEmpty());
+    const quint64 clockId = devices.add(clock);
+    CHECK(clockId && !devices.online(clockId));
+    Device bad = clock;
+    bad.patches = {Patch{input, Direction::Out, 1, 1, 1}}; // a timecode is not an OSC device
+    CHECK(!devices.patchProblem(bad).isEmpty());
 }
 
 // The Device Manager window: one instance, the content is its own, showing it raises it

@@ -101,7 +101,7 @@ std::vector<const Endpoint *> Devices::endpointList() const
     auto out = m_registry.endpoints();
     for (const auto &[id, e] : m_dmxEndpoints) out.push_back(&e);
     std::stable_sort(out.begin(), out.end(), [](const Endpoint *a, const Endpoint *b) {
-        return std::tie(a->direction, a->kind, a->name) < std::tie(b->direction, b->kind, b->name);
+        return std::tie(a->kind, a->name) < std::tie(b->kind, b->name);
     });
     return out;
 }
@@ -151,7 +151,6 @@ void Devices::found(const pxs::oscquery::Device &device)
         return;
     }
     Endpoint e;
-    e.direction = Direction::Out;
     e.kind = Kind::OscQuery;
     e.manual = false;
     e.name = name;
@@ -162,7 +161,7 @@ void Devices::found(const pxs::oscquery::Device &device)
     d.kind = Kind::OscQuery;
     d.manual = false;
     d.name = name;
-    d.patches = {Patch{id, 1, 1}};
+    d.patches = {Patch{id, Direction::Out, 1, 1, 1}};
     m_registry.put(d);
     openClient(id);
     emit changed();
@@ -247,16 +246,14 @@ void Devices::connectEndpoint(quint64 endpoint)
     if (!e) return;
     Link &l = link(endpoint);
     l.error = text(e->validate());
-    if (e->direction == Direction::In && e->kind != Kind::Dmx) {
-        l.error = QStringLiteral("Receiving into devices is not wired yet");
-        return;
-    }
     switch (e->kind) {
     case Kind::OscQuery: openClient(endpoint); break;
     case Kind::Osc:
         if (l.error.isEmpty()) resolve(endpoint);
         break;
     case Kind::Dmx: break;
+    case Kind::Audio: break; // opened by the timecode that is sent on it
+    case Kind::Timecode: break; // a device, not an endpoint
     case Kind::Midi: {
         if (!l.error.isEmpty()) break;
         if (!pxs::midi::available()) {
@@ -302,7 +299,7 @@ const Endpoint *Devices::endpoint(quint64 id) const { return endpointAt(id); }
 bool Devices::endpointOnline(quint64 id) const
 {
     const Endpoint *e = endpointAt(id);
-    if (!e || e->direction == Direction::In) return false; // nothing receives into devices yet
+    if (!e) return false;
     const Link *l = linkOf(id);
     switch (e->kind) {
     case Kind::OscQuery: return l && l->ready;
@@ -312,6 +309,8 @@ bool Devices::endpointOnline(quint64 id) const
         return l && l->error.isEmpty() && port != m_midi.end() && port->second;
     }
     case Kind::Dmx: return e->validate().empty();
+    case Kind::Audio: return false; // not opened yet
+    case Kind::Timecode: return false;
     }
     return false;
 }
@@ -326,7 +325,7 @@ QString Devices::endpointStatus(quint64 id) const
         return QStringLiteral("Connected");
     }
     if (const Link *l = linkOf(id); l && !l->error.isEmpty()) return l->error;
-    if (e->direction == Direction::In) return QStringLiteral("Receiving into devices is not wired yet");
+    if (e->kind == Kind::Audio) return QStringLiteral("Not opened yet");
     return text(e->validate());
 }
 
@@ -336,8 +335,9 @@ quint64 Devices::addEndpoint(Endpoint endpoint)
     endpoint.manual = true;
     // The same point of the transport is the same endpoint: its key is its identity
     for (const Endpoint *e : endpointList())
-        if (e->key() == endpoint.key() && e->direction == endpoint.direction) return e->id;
-    if (endpoint.kind == Kind::OscQuery || endpoint.kind == Kind::Dmx) return 0; // from its server: addOscQuery; DMX: the outputs
+        if (e->key() == endpoint.key()) return e->id;
+    // From its server: addOscQuery; DMX: the outputs; timecode: a device
+    if (endpoint.kind == Kind::OscQuery || endpoint.kind == Kind::Dmx || endpoint.kind == Kind::Timecode) return 0;
     if (endpoint.name.empty()) endpoint.name = core::name(endpoint.kind);
     const quint64 id = m_registry.put(endpoint);
     connectEndpoint(id);
@@ -348,10 +348,11 @@ quint64 Devices::addEndpoint(Endpoint endpoint)
 bool Devices::setEndpoint(const Endpoint &endpoint)
 {
     const Endpoint *was = endpointAt(endpoint.id);
-    if (!was || !was->manual || was->kind != endpoint.kind || was->direction != endpoint.direction) return false;
+    if (!was || !was->manual || was->kind != endpoint.kind) return false;
     Endpoint e = endpoint;
     e.manual = true;
-    const bool moved = e.host != was->host || e.port != was->port || e.midiPort != was->midiPort || e.name != was->name;
+    const bool moved = e.host != was->host || e.port != was->port || e.midiPort != was->midiPort || e.audioDevice != was->audioDevice
+        || e.name != was->name;
     m_registry.put(e);
     if (moved) connectEndpoint(e.id);
     else m_registry.forgetSent(e.id);
@@ -411,21 +412,19 @@ const Patch *Devices::firstOut(const Device &d) const
 {
     for (const Patch &p : d.patches) {
         const Endpoint *e = endpointAt(p.endpoint);
-        if (e && e->direction == Direction::Out) return &p;
+        if (e && p.direction == Direction::Out) return &p;
     }
     return nullptr;
 }
 
 QString Devices::patchProblem(const Device &d) const
 {
+    // The one table (pxs-core's allowed): a patch on an endpoint that is not there yet is not wrong, the device is offline until it is
     for (const Patch &p : d.patches) {
         const Endpoint *e = endpointAt(p.endpoint);
-        if (!e) continue; // an output that is not there yet: the device is offline, not wrong
-        if (d.kind == Kind::Dmx && (e->kind != Kind::Dmx || e->direction != Direction::Out))
-            return QStringLiteral("A DMX fixture is patched on a DMX output");
-        if (d.kind == Kind::Midi && e->kind != Kind::Midi) return QStringLiteral("A MIDI device is patched on a MIDI port");
-        if (d.kind == Kind::Osc && e->kind != Kind::Osc && e->kind != Kind::OscQuery) return QStringLiteral("An OSC device is patched on an OSC endpoint");
-        if (d.kind == Kind::OscQuery && e->kind != Kind::OscQuery) return QStringLiteral("An OSCQuery device is patched on an OSCQuery server");
+        if (!e || core::allowed(d.kind, e->kind, p.direction)) continue;
+        return QStringLiteral("%1 cannot be patched on %2 %3").arg(QString::fromLatin1(core::name(d.kind)), QString::fromLatin1(core::name(e->kind)),
+                                                                   p.direction == Direction::In ? QStringLiteral("IN") : QStringLiteral("OUT"));
     }
     return {};
 }
@@ -435,7 +434,7 @@ bool Devices::online(quint64 id) const
     const Device *d = m_registry.findDevice(id);
     if (!d) return false;
     if (d->kind == Kind::Dmx) {
-        if (d->patches.empty()) return false;
+        if (d->patches.empty() || !firstOut(*d)) return false;
         if (!d->validate().empty()) return false;
         return std::all_of(d->patches.begin(), d->patches.end(), [this](const Patch &p) {
             const Endpoint *e = endpointAt(p.endpoint);
@@ -460,6 +459,7 @@ QString Devices::status(quint64 id) const
         if (l && !l->error.isEmpty()) return l->error;
         return text(d->validate()).isEmpty() ? endpointStatus(out->endpoint) : text(d->validate());
     }
+    if (d->kind == Kind::Timecode) return QStringLiteral("Sends timecode");
     if (d->kind == Kind::Dmx) {
         const Patch &p = *out;
         const int footprint = std::max(1, d->footprint());
@@ -504,7 +504,6 @@ quint64 Devices::add(Device device)
 quint64 Devices::addOscQuery(const QString &host, quint16 httpPort)
 {
     Endpoint e;
-    e.direction = Direction::Out;
     e.kind = Kind::OscQuery;
     e.manual = true;
     e.host = utf8(host.trimmed());
@@ -520,7 +519,7 @@ quint64 Devices::addOscQuery(const QString &host, quint16 httpPort)
     d.kind = Kind::OscQuery;
     d.manual = true;
     d.name = e.name;
-    d.patches = {Patch{endpoint, 1, 1}};
+    d.patches = {Patch{endpoint, Direction::Out, 1, 1, 1}};
     const quint64 id = m_registry.put(d);
     connectEndpoint(endpoint);
     emit changed();
@@ -653,7 +652,6 @@ void Devices::setDmxOutputs(const std::vector<pxs::dmx::Output> &outputs)
         if (o.id == 0) continue;
         Endpoint e;
         e.id = dmxEndpointOf(o.id);
-        e.direction = Direction::Out;
         e.kind = Kind::Dmx;
         e.manual = false; // saved with the outputs, not as an endpoint of its own
         e.name = utf8(o.name.isEmpty() ? QStringLiteral("DMX output") : o.name);
@@ -672,7 +670,7 @@ void Devices::rebuildDmx()
     for (const Device *d : m_registry.devices()) {
         if (d->kind != Kind::Dmx) continue;
         for (const Patch &p : d->patches) {
-            if (!m_dmxEndpoints.count(p.endpoint)) continue; // its output is not there: offline
+            if (p.direction != Direction::Out || !m_dmxEndpoints.count(p.endpoint)) continue; // an input writes nothing; no output: offline
             auto &levels = next[{outputOf(p.endpoint), p.universe}];
             if (levels.size() != pxs::core::dmx::kChannelCount) levels = QByteArray(pxs::core::dmx::kChannelCount, '\0');
         }
@@ -682,7 +680,7 @@ void Devices::rebuildDmx()
         const Address *a = d ? d->address(utf8(key.second)) : nullptr;
         if (!a) continue;
         for (const Patch &p : d->patches) {
-            if (!m_dmxEndpoints.count(p.endpoint)) continue;
+            if (p.direction != Direction::Out || !m_dmxEndpoints.count(p.endpoint)) continue;
             auto &levels = next[{outputOf(p.endpoint), p.universe}];
             core::writeDmx(*d, p, *a, value, reinterpret_cast<std::uint8_t *>(levels.data()), std::size_t(levels.size()));
         }
