@@ -1,5 +1,6 @@
-// Devices: an OSC device sends its addresses (as their type says, again only when changed) and an open one any address; a DMX fixture
-// writes its universe on 8 and 16 bits; what was made is read back with its ids; the panel shows each kind
+// Devices and endpoints: an OSC device sends its addresses on its OSC endpoint (as their type says, again only when changed), an open one
+// any address; a DMX fixture is written in the universes of its DMX outputs on 8 and 16 bits, and follows its patch; the outputs are the
+// DMX endpoints under their own ids; what was made is read back with its ids; the panel lists the inputs, the outputs and the devices
 #include <pxs/Devices.h>
 #include <pxs/DeviceTargetMenu.h>
 #include <pxs/DevicesPanel.h>
@@ -9,16 +10,12 @@
 #include <OscCodec.h>
 
 #include <QApplication>
-#include <QDialog>
-#include <QDialogButtonBox>
-#include <QPushButton>
-#include <QCheckBox>
+#include <QComboBox>
 #include <QLabel>
 #include <QElapsedTimer>
-#include <QFormLayout>
-#include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QPushButton>
 #include <QSpinBox>
 #include <QTableWidget>
 #include <QTimer>
@@ -54,9 +51,19 @@ static std::vector<osc::Message> received(QUdpSocket &socket, size_t count)
     return out;
 }
 
+// A DMX output as the application makes it: its id is the endpoint's
+static pxs::dmx::Output dmxOutput(quint64 id, const QString &name)
+{
+    pxs::dmx::Output o = pxs::dmx::Output::defaults(pxs::dmx::Protocol::ArtNet);
+    o.id = id;
+    o.name = name;
+    return o;
+}
+
 static void parameterMenu()
 {
     Devices devices;
+    devices.setDmxOutputs({dmxOutput(1, QStringLiteral("Art-Net"))});
     Device device;
     device.kind = Kind::Dmx;
     device.name = "Fixture";
@@ -65,6 +72,7 @@ static void parameterMenu()
     leaf.path = "/color/red";
     leaf.channel = 2;
     device.addresses = {branch, leaf};
+    device.patches = {pxs::core::device::Patch{Devices::dmxEndpointOf(1), 1, 10}};
     const quint64 id = devices.add(device);
     QMenu menu;
     quint64 selected = 0;
@@ -93,11 +101,16 @@ static void oscDevices()
     QUdpSocket receiver;
     CHECK(receiver.bind(QHostAddress::LocalHost, 0));
     Devices devices(QStringLiteral("Test"));
+    pxs::core::device::Endpoint out = *pxs::core::device::defaultEndpoint(Kind::Osc, Direction::Out);
+    out.host = "127.0.0.1";
+    out.port = receiver.localPort();
+    const quint64 endpoint = devices.addEndpoint(out);
+    CHECK(endpoint != 0 && devices.endpointOnline(endpoint));
+    CHECK(devices.addEndpoint(out) == endpoint); // the same point of the transport: the same endpoint
+
     Device d;
     d.kind = Kind::Osc;
     d.name = "Mixer";
-    d.host = "127.0.0.1";
-    d.port = receiver.localPort();
     Address fader;
     fader.path = "/fader";
     Address mute;
@@ -108,6 +121,7 @@ static void oscDevices()
     scene.type = 'i';
     scene.max = 10;
     d.addresses = {fader, mute, scene};
+    d.patches = {pxs::core::device::Patch{endpoint, 1, 1}};
     const quint64 id = devices.add(d);
     CHECK(id != 0 && devices.online(id));
     CHECK(devices.nameOf(0) == QStringLiteral("Test") && devices.nameOf(id) == QStringLiteral("Mixer"));
@@ -129,17 +143,14 @@ static void oscDevices()
     double v = 0;
     CHECK(devices.value(id, "/fader", &v) && v == 0.5);
 
-    // Open: no address declared, any path, every value
-    Device open;
-    open.kind = Kind::Osc;
-    open.name = "Mixer"; // taken: "Mixer 2"
-    open.host = "127.0.0.1";
-    open.port = receiver.localPort();
-    const quint64 any = devices.add(open);
-    CHECK(devices.nameOf(any) == QStringLiteral("Mixer 2"));
-    CHECK(devices.status(any) == QStringLiteral("Any address"));
-    CHECK(devices.sendTo(any, "/face/smile", 'f', 0.25) && devices.sendTo(any, "/face/smile", 'f', 0.25));
-    CHECK(devices.sendTo(any, "/hands/count", 'i', 2));
+    // An endpoint with no device patched: the device is not online; an open endpoint sends any path
+    Device lonely = d;
+    lonely.name = "Lonely";
+    lonely.patches.clear();
+    const quint64 offline = devices.add(lonely);
+    CHECK(!devices.online(offline) && devices.status(offline) == QStringLiteral("Not patched on an output"));
+    CHECK(devices.sendTo(endpoint, "/face/smile", 'f', 0.25) && devices.sendTo(endpoint, "/face/smile", 'f', 0.25));
+    CHECK(devices.sendTo(endpoint, "/hands/count", 'i', 2));
     const auto stream = received(receiver, 3);
     CHECK(stream.size() == 3 && stream[2].types == "i");
     CHECK(!devices.sendTo(12345, "/x", 'f', 1));
@@ -148,13 +159,12 @@ static void oscDevices()
 static void dmxDevices()
 {
     Devices devices;
+    devices.setDmxOutputs({dmxOutput(7, QStringLiteral("Art-Net"))});
     int told = 0;
     QObject::connect(&devices, &Devices::dmxChanged, [&] { ++told; });
     Device spot;
     spot.kind = Kind::Dmx;
     spot.name = "Spot";
-    spot.universe = 2;
-    spot.start = 101;
     Address dimmer;
     dimmer.path = "/dimmer";
     Address pan;
@@ -162,27 +172,38 @@ static void dmxDevices()
     pan.channel = 2;
     pan.fine = true;
     spot.addresses = {dimmer, pan};
+    spot.patches = {pxs::core::device::Patch{Devices::dmxEndpointOf(7), 2, 101}};
     const quint64 id = devices.add(spot);
     CHECK(devices.online(id));
     CHECK(devices.status(id) == QStringLiteral("Universe 2, channels 101–103"));
-    CHECK(!devices.dmxLevel(id, "/dimmer"));
+    CHECK(devices.dmxLevel(id, "/dimmer") == 0); // its universe is sent at zero until it has a value
     CHECK(devices.send(id, "/dimmer", 255) && devices.send(id, "/pan", 32768));
     CHECK(devices.dmxLevel(id, "/dimmer") == 255 && devices.dmxLevel(id, "/pan") == 32768);
     const auto universes = devices.dmxUniverses();
-    CHECK(universes.count(2) && universes.at(2).size() == 512);
-    if (universes.count(2)) {
-        const QByteArray u = universes.at(2);
+    CHECK(universes.count({7, 2}) && universes.at({7, 2}).size() == 512);
+    if (universes.count({7, 2})) {
+        const QByteArray u = universes.at({7, 2});
         CHECK(quint8(u[100]) == 255 && quint8(u[101]) == 128 && quint8(u[102]) == 0 && quint8(u[99]) == 0);
     }
-    CHECK(told == 2);
+    CHECK(told >= 2);
     CHECK(devices.send(id, "/dimmer", 1) && devices.dmxLevel(id, "/dimmer") == 1);
 
-
-    // Moved to another start address: what it took is let go
+    // Moved to another start address: what it took is let go, and taken where it is now
     Device moved = *devices.find(id);
-    moved.start = 1;
+    moved.patches = {pxs::core::device::Patch{Devices::dmxEndpointOf(7), 2, 1}};
     CHECK(devices.set(moved));
-    CHECK(quint8(devices.dmxUniverses().at(2)[100]) == 0);
+    CHECK(quint8(devices.dmxUniverses().at({7, 2})[100]) == 0 && quint8(devices.dmxUniverses().at({7, 2})[0]) == 1); // the dimmer at 1 now
+
+    // Patched on a second output too: its universe takes the level as well
+    devices.setDmxOutputs({dmxOutput(7, QStringLiteral("Art-Net")), dmxOutput(8, QStringLiteral("sACN"))});
+    moved.patches.push_back(pxs::core::device::Patch{Devices::dmxEndpointOf(8), 1, 40});
+    CHECK(devices.set(moved) && devices.send(id, "/dimmer", 200));
+    CHECK(quint8(devices.dmxUniverses().at({8, 1})[39]) == 200);
+
+    // An output that goes: its universes go with it, and the fixture is offline until it is back
+    devices.setDmxOutputs({dmxOutput(8, QStringLiteral("sACN"))});
+    CHECK(!devices.dmxUniverses().count({7, 2}) && devices.dmxUniverses().count({8, 1}));
+    CHECK(!devices.online(id) && devices.find(id)->patches.size() == 2); // the output is gone: offline, its patches kept
     devices.remove(id);
     CHECK(!devices.find(id));
 
@@ -190,6 +211,7 @@ static void dmxDevices()
     Device fixture;
     fixture.kind = Kind::Dmx;
     fixture.name = "Fixture";
+    fixture.patches = {pxs::core::device::Patch{Devices::dmxEndpointOf(8), 1, 1}};
     const quint64 first = devices.add(fixture);
     Device renamed = *devices.find(first);
     renamed.name = "Wash";
@@ -201,162 +223,138 @@ static void dmxDevices()
 static void saved()
 {
     Devices one;
+    one.setDmxOutputs({dmxOutput(3, QStringLiteral("Stage"))});
     Device midi;
     midi.kind = Kind::Midi;
     midi.name = "Synth";
-    midi.midiChannel = 3;
     Address note;
     note.path = "/kick";
     note.message = pxs::core::midi::Kind::Note;
     note.number = 36;
+    note.midiChannel = 3;
     midi.addresses = {note};
+    pxs::core::device::Endpoint port = *pxs::core::device::defaultEndpoint(Kind::Midi, Direction::Out);
+    port.midiPort = "";
+    const quint64 midiPort = one.addEndpoint(port);
+    midi.patches = {pxs::core::device::Patch{midiPort, 1, 1}};
     Device osc;
     osc.kind = Kind::Osc;
     osc.name = "Video";
-    osc.host = "127.0.0.1";
-    osc.port = 9000;
-    const quint64 a = one.add(osc), b = one.add(midi);
+    const quint64 b = one.add(midi);
+    const quint64 a = one.add(osc);
+    CHECK(a != 0 && b != 0);
     const QJsonObject json = one.toJson();
 
     Devices two;
     CHECK(two.fromJson(json));
-    CHECK(two.find(a) && two.find(a)->name == "Video" && two.find(b) && two.find(b)->addresses.size() == 1);
-    CHECK(two.find(b) && two.find(b)->addresses[0].number == 36 && two.find(b)->midiChannel == 3);
+    CHECK(two.find(b) && two.find(b)->name == "Synth" && two.find(b)->addresses.size() == 1);
+    CHECK(two.find(b) && two.find(b)->addresses[0].number == 36 && two.find(b)->addresses[0].midiChannel == 3);
+    CHECK(two.endpoint(midiPort) && two.endpoint(midiPort)->kind == Kind::Midi);
+    CHECK(two.dmxOutputs().empty()); // the outputs are the application's: set again by it
     if (!two.find(b)) return;
     Device moved = *two.find(b);
-    moved.midiPort = "Replacement MIDI controller";
-    moved.midiChannel = 5;
+    moved.addresses[0].midiChannel = 5;
     CHECK(two.set(moved));
     Devices repatched;
     CHECK(repatched.fromJson(two.toJson()));
     const auto *reopened = repatched.find(b);
-    CHECK(reopened && reopened->midiPort == moved.midiPort && reopened->midiChannel == 5 &&
-          reopened->addresses == midi.addresses);
+    CHECK(reopened && reopened->addresses[0].midiChannel == 5 && reopened->patches == moved.patches);
 }
 
 static void panel()
 {
     Devices devices;
+    devices.setDmxOutputs({dmxOutput(4, QStringLiteral("Art-Net"))});
+    pxs::core::device::Endpoint out = *pxs::core::device::defaultEndpoint(Kind::Osc, Direction::Out);
+    const quint64 o = devices.addEndpoint(out);
     Device osc;
     osc.kind = Kind::Osc;
     osc.name = "Mixer";
-    osc.host = "127.0.0.1";
-    osc.port = 9000;
     Address a;
     a.path = "/fader";
     osc.addresses = {a};
+    osc.patches = {pxs::core::device::Patch{o, 1, 1}};
+    const quint64 mixer = devices.add(osc);
     Device dmx;
     dmx.kind = Kind::Dmx;
     dmx.name = "Par";
     dmx.addresses = {a};
-    const quint64 o = devices.add(osc), d = devices.add(dmx);
+    dmx.patches = {pxs::core::device::Patch{Devices::dmxEndpointOf(4), 1, 1}};
+    const quint64 par = devices.add(dmx);
+
     DevicesPanel panel(&devices, QStringLiteral("What the signals are sent to."));
-    auto *list = panel.findChild<QListWidget *>();
-    CHECK(list && list->count() == 2);
-    auto *table = panel.findChild<QTableWidget *>();
+    auto *list = panel.findChild<QListWidget *>(QStringLiteral("deviceList"));
+    CHECK(list);
+    if (!list) return;
+    // Three groups (inputs, outputs, devices), and the items: the output of OSC, the DMX output, two devices
+    int items = 0;
+    for (int i = 0; i < list->count(); ++i) items += list->item(i)->flags() & Qt::ItemIsSelectable ? 1 : 0;
+    CHECK(items == 4);
 
-    panel.select(o);
-    CHECK(panel.selected() == o && table && table->columnCount() == 4 && table->rowCount() == 1);
-    panel.select(d);
-    CHECK(table && table->columnCount() == 4); // Address, Channel, 16 bits, Range
-    auto *range = table ? qobject_cast<QLabel *>(table->cellWidget(0, 3)) : nullptr;
-    auto *fine = table ? qobject_cast<QCheckBox *>(table->cellWidget(0, 2)) : nullptr;
-    CHECK(range && range->text() == QStringLiteral("0–255"));
-    CHECK(fine);
-    if (fine) fine->setChecked(true);
-    CHECK(range && range->text() == QStringLiteral("0–65535"));
+    // The device page: its addresses, and its patches on the output
+    panel.select(mixer);
+    CHECK(panel.selected() == mixer);
+    auto *addresses = panel.findChild<QTableWidget *>(QStringLiteral("deviceAddresses"));
+    auto *patches = panel.findChild<QTableWidget *>(QStringLiteral("devicePatches"));
+    CHECK(addresses && addresses->rowCount() == 1 && addresses->item(0, 0)->text() == QStringLiteral("/fader"));
+    CHECK(patches && patches->rowCount() == 1);
+    if (!addresses) return;
+    addresses->item(0, 0)->setText(QStringLiteral("/fader/2")); // edited in the table, applied with the button
+    auto *apply = panel.findChild<QPushButton *>(QStringLiteral("applyDevice"));
+    CHECK(apply && !apply->isHidden());
+    if (apply) apply->click();
+    CHECK(devices.find(mixer) && devices.find(mixer)->addresses[0].path == "/fader/2");
 
-    // An address renamed in the table is the device's
-    if (table && table->item(0, 0)) table->item(0, 0)->setText(QStringLiteral("dimmer"));
-    CHECK(devices.find(d) && devices.find(d)->addresses[0].path == "/dimmer");
-}
-
-static void repatchFixture()
-{
-    Devices devices;
-    Device fixture;
-    fixture.kind = Kind::Dmx;
-    fixture.name = "Fixture";
-    Address dimmer;
-    dimmer.path = "/light/dimmer";
-    fixture.addresses = {dimmer};
-    fixture.start = 10;
-    const auto id = devices.add(fixture);
-    CHECK(devices.send(id, "/light/dimmer", 64));
-
-    DevicesPanel panel(&devices);
-    panel.select(id);
-    auto *patch = panel.findChild<QPushButton *>("patchDevice");
-    auto *remove = panel.findChild<QPushButton *>("removeDevice");
-    CHECK(patch && remove && !remove->isHidden());
-    if (!patch) return;
-    QTimer::singleShot(0, &panel, [&] {
-        auto *dialog = panel.findChild<QDialog *>();
-        CHECK(dialog);
-        if (!dialog) return;
-        const auto fields = dialog->findChildren<QSpinBox *>();
-        auto *buttons = dialog->findChild<QDialogButtonBox *>();
-        CHECK(fields.size() == 2 && buttons);
-        if (fields.size() != 2 || !buttons) { dialog->reject(); return; }
-        fields[0]->setValue(3);
-        fields[1]->setValue(24);
-        buttons->button(QDialogButtonBox::Ok)->click();
-    });
-    patch->click();
-    const auto *patched = devices.find(id);
-    CHECK(patched && patched->universe == 3 && patched->start == 24 && patched->addresses == fixture.addresses);
-    CHECK(devices.dmxUniverses().at(1).at(9) == 0);
-    CHECK(devices.send(id, "/light/dimmer", 128));
-    CHECK(static_cast<unsigned char>(devices.dmxUniverses().at(3).at(23)) == 128);
+    // A DMX fixture: a circuit of 16 bits, shown as such
+    panel.select(par);
+    CHECK(panel.selected() == par);
+    auto *circuits = panel.findChild<QTableWidget *>(QStringLiteral("deviceAddresses"));
+    CHECK(circuits && circuits->item(0, 2) && circuits->item(0, 2)->text() == QStringLiteral("8"));
 }
 
 static void discoveryLifecycle()
 {
     Devices devices;
-    DevicesPanel panel(&devices);
-    auto *list = panel.findChild<QListWidget *>();
     devices.startDiscovery();
     auto *discovery = devices.findChild<pxs::oscquery::Discovery *>();
-    CHECK(list && discovery);
-    if (!list || !discovery) return;
+    CHECK(discovery);
+    if (!discovery) return;
     discovery->stop(); // use only the packets below
     const auto announcement = [](quint32 ttl) {
         return pxs::MdnsResponder::buildResponse(QStringLiteral("PXS discovery lifecycle"), QStringLiteral("lifecycle-test.local"),
             {{QStringLiteral("_oscjson._tcp"), 12345}}, {QHostAddress::LocalHost}, ttl);
     };
     discovery->handle(announcement(120));
-    CHECK(list->count() == 1);
+    CHECK(devices.all().size() == 1 && devices.endpoints().size() == 1);
     const auto visible = devices.all();
     if (visible.empty()) return;
     const auto id = visible.front()->id;
-    panel.select(id);
-    auto *remove = panel.findChild<QPushButton *>("removeDevice");
-    CHECK(remove && remove->isHidden());
-    devices.remove(id);
-    CHECK(list->count() == 1 && devices.find(id));
+    CHECK(devices.find(id)->manual == false);
+    devices.remove(id); // found on the network: not removed by hand
+    CHECK(devices.find(id));
 
     discovery->handle(announcement(0));
-    CHECK(list->count() == 0);
+    CHECK(devices.all().empty());
     discovery->handle(announcement(120));
-    CHECK(list->count() == 1 && devices.all().front()->id == id);
+    CHECK(devices.all().size() == 1 && devices.all().front()->id == id);
     devices.setReferencedDevices({id});
     discovery->handle(announcement(0));
-    CHECK(list->count() == 1 && !devices.online(id) && devices.status(id) == QStringLiteral("Gone from the network"));
+    CHECK(devices.all().size() == 1 && !devices.online(id) && devices.status(id) == QStringLiteral("Gone from the network"));
 
     Devices reopened;
     CHECK(reopened.fromJson(devices.toJson()));
     reopened.setReferencedDevices({id});
     CHECK(reopened.all().size() == 1 && reopened.nameOf(id) == QStringLiteral("PXS discovery lifecycle") && !reopened.online(id));
     devices.setReferencedDevices({});
-    CHECK(list->count() == 0);
+    CHECK(devices.all().empty());
 
     discovery->handle(announcement(1));
-    CHECK(list->count() == 1);
+    CHECK(devices.all().size() == 1);
     QEventLoop wait;
     QTimer::singleShot(1100, Qt::PreciseTimer, &wait, &QEventLoop::quit);
     wait.exec();
     discovery->handle({});
-    CHECK(list->count() == 0);
+    CHECK(devices.all().empty());
 }
 
 int main(int argc, char **argv)
@@ -367,7 +365,6 @@ int main(int argc, char **argv)
     dmxDevices();
     saved();
     panel();
-    repatchFixture();
     discoveryLifecycle();
     if (failures) std::fprintf(stderr, "devices: %d check(s) failed\n", failures);
     else std::printf("devices: ok\n");

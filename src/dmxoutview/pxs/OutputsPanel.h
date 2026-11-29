@@ -1,8 +1,7 @@
 #pragma once
 // The panel that edits a list of DMX outputs (pxs::dmx::Output): a table (on, name, protocol, what the output is doing) and the
 // settings of the selected one: protocol, unicast or the protocol's group, the network card, the addresses, a port, the rate, the
-// sACN priority and source name, full or partial frames, and (for an application that routes its universes) the map of its
-// universes onto the network's. The same in every application that sends DMX. It keeps no outputs of its own: the application
+// sACN priority and source name, full or partial frames. The same in every application that sends DMX. It keeps no outputs of its own: the application
 // hands them over (setOutputs) and is told each change (outputsChanged), with the text an undo step can carry.
 #include <QList>
 #include <QMetaType>
@@ -32,8 +31,6 @@ public:
     QList<Output> outputs() const { return m_outputs; }
     // What each output is doing, asked every few hundred milliseconds while the panel is shown (the Sender's `state`)
     void setStateSource(std::function<OutputState(quint64)> source) { m_state = std::move(source); }
-    // The universe map (firstSourceUniverse, firstUniverse, universeCount): for an application that uses `route`
-    void setMappingShown(bool shown);
     // The sACN source name a new output gets (the application's)
     void setDefaultSourceName(const QString &name) { m_sourceName = name; }
 
@@ -52,13 +49,13 @@ private:
     QList<Output> m_outputs;
     std::function<OutputState(quint64)> m_state;
     QString m_sourceName = QStringLiteral("pxs");
-    bool m_updating = false, m_mapping = false;
+    bool m_updating = false;
     QTableWidget *m_table;
     QWidget *m_editor;
     QFormLayout *m_form;
     QComboBox *m_protocol, *m_mode, *m_interface, *m_transmission;
     QLineEdit *m_addresses, *m_sourceNameEdit;
-    QSpinBox *m_port, *m_rate, *m_priority, *m_patchFirst, *m_wireFirst, *m_count;
+    QSpinBox *m_port, *m_rate, *m_priority;
     QLabel *m_problem;
     QPushButton *m_add, *m_remove, *m_off;
     QTimer *m_timer;

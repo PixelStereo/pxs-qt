@@ -1,9 +1,10 @@
 #pragma once
-// The DMX outputs of an application, the same everywhere: what an output is (its settings, validated and saved as JSON), the
-// routing of an application's universes onto the outputs, and the Sender that streams them on a thread of its own, steadily, whatever
-// the application's frame rate. Art-Net and sACN. Settings are modelled on what lighting consoles and QLC+ offer: unicast or the
-// protocol's group (Art-Net broadcast, sACN multicast), the network card, a port, a rate, an sACN priority and source name, full or
-// partial frames, and a map from the application's universes to the network's. Qt Core and Network.
+// The DMX outputs of an application, the same everywhere: what an output is (its settings, validated and saved as JSON), the universes
+// the fixtures are patched in, sent to the network's, and the Sender that streams them on a thread of its own, steadily, whatever the
+// application's frame rate. Art-Net and sACN. Settings are modelled on what lighting consoles and QLC+ offer: unicast or the protocol's
+// group (Art-Net broadcast, sACN multicast), the network card, a port, a rate, an sACN priority and source name, full or partial frames.
+// Universes are numbered from 1 in the application, as in the consoles; the protocol's own numbering (Art-Net from 0, sACN from 1) is
+// only in `Output::wireUniverse`. Qt Core and Network.
 #include <pxs/Dmx.h>
 
 #include <QJsonObject>
@@ -40,32 +41,32 @@ struct Output {
     int priority = 100;        // sACN, 0..200
     QString sourceName = QStringLiteral("pxs"); // sACN
     Transmission transmission = Transmission::Full;
-    // From the application's universes to the network's, see `route`: its universes firstSource... for `universeCount` (0: all
-    // from the first) are sent as firstUniverse... Art-Net's first universe is 0, sACN's 1: `defaults` says
-    int firstSourceUniverse = 1, firstUniverse = 0, universeCount = 0;
 
     // A new output of a protocol, with the settings that suit it
     static Output defaults(Protocol protocol);
     int effectivePort() const { return port > 0 ? port : protocol == Protocol::ArtNet ? artNetPort : sacnPort; }
-    int highestUniverse() const { return protocol == Protocol::ArtNet ? 32767 : 63999; }
+    // The protocol's own numbering: Art-Net counts its universes from 0 (0..32767), sACN from 1 (1..63999)
+    int wireUniverse(int universe) const { return protocol == Protocol::ArtNet ? universe - 1 : universe; }
+    int firstWireUniverse() const { return protocol == Protocol::ArtNet ? 0 : 1; }
+    int highestUniverse() const { return protocol == Protocol::ArtNet ? 32767 : 63999; } // the protocol's last, numbered as it is sent
     double maxRate() const { return protocol == Protocol::ArtNet ? 44 : 120; } // Art-Net's limit; sACN has none, LED pixels want more
     // Why it cannot send, or empty: the rate, priority, port, card and addresses. The Sender opens an output only if this is empty.
     QString validate() const;
-    // Why the universe map is not usable, or empty. An application that addresses network universes itself (`route` unused) has no
-    // map to check.
-    QString validateMapping() const;
     bool operator==(const Output &other) const;
     bool operator!=(const Output &other) const { return !(*this == other); }
     QJsonObject toJson() const;
     static Output fromJson(const QJsonObject &json); // what is missing takes the protocol's default
 };
 
-// The universes to send: by output and network universe, the levels (Partial: as many bytes as channels to send; Full: padded)
+// The universes to send: by output and network universe (as the protocol numbers it), the levels (Partial: as many bytes as channels to
+// send; Full: padded)
 using Universes = std::map<std::pair<quint64, int>, QByteArray>;
+// What the application patches: by output and the application's universe (from 1), 512 levels each
+using AppUniverses = std::map<std::pair<quint64, int>, QByteArray>;
 
-// The application's universes (its numbering) onto each enabled output's: the output's range, shifted to its first network universe.
-// An application that already knows each output's universes builds `Universes` itself and skips this.
-Universes route(const std::map<int, QByteArray> &sourceUniverses, const std::vector<Output> &outputs);
+// The application's universes onto the enabled outputs they are patched on: each (output, universe) becomes the network universe of
+// the output's protocol (`wireUniverse`). A universe the protocol does not have is left out.
+Universes toWire(const AppUniverses &frame, const std::vector<Output> &outputs);
 
 struct OutputState {
     enum Level { Off, Ok, Error };
