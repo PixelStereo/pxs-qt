@@ -30,8 +30,6 @@ struct MidiOutput {
     QString port; // a port of this machine, by its name ("": none; kVirtualPort: a virtual port named after the output)
     static constexpr const char *kVirtualPort = "@virtual";
 
-    QJsonObject toJson() const;
-    static MidiOutput fromJson(const QJsonObject &o);
     bool operator==(const MidiOutput &o) const { return id == o.id && name == o.name && port == o.port; }
 };
 
@@ -42,8 +40,6 @@ struct AudioChannelOutput {
     int channel = 0; // from 0 (shown from 1)
     static constexpr const char *kDefaultDevice = "@default";
 
-    QJsonObject toJson() const;
-    static AudioChannelOutput fromJson(const QJsonObject &o);
     bool operator==(const AudioChannelOutput &o) const
     {
         return id == o.id && name == o.name && device == o.device && channel == o.channel;
@@ -55,8 +51,6 @@ struct TimecodeOutput {
     QString name;
     QStringList routes; // destinations: "midi:<id>" (MTC), "audio:<id>" (LTC), "viewport:<layer id>" (ATC)
 
-    QJsonObject toJson() const;
-    static TimecodeOutput fromJson(const QJsonObject &o);
     bool operator==(const TimecodeOutput &o) const { return id == o.id && name == o.name && routes == o.routes; }
 };
 
