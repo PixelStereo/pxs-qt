@@ -305,32 +305,10 @@ QString Devices::uniqueName(const Device &device) const
     return name;
 }
 
-// A new device of a kind, with one address to start from
 quint64 Devices::add(Kind kind)
 {
-    Device d;
-    d.kind = kind;
-    Address a;
-    switch (kind) {
-    case Kind::Osc:
-        d.name = "OSC device";
-        d.host = "127.0.0.1";
-        d.port = 9001;
-        a.path = "/value";
-        break;
-    case Kind::Dmx:
-        d.name = "DMX fixture";
-        a.path = "/dimmer";
-        break;
-    case Kind::Midi:
-        d.name = "MIDI device";
-        a.path = "/cc/1";
-        a.number = 1;
-        break;
-    case Kind::OscQuery: break;
-    }
-    if (!a.path.empty()) d.addresses.push_back(a);
-    return add(std::move(d));
+    auto device = core::defaultDevice(kind);
+    return device ? add(std::move(*device)) : 0;
 }
 
 quint64 Devices::add(Device device)
