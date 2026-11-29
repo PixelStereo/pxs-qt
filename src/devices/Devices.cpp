@@ -305,6 +305,12 @@ QString Devices::uniqueName(const Device &device) const
     return name;
 }
 
+quint64 Devices::add(Kind kind)
+{
+    auto device = core::defaultDevice(kind);
+    return device ? add(std::move(*device)) : 0;
+}
+
 quint64 Devices::add(Device device)
 {
     device.id = 0;

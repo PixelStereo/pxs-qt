@@ -119,34 +119,6 @@ QSpinBox *wholeBox(int lo, int hi, int v)
     return box;
 }
 
-// A new device of a kind, with one address to start from
-Device starter(Kind kind)
-{
-    Device d;
-    d.kind = kind;
-    Address a;
-    switch (kind) {
-    case Kind::Osc:
-        d.name = "OSC device";
-        d.host = "127.0.0.1";
-        d.port = 9001;
-        a.path = "/value";
-        break;
-    case Kind::Dmx:
-        d.name = "DMX fixture";
-        a.path = "/dimmer";
-        break;
-    case Kind::Midi:
-        d.name = "MIDI device";
-        a.path = "/cc/1";
-        a.number = 1;
-        break;
-    case Kind::OscQuery: break;
-    }
-    if (!a.path.empty()) d.addresses.push_back(a);
-    return d;
-}
-
 } // namespace
 
 DevicesPanel::DevicesPanel(Devices *devices, const QString &hint, QWidget *parent) : QWidget(parent), m_d(devices)
@@ -173,7 +145,7 @@ DevicesPanel::DevicesPanel(Devices *devices, const QString &hint, QWidget *paren
     add->setObjectName(QStringLiteral("accent"));
     add->setPopupMode(QToolButton::InstantPopup);
     auto *menu = new QMenu(add);
-    menu->addAction(QStringLiteral("OSC"), this, [this] { select(m_d->add(starter(Kind::Osc))); m_name->setFocus(); m_name->selectAll(); })
+    menu->addAction(QStringLiteral("OSC"), this, [this] { select(m_d->add(Kind::Osc)); m_name->setFocus(); m_name->selectAll(); })
         ->setToolTip(QStringLiteral("A plain OSC receiver: a host, a UDP port, and the addresses it takes"));
     menu->addAction(QStringLiteral("OSCQuery…"), this, [this] {
         bool ok = false;
@@ -185,9 +157,9 @@ DevicesPanel::DevicesPanel(Devices *devices, const QString &hint, QWidget *paren
         if (host.isEmpty() || port <= 0 || port > 65535) return;
         select(m_d->addOscQuery(host, quint16(port)));
     })->setToolTip(QStringLiteral("An OSCQuery device that is not announced: its address and its HTTP port"));
-    menu->addAction(QStringLiteral("DMX fixture"), this, [this] { select(m_d->add(starter(Kind::Dmx))); m_name->setFocus(); m_name->selectAll(); })
+    menu->addAction(QStringLiteral("DMX fixture"), this, [this] { select(m_d->add(Kind::Dmx)); m_name->setFocus(); m_name->selectAll(); })
         ->setToolTip(QStringLiteral("A fixture in a universe: its start address and its channels, on 8 or 16 bits"));
-    menu->addAction(QStringLiteral("MIDI"), this, [this] { select(m_d->add(starter(Kind::Midi))); m_name->setFocus(); m_name->selectAll(); })
+    menu->addAction(QStringLiteral("MIDI"), this, [this] { select(m_d->add(Kind::Midi)); m_name->setFocus(); m_name->selectAll(); })
         ->setToolTip(QStringLiteral("An instrument on a MIDI port and channel: control changes, notes, pitch bend, program changes"));
     menu->setToolTipsVisible(true);
     add->setMenu(menu);
@@ -514,6 +486,20 @@ void DevicesPanel::store()
     }
     if (edited == *d) return;
     m_d->set(edited);
+}
+
+DeviceManager::DeviceManager(Devices *devices, const QString &hint, QWidget *parent)
+    : QTabWidget(parent), m_devices(devices)
+{
+    auto *panel = new DevicesPanel(devices, hint, this);
+    panel->setCompactList();
+    addTab(panel, QStringLiteral("Devices"));
+}
+
+void DeviceManager::showEvent(QShowEvent *event)
+{
+    QTabWidget::showEvent(event);
+    m_devices->startDiscovery();
 }
 
 } // namespace pxs::devices

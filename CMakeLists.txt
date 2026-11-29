@@ -20,6 +20,17 @@ set_target_properties(pxs_devices PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_COD
 target_include_directories(pxs_devices PUBLIC src/devices)
 target_link_libraries(pxs_devices PUBLIC pxs-core::device pxs::params Qt6::Core Qt6::Network PRIVATE pxs::oscclient pxs::midi pxs-core::osc pxs-core::dmx)
 
+# SMPTE timecode values, LTC audio encoding and decoding, and MIDI timecode messages.
+add_library(pxs_timecode STATIC src/timecode/Timecode.cpp src/timecode/pxs/Timecode.h
+    src/timecode/TimecodeOutputs.cpp src/timecode/pxs/TimecodeOutputs.h)
+add_library(pxs::timecode ALIAS pxs_timecode)
+set_target_properties(pxs_timecode PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(pxs_timecode PUBLIC src/timecode)
+target_link_libraries(pxs_timecode PUBLIC Qt6::Core PRIVATE pxs::midi Threads::Threads)
+if(WIN32)
+    target_link_libraries(pxs_timecode PRIVATE winmm)
+endif()
+
 # The devices on screen: the list and the editor of a device, the same in every application. Qt Widgets.
 add_library(pxs_devicesview STATIC src/devices/DevicesPanel.cpp src/devices/pxs/DevicesPanel.h
     src/devices/DeviceTargetMenu.cpp src/devices/pxs/DeviceTargetMenu.h)

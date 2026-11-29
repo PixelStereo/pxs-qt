@@ -61,6 +61,7 @@ public:
 
     // Made by hand (any kind; an OSCQuery device by its host and HTTP port). A name already taken gets " 2", " 3"… Its id
     quint64 add(Device device);
+    quint64 add(Kind kind); // a device with the usual starting address for its kind
     quint64 addOscQuery(const QString &host, quint16 httpPort);
     // Edits a device made by hand (by its id): what it is, where it is, its addresses. False: no such device, or not made by hand
     bool set(const Device &device);
