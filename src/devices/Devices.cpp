@@ -644,8 +644,22 @@ pxs::core::midi::Bytes Devices::midiOutput(quint64 id, const QString &path) cons
 
 pxs::dmx::AppUniverses Devices::dmxUniverses() const { return m_dmx; }
 
-void Devices::setDmxOutputs(const std::vector<pxs::dmx::Output> &outputs)
+void Devices::setDmxOutputs(const std::vector<pxs::dmx::Output> &given)
 {
+    // Ids given where missing or taken, the rate of the protocol's, the priority and the port in their ranges
+    std::vector<pxs::dmx::Output> outputs = given;
+    std::set<quint64> ids;
+    quint64 next = 1;
+    for (const pxs::dmx::Output &o : outputs) next = std::max(next, o.id + 1);
+    for (pxs::dmx::Output &o : outputs) {
+        if (!o.id || !ids.insert(o.id).second) {
+            o.id = next++;
+            ids.insert(o.id);
+        }
+        o.rate = std::clamp(std::isfinite(o.rate) ? o.rate : 40.0, 1.0, o.maxRate());
+        o.priority = std::clamp(o.priority, 0, 200);
+        o.port = std::clamp(o.port, 0, 65535);
+    }
     m_outputs = outputs;
     m_dmxEndpoints.clear();
     for (const pxs::dmx::Output &o : outputs) {
