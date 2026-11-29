@@ -19,6 +19,22 @@ void sortAnimKeys(AnimTrack &t)
     }
 }
 
+void sampleAnimTargets(const AnimTrack &track, double position, double played,
+                       const std::function<double(const QString &, const QJsonArray &, double)> &filter,
+                       const std::function<void(quint64, const QString &, double)> &write)
+{
+    const double raw = track.valueAt(position, played);
+    if (!std::isfinite(raw)) return;
+    const double common = filter(track.param, track.dataFilters, raw);
+    if (!std::isfinite(common)) return;
+    const auto emitTarget = [&](quint64 holder, const QString &path, const QJsonArray &filters) {
+        const double value = filters.isEmpty() ? common : filter(track.targetFilterPath(holder, path), filters, common);
+        if (std::isfinite(value)) write(holder, path, value);
+    };
+    emitTarget(track.layer, track.param, track.targetFilters);
+    for (const auto &target : track.additionalTargets) emitTarget(target.layer, target.param, target.filters);
+}
+
 // ---------------------------------------------------------------------------
 // Saved
 
@@ -53,6 +69,13 @@ void animTrackToJson(const AnimTrack &t, QJsonObject &o)
 {
     if (t.unitCurve) o["unit_curve"] = true;
     if (!t.dataFilters.isEmpty()) o["data_filters"] = t.dataFilters;
+    if (t.supportsMultipleTargets()) {
+        if (!t.targetFilters.isEmpty()) o["target_filters"] = t.targetFilters;
+        QJsonArray targets;
+        for (const auto &target : t.additionalTargets)
+            targets.append(QJsonObject{{"holder", QString::number(target.layer)}, {"path", target.param}, {"filters", target.filters}});
+        if (!targets.isEmpty()) o["targets"] = targets;
+    }
     if (t.isPoint()) {
         o["type"] = QStringLiteral("point2d");
         if (!t.enabled) o["enable"] = false;
@@ -113,6 +136,8 @@ void animTrackFromJson(AnimTrack &t, const QJsonObject &o, double duration)
     t.dataFilters = o.value("data_filters").toArray();
     t.unitCurve = o.value("unit_curve").toBool();
     t.axes.clear();
+    t.targetFilters = {};
+    t.additionalTargets.clear();
     if (o.value("type").toString() == QLatin1String("point2d")) {
         t.color = false;
         t.enabled = o.value("enable").toBool(true);
@@ -121,6 +146,8 @@ void animTrackFromJson(AnimTrack &t, const QJsonObject &o, double duration)
             auto child = value.toObject();
             child.remove("type"); // children are scalar; do not parse recursive groups
             child.remove("axes");
+            child.remove("targets");
+            child.remove("target_filters");
             AnimTrack axis;
             animTrackFromJson(axis, child, duration);
             t.axes.push_back(axis);
@@ -143,6 +170,20 @@ void animTrackFromJson(AnimTrack &t, const QJsonObject &o, double duration)
         return;
     }
     t.color = o.value("type").toString() == QLatin1String("color");
+    if (t.supportsMultipleTargets()) {
+        t.targetFilters = o.value("target_filters").toArray();
+        for (const auto &value : o.value("targets").toArray()) {
+            const auto target = value.toObject();
+            bool valid = false;
+            const auto layer = target.value("holder").toString().toULongLong(&valid);
+            const auto path = target.value("path").toString();
+            if (!valid || path.isEmpty() || (quint64(layer) == t.layer && path == t.param)) continue;
+            if (std::none_of(t.additionalTargets.begin(), t.additionalTargets.end(), [&](const auto &existing) {
+                    return existing.layer == quint64(layer) && existing.param == path;
+                }))
+                t.additionalTargets.push_back({quint64(layer), path, target.value("filters").toArray()});
+        }
+    }
     t.enabled = o.value("enable").toBool(true);
     if (o.contains("oscillator")) {
         const QJsonObject w = o.value("oscillator").toObject();

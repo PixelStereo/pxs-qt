@@ -271,6 +271,37 @@ private:
     std::optional<double> m_out;                // after the master
 };
 
+// A shared filter chain feeds any number of independent destination chains.
+class SharedFilterChain {
+public:
+    std::optional<double> input(const Interaction &settings, double value)
+    {
+        processor.input(settings, value);
+        last = settings.filters.empty() ? std::optional<double>{value} : processor.step(settings, 0);
+        return last;
+    }
+    std::optional<double> advance(const Interaction &settings, double dt)
+    {
+        const auto previous = last;
+        last = processor.step(settings, dt);
+        return last != previous ? last : std::nullopt;
+    }
+    std::optional<double> sample(const Interaction &settings, double value, double dt)
+    {
+        processor.input(settings, value);
+        last = processor.step(settings, dt);
+        return last;
+    }
+    void reset() { processor.reset(); last.reset(); }
+    std::optional<double> output() const { return last; }
+    std::optional<double> level() const { return processor.level(); }
+    const auto &stageOutputs() const { return processor.stageOutputs(); }
+
+private:
+    InteractionProcessor processor;
+    std::optional<double> last;
+};
+
 // A color target's pick-up: every channel has to meet the target's before the interaction takes it over
 struct InteractionColorTargetState {
     bool caught = false;

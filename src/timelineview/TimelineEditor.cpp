@@ -195,7 +195,8 @@ static bool sameTrack(const AnimTrack &a, const AnimTrack &b)
     if (a.name != b.name || a.slug != b.slug || a.layer != b.layer || a.param != b.param || a.enabled != b.enabled || a.oscillator != b.oscillator || a.unitCurve != b.unitCurve ||
         a.color != b.color || a.event != b.event || a.wave != b.wave || a.period != b.period || a.center != b.center ||
         a.amplitude != b.amplitude || a.phase != b.phase || a.seed != b.seed || !sameKeys(a.keys, b.keys) ||
-        a.axes.size() != b.axes.size() || a.dataFilters != b.dataFilters)
+        a.axes.size() != b.axes.size() || a.dataFilters != b.dataFilters ||
+        a.targetFilters != b.targetFilters || a.additionalTargets != b.additionalTargets)
         return false;
     for (size_t i = 0; i < a.axes.size(); ++i) if (!sameTrack(a.axes[i], b.axes[i])) return false;
     return true;
@@ -1314,6 +1315,13 @@ void TrackRow::build()
     fill();
 }
 
+QJsonArray &TrackRow::editedFilters()
+{
+    if (m_filterTarget < 0) return editedTrack().dataFilters;
+    if (m_filterTarget == 0) return track().targetFilters;
+    return track().additionalTargets[size_t(m_filterTarget - 1)].filters;
+}
+
 void TrackRow::rebuildFilters()
 {
     m_filterMeters.clear();
@@ -1333,6 +1341,65 @@ void TrackRow::rebuildFilters()
         m_filters->hide();
         return;
     }
+    const auto holders = track().supportsMultipleTargets() ? m_ed->targetHolders()
+                                                          : std::vector<std::pair<quint64, QString>>{};
+    if (holders.empty() || m_filterTarget > int(track().additionalTargets.size())) m_filterTarget = -1;
+    if (!holders.empty()) {
+        auto *row = new QHBoxLayout;
+        layout->addLayout(row);
+        auto *chain = new QComboBox;
+        chain->addItem(QStringLiteral("Shared filters"));
+        const auto label = [&](quint64 layer, const QString &path) {
+            for (const auto &[id, name] : holders) if (id == layer) return name + QStringLiteral(" › ") + path;
+            return path;
+        };
+        chain->addItem(label(track().layer, track().param));
+        for (const auto &target : track().additionalTargets) chain->addItem(label(target.layer, target.param));
+        chain->setCurrentIndex(m_filterTarget + 1);
+        row->addWidget(chain, 1);
+        connect(chain, qOverload<int>(&QComboBox::activated), this, [this](int index) {
+            m_filterTarget = index - 1;
+            rebuildFilters();
+        });
+        auto *addTarget = new QPushButton(QStringLiteral("Add Target…"));
+        row->addWidget(addTarget);
+        connect(addTarget, &QPushButton::clicked, this, [this, addTarget, holders] {
+            auto *menu = new QMenu(addTarget);
+            menu->setAttribute(Qt::WA_DeleteOnClose);
+            for (const auto &[layer, name] : holders) {
+                const quint64 holder = layer;
+                auto params = m_host->animatableParams(holder);
+                params.erase(std::remove_if(params.begin(), params.end(), [&](const auto &param) {
+                    if (holder == track().layer && param.path == track().param) return true;
+                    return std::any_of(track().additionalTargets.begin(), track().additionalTargets.end(), [&](const auto &target) {
+                        return holder == target.layer && param.path == target.param;
+                    });
+                }), params.end());
+                if (params.empty()) continue;
+                addParamMenu(menu->addMenu(name), params, [this, holder](QMenu *into, const ParamInfo &param, const QString &text) {
+                    into->addAction(text, this, [this, holder, path = param.path] {
+                        track().additionalTargets.push_back({holder, path, {}});
+                        m_filterTarget = int(track().additionalTargets.size());
+                        changed(false);
+                        rebuildFilters();
+                    });
+                });
+            }
+            if (menu->isEmpty()) menu->addAction(QStringLiteral("No available targets"))->setEnabled(false);
+            menu->popup(addTarget->mapToGlobal(QPoint(0, addTarget->height())));
+        });
+        if (m_filterTarget > 0) {
+            auto *remove = new QPushButton(QStringLiteral("Remove Target"));
+            row->addWidget(remove);
+            connect(remove, &QPushButton::clicked, this, [this] {
+                auto &targets = track().additionalTargets;
+                targets.erase(targets.begin() + m_filterTarget - 1);
+                m_filterTarget = -1;
+                changed(false);
+                rebuildFilters();
+            });
+        }
+    }
     auto *add = new QPushButton(QStringLiteral("Add Data Filter…"));
     add->setObjectName("addAnimationDataFilter");
     layout->addWidget(add);
@@ -1345,16 +1412,19 @@ void TrackRow::rebuildFilters()
                 const auto [lo, hi] = range();
                 if (kind == InteractionFilter::Remap) {
                     auto target = std::pair{lo, hi};
-                    for (const auto &param : m_ed->paramsOf(editedTrack().layer))
-                        if (param.path == editedTrack().param) { target = {param.min, param.max}; break; }
-                    appendTrackRemap(editedTrack(), lo, hi, target.first, target.second);
+                    const auto holder = m_filterTarget > 0 ? track().additionalTargets[size_t(m_filterTarget - 1)].layer : editedTrack().layer;
+                    const auto path = m_filterTarget > 0 ? track().additionalTargets[size_t(m_filterTarget - 1)].param : editedTrack().param;
+                    if (m_filterTarget >= 0 || !track().supportsMultipleTargets() || m_ed->targetHolders().empty())
+                        for (const auto &param : m_ed->paramsOf(holder))
+                            if (param.path == path) { target = {param.min, param.max}; break; }
+                    editedFilters().append(InteractionStage::remap(lo, hi, target.first, target.second).toJson());
                 } else {
                     auto stage = InteractionStage::made(kind);
                     if (kind == InteractionFilter::Clamp) {
                         stage.a = lo;
                         stage.b = hi;
                     }
-                    editedTrack().dataFilters.append(stage.toJson());
+                    editedFilters().append(stage.toJson());
                 }
                 changed(false);
                 rebuildFilters();
@@ -1362,7 +1432,7 @@ void TrackRow::rebuildFilters()
         }
         menu->popup(add->mapToGlobal(QPoint(0, add->height())));
     });
-    const auto filters = editedTrack().dataFilters;
+    const auto filters = editedFilters();
     for (int k = 0; k < filters.size(); ++k) {
         const auto stage = InteractionStage::fromJson(filters[k].toObject());
         auto *group = new QWidget;
@@ -1372,13 +1442,13 @@ void TrackRow::rebuildFilters()
         column->addLayout(row);
         layout->insertWidget(layout->count() - 1, group);
         auto write = [this, k](const std::function<void(InteractionStage &)> &fn, const QString &merge = QString()) {
-            auto &array = editedTrack().dataFilters;
+            auto &array = editedFilters();
             if (k >= array.size()) return;
             auto value = InteractionStage::fromJson(array[k].toObject());
             fn(value);
             array[k] = value.toJson();
             m_meterStages[size_t(k)] = value;
-            changed(false, merge);
+            changed(false, merge.isEmpty() ? merge : QString::number(m_filterTarget) + QLatin1Char(':') + merge);
         };
         auto *enabled = new QCheckBox(QStringLiteral("%1 · %2").arg(k + 1).arg(interactionFilterName(stage.kind)));
         enabled->setChecked(stage.enabled);
@@ -1386,14 +1456,14 @@ void TrackRow::rebuildFilters()
         auto *settings = new QGridLayout;
         column->addLayout(settings);
         connect(enabled, &QCheckBox::toggled, this, [write](bool on) { write([on](auto &f) { f.enabled = on; }); });
-        m_ed->bindDriverWidget(enabled, axis, QStringLiteral("filters/%1/enable").arg(k + 1));
+        if (m_filterTarget < 0) m_ed->bindDriverWidget(enabled, axis, QStringLiteral("filters/%1/enable").arg(k + 1));
         if (stage.kind == InteractionFilter::Math) {
             auto *op = new QComboBox;
             for (int n = 0; n < kMathOpCount; ++n)
                 op->addItem(mathOpName(MathOp(n)));
             op->setCurrentIndex(int(stage.op));
             settings->addWidget(op, 0, 0, 1, 2);
-            m_ed->bindDriverWidget(op, axis, QStringLiteral("filters/%1/operation").arg(k + 1));
+            if (m_filterTarget < 0) m_ed->bindDriverWidget(op, axis, QStringLiteral("filters/%1/operation").arg(k + 1));
             connect(op, qOverload<int>(&QComboBox::activated), this, [this, write](int n) {
                 write([n](auto &f) { f.op = MathOp(n); });
                 rebuildFilters();
@@ -1408,7 +1478,7 @@ void TrackRow::rebuildFilters()
                                     (setting.max - setting.min) / 100, setting.suffix);
             value->setValue(stage.setting(w));
             settings->addWidget(value, w + 1, 1);
-            m_ed->bindDriverWidget(value, axis, QStringLiteral("filters/%1/%2").arg(k + 1).arg(QChar('a' + w)));
+            if (m_filterTarget < 0) m_ed->bindDriverWidget(value, axis, QStringLiteral("filters/%1/%2").arg(k + 1).arg(QChar('a' + w)));
             connect(value, qOverload<double>(&NumberBox::valueChanged), this, [write, w, k](double v) {
                 write([w, v](auto &f) { f.setting(w) = v; }, QStringLiteral("filter%1/%2").arg(k).arg(w));
             });
@@ -1423,7 +1493,7 @@ void TrackRow::rebuildFilters()
             button->setEnabled(!direction || (k + direction >= 0 && k + direction < filters.size()));
             row->addWidget(button);
             connect(button, &QPushButton::clicked, this, [this, k, direction] {
-                auto &array = editedTrack().dataFilters;
+                auto &array = editedFilters();
                 if (k >= array.size()) return;
                 if (!direction)
                     array.removeAt(k);
@@ -1459,15 +1529,25 @@ void TrackRow::showSignals()
     if (!isVisible() || track().color || track().event) return;
     const AnimTrack &t = editedTrack();
     double input = m_lane->sampleAtPlayhead();
+    QString filterPath = t.param;
+    if (m_filterTarget == 0) filterPath = t.targetFilterPath(t.layer, t.param);
+    if (m_filterTarget > 0 && m_filterTarget <= int(t.additionalTargets.size())) {
+        const auto &target = t.additionalTargets[size_t(m_filterTarget - 1)];
+        filterPath = t.targetFilterPath(target.layer, target.param);
+    }
+    filterPath = t.filterStatePath(filterPath, size_t(m_i));
     std::vector<double> stages;
     if (!m_filterMeters.empty()) {
         double filteredInput = 0;
         // A timeline uses its own id. Layer animations use id 0.
-        if (m_host->animationFilterSignal(t.layer, m_ed->m_edit.id, t.param, &filteredInput, &stages) ||
-            m_host->animationFilterSignal(t.layer, 0, t.param, &filteredInput, &stages))
+        if (m_host->animationFilterSignal(t.layer, m_ed->m_edit.id, filterPath, &filteredInput, &stages) ||
+            (m_filterTarget < 0 && m_host->animationFilterSignal(t.layer, 0, filterPath, &filteredInput, &stages)))
             input = filteredInput;
     }
     auto span = m_lane->signalSpan(range());
+    if (m_filterTarget >= 0)
+        for (const auto &value : t.dataFilters)
+            span = InteractionStage::fromJson(value.toObject()).outputSpan(span);
     m_rawMeter->showValue(input, span);
     for (size_t k = 0; k < m_filterMeters.size(); ++k) {
         span = m_meterStages[k].outputSpan(span);
