@@ -33,6 +33,7 @@ endif()
 
 # The devices on screen: the list and the editor of a device, the same in every application. Qt Widgets.
 add_library(pxs_devicesview STATIC src/devices/DevicesPanel.cpp src/devices/pxs/DevicesPanel.h
+    src/devices/DeviceManagerWindow.cpp src/devices/pxs/DeviceManagerWindow.h
     src/devices/DeviceTargetMenu.cpp src/devices/pxs/DeviceTargetMenu.h)
 add_library(pxs::devicesview ALIAS pxs_devicesview)
 set_target_properties(pxs_devicesview PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
