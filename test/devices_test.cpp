@@ -4,6 +4,7 @@
 #include <pxs/Devices.h>
 #include <pxs/DeviceTargetMenu.h>
 #include <pxs/DevicesPanel.h>
+#include <pxs/DeviceManagerWindow.h>
 #include <pxs/Discovery.h>
 #include <pxs/MdnsResponder.h>
 
@@ -414,6 +415,22 @@ static void directions()
     CHECK(only && !devices.online(only) && devices.status(only) == QStringLiteral("Receiving is not wired yet"));
 }
 
+// The Device Manager window: one instance, the content is its own, showing it raises it
+static void managerWindow()
+{
+    QWidget owner;
+    auto *content = new QWidget(&owner);
+    DeviceManagerWindow window(&owner, content);
+    CHECK(window.objectName() == QStringLiteral("deviceManagerWindow"));
+    CHECK(window.windowTitle() == QStringLiteral("Device Manager"));
+    CHECK(content->parentWidget() == &window);
+    CHECK(!window.isVisible());
+    window.openWindow();
+    CHECK(window.isVisible());
+    window.hide();
+    CHECK(!window.isVisible());
+}
+
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
@@ -423,6 +440,7 @@ int main(int argc, char **argv)
     saved();
     panel();
     directions();
+    managerWindow();
     discoveryLifecycle();
     if (failures) std::fprintf(stderr, "devices: %d check(s) failed\n", failures);
     else std::printf("devices: ok\n");

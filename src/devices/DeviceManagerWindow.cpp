@@ -1,0 +1,39 @@
+#include <pxs/DeviceManagerWindow.h>
+
+#include <QCloseEvent>
+#include <QSettings>
+#include <QVBoxLayout>
+
+namespace pxs::devices {
+
+namespace {
+const char *kGeometry = "deviceManagerWindowGeometry";
+}
+
+DeviceManagerWindow::DeviceManagerWindow(QWidget *owner, QWidget *content) : QWidget(owner, Qt::Window | Qt::Tool)
+{
+    setWindowTitle(QStringLiteral("Device Manager"));
+    setObjectName(QStringLiteral("deviceManagerWindow"));
+    resize(1040, 680);
+    auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(10, 10, 10, 10);
+    layout->addWidget(content);
+    QSettings settings;
+    restoreGeometry(settings.value(QLatin1String(kGeometry)).toByteArray());
+}
+
+void DeviceManagerWindow::openWindow()
+{
+    show();
+    raise();
+    activateWindow();
+}
+
+void DeviceManagerWindow::closeEvent(QCloseEvent *event)
+{
+    QSettings settings;
+    settings.setValue(QLatin1String(kGeometry), saveGeometry());
+    event->accept();
+}
+
+} // namespace pxs::devices
