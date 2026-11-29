@@ -1,10 +1,12 @@
 #include <pxs/DevicesPanel.h>
 
 #include <pxs/Devices.h>
+#include <pxs/OutputsPanel.h>
 #include <pxs/Midi.h>
 #include <pxs/Status.h>
 #include <pxs/Theme.h>
 
+#include <QApplication>
 #include <QButtonGroup>
 #include <QComboBox>
 #include <QFontDatabase>
@@ -26,6 +28,8 @@
 #include <QStackedWidget>
 #include <QStyledItemDelegate>
 #include <QTableWidget>
+#include <QUndoCommand>
+#include <QUndoStack>
 #include <QVBoxLayout>
 #include <QWidget>
 
@@ -41,6 +45,27 @@
 namespace pxs::devices {
 
 namespace core = pxs::core::device;
+
+namespace {
+
+// An edit of the DMX outputs, undone as a whole: the outputs before and after it
+class DmxOutputsEdit : public QUndoCommand
+{
+public:
+    DmxOutputsEdit(Devices *devices, std::vector<pxs::dmx::Output> before, std::vector<pxs::dmx::Output> after, const QString &text)
+        : QUndoCommand(text), m_d(devices), m_before(std::move(before)), m_after(std::move(after))
+    {
+    }
+    void undo() override { m_d->setDmxOutputs(m_before); }
+    void redo() override { m_d->setDmxOutputs(m_after); }
+
+private:
+    Devices *m_d;
+    std::vector<pxs::dmx::Output> m_before, m_after;
+};
+
+} // namespace
+
 
 namespace {
 
@@ -397,6 +422,20 @@ DevicesPanel::DevicesPanel(Devices *devices, const QString &hint, QWidget *paren
     m_portChannelsCard = card(QStringLiteral("Channels"), m_portDmx);
     pv->addWidget(m_portChannelsCard);
 
+    // The DMX outputs themselves: the list of outputs, and the settings of the selected one (the card, the address, the rate…)
+    m_dmxEditor = new pxs::dmx::OutputsPanel;
+    m_dmxEditor->setDefaultSourceName(QApplication::applicationName().isEmpty() ? QStringLiteral("pxs") : QApplication::applicationName());
+    m_dmxEditor->setStateSource([this](quint64 id) { return m_d->dmxOutputState(id); });
+    connect(m_dmxEditor, &pxs::dmx::OutputsPanel::outputsChanged, this,
+            [this](const QList<pxs::dmx::Output> &outputs, const QString &what, const QString &) {
+                std::vector<pxs::dmx::Output> after(outputs.begin(), outputs.end());
+                if (after == m_d->dmxOutputs()) return;
+                if (m_undo) m_undo->push(new DmxOutputsEdit(m_d, m_d->dmxOutputs(), after, what));
+                else m_d->setDmxOutputs(after);
+            });
+    m_dmxEditorCard = card(QStringLiteral("DMX outputs"), m_dmxEditor);
+    pv->addWidget(m_dmxEditorCard);
+
     m_portTable = table({QStringLiteral("Device"), QStringLiteral("Patch"), QStringLiteral("Universe"), QStringLiteral("Start"),
                          QStringLiteral("Channels"), QStringLiteral("State")},
                         false);
@@ -573,6 +612,8 @@ void DevicesPanel::setCompactList()
 {
     m_list->setMinimumWidth(240);
 }
+
+void DevicesPanel::setUndoStack(QUndoStack *stack) { m_undo = stack; }
 
 void DevicesPanel::setMode(bool ports)
 {
@@ -778,7 +819,13 @@ void DevicesPanel::showPort(quint64 id)
     // The channels of a DMX output, and the devices patched on it
     const bool dmx = e->kind == Kind::Dmx;
     m_portChannelsCard->setVisible(dmx);
-    if (dmx) fillPortMap(id);
+    m_dmxEditorCard->setVisible(dmx);
+    if (dmx) {
+        const auto &outputs = m_d->dmxOutputs();
+        QSignalBlocker b(m_dmxEditor);
+        m_dmxEditor->setOutputs(QList<pxs::dmx::Output>(outputs.begin(), outputs.end()));
+        fillPortMap(id);
+    }
 
     const std::vector<std::string> none;
     m_portTable->setRowCount(0);

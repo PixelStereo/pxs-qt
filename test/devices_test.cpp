@@ -244,14 +244,18 @@ static void saved()
     const quint64 b = one.add(midi);
     const quint64 a = one.add(osc);
     CHECK(a != 0 && b != 0);
+    pxs::dmx::Output stage;
+    stage.id = 3;
+    stage.name = QStringLiteral("Stage");
+    one.setDmxOutputs({stage});
     const QJsonObject json = one.toJson();
 
     Devices two;
     CHECK(two.fromJson(json));
+    CHECK(two.dmxOutputs().size() == 1 && two.dmxOutputs()[0].id == 3 && two.dmxOutputs()[0].name == QStringLiteral("Stage")); // saved with the devices
     CHECK(two.find(b) && two.find(b)->name == "Synth" && two.find(b)->addresses.size() == 1);
     CHECK(two.find(b) && two.find(b)->addresses[0].number == 36 && two.find(b)->addresses[0].midiChannel == 3);
     CHECK(two.endpoint(midiPort) && two.endpoint(midiPort)->kind == Kind::Midi);
-    CHECK(two.dmxOutputs().empty()); // the outputs are the application's: set again by it
     if (!two.find(b)) return;
     Device moved = *two.find(b);
     moved.addresses[0].midiChannel = 5;

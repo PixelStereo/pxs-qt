@@ -11,6 +11,7 @@
 // Styling comes from the shared sheet (pxs::baseStyleSheet) through roles: nothing here sets a colour.
 #include <QWidget>
 
+class QUndoStack;
 class QComboBox;
 class QLabel;
 class QLineEdit;
@@ -24,6 +25,9 @@ class QHBoxLayout;
 
 namespace pxs {
 class UniverseMap;
+}
+namespace pxs::dmx {
+class OutputsPanel;
 }
 
 namespace pxs::devices {
@@ -41,6 +45,8 @@ public:
     QWidget *inspector() const;                     // the selected item's page, to show beside the list
     void setCompactList();                          // the list only: the page is taken by the host through inspector()
     void select(quint64 id);                        // a device or a port, by its id
+    // The edits of the DMX outputs go on this stack (one undo step each); without one they apply at once
+    void setUndoStack(QUndoStack *stack);
 
 signals:
     void deviceSelected(quint64 id);
@@ -102,6 +108,9 @@ private:
     QLabel *m_deviceCount;
     QLabel *m_inputsNote;
     QWidget *m_inputsCard, *m_parametersCard;
+    pxs::dmx::OutputsPanel *m_dmxEditor = nullptr;
+    QWidget *m_dmxEditorCard = nullptr;
+    QUndoStack *m_undo = nullptr;
 };
 
 } // namespace pxs::devices

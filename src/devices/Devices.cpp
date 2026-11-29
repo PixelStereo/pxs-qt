@@ -658,6 +658,7 @@ void Devices::setDmxOutputs(const std::vector<pxs::dmx::Output> &outputs)
         m_dmxEndpoints[e.id] = e;
     }
     rebuildDmx();
+    emit outputsChanged();
     emit changed();
     emit dmxChanged();
 }
@@ -760,6 +761,9 @@ QJsonObject Devices::toJson() const
     }
     json["remembered_devices"] = devices;
     json["remembered_endpoints"] = endpoints;
+    QJsonArray outputs;
+    for (const pxs::dmx::Output &o : m_outputs) outputs.append(o.toJson());
+    json["dmx_outputs"] = outputs;
     return json;
 }
 
@@ -785,6 +789,9 @@ bool Devices::fromJson(const QJsonObject &json)
         device->id = 0;
         m_registry.put(std::move(*device));
     }
+    std::vector<pxs::dmx::Output> outputs;
+    for (const auto &entry : json.value("dmx_outputs").toArray()) outputs.push_back(pxs::dmx::Output::fromJson(entry.toObject()));
+    setDmxOutputs(outputs);
     for (const Endpoint *e : endpointList()) connectEndpoint(e->id);
     rebuildDmx();
     emit changed();

@@ -37,7 +37,7 @@ add_library(pxs_devicesview STATIC src/devices/DevicesPanel.cpp src/devices/pxs/
     src/devices/DeviceTargetMenu.cpp src/devices/pxs/DeviceTargetMenu.h)
 add_library(pxs::devicesview ALIAS pxs_devicesview)
 set_target_properties(pxs_devicesview PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
-target_link_libraries(pxs_devicesview PUBLIC pxs::devices Qt6::Widgets pxs::widgets pxs::theme PRIVATE pxs::midi)
+target_link_libraries(pxs_devicesview PUBLIC pxs::devices Qt6::Widgets pxs::widgets pxs::theme pxs::dmxoutview PRIVATE pxs::midi)
 
 if(PXS_BUILD_TESTS)
     find_package(Qt6 6.4 REQUIRED COMPONENTS Test)
