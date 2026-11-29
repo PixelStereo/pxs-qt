@@ -18,6 +18,8 @@ struct Palette {
     QColor fill;                               // what shows an active control (a checked button, a meter)
     QColor link;                               // focus rings, links, the accent that must stand out
     QColor text, muted, placeholder;           // text, secondary text and disabled controls, hints
+    QColor in, out;                            // signal directions: what comes in, what goes out (IN, OUT badges)
+    QColor ok, warn, bad;                      // states: working, attention needed, failing
 };
 
 // Neutral graphite greys: soft rounded controls with light borders, no colour cast.
@@ -25,7 +27,8 @@ Palette graphite();
 // NyxMap's greys: the same steps, a little cooler, with a light accent.
 Palette nyxmap();
 
-// Replaces @text @muted @fill @button @base @alternate @border @focus @window @light @midlight @dark @shadow in a style sheet.
+// Replaces @text @muted @fill @button @base @alternate @border @focus @window @light @midlight @dark @shadow @in @out @ok @warn
+// @bad in a style sheet.
 QString resolve(QString styleSheet, const Palette &palette);
 
 // The style sheet every application shares: group boxes named "section", checkable buttons named "toggle", labels named
@@ -40,6 +43,9 @@ void paintCheck(QPainter &painter, const QRectF &box, bool on, bool partial, boo
 // A radio button: the same family as the check box, round: a dark disc with a light edge, and the accent as a dot inside
 // when it is selected.
 void paintRadio(QPainter &painter, const QRectF &box, bool on, bool hover, bool enabled, const QPalette &palette);
+
+// The palette last given to apply(): what a painted widget (a status grid, a badge) takes its signal colours from
+Palette current();
 
 // Sets the Fusion style (unless the application installed a proxy style of its own), the palette and the style sheet
 // (base, then the application's own, tokens resolved).

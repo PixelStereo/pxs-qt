@@ -1,12 +1,12 @@
 #pragma once
-// The devices and endpoints on screen, the same in every application. The list is in three groups: the inputs (IN endpoints), the
-// outputs (OUT endpoints: OSC, OSCQuery, MIDI ports, the DMX outputs) and the devices (what is driven: OSC namespaces, MIDI instruments,
-// DMX fixtures). The selected item is shown beside the list:
-//   - an endpoint: its address or port, and for a DMX output its 512 channels per universe (the fixtures patched there, overlaps in red)
-//   - a device: its name, its addresses (OSC path, type and range; MIDI channel, message and number; DMX circuit, channel and bits) and
-//     its patches (the output it is connected to, and for DMX the universe and the start address).
-// Made by hand, an item is edited in place; an OSCQuery server found on the network is read only. The DMX outputs themselves are
-// made and set in the DMX Outputs panel: here they are shown, and their fixtures are patched on them.
+// The device manager, the same in every application. A device is what an application drives (an OSC namespace, a MIDI instrument, a
+// DMX fixture); it is patched on ports: an input (IN) it receives from, an output (OUT) it sends to. The ports are the transport: an OSC
+// host and port, an OSCQuery server, a MIDI port, a DMX output (its channels are shown per universe).
+//
+// The rail lists the devices, or the ports (switch with the Devices | Ports buttons). The page beside it shows the selected one:
+//   - a device: its parameters, its inputs and its outputs, and for a DMX fixture the universe its outputs send it in, on the 512 channels
+//   - a port: its address or settings, and for a DMX output its channels per universe with the fixtures patched there (overlaps in red)
+// Styling comes from the shared sheet (pxs::baseStyleSheet) through roles: nothing here sets a colour.
 #include <QWidget>
 
 class QComboBox;
@@ -14,9 +14,15 @@ class QLabel;
 class QLineEdit;
 class QListWidget;
 class QPushButton;
-class QStackedWidget;
 class QSpinBox;
+class QStackedWidget;
 class QTableWidget;
+class QVBoxLayout;
+class QHBoxLayout;
+
+namespace pxs {
+class UniverseMap;
+}
 
 namespace pxs::devices {
 
@@ -29,53 +35,71 @@ public:
     // `hint`: what the devices are for in this application ("What the tracks of the timelines can drive.")
     explicit DevicesPanel(Devices *devices, const QString &hint = {}, QWidget *parent = nullptr);
 
-    quint64 selected() const { return m_selected; } // the selected endpoint or device, 0: none
-    QWidget *inspector() const;                     // the selected item's detail, to show beside the list
-    void setCompactList();                          // only the list: the detail is shown elsewhere (see inspector)
-    void select(quint64 id);                        // an endpoint or a device, by its id
+    quint64 selected() const { return m_selected; } // the selected device or port, 0: none
+    QWidget *inspector() const;                     // the selected item's page, to show beside the list
+    void setCompactList();                          // the list only: the page is taken by the host through inspector()
+    void select(quint64 id);                        // a device or a port, by its id
 
 signals:
     void deviceSelected(quint64 id);
 
 private:
-    void refresh();                 // the list, from the devices and endpoints
-    void showSelected();            // the detail of the selected item
-    void showEndpoint(quint64 id);
+    void refresh();      // the rail, from the devices and ports of the current mode
+    void showSelected(); // the page of the selected item
+    void showPort(quint64 id);
     void showDevice(quint64 id);
-    void addEndpoint(int kind, int direction);
+    void setMode(bool ports);
+    void addPort(int kind, int direction);
     void addDevice(int kind);
     void addOscQuery();
     void removeSelected();
-    void applyEndpoint();
+    void applyPort();
     void applyDevice();
     void addAddressRow(const QStringList &values);
-    void addPatchRow(quint64 output, int universe, int start);
+    void addPatchRow(QTableWidget *table, quint64 endpoint, int universe, int start, int direction);
+    void fillDeviceTables(quint64 id);
+    void fillDeviceMap(quint64 id);
+    void fillPortMap(quint64 port);
+    void selectUniverse(int universe);
 
     Devices *m_d;
     QString m_hint;
     quint64 m_selected = 0;
     bool m_filling = false;
+    bool m_ports = false;
+    int m_universe = 0;          // the universe shown by the DMX map of the page
+    quint64 m_mapOutput = 0;     // the DMX output the map shows (a port, or a device's output)
+    QPushButton *m_modeDevices, *m_modePorts;
     QListWidget *m_list;
     QStackedWidget *m_pages;
     QWidget *m_inspector;
     QPushButton *m_add, *m_remove;
 
-    // An endpoint
-    QLabel *m_endpointTitle, *m_endpointStatus, *m_endpointNote;
-    QWidget *m_endpointForm, *m_dmxPanel;
-    QLineEdit *m_endpointName, *m_endpointHost;
-    QSpinBox *m_endpointPort;
-    QComboBox *m_endpointMidi, *m_universe;
-    QLabel *m_chips;
-    QTableWidget *m_endpointTable;
-    QPushButton *m_endpointApply;
-    QLabel *m_endpointProblem;
+    // the page of a port
+    QLabel *m_portKinds, *m_portTitle, *m_portState, *m_portNote, *m_portProblem;
+    QHBoxLayout *m_portChips;
+    QWidget *m_portSettings, *m_portDmx, *m_portSettingsCard, *m_portChannelsCard;
+    QLineEdit *m_portName, *m_portHost;
+    QSpinBox *m_portPort;
+    QComboBox *m_portMidi;
+    QPushButton *m_portApply;
+    QHBoxLayout *m_portTabs;
+    pxs::UniverseMap *m_portMap;
+    QLabel *m_portCount;
+    QTableWidget *m_portTable;
 
-    // A device
-    QLabel *m_deviceTitle, *m_deviceStatus, *m_deviceProblem;
+    // the page of a device
+    QLabel *m_deviceKinds, *m_deviceTitle, *m_deviceState, *m_deviceNote, *m_deviceProblem;
+    QHBoxLayout *m_deviceChips;
     QLineEdit *m_deviceName;
-    QTableWidget *m_addresses, *m_patches;
-    QPushButton *m_deviceApply, *m_addAddress, *m_removeAddress, *m_addPatch, *m_removePatch;
+    QTableWidget *m_addresses, *m_inputs, *m_patches;
+    QPushButton *m_deviceApply, *m_deviceRemove, *m_addAddress, *m_removeAddress, *m_addInput, *m_addPatch;
+    QWidget *m_deviceUniverse;
+    QHBoxLayout *m_deviceTabs;
+    pxs::UniverseMap *m_deviceMap;
+    QLabel *m_deviceCount;
+    QLabel *m_inputsNote;
+    QWidget *m_inputsCard;
 };
 
 } // namespace pxs::devices

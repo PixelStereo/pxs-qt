@@ -102,7 +102,11 @@ public:
     bool sendTo(quint64 endpoint, const QString &path, char type, double value);
     int sent() const { return m_sent; } // messages sent since the start (shown)
 
-    // The DMX level of a fixture's circuit on its first patch, when it is patched
+    // Why a device cannot be patched like this, or empty: a DMX fixture on a DMX output, a MIDI device on a MIDI port, an OSC device on
+    // an OSC endpoint. An output that is not there yet is not a problem: the device is offline until it is.
+    QString patchProblem(const pxs::core::device::Device &device) const;
+
+    // The DMX level of a fixture's circuit on its first output patch, when it is patched
     std::optional<int> dmxLevel(quint64 id, const QString &path) const;
     // The MIDI message last sent for a device's address
     pxs::core::midi::Bytes midiOutput(quint64 id, const QString &path) const;
@@ -129,6 +133,7 @@ private:
     QString uniqueName(const Device &device) const;
     void rebuildDmx(); // the universes from the values of every fixture
     const Endpoint *endpointAt(quint64 id) const; // any endpoint, the DMX outputs' too
+    const Patch *firstOut(const Device &device) const; // the first patch on an output: what a value is sent on
     std::vector<const Endpoint *> endpointList() const;
 
     QString m_selfName;

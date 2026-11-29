@@ -36,7 +36,7 @@ add_library(pxs_devicesview STATIC src/devices/DevicesPanel.cpp src/devices/pxs/
     src/devices/DeviceTargetMenu.cpp src/devices/pxs/DeviceTargetMenu.h)
 add_library(pxs::devicesview ALIAS pxs_devicesview)
 set_target_properties(pxs_devicesview PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
-target_link_libraries(pxs_devicesview PUBLIC pxs::devices Qt6::Widgets PRIVATE pxs::midi)
+target_link_libraries(pxs_devicesview PUBLIC pxs::devices Qt6::Widgets pxs::widgets pxs::theme PRIVATE pxs::midi)
 
 if(PXS_BUILD_TESTS)
     find_package(Qt6 6.4 REQUIRED COMPONENTS Test)
@@ -96,11 +96,11 @@ target_link_libraries(pxs_oscquery PUBLIC pxs::tree Qt6::Network)
 
 # Widgets used by several applications: the slider field (drag, type, snap) and the color picker
 add_library(pxs_widgets STATIC src/widgets/Fields.cpp src/widgets/Fields.h src/widgets/SliderField.h
-    src/widgets/ColorPicker.cpp src/widgets/ColorPicker.h)
+    src/widgets/ColorPicker.cpp src/widgets/ColorPicker.h src/widgets/Status.cpp src/widgets/pxs/Status.h)
 add_library(pxs::widgets ALIAS pxs_widgets)
 set_target_properties(pxs_widgets PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_widgets PUBLIC src/widgets)
-target_link_libraries(pxs_widgets PUBLIC Qt6::Widgets)
+target_link_libraries(pxs_widgets PUBLIC Qt6::Widgets pxs::theme)
 
 # Interactions: a value driven from outside (a key, a MIDI controller, an OSC message, a signal) through a chain of
 # filters (remap, average, attack-release, curve, threshold, toggle, envelope…), with pick-up and an Action mode; the

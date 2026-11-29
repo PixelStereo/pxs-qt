@@ -28,6 +28,8 @@ int main(int argc, char **argv)
         CHECK(app.palette().color(QPalette::Window) == palette.window);
         CHECK(app.styleSheet().contains(palette.alternate.name()));
         CHECK(app.styleSheet().contains("QTabBar::tab:selected")); // the tabs are part of the shared sheet
+        CHECK(app.styleSheet().contains("QLabel[role=\"pill\"][state=\"ok\"]")); // the roles are part of it too
+        CHECK(pxs::resolve("@in @out @ok @warn @bad", palette) == palette.in.name() + " " + palette.out.name() + " " + palette.ok.name() + " " + palette.warn.name() + " " + palette.bad.name());
     }
     // A check box that is on shows the accent: a pixel of the accent colour is painted inside its indicator
     {
