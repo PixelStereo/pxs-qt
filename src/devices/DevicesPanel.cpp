@@ -30,8 +30,12 @@
 #include <QWidget>
 
 #include <algorithm>
+#include <cstddef>
+#include <functional>
 #include <map>
 #include <set>
+#include <utility>
+#include <vector>
 
 namespace pxs::devices {
 
