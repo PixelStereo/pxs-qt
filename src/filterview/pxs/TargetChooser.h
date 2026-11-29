@@ -1,15 +1,14 @@
 #pragma once
-// The line that chooses what a track or an interaction drives, the same in every application: a list of its targets (the first
-// one is the track's own), an "Add Target…" button that fills the menu the host gives, and "Remove Target" for the ones after the
-// first (`setRemovableFrom`). The host names the entries and builds the menu; the line does the layout.
+// The targets of a track or an interaction, the same in every application: one tab per target, the first one the track's own
+// ("Shared filters" for a timeline). A right-click on a tab adds a target (the menu the host gives) or removes it (from
+// `setRemovableFrom` on); a "+" beside the tabs adds one too. The host names the tabs and builds the add menu.
 #include <QStringList>
 #include <QWidget>
 
 #include <functional>
 
-class QComboBox;
 class QMenu;
-class QPushButton;
+class QTabBar;
 
 namespace pxs::filterview {
 
@@ -19,24 +18,22 @@ class TargetChooser : public QWidget
 public:
     explicit TargetChooser(QWidget *parent = nullptr);
 
-    // The entries, and the one shown
+    // The tabs, and the one shown
     void setEntries(const QStringList &labels, int current);
     int current() const;
-    // From this entry on, "Remove Target" removes the entry shown (-1: none can be removed)
+    // From this tab on, the right-click removes it (-1: none can be removed)
     void setRemovableFrom(int first);
-    // The menu of "Add Target…", filled by the host when it opens
+    // The menu that adds a target, filled by the host when it opens (right-click on a tab, or the "+")
     void setAddMenu(std::function<void(QMenu *)> build);
-    // The line's own labels (the host may translate them)
-    void setAddLabel(const QString &text);
 
 signals:
-    void selected(int index);       // the entry shown was chosen
-    void removeRequested(int index); // "Remove Target" on this entry
+    void selected(int index);        // a tab was chosen
+    void removeRequested(int index); // "Remove Target" on this tab
 
 private:
-    QComboBox *m_chain;
-    QPushButton *m_add;
-    QPushButton *m_remove;
+    void showAddMenu(QWidget *anchor, const QPoint &at);
+
+    QTabBar *m_tabs;
     int m_removableFrom = -1;
     std::function<void(QMenu *)> m_build;
 };

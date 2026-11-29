@@ -1,12 +1,12 @@
 #include <pxs/TargetChooser.h>
 
-#include <QComboBox>
-#include <QSignalBlocker>
-#include <algorithm>
 #include <QHBoxLayout>
+#include <QSignalBlocker>
 #include <QMenu>
-#include <QPushButton>
-#include <QStringList>
+#include <QTabBar>
+#include <QToolButton>
+
+#include <algorithm>
 
 namespace pxs::filterview {
 
@@ -14,50 +14,61 @@ TargetChooser::TargetChooser(QWidget *parent) : QWidget(parent)
 {
     auto *row = new QHBoxLayout(this);
     row->setContentsMargins(0, 0, 0, 0);
-    m_chain = new QComboBox;
-    m_chain->setObjectName(QStringLiteral("targetChooser"));
-    m_add = new QPushButton(QStringLiteral("Add Target…"));
-    m_add->setObjectName(QStringLiteral("addTarget"));
-    m_remove = new QPushButton(QStringLiteral("Remove Target"));
-    m_remove->setObjectName(QStringLiteral("removeTarget"));
-    row->addWidget(m_chain, 1);
-    row->addWidget(m_add);
-    row->addWidget(m_remove);
-    connect(m_chain, qOverload<int>(&QComboBox::activated), this, [this](int index) { emit selected(index); });
-    connect(m_add, &QPushButton::clicked, this, [this] {
-        if (!m_build) return;
-        auto *menu = new QMenu(m_add);
-        menu->setAttribute(Qt::WA_DeleteOnClose);
-        m_build(menu);
-        if (menu->isEmpty()) menu->addAction(QStringLiteral("No available targets"))->setEnabled(false);
-        menu->popup(m_add->mapToGlobal(QPoint(0, m_add->height())));
+    row->setSpacing(4);
+    m_tabs = new QTabBar;
+    m_tabs->setObjectName(QStringLiteral("targetTabs"));
+    m_tabs->setExpanding(false);
+    m_tabs->setDrawBase(true);
+    m_tabs->setContextMenuPolicy(Qt::CustomContextMenu);
+    m_tabs->setToolTip(QStringLiteral("Right-click a target to add or remove one"));
+    auto *plus = new QToolButton;
+    plus->setObjectName(QStringLiteral("addTarget"));
+    plus->setText(QStringLiteral("+"));
+    plus->setToolTip(QStringLiteral("Add a target"));
+    plus->setAutoRaise(true);
+    row->addWidget(m_tabs);
+    row->addWidget(plus);
+    row->addStretch(1);
+    connect(m_tabs, &QTabBar::currentChanged, this, [this](int index) {
+        if (index >= 0) emit selected(index);
     });
-    connect(m_remove, &QPushButton::clicked, this, [this] {
-        const int index = m_chain->currentIndex();
-        if (m_removableFrom >= 0 && index >= m_removableFrom) emit removeRequested(index);
+    connect(plus, &QToolButton::clicked, this, [this, plus] { showAddMenu(plus, QPoint(0, plus->height())); });
+    connect(m_tabs, &QWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
+        const int index = m_tabs->tabAt(pos);
+        if (index < 0) return;
+        QMenu menu;
+        if (m_build) {
+            auto *add = menu.addMenu(QStringLiteral("Add Target"));
+            m_build(add);
+            if (add->isEmpty()) add->addAction(QStringLiteral("No available targets"))->setEnabled(false);
+        }
+        if (m_removableFrom >= 0 && index >= m_removableFrom)
+            menu.addAction(QStringLiteral("Remove Target"), this, [this, index] { emit removeRequested(index); });
+        menu.exec(m_tabs->mapToGlobal(pos));
     });
 }
 
 void TargetChooser::setEntries(const QStringList &labels, int current)
 {
-    QSignalBlocker block(m_chain);
-    m_chain->clear();
-    m_chain->addItems(labels);
-    m_chain->setCurrentIndex(std::clamp(current, 0, std::max<int>(0, int(labels.size()) - 1)));
-    m_remove->setEnabled(m_removableFrom >= 0 && m_chain->currentIndex() >= m_removableFrom);
+    QSignalBlocker block(m_tabs); // a reload is not a choice
+    while (m_tabs->count() > 0) m_tabs->removeTab(0);
+    for (const QString &label : labels) m_tabs->addTab(label);
+    if (m_tabs->count() > 0) m_tabs->setCurrentIndex(std::clamp(current, 0, m_tabs->count() - 1));
 }
 
-int TargetChooser::current() const { return m_chain->currentIndex(); }
+int TargetChooser::current() const { return m_tabs->currentIndex(); }
 
-void TargetChooser::setRemovableFrom(int first)
-{
-    m_removableFrom = first;
-    m_remove->setVisible(first >= 0);
-    m_remove->setEnabled(first >= 0 && m_chain->currentIndex() >= first);
-}
+void TargetChooser::setRemovableFrom(int first) { m_removableFrom = first; }
 
 void TargetChooser::setAddMenu(std::function<void(QMenu *)> build) { m_build = std::move(build); }
 
-void TargetChooser::setAddLabel(const QString &text) { m_add->setText(text); }
+void TargetChooser::showAddMenu(QWidget *anchor, const QPoint &at)
+{
+    if (!m_build) return;
+    QMenu menu;
+    m_build(&menu);
+    if (menu.isEmpty()) menu.addAction(QStringLiteral("No available targets"))->setEnabled(false);
+    menu.exec(anchor->mapToGlobal(at));
+}
 
 } // namespace pxs::filterview
