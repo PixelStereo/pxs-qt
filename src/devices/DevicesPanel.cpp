@@ -227,29 +227,12 @@ DevicesPanel::DevicesPanel(Devices *devices, const QString &hint, QWidget *paren
     mv->addWidget(m_status);
     auto *form = new QFormLayout;
     m_name = new QLineEdit;
-    m_host = new QLineEdit;
-    m_host->setPlaceholderText(QStringLiteral("127.0.0.1, or a name"));
-    m_port = wholeBox(1, 65535, 9001);
-    m_universe = wholeBox(0, 63999, 1);
-    m_universe->setToolTip(QStringLiteral("The application's universe: its DMX outputs say where it goes on the network"));
-    m_start = wholeBox(1, 512, 1);
-    m_start->setToolTip(QStringLiteral("The fixture's first channel in its universe"));
-    m_midiPort = new MidiPortBox;
-    m_midiPort->setToolTip(QStringLiteral("The MIDI output (empty: the first one)"));
-    m_channel = wholeBox(1, 16, 1);
     form->addRow(QStringLiteral("Name"), m_name);
-    form->addRow(QStringLiteral("Host"), m_host);
-    form->addRow(QStringLiteral("UDP port"), m_port);
-    form->addRow(QStringLiteral("Universe"), m_universe);
-    form->addRow(QStringLiteral("Start address"), m_start);
-    form->addRow(QStringLiteral("MIDI port"), m_midiPort);
-    form->addRow(QStringLiteral("MIDI channel"), m_channel);
     m_patch = new QPushButton(QStringLiteral("Patch…"));
     m_patch->setObjectName(QStringLiteral("patchDevice"));
     m_patch->setToolTip(QStringLiteral("Change where this device sends while keeping its mappings"));
     form->addRow(m_patch);
     mv->addLayout(form);
-
     mv->addWidget(new QLabel(QStringLiteral("<b>Addresses</b> — what it takes")));
     m_addresses = new QTableWidget(0, 0);
     m_addresses->verticalHeader()->hide();
@@ -286,11 +269,6 @@ DevicesPanel::DevicesPanel(Devices *devices, const QString &hint, QWidget *paren
     });
     connect(m_name, &QLineEdit::editingFinished, this, &DevicesPanel::store);
     connect(m_patch, &QPushButton::clicked, this, &DevicesPanel::patchSelected);
-    for (QLineEdit *e : {m_name, m_host}) connect(e, &QLineEdit::editingFinished, this, [this] { store(); });
-    for (QSpinBox *b : {m_port, m_universe, m_start, m_channel}) connect(b, &QSpinBox::editingFinished, this, [this] { store(); });
-    connect(m_midiPort, &QComboBox::activated, this, [this] { store(); });
-    connect(m_midiPort->lineEdit(), &QLineEdit::editingFinished, this, [this] { store(); });
-
     connect(addAddress, &QPushButton::clicked, this, [this] {
         const Device *d = m_d->find(selected());
         if (!d || d->kind == Kind::OscQuery) return;
@@ -391,15 +369,6 @@ void DevicesPanel::showSelected()
     m_kindTitle->setText(QStringLiteral("<b>%1</b>").arg(QString::fromLatin1(core::name(d->kind))));
     m_status->setText(m_d->status(d->id));
     if (!m_name->hasFocus()) m_name->setText(text(d->name));
-    if (!m_host->hasFocus()) m_host->setText(text(d->host));
-    if (!m_port->hasFocus()) m_port->setValue(d->port);
-    if (!m_universe->hasFocus()) m_universe->setValue(d->universe);
-    if (!m_start->hasFocus()) m_start->setValue(d->start);
-    if (!m_channel->hasFocus()) m_channel->setValue(d->midiChannel);
-    if (midi && !m_midiPort->hasFocus()) {
-        static_cast<MidiPortBox *>(m_midiPort)->refreshPorts(text(d->midiPort));
-    }
-
     if (m_tableFor != d->id || m_tableKind != int(d->kind) || m_addresses->rowCount() != int(d->addresses.size())) fillTable();
     m_filling = false;
 }

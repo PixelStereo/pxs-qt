@@ -67,9 +67,8 @@ public:
     void remove(quint64 id); // only devices added by hand can be removed
     void refresh(quint64 id); // read again (OSCQuery), resolved again (OSC), its port opened again (MIDI)
 
-    // The numbers of a device that can be driven: an OSCQuery device's writable numeric leaves, the others' addresses
-    std::vector<ParamInfo> params(quint64 id, bool native = false) const;
-    bool nativeValue(quint64 id, const QString &path, double *v) const;
+    // The numbers of a device that can be driven: an OSCQuery device has writable numeric nodes, the others' addresses
+    std::vector<ParamInfo> params(quint64 id) const;
     bool value(quint64 id, const QString &path, double *v) const; // the last one known (read from the device, or sent)
     // Sends a value in the target protocol's units. Sent again only when it changed (DMX: written in its
     // universe, sent by the outputs). False: no such device or address, or it cannot be reached now

@@ -280,9 +280,8 @@ std::vector<std::string> declareTrackTree(core::tree::Tree &tree, const std::str
     tree.add(path).label = "Tracks";
     std::vector<std::string> paths;
     for (size_t i = 0; i < layout.tracks.size(); ++i) {
-        const auto title = label(layout.tracks[i]);
         auto trackPath = path + "/" + layout.tracks[i].slug;
-        tree.add(trackPath).label = title;
+        tree.add(trackPath).label = layout.tracks[i].name.toStdString();
         declareFields(tree, trackPath, layout.tracks[i], [read, i]() -> const AnimTrack * {
             const auto *animation = read();
             return animation && i < animation->tracks.size() ? &animation->tracks[i] : nullptr;

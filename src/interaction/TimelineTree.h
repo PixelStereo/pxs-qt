@@ -11,6 +11,7 @@ namespace pxs::timeline {
 std::string claimSegment(std::string_view label, std::set<std::string> &used);
 
 void nameTracks(Animation &animation, const std::set<std::string> &reserved = {});
+
 // Declares the track parameters of a timeline. The callbacks read and replace the owning tracks.
 std::vector<std::string> declareTrackTree(pxs::core::tree::Tree &tree, const std::string &path,
     const Animation &layout, const std::function<const Animation *()> &read,

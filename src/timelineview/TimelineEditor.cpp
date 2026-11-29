@@ -192,7 +192,7 @@ static bool sameKeys(const std::vector<AnimKey> &a, const std::vector<AnimKey> &
 
 static bool sameTrack(const AnimTrack &a, const AnimTrack &b)
 {
-    if (a.name != b.name || a.slug != b.slug || a.layer != b.layer || a.param != b.param || a.enabled != b.enabled || a.oscillator != b.oscillator || a.unitCurve != b.unitCurve || a.normalizedOutput != b.normalizedOutput ||
+    if (a.name != b.name || a.slug != b.slug || a.layer != b.layer || a.param != b.param || a.enabled != b.enabled || a.oscillator != b.oscillator || a.unitCurve != b.unitCurve ||
         a.color != b.color || a.event != b.event || a.wave != b.wave || a.period != b.period || a.center != b.center ||
         a.amplitude != b.amplitude || a.phase != b.phase || a.seed != b.seed || !sameKeys(a.keys, b.keys) ||
         a.axes.size() != b.axes.size() || a.dataFilters != b.dataFilters)
@@ -1743,27 +1743,6 @@ AnimEditor::AnimEditor(TimelineHost *host, QUndoStack *undo, Layout layout, bool
         connect(m_editTrack, &QComboBox::currentIndexChanged, this, &AnimEditor::updateOverlay);
     }
 
-    if (side) {
-        auto *overlayOptions = new QHBoxLayout;
-        m_overlay = new QCheckBox(QStringLiteral("Overlay tracks"));
-        m_overlay->setObjectName(QStringLiteral("overlayTracks"));
-        m_editTrack = new QComboBox;
-        m_editTrack->setObjectName(QStringLiteral("overlayEditTrack"));
-        m_editTrack->setAccessibleName(QStringLiteral("Track to edit"));
-        m_pickCurve = new QCheckBox(QStringLiteral("Click curve to select"));
-        m_pickCurve->setObjectName(QStringLiteral("overlayClickSelect"));
-        m_pickCurve->setChecked(true);
-        overlayOptions->addWidget(m_overlay);
-        overlayOptions->addWidget(m_editTrack, 1);
-        overlayOptions->addWidget(m_pickCurve);
-        m_editTrack->hide();
-        m_pickCurve->hide();
-        v->addLayout(overlayOptions);
-        connect(m_overlay, &QCheckBox::toggled, this, &AnimEditor::updateOverlay);
-        connect(m_pickCurve, &QCheckBox::toggled, this, &AnimEditor::updateOverlay);
-        connect(m_editTrack, &QComboBox::currentIndexChanged, this, &AnimEditor::updateOverlay);
-    }
-
     // Playback is separate from view scrolling. Text never contributes a changing
     // width to the layout, even when minutes or loop counts gain more digits.
     auto *playback = new QWidget;
@@ -1980,7 +1959,6 @@ std::pair<double, double> AnimEditor::rangeOf(const AnimTrack &t)
         return {t.center - amplitude, t.center + amplitude};
     }
     if (t.unitCurve) return {0.0, 1.0};
-    if (t.normalizedOutput) return {0.0, 1.0};
     for (const ParamInfo &p : paramsOf(t.layer))
         if (p.path == t.param) return {p.min, p.max};
     if (const auto range = m_host->externalAnimationRange(t.layer, t.param)) return *range;

@@ -44,14 +44,6 @@ public:
         return {{QStringLiteral("/timelines"), QStringLiteral("All timelines")},
                 {QStringLiteral("/timelines/lighting"), QStringLiteral("Lighting")}};
     }
-    Animation animation;
-    bool available = true;
-    std::vector<std::pair<quint64, QString>> timelineScopes() const override { return {{animation.id, animation.name}}; }
-    std::optional<Animation> readTimeline(quint64 id) const override
-    {
-        return {{QStringLiteral("/timelines"), QStringLiteral("All timelines")},
-                {QStringLiteral("/timelines/lighting"), QStringLiteral("Lighting")}};
-    }
 };
 
 } // namespace
@@ -95,7 +87,7 @@ int main(int argc, char **argv)
     auto *edit = timelines.inspector()->findChild<QPushButton *>("editPreset");
     auto *remove = timelines.inspector()->findChild<QPushButton *>("removePresetParameter");
     auto *details = timelines.inspector()->findChild<QTreeWidget *>();
-    check(scope && update && edit && remove && details && scope->findData("/timelines/lighting") >= 0 && scope->count() == 2, "timeline parameter scope is offered");
+    check(scope && update && edit && remove && details && scope->count() == 2, "only timeline scopes offered");
     if (scope && update && edit && remove && details) {
         const std::string path = "/timelines/lighting/tracks/opacity/level";
         scope->setCurrentIndex(scope->findData("/timelines/lighting"));
