@@ -75,6 +75,30 @@ int main()
     // The keys of NyxMap's projects
     CHECK(saved(w).value("oscillator").toObject().value("wave").toString() == "smooth_random");
 
+    AnimTrack multi;
+    multi.layer = 7;
+    multi.param = "level";
+    multi.keys = {{0, 2, 0}};
+    multi.dataFilters = {QJsonObject{{"value", 3}}};
+    multi.targetFilters = {QJsonObject{{"value", 5}}};
+    multi.additionalTargets = {{12, "gain", {QJsonObject{{"value", 10}}}}};
+    AnimTrack restored;
+    restored.layer = multi.layer;
+    restored.param = multi.param;
+    animTrackFromJson(restored, saved(multi), 4);
+    CHECK(restored.dataFilters == multi.dataFilters && restored.targetFilters == multi.targetFilters);
+    CHECK(restored.additionalTargets == multi.additionalTargets);
+    std::vector<double> outputs;
+    int commonCalls = 0;
+    sampleAnimTargets(restored, 0, 0, [&](const QString &path, const QJsonArray &filters, double input) {
+        if (path == restored.param) ++commonCalls;
+        return input + filters.first().toObject().value("value").toDouble();
+    }, [&](quint64 holder, const QString &path, double value) {
+        CHECK((holder == 7 && path == "level") || (holder == 12 && path == "gain"));
+        outputs.push_back(value);
+    });
+    CHECK(commonCalls == 1 && outputs == (std::vector<double>{10, 15}));
+
     // A colour track, an event track, a point: each its own form
     AnimTrack c;
     c.color = true;
