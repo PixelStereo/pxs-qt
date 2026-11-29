@@ -31,6 +31,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <set>
@@ -997,11 +998,11 @@ void DevicesPanel::fillDeviceMap(quint64 id)
     // The DMX outputs the device sends to: one tab per output and universe
     const Device *d = m_d->find(id);
     if (!d || d->kind != Kind::Dmx) return;
-    std::vector<std::pair<quint64, int>> outputs;
+    std::vector<std::pair<std::uint64_t, int>> outputs;
     for (const core::Patch &p : d->patches) {
         const Endpoint *e = m_d->endpoint(p.endpoint);
         if (!e || e->direction != Direction::Out) continue;
-        const auto key = std::make_pair(p.endpoint, p.universe);
+        const std::pair<std::uint64_t, int> key(p.endpoint, p.universe);
         if (std::find(outputs.begin(), outputs.end(), key) == outputs.end()) outputs.push_back(key);
     }
     if (outputs.empty()) {
@@ -1010,7 +1011,7 @@ void DevicesPanel::fillDeviceMap(quint64 id)
         rebuildTabs(m_deviceTabs, {}, -1, [](int) {});
         return;
     }
-    if (std::find(outputs.begin(), outputs.end(), std::make_pair(m_mapOutput, m_universe)) == outputs.end()) {
+    if (std::find(outputs.begin(), outputs.end(), std::pair<std::uint64_t, int>(m_mapOutput, m_universe)) == outputs.end()) {
         m_mapOutput = outputs.front().first;
         m_universe = outputs.front().second;
     }
@@ -1019,7 +1020,7 @@ void DevicesPanel::fillDeviceMap(quint64 id)
         const Endpoint *e = m_d->endpoint(outputs[i].first);
         tabs.emplace_back(QStringLiteral("U%1 · %2").arg(outputs[i].second).arg(e ? text(e->name) : QStringLiteral("missing")), int(i));
     }
-    const int selected = int(std::find(outputs.begin(), outputs.end(), std::make_pair(m_mapOutput, m_universe)) - outputs.begin());
+    const int selected = int(std::find(outputs.begin(), outputs.end(), std::pair<std::uint64_t, int>(m_mapOutput, m_universe)) - outputs.begin());
     rebuildTabs(m_deviceTabs, tabs, selected, [this, outputs, id](int index) {
         m_mapOutput = outputs[std::size_t(index)].first;
         m_universe = outputs[std::size_t(index)].second;
