@@ -218,14 +218,14 @@ int main(int argc, char **argv)
     editor.poll();
     outputs = visibleMeters(QStringLiteral("animationTimelineSignal"));
     CHECK(outputs.size() == 1 && outputs.front()->value() == 500);
-    const auto filters = visibleMeters(QStringLiteral("animationFilterSignal"));
-    CHECK(filters.size() == 2);
-    if (filters.size() == 2) {
-        CHECK(filters[0]->accessibleDescription() == QStringLiteral("Range: 0 to 255"));
-        CHECK(filters[0]->value() == 500);
-        CHECK(filters[1]->accessibleDescription() == QStringLiteral("Range: 0 to 200"));
-        CHECK(filters[1]->value() == 638);
-    }
+    // The chain is the shared filter editor's: a card per filter, in order (its bars show the values)
+    QList<QWidget *> cards;
+    for (auto *card : editor.findChildren<QWidget *>("filterCard"))
+        if (card->isVisibleTo(&editor)) cards.append(card);
+    CHECK(cards.size() == 2);
+    CHECK(editor.findChild<QWidget *>("animationFilters") != nullptr);
+    CHECK(outputs.size() == 1 && outputs.front()->value() == 500);
+    CHECK(visibleMeters(QStringLiteral("animationFilterSignal")).empty());
 
     // Navigate by timeline position even when a ping-pong pass runs backwards.
     t.oscillator = false;

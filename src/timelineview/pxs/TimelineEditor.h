@@ -9,6 +9,8 @@
 
 #include <pxs/TimelineHost.h>
 #include <pxs/CurveLane.h>
+#include <pxs/FilterEditor.h>
+#include <pxs/TargetChooser.h>
 #include <Interactions.h>
 
 #include <QWidget>
@@ -247,8 +249,8 @@ private:
     void showSignals();
     QWidget *m_filters = nullptr;
     TrackSignalMeter *m_rawMeter = nullptr;
-    std::vector<TrackSignalMeter *> m_filterMeters;
-    std::vector<InteractionStage> m_meterStages;
+    pxs::filterview::FilterEditor *m_filterEditor = nullptr; // the track's chain (the shared editor)
+    pxs::filterview::TargetChooser *m_targets = nullptr;     // what it drives: its targets
     QVBoxLayout *m_outer = nullptr;
     pxs::curveview::CurveLane *m_lane = nullptr;
     ColorLane *m_colorLane = nullptr;
