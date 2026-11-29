@@ -241,6 +241,8 @@ private:
     QPushButton *m_showPath = nullptr;
     XyPathPreview *m_pointPreview = nullptr;
     void updateStartMode();
+    int m_filterTarget = -1; // common chain, primary destination, then additional destinations
+    QJsonArray &editedFilters();
     void rebuildFilters();
     void showSignals();
     QWidget *m_filters = nullptr;
@@ -287,6 +289,7 @@ protected:
     // the arrows of a number) form one step.
     virtual void store(const Animation &before, const Animation &after, const QString &text, const QString &mergeKey) = 0;
     virtual void control(AnimAction action, double time = 0) = 0;
+    virtual std::vector<std::pair<quint64, QString>> targetHolders() const { return {}; }
     virtual QString trackLabel(const AnimTrack &track) const { return track.param; }
     virtual TrackRow *makeRow(int index) { return new TrackRow(this, index); }
     virtual void bindDriverWidget(QWidget *, int, const QString &) {}
