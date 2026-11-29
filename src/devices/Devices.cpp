@@ -407,32 +407,61 @@ QString Devices::nameOf(quint64 id) const
     return d ? text(d->name) : QString();
 }
 
+const Patch *Devices::firstOut(const Device &d) const
+{
+    for (const Patch &p : d.patches) {
+        const Endpoint *e = endpointAt(p.endpoint);
+        if (e && e->direction == Direction::Out) return &p;
+    }
+    return nullptr;
+}
+
+QString Devices::patchProblem(const Device &d) const
+{
+    for (const Patch &p : d.patches) {
+        const Endpoint *e = endpointAt(p.endpoint);
+        if (!e) continue; // an output that is not there yet: the device is offline, not wrong
+        if (d.kind == Kind::Dmx && (e->kind != Kind::Dmx || e->direction != Direction::Out))
+            return QStringLiteral("A DMX fixture is patched on a DMX output");
+        if (d.kind == Kind::Midi && e->kind != Kind::Midi) return QStringLiteral("A MIDI device is patched on a MIDI port");
+        if (d.kind == Kind::Osc && e->kind != Kind::Osc && e->kind != Kind::OscQuery) return QStringLiteral("An OSC device is patched on an OSC endpoint");
+        if (d.kind == Kind::OscQuery && e->kind != Kind::OscQuery) return QStringLiteral("An OSCQuery device is patched on an OSCQuery server");
+    }
+    return {};
+}
+
 bool Devices::online(quint64 id) const
 {
     const Device *d = m_registry.findDevice(id);
-    if (!d || d->patches.empty()) return false;
+    if (!d) return false;
     if (d->kind == Kind::Dmx) {
+        if (d->patches.empty()) return false;
         if (!d->validate().empty()) return false;
         return std::all_of(d->patches.begin(), d->patches.end(), [this](const Patch &p) {
             const Endpoint *e = endpointAt(p.endpoint);
             return e && e->kind == Kind::Dmx;
         });
     }
-    return endpointOnline(d->patches.front().endpoint);
+    const Patch *out = firstOut(*d);
+    return out && endpointOnline(out->endpoint);
 }
 
 QString Devices::status(quint64 id) const
 {
     const Device *d = m_registry.findDevice(id);
     if (!d) return {};
-    if (d->patches.empty()) return d->kind == Kind::OscQuery ? QStringLiteral("Not read yet") : QStringLiteral("Not patched on an output");
+    const Patch *out = firstOut(*d);
+    if (!out) {
+        if (d->kind == Kind::OscQuery) return QStringLiteral("Not read yet");
+        return d->patches.empty() ? QStringLiteral("Not patched on an output") : QStringLiteral("Receiving is not wired yet");
+    }
     if (!online(id)) {
-        const Link *l = linkOf(d->patches.front().endpoint);
+        const Link *l = linkOf(out->endpoint);
         if (l && !l->error.isEmpty()) return l->error;
-        return text(d->validate()).isEmpty() ? endpointStatus(d->patches.front().endpoint) : text(d->validate());
+        return text(d->validate()).isEmpty() ? endpointStatus(out->endpoint) : text(d->validate());
     }
     if (d->kind == Kind::Dmx) {
-        const Patch &p = d->patches.front();
+        const Patch &p = *out;
         const int footprint = std::max(1, d->footprint());
         return QStringLiteral("Universe %1, channels %2–%3").arg(p.universe).arg(p.start).arg(p.start + footprint - 1);
     }
@@ -464,7 +493,7 @@ quint64 Devices::add(Device device)
 {
     device.id = 0;
     device.manual = true;
-    if (device.kind == Kind::OscQuery) return 0; // made from its server: addOscQuery
+    if (device.kind == Kind::OscQuery || !patchProblem(device).isEmpty()) return 0; // from its server: addOscQuery
     device.name = utf8(uniqueName(device));
     const quint64 id = m_registry.put(device);
     if (device.kind == Kind::Dmx) rebuildDmx();
@@ -501,7 +530,7 @@ quint64 Devices::addOscQuery(const QString &host, quint16 httpPort)
 bool Devices::set(const Device &device)
 {
     const Device *was = m_registry.findDevice(device.id);
-    if (!was || !was->manual || was->kind != device.kind) return false;
+    if (!was || !was->manual || was->kind != device.kind || !patchProblem(device).isEmpty()) return false;
     Device d = device;
     d.manual = true;
     if (d.kind != Kind::OscQuery) d.name = utf8(uniqueName(d));
@@ -539,7 +568,8 @@ std::vector<ParamInfo> Devices::params(quint64 id) const
     const Device *d = m_registry.findDevice(id);
     if (!d) return out;
     if (d->kind == Kind::OscQuery) {
-        const Link *l = d->patches.empty() ? nullptr : linkOf(d->patches.front().endpoint);
+        const Patch *outPatch = firstOut(*d);
+        const Link *l = outPatch ? linkOf(outPatch->endpoint) : nullptr;
         if (l && l->client && l->client->tree().loaded()) collect(l->client->tree().root(), QString(), out);
         return out;
     }
@@ -565,7 +595,8 @@ bool Devices::value(quint64 id, const QString &path, double *v) const
     const Device *d = m_registry.findDevice(id);
     if (!d || !v) return false;
     if (d->kind == Kind::OscQuery) {
-        const Link *l = d->patches.empty() ? nullptr : linkOf(d->patches.front().endpoint);
+        const Patch *outPatch = firstOut(*d);
+        const Link *l = outPatch ? linkOf(outPatch->endpoint) : nullptr;
         if (l && l->client) {
             if (const RemoteNode *n = l->client->tree().find(path); n && !n->value.isEmpty()) {
                 const QJsonValue x = n->value.first();
@@ -594,10 +625,11 @@ bool Devices::value(quint64 id, const QString &path, double *v) const
 std::optional<int> Devices::dmxLevel(quint64 id, const QString &path) const
 {
     const Device *device = m_registry.findDevice(id);
-    if (!device || device->kind != Kind::Dmx || device->patches.empty()) return std::nullopt;
+    const Patch *out = device ? firstOut(*device) : nullptr;
+    if (!out || device->kind != Kind::Dmx) return std::nullopt;
     const Address *address = device->address(utf8(path));
     if (!address) return std::nullopt;
-    const Patch &patch = device->patches.front();
+    const Patch &patch = *out;
     const auto [channel, width] = core::dmxChannels(*device, patch, *address);
     const auto universe = m_dmx.find({outputOf(patch.endpoint), patch.universe});
     if (!channel || universe == m_dmx.end() || int(universe->second.size()) < channel - 1 + width) return std::nullopt;
@@ -675,7 +707,9 @@ bool Devices::send(quint64 id, const QString &path, double value)
     }
     if (const auto last = m_registry.last(id, p); d->kind != Kind::Midi && last && std::abs(*last - value) < 1e-9) return true; // the same: not again
     if (!online(id)) return false;
-    const Patch &patch = d->patches.front();
+    const Patch *out = firstOut(*d);
+    if (!out) return false;
+    const Patch &patch = *out;
     const Endpoint *e = endpointAt(patch.endpoint);
     bool done = false;
     if (d->kind == Kind::OscQuery) {

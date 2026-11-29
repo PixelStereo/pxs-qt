@@ -2,9 +2,14 @@
 
 #include <pxs/Devices.h>
 #include <pxs/Midi.h>
+#include <pxs/Status.h>
+#include <pxs/Theme.h>
 
+#include <QButtonGroup>
 #include <QComboBox>
+#include <QFontDatabase>
 #include <QFormLayout>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
@@ -15,6 +20,7 @@
 #include <QPainter>
 #include <QPointF>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStackedWidget>
@@ -24,7 +30,13 @@
 #include <QWidget>
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <map>
 #include <set>
+#include <utility>
+#include <vector>
 
 namespace pxs::devices {
 
@@ -34,15 +46,16 @@ namespace {
 
 enum RowType { HeaderRow = 0, EndpointRow, DeviceRow };
 enum Roles { TypeRole = Qt::UserRole, IdRole, TitleRole, SubtitleRole, StateRole, BadgeRole, DirRole };
-enum State { Online = 0, Offline, Warning };
-enum Page { EmptyPage = 0, EndpointPage, DevicePage };
+enum RowState { Online = 0, Offline, Warning };
+enum Page { EmptyPage = 0, PortPage, DevicePage };
+constexpr int kNewEndpoint = 0; // a patch menu entry that makes an endpoint: its data is 0
 
 std::string utf8(const QString &s) { return s.toUtf8().toStdString(); }
 QString text(const std::string &s) { return QString::fromUtf8(s.data(), qsizetype(s.size())); }
 
 const char *kindName(Kind kind) { return core::name(kind); }
-
 QString directionName(Direction d) { return d == Direction::In ? QStringLiteral("IN") : QStringLiteral("OUT"); }
+QString directionState(Direction d) { return d == Direction::In ? QStringLiteral("in") : QStringLiteral("out"); }
 
 QString messageName(pxs::core::midi::Kind k)
 {
@@ -63,18 +76,22 @@ pxs::core::midi::Kind messageFrom(const QString &name)
     return pxs::core::midi::Kind::ControlChange;
 }
 
-bool dark(const QWidget *w) { return w->palette().color(QPalette::Window).lightness() < 128; }
-
-QColor inColor(const QWidget *w) { return dark(w) ? QColor("#4fd1c5") : QColor("#0b7285"); }
-QColor outColor(const QWidget *w) { return dark(w) ? QColor("#f6ad55") : QColor("#b45309"); }
-QColor stateColor(const QWidget *w, int state)
+QFont monospace(const QWidget *w)
 {
-    if (state == Online) return dark(w) ? QColor("#68d391") : QColor("#2f855a");
-    if (state == Warning) return dark(w) ? QColor("#f6c15b") : QColor("#a16207");
+    QFont f = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    f.setPointSizeF(w->font().pointSizeF());
+    return f;
+}
+
+QColor dotColor(int state, const QWidget *w)
+{
+    const Palette p = current();
+    if (state == Online) return p.ok;
+    if (state == Warning) return p.warn;
     return w->palette().color(QPalette::Mid);
 }
 
-// One row of the list: a badge (IN, OUT, or the kind of a device), the title, the subtitle, and a dot for its state
+// The rail's row: a badge (IN or OUT for a port, the kind for a device), the title, the subtitle, and a dot for the state
 class RowDelegate : public QStyledItemDelegate
 {
 public:
@@ -82,7 +99,7 @@ public:
 
     QSize sizeHint(const QStyleOptionViewItem &, const QModelIndex &index) const override
     {
-        return index.data(TypeRole).toInt() == HeaderRow ? QSize(0, 26) : QSize(0, 50);
+        return index.data(TypeRole).toInt() == HeaderRow ? QSize(0, 26) : QSize(0, 52);
     }
 
     void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
@@ -92,11 +109,11 @@ public:
         painter->setRenderHint(QPainter::Antialiasing);
         const QRect r = option.rect.adjusted(4, 2, -4, -2);
         if (index.data(TypeRole).toInt() == HeaderRow) {
-            painter->setPen(option.palette.color(QPalette::PlaceholderText));
             QFont f = option.font;
-            f.setPointSizeF(f.pointSizeF() * 0.85);
+            f.setPointSizeF(f.pointSizeF() * 0.8);
             f.setBold(true);
             painter->setFont(f);
+            painter->setPen(option.palette.color(QPalette::PlaceholderText));
             painter->drawText(r.adjusted(8, 0, 0, 0), Qt::AlignVCenter | Qt::AlignLeft, index.data(TitleRole).toString().toUpper());
             painter->restore();
             return;
@@ -105,111 +122,197 @@ public:
         if (selected || (option.state & QStyle::State_MouseOver)) {
             painter->setPen(Qt::NoPen);
             painter->setBrush(selected ? option.palette.color(QPalette::Midlight) : option.palette.color(QPalette::AlternateBase));
-            painter->drawRoundedRect(r, 7, 7);
+            painter->drawRoundedRect(r, 8, 8);
         }
-        // The badge
-        const QString badge = index.data(BadgeRole).toString();
-        const bool isEndpoint = index.data(TypeRole).toInt() == EndpointRow;
-        const QColor tint = isEndpoint ? (index.data(DirRole).toInt() == int(Direction::In) ? inColor(w) : outColor(w))
-                                       : option.palette.color(QPalette::PlaceholderText);
+        const Palette p = current();
+        const bool isPort = index.data(TypeRole).toInt() == EndpointRow;
+        QColor tint = option.palette.color(QPalette::PlaceholderText);
+        if (isPort) tint = index.data(DirRole).toInt() == int(Direction::In) ? p.in : p.out;
         QFont badgeFont = option.font;
-        badgeFont.setFamily(QStringLiteral("Menlo"));
-        badgeFont.setPointSizeF(option.font.pointSizeF() * 0.8);
         badgeFont.setBold(true);
+        badgeFont.setPointSizeF(option.font.pointSizeF() * 0.8);
         painter->setFont(badgeFont);
+        const QString badge = index.data(BadgeRole).toString();
         QColor fill = tint;
-        fill.setAlphaF(0.16);
+        fill.setAlphaF(0.14);
+        const int badgeWidth = std::max(44, painter->fontMetrics().horizontalAdvance(badge) + 14);
+        const QRect b(r.left() + 8, r.top() + (r.height() - 20) / 2, badgeWidth, 20);
         painter->setPen(Qt::NoPen);
         painter->setBrush(fill);
-        const int badgeWidth = std::max(40, painter->fontMetrics().horizontalAdvance(badge) + 14);
-        const QRect b(r.left() + 8, r.top() + (r.height() - 20) / 2, badgeWidth, 20);
-        painter->drawRoundedRect(b, 5, 5);
+        painter->drawRoundedRect(b, 6, 6);
         painter->setPen(tint);
         painter->drawText(b, Qt::AlignCenter, badge);
 
-        // The title and the subtitle
         const int textLeft = b.right() + 10;
         QFont title = option.font;
         title.setBold(true);
         painter->setFont(title);
         painter->setPen(option.palette.color(QPalette::Text));
-        const QRect titleRect(textLeft, r.top() + 6, r.right() - 26 - textLeft, 20);
+        const QRect titleRect(textLeft, r.top() + 8, r.right() - 26 - textLeft, 18);
         painter->drawText(titleRect, Qt::AlignVCenter | Qt::AlignLeft, painter->fontMetrics().elidedText(index.data(TitleRole).toString(), Qt::ElideRight, titleRect.width()));
         QFont sub = option.font;
         sub.setPointSizeF(option.font.pointSizeF() * 0.9);
         painter->setFont(sub);
         painter->setPen(option.palette.color(QPalette::PlaceholderText));
-        const QRect subRect(textLeft, r.top() + 26, r.right() - 26 - textLeft, 16);
+        const QRect subRect(textLeft, r.top() + 28, r.right() - 26 - textLeft, 16);
         painter->drawText(subRect, Qt::AlignVCenter | Qt::AlignLeft, painter->fontMetrics().elidedText(index.data(SubtitleRole).toString(), Qt::ElideRight, subRect.width()));
 
-        // The state
         painter->setPen(Qt::NoPen);
-        painter->setBrush(stateColor(w, index.data(StateRole).toInt()));
+        painter->setBrush(dotColor(index.data(StateRole).toInt(), w));
         painter->drawEllipse(QPointF(r.right() - 12, r.center().y()), 4, 4);
         painter->restore();
     }
-
 };
 
-// A grid of the 512 channels of one universe: each cell is the channel's level in grey, a fixture's circuit in its own hue, an overlap
-// in red. Owners: the index of the fixture on each channel (-1 free), and the overlaps
-class DmxMap : public QWidget
+// A card: a frame with a kicker (its title, small capitals), and its content
+QFrame *card(const QString &kicker, QWidget *content, QWidget *headRight = nullptr)
 {
-public:
-    explicit DmxMap(QWidget *parent = nullptr) : QWidget(parent)
-    {
-        setMinimumHeight(120);
-        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        owners.assign(512, -1);
-        clashes.assign(512, false);
-    }
+    auto *frame = new QFrame;
+    setRole(frame, QStringLiteral("card"));
+    auto *layout = new QVBoxLayout(frame);
+    layout->setContentsMargins(14, 12, 14, 14);
+    layout->setSpacing(10);
+    auto *head = new QHBoxLayout;
+    auto *label = new QLabel(kicker.toUpper());
+    setRole(label, QStringLiteral("kicker"));
+    head->addWidget(label);
+    head->addStretch(1);
+    if (headRight) head->addWidget(headRight);
+    layout->addLayout(head);
+    layout->addWidget(content);
+    return frame;
+}
 
-    std::vector<int> owners;  // by channel 1..512 at index c-1: the fixture's number, -1 for none
-    std::vector<bool> clashes; // an overlap on the channel
-    int fixtures = 0;
+QTableWidget *table(const QStringList &headers, bool editable)
+{
+    auto *t = new QTableWidget(0, headers.size());
+    setRole(t, QStringLiteral("table"));
+    t->setHorizontalHeaderLabels(headers);
+    t->verticalHeader()->setVisible(false);
+    t->setShowGrid(false);
+    t->setAlternatingRowColors(true);
+    t->setSelectionBehavior(QAbstractItemView::SelectRows);
+    t->setSelectionMode(QAbstractItemView::SingleSelection);
+    t->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    t->setEditTriggers(editable ? QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed : QAbstractItemView::NoEditTriggers);
+    t->setMinimumHeight(0);
+    t->verticalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    t->setSizeAdjustPolicy(QAbstractScrollArea::AdjustToContents);
+    return t;
+}
 
-protected:
-    void paintEvent(QPaintEvent *) override
-    {
-        QPainter p(this);
-        const QRectF area = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-        const int columns = 32, rows = 16;
-        const double gap = 2;
-        const double cw = (area.width() - gap * (columns - 1)) / columns;
-        const double ch = std::min(cw, (area.height() - gap * (rows - 1)) / rows);
-        const double top = area.top() + (area.height() - (ch * rows + gap * (rows - 1))) / 2;
-        for (int c = 0; c < 512; ++c) {
-            const int col = c % columns, row = c / columns;
-            const QRectF cell(area.left() + col * (cw + gap), top + row * (ch + gap), cw, ch);
-            QColor color = palette().color(QPalette::AlternateBase);
-            if (clashes[std::size_t(c)])
-                color = QColor("#e53e3e");
-            else if (owners[std::size_t(c)] >= 0)
-                color = QColor::fromHsv((owners[std::size_t(c)] * 67) % 360, 160, 230);
-            p.setPen(Qt::NoPen);
-            p.setBrush(color);
-            p.drawRoundedRect(cell, 2, 2);
-        }
+void setCellText(QTableWidget *t, int row, int column, const QString &value, const QFont *font = nullptr)
+{
+    auto *item = new QTableWidgetItem(value);
+    if (font) item->setFont(*font);
+    t->setItem(row, column, item);
+}
+
+// A widget in a table cell: centred, with no more height than it needs (a pill is not stretched over the row)
+QWidget *cellOf(QWidget *inner)
+{
+    auto *holder = new QWidget;
+    auto *layout = new QHBoxLayout(holder);
+    layout->setContentsMargins(4, 2, 4, 2);
+    layout->addWidget(inner, 0, Qt::AlignCenter);
+    return holder;
+}
+
+// The legend under a universe map: a circuit (in its hue), a free channel, an overlap
+QLabel *mapLegend(const QWidget *w)
+{
+    const Palette p = current();
+    const QString free = w->palette().color(QPalette::Light).name();
+    auto *label = new QLabel(QStringLiteral(
+        "<span style='color:%1'>&#9632;</span> Circuit patched &nbsp;&nbsp; "
+        "<span style='color:%2'>&#9632;</span> Free &nbsp;&nbsp; "
+        "<span style='color:%3'>&#9632;</span> Overlap")
+        .arg(QColor::fromHsv(0, 0, 200).name(), free, p.bad.name()));
+    label->setTextFormat(Qt::RichText);
+    setRole(label, QStringLiteral("kicker"));
+    return label;
+}
+
+// The universe tabs: one button per universe (or per output's universe), the chosen one checked
+void rebuildTabs(QHBoxLayout *row, const std::vector<std::pair<QString, int>> &tabs, int selected, const std::function<void(int)> &pick)
+{
+    while (QLayoutItem *item = row->takeAt(0)) {
+        delete item->widget();
+        delete item;
     }
-};
+    QWidget *owner = row->parentWidget();
+    for (const auto &[label, value] : tabs) {
+        auto *button = new QPushButton(label);
+        button->setCheckable(true);
+        button->setChecked(value == selected);
+        setRole(button, QStringLiteral("tab"));
+        row->addWidget(button);
+        QObject::connect(button, &QPushButton::clicked, owner, [owner, button, value, pick] {
+            for (auto *other : owner->findChildren<QPushButton *>(QString(), Qt::FindDirectChildrenOnly))
+                if (other->property("role").toString() == QLatin1String("tab")) other->setChecked(other == button);
+            pick(value);
+        });
+    }
+    row->addStretch(1);
+}
+
+// The endpoints a device of this kind can be patched on, in one direction
+bool fits(Kind kind, const Endpoint &e)
+{
+    switch (kind) {
+    case Kind::Osc: return e.kind == Kind::Osc || e.kind == Kind::OscQuery;
+    case Kind::Midi: return e.kind == Kind::Midi;
+    case Kind::Dmx: return e.kind == Kind::Dmx && e.direction == Direction::Out;
+    case Kind::OscQuery: return e.kind == Kind::OscQuery;
+    }
+    return false;
+}
+
+// Fills a combo with the endpoints of a direction that fit the kind; the entries that make a new endpoint go last
+void fillEndpointCombo(QComboBox *box, Devices *devices, Kind kind, Direction direction, quint64 current)
+{
+    box->clear();
+    for (const Endpoint *e : devices->endpoints())
+        if (e->direction == direction && fits(kind, *e)) box->addItem(text(e->name), qulonglong(e->id));
+    if (current && box->findData(qulonglong(current)) < 0) {
+        const Endpoint *held = devices->endpoint(current);
+        box->addItem(held ? text(held->name) + QStringLiteral(" (not here)") : QStringLiteral("Missing output"), qulonglong(current));
+    }
+    if (kind == Kind::Osc && direction == Direction::Out) box->addItem(QStringLiteral("New OSC output…"), qulonglong(kNewEndpoint));
+    if (kind == Kind::Osc && direction == Direction::In) box->addItem(QStringLiteral("New OSC input…"), qulonglong(kNewEndpoint));
+    if (kind == Kind::Midi && direction == Direction::Out) box->addItem(QStringLiteral("New MIDI output…"), qulonglong(kNewEndpoint));
+    if (kind == Kind::Midi && direction == Direction::In) box->addItem(QStringLiteral("New MIDI input…"), qulonglong(kNewEndpoint));
+    const int at = box->findData(qulonglong(current));
+    box->setCurrentIndex(at >= 0 ? at : 0);
+}
 
 } // namespace
 
 DevicesPanel::DevicesPanel(Devices *devices, const QString &hint, QWidget *parent) : QWidget(parent), m_d(devices), m_hint(hint)
 {
     setWindowTitle(QStringLiteral("Device Manager"));
-    resize(980, 600);
+    resize(1040, 640);
     auto *root = new QHBoxLayout(this);
-    root->setSpacing(12);
+    root->setSpacing(14);
 
-    // Left: the list, and how to add
-    auto *left = new QVBoxLayout;
+    // The rail: devices or ports
+    auto *rail = new QVBoxLayout;
+    auto *modes = new QHBoxLayout;
+    m_modeDevices = new QPushButton(QStringLiteral("Devices"));
+    m_modePorts = new QPushButton(QStringLiteral("Ports"));
+    m_modePorts->setObjectName(QStringLiteral("modePorts"));
+    for (QPushButton *b : {m_modeDevices, m_modePorts}) {
+        b->setCheckable(true);
+        setRole(b, QStringLiteral("tab"));
+        modes->addWidget(b);
+    }
+    modes->addStretch(1);
+    rail->addLayout(modes);
     m_list = new QListWidget;
     m_list->setItemDelegate(new RowDelegate(m_list));
-    m_list->setMinimumWidth(260);
-    m_list->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_list->setMinimumWidth(280);
     m_list->setObjectName(QStringLiteral("deviceList"));
-    left->addWidget(m_list, 1);
+    rail->addWidget(m_list, 1);
     auto *buttons = new QHBoxLayout;
     m_add = new QPushButton(QStringLiteral("Add…"));
     m_add->setObjectName(QStringLiteral("addDevice"));
@@ -217,190 +320,283 @@ DevicesPanel::DevicesPanel(Devices *devices, const QString &hint, QWidget *paren
     m_remove->setObjectName(QStringLiteral("removeDevice"));
     buttons->addWidget(m_add);
     buttons->addWidget(m_remove);
-    left->addLayout(buttons);
+    rail->addLayout(buttons);
     if (!m_hint.isEmpty()) {
         auto *caption = new QLabel(m_hint);
-        caption->setWordWrap(true);
         caption->setObjectName(QStringLiteral("caption"));
-        left->addWidget(caption);
+        caption->setWordWrap(true);
+        rail->addWidget(caption);
     }
-    root->addLayout(left);
+    root->addLayout(rail);
 
-    // Right: the selected item
+    // The pages: empty, a port, a device. Each scrolls, so that a narrow inspector still shows all of it
     m_pages = new QStackedWidget;
     m_inspector = m_pages;
+    m_pages->addWidget(new QLabel(QStringLiteral("Choose a device or a port.")));
+    static_cast<QLabel *>(m_pages->widget(EmptyPage))->setAlignment(Qt::AlignCenter);
 
-    auto *empty = new QLabel(QStringLiteral("Choose an input, an output or a device."));
-    empty->setAlignment(Qt::AlignCenter);
-    m_pages->addWidget(empty);
+    // ---- a port
+    auto *portPage = new QWidget;
+    auto *pv = new QVBoxLayout(portPage);
+    pv->setSpacing(12);
+    m_portKinds = new QLabel;
+    setRole(m_portKinds, QStringLiteral("kicker"));
+    pv->addWidget(m_portKinds);
+    auto *portHead = new QHBoxLayout;
+    m_portTitle = new QLabel;
+    setRole(m_portTitle, QStringLiteral("title"));
+    portHead->addWidget(m_portTitle);
+    portHead->addStretch(1);
+    m_portState = pill(QString());
+    portHead->addWidget(m_portState);
+    pv->addLayout(portHead);
+    m_portChips = new QHBoxLayout;
+    m_portChips->addStretch(1);
+    pv->addLayout(m_portChips);
+    m_portNote = new QLabel;
+    setRole(m_portNote, QStringLiteral("notice"));
+    m_portNote->setWordWrap(true);
+    pv->addWidget(m_portNote);
 
-    // An endpoint
-    auto *endpoint = new QWidget;
-    auto *ev = new QVBoxLayout(endpoint);
-    m_endpointTitle = new QLabel;
-    m_endpointTitle->setStyleSheet(QStringLiteral("font-size:18px;font-weight:600;"));
-    m_endpointStatus = new QLabel;
-    m_endpointNote = new QLabel;
-    m_endpointNote->setWordWrap(true);
-    ev->addWidget(m_endpointTitle);
-    ev->addWidget(m_endpointStatus);
-    ev->addWidget(m_endpointNote);
-    m_endpointForm = new QWidget;
-    auto *form = new QFormLayout(m_endpointForm);
-    m_endpointName = new QLineEdit;
-    m_endpointHost = new QLineEdit;
-    m_endpointPort = new QSpinBox;
-    m_endpointPort->setRange(0, 65535);
-    m_endpointMidi = new QComboBox;
-    m_endpointMidi->setEditable(true);
-    form->addRow(QStringLiteral("Name"), m_endpointName);
-    form->addRow(QStringLiteral("Host"), m_endpointHost);
-    form->addRow(QStringLiteral("Port"), m_endpointPort);
-    form->addRow(QStringLiteral("MIDI port"), m_endpointMidi);
-    ev->addWidget(m_endpointForm);
+    m_portSettings = new QWidget;
+    auto *form = new QFormLayout(m_portSettings);
+    m_portName = new QLineEdit;
+    m_portHost = new QLineEdit;
+    m_portPort = new QSpinBox;
+    m_portPort->setRange(0, 65535);
+    m_portMidi = new QComboBox;
+    m_portMidi->setEditable(true);
+    form->addRow(QStringLiteral("Name"), m_portName);
+    form->addRow(QStringLiteral("Host"), m_portHost);
+    form->addRow(QStringLiteral("Port"), m_portPort);
+    form->addRow(QStringLiteral("MIDI port"), m_portMidi);
+    auto *portApplyRow = new QHBoxLayout;
+    m_portProblem = new QLabel;
+    setRole(m_portProblem, QStringLiteral("notice"), QStringLiteral("bad"));
+    m_portProblem->hide();
+    portApplyRow->addWidget(m_portProblem, 1);
+    m_portApply = new QPushButton(QStringLiteral("Apply"));
+    m_portApply->setObjectName(QStringLiteral("applyEndpoint"));
+    portApplyRow->addWidget(m_portApply);
+    auto *portSettingsBody = new QWidget;
+    auto *psv = new QVBoxLayout(portSettingsBody);
+    psv->addWidget(m_portSettings);
+    psv->addLayout(portApplyRow);
+    m_portSettingsCard = card(QStringLiteral("Settings"), portSettingsBody);
+    pv->addWidget(m_portSettingsCard);
 
-    // A DMX output: its channels per universe, and what is patched there
-    m_dmxPanel = new QWidget;
-    auto *dv = new QVBoxLayout(m_dmxPanel);
+    // The DMX output: its channels per universe, with the fixtures patched there
+    m_portDmx = new QWidget;
+    auto *dv = new QVBoxLayout(m_portDmx);
     dv->setContentsMargins(0, 0, 0, 0);
-    m_chips = new QLabel;
-    m_chips->setWordWrap(true);
-    dv->addWidget(m_chips);
-    auto *universeRow = new QHBoxLayout;
-    universeRow->addWidget(new QLabel(QStringLiteral("Universe")));
-    m_universe = new QComboBox;
-    m_universe->setObjectName(QStringLiteral("dmxUniverse"));
-    universeRow->addWidget(m_universe);
-    universeRow->addStretch(1);
-    dv->addLayout(universeRow);
-    auto *map = new DmxMap;
-    map->setObjectName(QStringLiteral("dmxMap"));
-    dv->addWidget(map);
-    ev->addWidget(m_dmxPanel);
+    m_portTabs = new QHBoxLayout;
+    auto *tabsHolder = new QWidget;
+    tabsHolder->setLayout(m_portTabs);
+    dv->addWidget(tabsHolder);
+    auto *portHeadRow = new QHBoxLayout;
+    m_portCount = new QLabel;
+    setRole(m_portCount, QStringLiteral("kicker"));
+    portHeadRow->addStretch(1);
+    portHeadRow->addWidget(m_portCount);
+    dv->addLayout(portHeadRow);
+    m_portMap = new pxs::UniverseMap;
+    m_portMap->setMinimumHeight(120);
+    dv->addWidget(m_portMap);
+    dv->addWidget(mapLegend(this));
+    m_portChannelsCard = card(QStringLiteral("Channels"), m_portDmx);
+    pv->addWidget(m_portChannelsCard);
 
-    m_endpointTable = new QTableWidget(0, 5);
-    m_endpointTable->setHorizontalHeaderLabels({QStringLiteral("Device"), QStringLiteral("Kind"), QStringLiteral("Universe"), QStringLiteral("Channels"), QStringLiteral("State")});
-    m_endpointTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
-    m_endpointTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    ev->addWidget(m_endpointTable, 1);
+    m_portTable = table({QStringLiteral("Device"), QStringLiteral("Patch"), QStringLiteral("Universe"), QStringLiteral("Start"),
+                         QStringLiteral("Channels"), QStringLiteral("State")},
+                        false);
+    pv->addWidget(card(QStringLiteral("Patched devices"), m_portTable));
+    pv->addStretch(1);
+    auto *portScroll = new QScrollArea;
+    portScroll->setWidgetResizable(true);
+    portScroll->setFrameShape(QFrame::NoFrame);
+    portScroll->setWidget(portPage);
+    m_pages->addWidget(portScroll);
 
-    m_endpointProblem = new QLabel;
-    m_endpointProblem->setStyleSheet(QStringLiteral("color:#e0b25c;"));
-    m_endpointProblem->setWordWrap(true);
-    m_endpointProblem->hide();
-    ev->addWidget(m_endpointProblem);
-    auto *endpointButtons = new QHBoxLayout;
-    endpointButtons->addStretch(1);
-    m_endpointApply = new QPushButton(QStringLiteral("Apply"));
-    m_endpointApply->setObjectName(QStringLiteral("applyEndpoint"));
-    endpointButtons->addWidget(m_endpointApply);
-    ev->addLayout(endpointButtons);
-    m_pages->addWidget(endpoint);
-
-    // A device
-    auto *device = new QWidget;
-    auto *dl = new QVBoxLayout(device);
+    // ---- a device
+    auto *devicePage = new QWidget;
+    auto *dl = new QVBoxLayout(devicePage);
+    dl->setSpacing(12);
+    auto *deviceHead = new QHBoxLayout;
+    auto *titles = new QVBoxLayout;
+    m_deviceKinds = new QLabel;
+    setRole(m_deviceKinds, QStringLiteral("kicker"));
+    titles->addWidget(m_deviceKinds);
     m_deviceTitle = new QLabel;
-    m_deviceTitle->setStyleSheet(QStringLiteral("font-size:18px;font-weight:600;"));
-    m_deviceStatus = new QLabel;
-    dl->addWidget(m_deviceTitle);
-    dl->addWidget(m_deviceStatus);
-    auto *nameRow = new QHBoxLayout;
-    m_deviceName = new QLineEdit;
-    nameRow->addWidget(new QLabel(QStringLiteral("Name")));
-    nameRow->addWidget(m_deviceName, 1);
-    dl->addLayout(nameRow);
-    dl->addWidget(new QLabel(QStringLiteral("<b>Addresses</b>")));
-    m_addresses = new QTableWidget(0, 4);
-    m_addresses->setObjectName(QStringLiteral("deviceAddresses"));
-    m_addresses->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
-    dl->addWidget(m_addresses, 1);
-    auto *addressButtons = new QHBoxLayout;
-    m_addAddress = new QPushButton(QStringLiteral("Add address"));
-    m_removeAddress = new QPushButton(QStringLiteral("Remove address"));
-    addressButtons->addWidget(m_addAddress);
-    addressButtons->addWidget(m_removeAddress);
-    addressButtons->addStretch(1);
-    dl->addLayout(addressButtons);
-    dl->addWidget(new QLabel(QStringLiteral("<b>Patched on</b>")));
-    m_patches = new QTableWidget(0, 3);
-    m_patches->setObjectName(QStringLiteral("devicePatches"));
-    m_patches->setHorizontalHeaderLabels({QStringLiteral("Output"), QStringLiteral("Universe"), QStringLiteral("Start")});
-    m_patches->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
-    dl->addWidget(m_patches, 1);
-    auto *patchButtons = new QHBoxLayout;
-    m_addPatch = new QPushButton(QStringLiteral("Add patch"));
-    m_removePatch = new QPushButton(QStringLiteral("Remove patch"));
-    patchButtons->addWidget(m_addPatch);
-    patchButtons->addWidget(m_removePatch);
-    patchButtons->addStretch(1);
-    dl->addLayout(patchButtons);
+    setRole(m_deviceTitle, QStringLiteral("title"));
+    titles->addWidget(m_deviceTitle);
+    deviceHead->addLayout(titles, 1);
+    m_deviceState = pill(QString());
+    deviceHead->addWidget(m_deviceState, 0, Qt::AlignTop);
+    m_deviceRemove = new QPushButton(QStringLiteral("Remove"));
+    m_deviceRemove->setObjectName(QStringLiteral("removeDeviceHead"));
+    deviceHead->addWidget(m_deviceRemove, 0, Qt::AlignTop);
+    dl->addLayout(deviceHead);
+    m_deviceChips = new QHBoxLayout;
+    m_deviceChips->addStretch(1);
+    dl->addLayout(m_deviceChips);
+    m_deviceNote = new QLabel;
+    setRole(m_deviceNote, QStringLiteral("notice"));
+    m_deviceNote->setWordWrap(true);
+    dl->addWidget(m_deviceNote);
     m_deviceProblem = new QLabel;
-    m_deviceProblem->setStyleSheet(QStringLiteral("color:#e0b25c;"));
+    setRole(m_deviceProblem, QStringLiteral("notice"), QStringLiteral("bad"));
     m_deviceProblem->setWordWrap(true);
     m_deviceProblem->hide();
     dl->addWidget(m_deviceProblem);
+
+    auto *nameRow = new QHBoxLayout;
+    nameRow->addWidget(new QLabel(QStringLiteral("Name")));
+    m_deviceName = new QLineEdit;
+    nameRow->addWidget(m_deviceName, 1);
+    dl->addLayout(nameRow);
+
+    // Parameters
+    auto *paramsBody = new QWidget;
+    auto *pb = new QVBoxLayout(paramsBody);
+    pb->setContentsMargins(0, 0, 0, 0);
+    m_addresses = table({}, true);
+    m_addresses->setObjectName(QStringLiteral("deviceAddresses"));
+    pb->addWidget(m_addresses);
+    auto *paramButtons = new QHBoxLayout;
+    m_addAddress = new QPushButton(QStringLiteral("Add parameter"));
+    m_removeAddress = new QPushButton(QStringLiteral("Remove parameter"));
+    paramButtons->addWidget(m_addAddress);
+    paramButtons->addWidget(m_removeAddress);
+    paramButtons->addStretch(1);
+    pb->addLayout(paramButtons);
+    dl->addWidget(card(QStringLiteral("Parameters"), paramsBody));
+
+    // Inputs and outputs: each a patch, on a port of its direction
+    auto *inputsBody = new QWidget;
+    auto *ib = new QVBoxLayout(inputsBody);
+    ib->setContentsMargins(0, 0, 0, 0);
+    m_inputs = table({QStringLiteral("Input"), QStringLiteral("State")}, true);
+    m_inputs->setObjectName(QStringLiteral("deviceInputs"));
+    ib->addWidget(m_inputs);
+    m_addInput = new QPushButton(QStringLiteral("Add input"));
+    m_addInput->setObjectName(QStringLiteral("addInput"));
+    ib->addWidget(m_addInput, 0, Qt::AlignLeft);
+    m_inputsNote = pill(QStringLiteral("Receiving not wired yet"), QStringLiteral("warn"));
+    m_inputsCard = card(QStringLiteral("Inputs"), inputsBody, m_inputsNote);
+    dl->addWidget(m_inputsCard);
+
+    auto *outputsBody = new QWidget;
+    auto *ob = new QVBoxLayout(outputsBody);
+    ob->setContentsMargins(0, 0, 0, 0);
+    m_patches = table({QStringLiteral("Output"), QStringLiteral("State")}, true);
+    m_patches->setObjectName(QStringLiteral("devicePatches"));
+    ob->addWidget(m_patches);
+    m_addPatch = new QPushButton(QStringLiteral("Add output"));
+    m_addPatch->setObjectName(QStringLiteral("addPatch"));
+    ob->addWidget(m_addPatch, 0, Qt::AlignLeft);
+    dl->addWidget(card(QStringLiteral("Outputs"), outputsBody));
+
+    // The universe the outputs send the fixture in
+    m_deviceUniverse = new QWidget;
+    auto *uv = new QVBoxLayout(m_deviceUniverse);
+    uv->setContentsMargins(0, 0, 0, 0);
+    m_deviceTabs = new QHBoxLayout;
+    auto *deviceTabsHolder = new QWidget;
+    deviceTabsHolder->setLayout(m_deviceTabs);
+    uv->addWidget(deviceTabsHolder);
+    auto *deviceHeadRow = new QHBoxLayout;
+    m_deviceCount = new QLabel;
+    setRole(m_deviceCount, QStringLiteral("kicker"));
+    deviceHeadRow->addStretch(1);
+    deviceHeadRow->addWidget(m_deviceCount);
+    uv->addLayout(deviceHeadRow);
+    m_deviceMap = new pxs::UniverseMap;
+    m_deviceMap->setMinimumHeight(120);
+    uv->addWidget(m_deviceMap);
+    uv->addWidget(mapLegend(this));
+    dl->addWidget(card(QStringLiteral("Universe"), m_deviceUniverse));
+
     auto *deviceApplyRow = new QHBoxLayout;
     deviceApplyRow->addStretch(1);
     m_deviceApply = new QPushButton(QStringLiteral("Apply"));
     m_deviceApply->setObjectName(QStringLiteral("applyDevice"));
     deviceApplyRow->addWidget(m_deviceApply);
     dl->addLayout(deviceApplyRow);
-    m_pages->addWidget(device);
-    m_inspector = m_pages;
+    dl->addStretch(1);
+    auto *deviceScroll = new QScrollArea;
+    deviceScroll->setWidgetResizable(true);
+    deviceScroll->setFrameShape(QFrame::NoFrame);
+    deviceScroll->setWidget(devicePage);
+    m_pages->addWidget(deviceScroll);
     root->addWidget(m_pages, 1);
 
-    // The menus
+    // The menu of Add…
     auto *menu = new QMenu(this);
-    menu->addAction(QStringLiteral("OSC output"), this, [this] { addEndpoint(int(Kind::Osc), int(Direction::Out)); });
-    menu->addAction(QStringLiteral("OSC input"), this, [this] { addEndpoint(int(Kind::Osc), int(Direction::In)); });
-    menu->addAction(QStringLiteral("OSCQuery server…"), this, [this] { addOscQuery(); });
-    menu->addAction(QStringLiteral("MIDI output"), this, [this] { addEndpoint(int(Kind::Midi), int(Direction::Out)); });
-    menu->addAction(QStringLiteral("MIDI input"), this, [this] { addEndpoint(int(Kind::Midi), int(Direction::In)); });
+    menu->addAction(QStringLiteral("New device: OSC"), this, [this] { addDevice(int(Kind::Osc)); });
+    menu->addAction(QStringLiteral("New device: MIDI"), this, [this] { addDevice(int(Kind::Midi)); });
+    menu->addAction(QStringLiteral("New device: DMX fixture"), this, [this] { addDevice(int(Kind::Dmx)); });
+    menu->addAction(QStringLiteral("New OSCQuery server…"), this, [this] { addOscQuery(); });
     menu->addSeparator();
-    menu->addAction(QStringLiteral("OSC device"), this, [this] { addDevice(int(Kind::Osc)); });
-    menu->addAction(QStringLiteral("MIDI device"), this, [this] { addDevice(int(Kind::Midi)); });
-    menu->addAction(QStringLiteral("DMX fixture"), this, [this] { addDevice(int(Kind::Dmx)); });
+    menu->addAction(QStringLiteral("New OSC output"), this, [this] { addPort(int(Kind::Osc), int(Direction::Out)); });
+    menu->addAction(QStringLiteral("New OSC input"), this, [this] { addPort(int(Kind::Osc), int(Direction::In)); });
+    menu->addAction(QStringLiteral("New MIDI output"), this, [this] { addPort(int(Kind::Midi), int(Direction::Out)); });
+    menu->addAction(QStringLiteral("New MIDI input"), this, [this] { addPort(int(Kind::Midi), int(Direction::In)); });
     m_add->setMenu(menu);
 
+    connect(m_modeDevices, &QPushButton::clicked, this, [this] { setMode(false); });
+    connect(m_modePorts, &QPushButton::clicked, this, [this] { setMode(true); });
     connect(m_list, &QListWidget::currentItemChanged, this, [this](QListWidgetItem *item) {
         if (m_filling) return;
         const int type = item ? item->data(TypeRole).toInt() : HeaderRow;
         m_selected = type == HeaderRow || !item ? 0 : item->data(IdRole).toULongLong();
+        m_mapOutput = 0;
         showSelected();
         if (m_selected) emit deviceSelected(m_selected);
     });
     connect(m_remove, &QPushButton::clicked, this, [this] { removeSelected(); });
-    connect(m_endpointApply, &QPushButton::clicked, this, [this] { applyEndpoint(); });
+    connect(m_deviceRemove, &QPushButton::clicked, this, [this] { removeSelected(); });
+    connect(m_portApply, &QPushButton::clicked, this, [this] { applyPort(); });
     connect(m_deviceApply, &QPushButton::clicked, this, [this] { applyDevice(); });
     connect(m_addAddress, &QPushButton::clicked, this, [this] { addAddressRow({}); });
     connect(m_removeAddress, &QPushButton::clicked, this, [this] {
         if (m_addresses->currentRow() >= 0) m_addresses->removeRow(m_addresses->currentRow());
     });
-    connect(m_addPatch, &QPushButton::clicked, this, [this] { addPatchRow(0, 1, 1); });
-    connect(m_removePatch, &QPushButton::clicked, this, [this] {
-        if (m_patches->currentRow() >= 0) m_patches->removeRow(m_patches->currentRow());
+    connect(m_addInput, &QPushButton::clicked, this, [this] {
+        const Device *d = m_d->find(m_selected);
+        if (d) addPatchRow(m_inputs, 0, 1, 1, int(Direction::In));
     });
-    connect(m_universe, &QComboBox::currentIndexChanged, this, [this] {
-        if (m_filling || m_selected == 0) return;
-        showEndpoint(m_selected);
+    connect(m_addPatch, &QPushButton::clicked, this, [this] {
+        const Device *d = m_d->find(m_selected);
+        if (d) addPatchRow(m_patches, 0, 1, 1, int(Direction::Out));
     });
     connect(m_d, &Devices::changed, this, [this] { refresh(); });
     connect(m_d, &Devices::dmxChanged, this, [this] { if (m_selected) showSelected(); });
 
-    refresh();
+    setMode(false);
 }
 
 QWidget *DevicesPanel::inspector() const { return m_inspector; }
 
 void DevicesPanel::setCompactList()
 {
-    // The list only: the detail is taken by the host through inspector()
     m_list->setMinimumWidth(240);
+}
+
+void DevicesPanel::setMode(bool ports)
+{
+    m_ports = ports;
+    {
+        QSignalBlocker a(m_modeDevices), b(m_modePorts);
+        m_modeDevices->setChecked(!ports);
+        m_modePorts->setChecked(ports);
+    }
+    refresh();
 }
 
 void DevicesPanel::select(quint64 id)
 {
+    if (m_d->endpoint(id) && !m_ports) setMode(true);
+    else if (!m_d->endpoint(id) && m_ports) setMode(false);
     for (int i = 0; i < m_list->count(); ++i)
         if (m_list->item(i)->data(IdRole).toULongLong() == id && m_list->item(i)->data(TypeRole).toInt() != HeaderRow) {
             m_list->setCurrentRow(i);
@@ -421,45 +617,50 @@ void DevicesPanel::refresh()
         item->setFlags(Qt::NoItemFlags);
         m_list->addItem(item);
     };
-    auto endpointRow = [this](const Endpoint *e) {
-        auto *item = new QListWidgetItem;
-        item->setData(TypeRole, EndpointRow);
-        item->setData(IdRole, qulonglong(e->id));
-        item->setData(TitleRole, text(e->name));
-        item->setData(BadgeRole, directionName(e->direction));
-        item->setData(DirRole, int(e->direction));
-        QString detail;
-        if (e->kind == Kind::Osc || e->kind == Kind::OscQuery) detail = QStringLiteral("%1:%2").arg(text(e->host)).arg(e->port);
-        else if (e->kind == Kind::Midi) detail = e->midiPort.empty() ? QStringLiteral("first port") : text(e->midiPort);
-        else if (e->kind == Kind::Dmx) detail = QStringLiteral("universes");
-        item->setData(SubtitleRole, QStringLiteral("%1 · %2").arg(kindName(e->kind)).arg(detail));
-        item->setData(StateRole, m_d->endpointOnline(e->id) ? Online : e->direction == Direction::In ? Warning : Offline);
-        m_list->addItem(item);
-        return item;
-    };
-    const auto endpoints = m_d->endpoints();
-    std::vector<const Endpoint *> ins, outs;
-    for (const Endpoint *e : endpoints) (e->direction == Direction::In ? ins : outs).push_back(e);
-    header(QStringLiteral("Inputs · %1").arg(ins.size()));
-    for (const Endpoint *e : ins) endpointRow(e);
-    header(QStringLiteral("Outputs · %1").arg(outs.size()));
-    for (const Endpoint *e : outs) endpointRow(e);
-    const auto devices = m_d->all();
-    header(QStringLiteral("Devices · %1").arg(devices.size()));
-    for (const Device *d : devices) {
-        auto *item = new QListWidgetItem;
-        item->setData(TypeRole, DeviceRow);
-        item->setData(IdRole, qulonglong(d->id));
-        item->setData(TitleRole, text(d->name));
-        item->setData(BadgeRole, QString::fromLatin1(kindName(d->kind)).toUpper());
-        item->setData(DirRole, int(Direction::Out));
-        const QString patched = d->patches.empty() ? QStringLiteral("not patched") : QStringLiteral("%1 patch%2").arg(d->patches.size()).arg(d->patches.size() == 1 ? "" : "es");
-        item->setData(SubtitleRole, patched);
-        item->setData(StateRole, m_d->online(d->id) ? Online : Offline);
-        m_list->addItem(item);
+    if (!m_ports) {
+        const auto devices = m_d->all();
+        header(QStringLiteral("Devices · %1").arg(devices.size()));
+        for (const Device *d : devices) {
+            auto *item = new QListWidgetItem;
+            item->setData(TypeRole, DeviceRow);
+            item->setData(IdRole, qulonglong(d->id));
+            item->setData(TitleRole, text(d->name));
+            item->setData(BadgeRole, QString::fromLatin1(kindName(d->kind)).toUpper());
+            int in = 0, out = 0;
+            for (const core::Patch &p : d->patches) {
+                const Endpoint *e = m_d->endpoint(p.endpoint);
+                if (e && e->direction == Direction::In) ++in;
+                else ++out;
+            }
+            item->setData(SubtitleRole, d->patches.empty() ? QStringLiteral("not patched")
+                                                           : QStringLiteral("%1 in · %2 out").arg(in).arg(out));
+            item->setData(StateRole, m_d->online(d->id) ? Online : Offline);
+            m_list->addItem(item);
+        }
+    } else {
+        std::vector<const Endpoint *> ins, outs;
+        for (const Endpoint *e : m_d->endpoints()) (e->direction == Direction::In ? ins : outs).push_back(e);
+        auto row = [this](const Endpoint *e) {
+            auto *item = new QListWidgetItem;
+            item->setData(TypeRole, EndpointRow);
+            item->setData(IdRole, qulonglong(e->id));
+            item->setData(TitleRole, text(e->name));
+            item->setData(BadgeRole, directionName(e->direction));
+            item->setData(DirRole, int(e->direction));
+            QString detail;
+            if (e->kind == Kind::Osc || e->kind == Kind::OscQuery) detail = QStringLiteral("%1:%2").arg(text(e->host)).arg(e->port);
+            else if (e->kind == Kind::Midi) detail = e->midiPort.empty() ? QStringLiteral("first port") : text(e->midiPort);
+            else detail = QStringLiteral("universes");
+            item->setData(SubtitleRole, QStringLiteral("%1 · %2").arg(kindName(e->kind)).arg(detail));
+            item->setData(StateRole, m_d->endpointOnline(e->id) ? Online : e->direction == Direction::In ? Warning : Offline);
+            return item;
+        };
+        header(QStringLiteral("Inputs · %1").arg(ins.size()));
+        for (const Endpoint *e : ins) m_list->addItem(row(e));
+        header(QStringLiteral("Outputs · %1").arg(outs.size()));
+        for (const Endpoint *e : outs) m_list->addItem(row(e));
     }
     m_filling = false;
-    // Keep the selection by id
     for (int i = 0; i < m_list->count(); ++i)
         if (m_list->item(i)->data(TypeRole).toInt() != HeaderRow && m_list->item(i)->data(IdRole).toULongLong() == keep) {
             m_list->setCurrentRow(i);
@@ -470,161 +671,173 @@ void DevicesPanel::refresh()
 
 void DevicesPanel::showSelected()
 {
-    m_remove->setEnabled(m_selected != 0 && (m_d->endpoint(m_selected) ? m_d->endpoint(m_selected)->manual : m_d->find(m_selected) && m_d->find(m_selected)->manual));
+    const bool made = m_selected && ((m_d->endpoint(m_selected) && m_d->endpoint(m_selected)->manual) || (m_d->find(m_selected) && m_d->find(m_selected)->manual));
+    m_remove->setEnabled(made);
+    m_deviceRemove->setVisible(m_d->find(m_selected) && m_d->find(m_selected)->manual);
     if (!m_selected) {
         m_pages->setCurrentIndex(EmptyPage);
         return;
     }
-    if (m_d->endpoint(m_selected)) {
-        showEndpoint(m_selected);
-        return;
-    }
-    if (m_d->find(m_selected)) {
-        showDevice(m_selected);
-        return;
-    }
+    if (m_d->endpoint(m_selected)) return showPort(m_selected);
+    if (m_d->find(m_selected)) return showDevice(m_selected);
     m_selected = 0;
     m_pages->setCurrentIndex(EmptyPage);
 }
 
-// ---- an endpoint
+// ---- a port
 
-void DevicesPanel::showEndpoint(quint64 id)
+void DevicesPanel::showPort(quint64 id)
 {
     const Endpoint *e = m_d->endpoint(id);
     if (!e) return;
-    m_pages->setCurrentIndex(EndpointPage);
-    m_endpointTitle->setText(text(e->name));
-    m_endpointStatus->setText(QStringLiteral("%1 · %2 · %3").arg(kindName(e->kind)).arg(directionName(e->direction)).arg(m_d->endpointStatus(id)));
+    m_pages->setCurrentIndex(PortPage);
+    m_portKinds->setText(QStringLiteral("%1 · %2").arg(directionName(e->direction), kindName(e->kind)).toUpper());
+    m_portTitle->setText(text(e->name));
+    const bool online = m_d->endpointOnline(id);
+    setPillState(m_portState, online ? QStringLiteral("ok") : e->direction == Direction::In ? QStringLiteral("warn") : QStringLiteral("bad"));
+    m_portState->setText(m_d->endpointStatus(id));
+
+    // The settings, as chips
+    while (QLayoutItem *item = m_portChips->takeAt(0)) {
+        delete item->widget();
+        delete item;
+    }
+    m_portChips->addWidget(chip(QStringLiteral("Direction"), directionName(e->direction)));
+    if (e->kind == Kind::Osc || e->kind == Kind::OscQuery) {
+        m_portChips->addWidget(chip(QStringLiteral("Host"), text(e->host)));
+        m_portChips->addWidget(chip(QStringLiteral("Port"), QString::number(e->port)));
+    } else if (e->kind == Kind::Midi) {
+        m_portChips->addWidget(chip(QStringLiteral("Port"), e->midiPort.empty() ? QStringLiteral("first available") : text(e->midiPort)));
+    } else {
+        for (const pxs::dmx::Output &o : m_d->dmxOutputs())
+            if (o.id == Devices::outputOf(id)) {
+                m_portChips->addWidget(chip(QStringLiteral("Protocol"), o.protocol == pxs::dmx::Protocol::ArtNet ? QStringLiteral("Art-Net") : QStringLiteral("sACN")));
+                m_portChips->addWidget(chip(QStringLiteral("Mode"), o.delivery == pxs::dmx::Delivery::Unicast ? QStringLiteral("unicast") : QStringLiteral("group")));
+                m_portChips->addWidget(chip(QStringLiteral("Rate"), QStringLiteral("%1 Hz").arg(int(o.rate))));
+                m_portChips->addWidget(chip(QStringLiteral("Port"), QString::number(o.effectivePort())));
+                break;
+            }
+    }
+    m_portChips->addStretch(1);
+
     const bool made = e->manual;
     const bool osc = e->kind == Kind::Osc || e->kind == Kind::OscQuery;
     const bool midi = e->kind == Kind::Midi;
-    m_endpointForm->setVisible(made && (osc || midi));
-    m_endpointName->setText(text(e->name));
-    m_endpointHost->setText(text(e->host));
-    m_endpointHost->setVisible(osc);
-    m_endpointPort->setValue(e->port);
-    m_endpointPort->setVisible(osc);
-    m_endpointMidi->setVisible(midi);
-    if (midi) {
-        QSignalBlocker b(m_endpointMidi);
-        m_endpointMidi->clear();
-        m_endpointMidi->addItem(QString());
-        const QStringList outputs = pxs::midi::outputNames();
-        m_endpointMidi->addItems(outputs);
-        if (!e->midiPort.empty() && m_endpointMidi->findText(text(e->midiPort)) < 0) m_endpointMidi->addItem(text(e->midiPort));
-        m_endpointMidi->setCurrentIndex(m_endpointMidi->findText(text(e->midiPort)));
-    }
-    m_endpointApply->setVisible(made && (osc || midi));
-    m_endpointNote->setText(e->kind == Kind::OscQuery && !made ? QStringLiteral("Found on the network: read only.") : QString());
-    m_endpointNote->setVisible(!m_endpointNote->text().isEmpty());
-    m_endpointProblem->hide();
-
-    const bool dmx = e->kind == Kind::Dmx;
-    m_dmxPanel->setVisible(dmx);
-    m_endpointTable->setVisible(true);
-    if (dmx) {
-        QString chips;
-        for (const pxs::dmx::Output &o : m_d->dmxOutputs())
-            if (o.id == Devices::outputOf(id)) {
-                chips = QStringLiteral("%1 · %2 · %3 · %4 Hz · port %5")
-                            .arg(o.protocol == pxs::dmx::Protocol::ArtNet ? QStringLiteral("Art-Net") : QStringLiteral("sACN"))
-                            .arg(o.delivery == pxs::dmx::Delivery::Unicast ? QStringLiteral("unicast") : QStringLiteral("group"))
-                            .arg(o.interfaceAddress.isEmpty() ? QStringLiteral("any card") : o.interfaceAddress)
-                            .arg(int(o.rate))
-                            .arg(o.effectivePort());
-                break;
-            }
-        m_chips->setText(chips.isEmpty() ? QStringLiteral("This output is not in the DMX Outputs panel.") : chips);
-        // The universes: those the fixtures are patched in, and those the output has
-        std::set<int> universes;
-        for (const Device *d : m_d->all())
-            for (const Patch &p : d->patches)
-                if (p.endpoint == id && d->kind == Kind::Dmx) universes.insert(p.universe);
-        const int current = m_universe->currentData().isValid() ? m_universe->currentData().toInt() : (universes.empty() ? 1 : *universes.begin());
-        {
-            QSignalBlocker b(m_universe);
-            m_universe->clear();
-            for (const int u : universes) m_universe->addItem(QStringLiteral("%1").arg(u), u);
-            if (universes.empty()) m_universe->addItem(QStringLiteral("1"), 1);
-            const int at = m_universe->findData(current);
-            m_universe->setCurrentIndex(at >= 0 ? at : 0);
-        }
-        const int universe = m_universe->currentData().toInt();
-
-        if (auto *map = static_cast<DmxMap *>(m_dmxPanel->findChild<QWidget *>(QStringLiteral("dmxMap")))) {
-            // Who holds each channel of this universe: the fixtures are numbered in the order of the list
-            map->owners.assign(512, -1);
-            map->clashes.assign(512, false);
-            int number = 0;
-            for (const Device *d : m_d->all()) {
-                if (d->kind != Kind::Dmx) continue;
-                bool here = false;
-                for (const Patch &p : d->patches)
-                    if (p.endpoint == id && p.universe == universe) {
-                        here = true;
-                        for (const Address &a : d->addresses) {
-                            const auto [first, width] = core::dmxChannels(*d, p, a);
-                            for (int c = first; c && c < first + width && c <= 512; ++c) {
-                                if (map->owners[std::size_t(c - 1)] >= 0) map->clashes[std::size_t(c - 1)] = true;
-                                map->owners[std::size_t(c - 1)] = number;
-                            }
-                        }
-                    }
-                if (here) ++number;
-            }
-            map->fixtures = number;
-            map->update();
-        }
-    }
-    m_endpointTable->setRowCount(0);
-    if (!dmx) {
-        m_endpointTable->setColumnCount(3);
-        m_endpointTable->setHorizontalHeaderLabels({QStringLiteral("Device"), QStringLiteral("Kind"), QStringLiteral("State")});
+    if (e->direction == Direction::In && e->kind != Kind::Dmx) {
+        m_portNote->setText(QStringLiteral("Receiving into devices is not wired yet."));
+        m_portNote->show();
+    } else if (e->kind == Kind::OscQuery && !made) {
+        m_portNote->setText(QStringLiteral("Found on the network: read only."));
+        m_portNote->show();
     } else {
-        m_endpointTable->setColumnCount(5);
-        m_endpointTable->setHorizontalHeaderLabels({QStringLiteral("Device"), QStringLiteral("Universe"), QStringLiteral("Start"), QStringLiteral("Channels"), QStringLiteral("State")});
+        m_portNote->hide();
     }
+    m_portSettingsCard->setVisible(made && (osc || midi));
+    m_portProblem->hide();
+    if (osc || midi) {
+        m_portName->setText(text(e->name));
+        m_portHost->setText(text(e->host));
+        m_portHost->setVisible(osc);
+        m_portPort->setValue(e->port);
+        m_portPort->setVisible(osc);
+        QSignalBlocker b(m_portMidi);
+        m_portMidi->setVisible(midi);
+        if (midi) {
+            m_portMidi->clear();
+            m_portMidi->addItem(QString());
+            m_portMidi->addItems(pxs::midi::outputNames());
+            if (!e->midiPort.empty() && m_portMidi->findText(text(e->midiPort)) < 0) m_portMidi->addItem(text(e->midiPort));
+            m_portMidi->setCurrentIndex(m_portMidi->findText(text(e->midiPort)));
+        }
+    }
+
+    // The channels of a DMX output, and the devices patched on it
+    const bool dmx = e->kind == Kind::Dmx;
+    m_portChannelsCard->setVisible(dmx);
+    if (dmx) fillPortMap(id);
+
+    const std::vector<std::string> none;
+    m_portTable->setRowCount(0);
     int row = 0;
-    for (const Device *d : m_d->all())
-        for (const Patch &p : d->patches) {
+    for (const Device *d : m_d->all()) {
+        for (const core::Patch &p : d->patches) {
             if (p.endpoint != id) continue;
-            m_endpointTable->insertRow(row);
-            m_endpointTable->setItem(row, 0, new QTableWidgetItem(text(d->name)));
-            if (!dmx) {
-                m_endpointTable->setItem(row, 1, new QTableWidgetItem(QString::fromLatin1(kindName(d->kind))));
-                m_endpointTable->setItem(row, 2, new QTableWidgetItem(m_d->online(d->id) ? QStringLiteral("online") : QStringLiteral("offline")));
-            } else {
-                int width = 0;
-                for (const Address &a : d->addresses) width = std::max(width, a.channel + (a.fine ? 1 : 0));
-                m_endpointTable->setItem(row, 1, new QTableWidgetItem(QString::number(p.universe)));
-                m_endpointTable->setItem(row, 2, new QTableWidgetItem(QString::number(p.start)));
-                m_endpointTable->setItem(row, 3, new QTableWidgetItem(QStringLiteral("%1–%2").arg(p.start).arg(p.start + std::max(1, width) - 1)));
-                m_endpointTable->setItem(row, 4, new QTableWidgetItem(m_d->online(d->id) ? QStringLiteral("online") : QStringLiteral("offline")));
-            }
+            const bool dmxRow = d->kind == Kind::Dmx;
+            m_portTable->insertRow(row);
+            setCellText(m_portTable, row, 0, text(d->name));
+            m_portTable->setCellWidget(row, 1, cellOf(pill(directionName(e->direction), directionState(e->direction))));
+            int width = 0;
+            for (const Address &a : d->addresses) width = std::max(width, a.channel + (a.fine ? 1 : 0));
+            setCellText(m_portTable, row, 2, dmxRow ? QString::number(p.universe) : QStringLiteral("—"));
+            setCellText(m_portTable, row, 3, dmxRow ? QString::number(p.start) : QStringLiteral("—"));
+            setCellText(m_portTable, row, 4, dmxRow ? QStringLiteral("%1–%2").arg(p.start).arg(p.start + std::max(1, width) - 1) : QStringLiteral("—"));
+            const bool up = m_d->online(d->id);
+            m_portTable->setCellWidget(row, 5, cellOf(pill(up ? QStringLiteral("online") : QStringLiteral("offline"), up ? QStringLiteral("ok") : QString())));
             ++row;
         }
-    m_endpointTable->resizeColumnsToContents();
+    }
 }
 
-void DevicesPanel::applyEndpoint()
+void DevicesPanel::fillPortMap(quint64 port)
+{
+    // The universes that devices send to this output, and the channels of the one shown
+    std::set<int> universes;
+    for (const Device *d : m_d->all())
+        for (const core::Patch &p : d->patches)
+            if (p.endpoint == port && d->kind == Kind::Dmx) universes.insert(p.universe);
+    if (universes.empty()) universes.insert(1);
+    if (!universes.count(m_universe)) m_universe = *universes.begin();
+    std::vector<std::pair<QString, int>> tabs;
+    for (const int u : universes) tabs.emplace_back(QStringLiteral("%1").arg(u), u);
+    rebuildTabs(m_portTabs, tabs, m_universe, [this, port](int universe) {
+        m_universe = universe;
+        fillPortMap(port);
+    });
+
+    std::vector<int> owners(512, -1);
+    std::vector<bool> clashes(512, false);
+    int group = 0;
+    for (const Device *d : m_d->all()) {
+        if (d->kind != Kind::Dmx) continue;
+        bool here = false;
+        for (const core::Patch &p : d->patches) {
+            if (p.endpoint != port || p.universe != m_universe) continue;
+            here = true;
+            for (const Address &a : d->addresses) {
+                const auto [first, width] = core::dmxChannels(*d, p, a);
+                for (int c = first; c && c < first + width && c <= 512; ++c) {
+                    if (owners[std::size_t(c - 1)] >= 0) clashes[std::size_t(c - 1)] = true;
+                    owners[std::size_t(c - 1)] = group;
+                }
+            }
+        }
+        if (here) ++group;
+    }
+    m_portMap->setChannels(owners, clashes);
+    m_portMap->setHighlight(-1);
+    int used = 0;
+    for (const int o : owners) used += o >= 0 ? 1 : 0;
+    m_portCount->setText(QStringLiteral("%1 / 512 channels used · universe %2").arg(used).arg(m_universe));
+}
+
+void DevicesPanel::applyPort()
 {
     const Endpoint *held = m_d->endpoint(m_selected);
     if (!held || !held->manual) return;
     Endpoint e = *held;
-    QString name = m_endpointName->text().trimmed();
+    QString name = m_portName->text().trimmed();
     if (name.isEmpty()) name = text(held->name);
     e.name = utf8(name);
-    e.host = utf8(m_endpointHost->text().trimmed());
-    e.port = std::uint16_t(m_endpointPort->value());
-    e.midiPort = utf8(m_endpointMidi->currentText().trimmed());
+    e.host = utf8(m_portHost->text().trimmed());
+    e.port = std::uint16_t(m_portPort->value());
+    e.midiPort = utf8(m_portMidi->currentText().trimmed());
     const std::string problem = e.validate();
     if (!problem.empty()) {
-        m_endpointProblem->setText(text(problem));
-        m_endpointProblem->show();
+        m_portProblem->setText(text(problem));
+        m_portProblem->show();
         return;
     }
-    m_endpointProblem->hide();
+    m_portProblem->hide();
     m_d->setEndpoint(e);
 }
 
@@ -635,9 +848,17 @@ void DevicesPanel::showDevice(quint64 id)
     const Device *d = m_d->find(id);
     if (!d) return;
     m_pages->setCurrentIndex(DevicePage);
-    m_deviceTitle->setText(text(d->name));
-    m_deviceStatus->setText(QStringLiteral("%1 · %2").arg(kindName(d->kind)).arg(m_d->status(id)));
     const bool editable = d->manual && d->kind != Kind::OscQuery;
+    m_deviceKinds->setText(QStringLiteral("%1 device").arg(kindName(d->kind)).toUpper());
+    m_deviceTitle->setText(text(d->name));
+    const bool up = m_d->online(id);
+    const QString status = m_d->status(id);
+    const bool hasInput = std::any_of(d->patches.begin(), d->patches.end(), [this](const core::Patch &p) {
+        const Endpoint *e = m_d->endpoint(p.endpoint);
+        return e && e->direction == Direction::In;
+    });
+    setPillState(m_deviceState, up ? QStringLiteral("ok") : QStringLiteral("bad"));
+    m_deviceState->setText(status);
     {
         QSignalBlocker b(m_deviceName);
         m_deviceName->setText(text(d->name));
@@ -647,11 +868,42 @@ void DevicesPanel::showDevice(quint64 id)
     m_addAddress->setVisible(editable && d->kind != Kind::OscQuery);
     m_removeAddress->setVisible(editable && d->kind != Kind::OscQuery);
     m_addPatch->setVisible(editable);
-    m_removePatch->setVisible(editable);
+    m_addInput->setVisible(editable && d->kind != Kind::Dmx);
+    m_inputsCard->setVisible(d->kind != Kind::Dmx || hasInput);
     m_deviceProblem->hide();
 
-    // The addresses, as the kind shows them
-    m_addresses->setRowCount(0);
+    // The chips: the kind, the parameters, the patches
+    while (QLayoutItem *item = m_deviceChips->takeAt(0)) {
+        delete item->widget();
+        delete item;
+    }
+    m_deviceChips->addWidget(chip(QStringLiteral("Kind"), kindName(d->kind)));
+    m_deviceChips->addWidget(chip(QStringLiteral("Parameters"), QString::number(d->kind == Kind::OscQuery ? m_d->params(id).size() : d->addresses.size())));
+    m_deviceChips->addWidget(chip(QStringLiteral("Patches"), QString::number(d->patches.size())));
+    m_deviceChips->addStretch(1);
+
+    // A problem blocks the device; an offline one says why
+    const QString problem = m_d->patchProblem(*d);
+    if (!problem.isEmpty()) {
+        m_deviceProblem->setText(problem);
+        m_deviceProblem->show();
+    }
+    m_deviceNote->setVisible(problem.isEmpty() && !up && !d->patches.empty());
+    m_deviceNote->setText(QStringLiteral("Offline: %1").arg(status));
+    setRole(m_deviceNote, QStringLiteral("notice"), QStringLiteral("warn"));
+    m_deviceUniverse->setVisible(d->kind == Kind::Dmx);
+    m_deviceUniverse->parentWidget()->setVisible(d->kind == Kind::Dmx);
+    fillDeviceTables(id);
+    fillDeviceMap(id);
+}
+
+void DevicesPanel::fillDeviceTables(quint64 id)
+{
+    const Device *d = m_d->find(id);
+    if (!d) return;
+    const bool editable = d->manual && d->kind != Kind::OscQuery;
+
+    // Parameters, as the kind shows them
     QStringList columns;
     switch (d->kind) {
     case Kind::Osc: columns = {QStringLiteral("Path"), QStringLiteral("Type"), QStringLiteral("Min"), QStringLiteral("Max")}; break;
@@ -659,8 +911,10 @@ void DevicesPanel::showDevice(quint64 id)
     case Kind::Midi: columns = {QStringLiteral("Path"), QStringLiteral("Channel"), QStringLiteral("Message"), QStringLiteral("Number")}; break;
     case Kind::OscQuery: columns = {QStringLiteral("Path")}; break;
     }
+    m_addresses->setRowCount(0);
     m_addresses->setColumnCount(columns.size());
     m_addresses->setHorizontalHeaderLabels(columns);
+    m_addresses->setEditTriggers(editable ? QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed : QAbstractItemView::NoEditTriggers);
     if (d->kind == Kind::OscQuery) {
         for (const ParamInfo &p : m_d->params(id)) addAddressRow({p.path});
     } else {
@@ -673,51 +927,134 @@ void DevicesPanel::showDevice(quint64 id)
             }
         }
     }
-    m_addresses->setEditTriggers(editable ? QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed : QAbstractItemView::NoEditTriggers);
 
-    // The patches
-    m_patches->setRowCount(0);
+    // Inputs and outputs: one row per patch, a port in a combo, a state pill
     const bool dmx = d->kind == Kind::Dmx;
-    m_patches->setColumnCount(dmx ? 3 : 1);
-    m_patches->setHorizontalHeaderLabels(dmx ? QStringList{QStringLiteral("Output"), QStringLiteral("Universe"), QStringLiteral("Start")} : QStringList{QStringLiteral("Output")});
-    for (const Patch &p : d->patches) addPatchRow(p.endpoint, p.universe, p.start);
-    m_patches->setEnabled(editable);
-    m_patches->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_inputs->setRowCount(0);
+    m_patches->setRowCount(0);
+    m_patches->setColumnCount(dmx ? 4 : 2);
+    m_patches->setHorizontalHeaderLabels(dmx ? QStringList{QStringLiteral("Output"), QStringLiteral("Universe"), QStringLiteral("Start"), QStringLiteral("State")}
+                                             : QStringList{QStringLiteral("Output"), QStringLiteral("State")});
+    for (const core::Patch &p : d->patches) {
+        const Endpoint *e = m_d->endpoint(p.endpoint);
+        const Direction dir = e ? e->direction : Direction::Out;
+        addPatchRow(dir == Direction::In ? m_inputs : m_patches, p.endpoint, p.universe, p.start, int(dir));
+    }
+    for (QTableWidget *t : {m_inputs, m_patches}) {
+        t->setEnabled(editable);
+    }
+}
+
+void DevicesPanel::addPatchRow(QTableWidget *t, quint64 endpoint, int universe, int start, int direction)
+{
+    const Device *d = m_d->find(m_selected);
+    if (!d) return;
+    const Direction dir = Direction(direction);
+    const int row = t->rowCount();
+    t->insertRow(row);
+    auto *box = new QComboBox;
+    fillEndpointCombo(box, m_d, d->kind, dir, endpoint);
+    t->setCellWidget(row, 0, box);
+    QObject::connect(box, QOverload<int>::of(&QComboBox::activated), box, [this, box, dir, d](int index) {
+        if (box->itemData(index).toULongLong() != kNewEndpoint) return;
+        const auto fresh = core::defaultEndpoint(d->kind, dir);
+        if (!fresh) return;
+        const quint64 id = m_d->addEndpoint(*fresh);
+        if (!id) return;
+        // The new endpoint goes before the menu entries, and is chosen
+        int at = 0;
+        while (at < box->count() && box->itemData(at).toULongLong() != kNewEndpoint) ++at;
+        box->insertItem(at, text(fresh->name), qulonglong(id));
+        box->setCurrentIndex(at);
+    });
+    if (t == m_patches && t->columnCount() == 4) {
+        auto *u = new QSpinBox;
+        u->setRange(1, core::kMaxUniverse);
+        u->setValue(universe);
+        t->setCellWidget(row, 1, u);
+        auto *s = new QSpinBox;
+        s->setRange(1, core::kChannelCount);
+        s->setValue(start);
+        t->setCellWidget(row, 2, s);
+    }
+    const Endpoint *held = m_d->endpoint(endpoint);
+    const bool up = held && m_d->endpointOnline(endpoint);
+    t->setCellWidget(row, t->columnCount() - 1, cellOf(pill(up ? QStringLiteral("online") : QStringLiteral("offline"), up ? QStringLiteral("ok") : QString())));
 }
 
 void DevicesPanel::addAddressRow(const QStringList &values)
 {
     const int row = m_addresses->rowCount();
     m_addresses->insertRow(row);
-    for (int c = 0; c < values.size() && c < m_addresses->columnCount(); ++c) m_addresses->setItem(row, c, new QTableWidgetItem(values[c]));
+    for (int c = 0; c < values.size() && c < m_addresses->columnCount(); ++c) {
+        auto *item = new QTableWidgetItem(values[c]);
+        if (c == 0) item->setFont(monospace(m_addresses));
+        m_addresses->setItem(row, c, item);
+    }
 }
 
-void DevicesPanel::addPatchRow(quint64 output, int universe, int start)
+void DevicesPanel::fillDeviceMap(quint64 id)
 {
-    const int row = m_patches->rowCount();
-    m_patches->insertRow(row);
-    auto *box = new QComboBox;
-    const Device *d = m_d->find(m_selected);
-    const int kind = d ? int(d->kind) : int(Kind::Dmx);
-    for (const Endpoint *e : m_d->endpoints()) {
-        if (e->direction != Direction::Out) continue;
-        const bool fits = (kind == int(Kind::Dmx) && e->kind == Kind::Dmx) || (kind == int(Kind::Osc) && (e->kind == Kind::Osc || e->kind == Kind::OscQuery))
-            || (kind == int(Kind::Midi) && e->kind == Kind::Midi) || (kind == int(Kind::OscQuery) && e->kind == Kind::OscQuery);
-        if (fits || e->id == output) box->addItem(text(e->name), qulonglong(e->id));
+    // The DMX outputs the device sends to: one tab per output and universe
+    const Device *d = m_d->find(id);
+    if (!d || d->kind != Kind::Dmx) return;
+    std::vector<std::pair<std::uint64_t, int>> outputs;
+    for (const core::Patch &p : d->patches) {
+        const Endpoint *e = m_d->endpoint(p.endpoint);
+        if (!e || e->direction != Direction::Out) continue;
+        const std::pair<std::uint64_t, int> key(p.endpoint, p.universe);
+        if (std::find(outputs.begin(), outputs.end(), key) == outputs.end()) outputs.push_back(key);
     }
-    const int at = box->findData(qulonglong(output));
-    box->setCurrentIndex(at >= 0 ? at : 0);
-    m_patches->setCellWidget(row, 0, box);
-    if (m_patches->columnCount() == 3) {
-        auto *u = new QSpinBox;
-        u->setRange(1, pxs::core::device::kMaxUniverse);
-        u->setValue(universe);
-        m_patches->setCellWidget(row, 1, u);
-        auto *s = new QSpinBox;
-        s->setRange(1, pxs::core::device::kChannelCount);
-        s->setValue(start);
-        m_patches->setCellWidget(row, 2, s);
+    if (outputs.empty()) {
+        m_deviceCount->setText(QStringLiteral("Not patched on an output"));
+        m_deviceMap->setChannels({}, {});
+        rebuildTabs(m_deviceTabs, {}, -1, [](int) {});
+        return;
     }
+    if (std::find(outputs.begin(), outputs.end(), std::pair<std::uint64_t, int>(m_mapOutput, m_universe)) == outputs.end()) {
+        m_mapOutput = outputs.front().first;
+        m_universe = outputs.front().second;
+    }
+    std::vector<std::pair<QString, int>> tabs;
+    for (std::size_t i = 0; i < outputs.size(); ++i) {
+        const Endpoint *e = m_d->endpoint(outputs[i].first);
+        tabs.emplace_back(QStringLiteral("U%1 · %2").arg(outputs[i].second).arg(e ? text(e->name) : QStringLiteral("missing")), int(i));
+    }
+    const int selected = int(std::find(outputs.begin(), outputs.end(), std::pair<std::uint64_t, int>(m_mapOutput, m_universe)) - outputs.begin());
+    rebuildTabs(m_deviceTabs, tabs, selected, [this, outputs, id](int index) {
+        m_mapOutput = outputs[std::size_t(index)].first;
+        m_universe = outputs[std::size_t(index)].second;
+        fillDeviceMap(id);
+    });
+
+    // The channels of that universe, the device's own circuits outlined
+    std::vector<int> owners(512, -1);
+    std::vector<bool> clashes(512, false);
+    int group = 0, own = -1;
+    for (const Device *x : m_d->all()) {
+        if (x->kind != Kind::Dmx) continue;
+        bool here = false;
+        for (const core::Patch &p : x->patches) {
+            if (p.endpoint != m_mapOutput || p.universe != m_universe) continue;
+            here = true;
+            for (const Address &a : x->addresses) {
+                const auto [first, width] = core::dmxChannels(*x, p, a);
+                for (int c = first; c && c < first + width && c <= 512; ++c) {
+                    if (owners[std::size_t(c - 1)] >= 0) clashes[std::size_t(c - 1)] = true;
+                    owners[std::size_t(c - 1)] = group;
+                }
+            }
+        }
+        if (here) {
+            if (x->id == id) own = group;
+            ++group;
+        }
+    }
+    m_deviceMap->setChannels(owners, clashes);
+    m_deviceMap->setHighlight(own);
+    int used = 0;
+    for (const int o : owners) used += o >= 0 ? 1 : 0;
+    m_deviceCount->setText(QStringLiteral("%1 / 512 channels used · universe %2").arg(used).arg(m_universe));
 }
 
 void DevicesPanel::applyDevice()
@@ -751,20 +1088,25 @@ void DevicesPanel::applyDevice()
         d.addresses.push_back(a);
     }
     d.patches.clear();
-    for (int r = 0; r < m_patches->rowCount(); ++r) {
-        auto *box = qobject_cast<QComboBox *>(m_patches->cellWidget(r, 0));
-        if (!box || box->currentData().isNull()) continue;
-        Patch p;
-        p.endpoint = box->currentData().toULongLong();
-        if (d.kind == Kind::Dmx) {
-            if (auto *u = qobject_cast<QSpinBox *>(m_patches->cellWidget(r, 1))) p.universe = u->value();
-            if (auto *s = qobject_cast<QSpinBox *>(m_patches->cellWidget(r, 2))) p.start = s->value();
+    auto collect = [&d, this](QTableWidget *t, Direction dir) {
+        for (int r = 0; r < t->rowCount(); ++r) {
+            auto *box = qobject_cast<QComboBox *>(t->cellWidget(r, 0));
+            if (!box || box->currentData().isNull() || box->currentData().toULongLong() == kNewEndpoint) continue;
+            core::Patch p;
+            p.endpoint = box->currentData().toULongLong();
+            if (d.kind == Kind::Dmx && dir == Direction::Out) {
+                if (auto *u = qobject_cast<QSpinBox *>(t->cellWidget(r, 1))) p.universe = u->value();
+                if (auto *s = qobject_cast<QSpinBox *>(t->cellWidget(r, 2))) p.start = s->value();
+            }
+            d.patches.push_back(p);
         }
-        d.patches.push_back(p);
-    }
+    };
+    collect(m_inputs, Direction::In);
+    collect(m_patches, Direction::Out);
     const std::string problem = d.validate();
-    if (!problem.empty()) {
-        m_deviceProblem->setText(text(problem));
+    const QString refusal = m_d->patchProblem(d);
+    if (!problem.empty() || !refusal.isEmpty()) {
+        m_deviceProblem->setText(refusal.isEmpty() ? text(problem) : refusal);
         m_deviceProblem->show();
         return;
     }
@@ -774,7 +1116,7 @@ void DevicesPanel::applyDevice()
 
 // ---- adding and removing
 
-void DevicesPanel::addEndpoint(int kind, int direction)
+void DevicesPanel::addPort(int kind, int direction)
 {
     const auto fresh = core::defaultEndpoint(Kind(kind), Direction(direction));
     if (!fresh) return;

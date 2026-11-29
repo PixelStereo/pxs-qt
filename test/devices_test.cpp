@@ -286,10 +286,17 @@ static void panel()
     auto *list = panel.findChild<QListWidget *>(QStringLiteral("deviceList"));
     CHECK(list);
     if (!list) return;
-    // Three groups (inputs, outputs, devices), and the items: the output of OSC, the DMX output, two devices
-    int items = 0;
-    for (int i = 0; i < list->count(); ++i) items += list->item(i)->flags() & Qt::ItemIsSelectable ? 1 : 0;
-    CHECK(items == 4);
+    // The rail opens on the devices (two here); the ports are one mode further: the output of OSC, the DMX output
+    auto selectable = [list] {
+        int n = 0;
+        for (int i = 0; i < list->count(); ++i) n += list->item(i)->flags() & Qt::ItemIsSelectable ? 1 : 0;
+        return n;
+    };
+    CHECK(selectable() == 2);
+    auto *ports = panel.findChild<QPushButton *>(QStringLiteral("modePorts"));
+    CHECK(ports != nullptr);
+    if (ports) ports->click();
+    CHECK(selectable() == 2);
 
     // The device page: its addresses, and its patches on the output
     panel.select(mixer);
@@ -357,6 +364,56 @@ static void discoveryLifecycle()
     CHECK(devices.all().empty());
 }
 
+// A device patched on an input and on an output: the values go out on the output, whatever the order of the patches; a patch that does
+// not fit its endpoint is refused
+static void directions()
+{
+    Devices devices;
+    pxs::core::device::Endpoint in = *pxs::core::device::defaultEndpoint(Kind::Osc, Direction::In);
+    const quint64 input = devices.addEndpoint(in);
+    pxs::core::device::Endpoint out = *pxs::core::device::defaultEndpoint(Kind::Osc, Direction::Out);
+    out.port = 9100;
+    const quint64 output = devices.addEndpoint(out);
+    CHECK(input && output && input != output);
+
+    Device d;
+    d.kind = Kind::Osc;
+    d.name = "Both";
+    Address fader;
+    fader.path = "/fader";
+    d.addresses = {fader};
+    d.patches = {pxs::core::device::Patch{input, 1, 1}, pxs::core::device::Patch{output, 1, 1}}; // the input comes first
+    const quint64 id = devices.add(d);
+    CHECK(id != 0 && devices.patchProblem(*devices.find(id)).isEmpty());
+    CHECK(devices.online(id)); // the output decides: online, though the input is not wired
+    CHECK(devices.status(id) != QStringLiteral("Receiving is not wired yet"));
+
+    // A DMX fixture cannot be patched on an input; a MIDI device not on a MIDI port
+    Device fixture;
+    fixture.kind = Kind::Dmx;
+    fixture.name = "Fixture";
+    fixture.addresses = {fader};
+    fixture.patches = {pxs::core::device::Patch{input, 1, 1}};
+    CHECK(!devices.patchProblem(fixture).isEmpty());
+    CHECK(devices.add(fixture) == 0);
+    Device midi;
+    midi.kind = Kind::Midi;
+    midi.name = "Pad";
+    midi.patches = {pxs::core::device::Patch{output, 1, 1}};
+    CHECK(!devices.patchProblem(midi).isEmpty());
+    Device refused = *devices.find(id);
+    refused.patches = {pxs::core::device::Patch{output, 1, 1}, pxs::core::device::Patch{devices.addEndpoint(*pxs::core::device::defaultEndpoint(Kind::Midi, Direction::Out)), 1, 1}};
+    CHECK(!devices.set(refused)); // an OSC device on a MIDI port
+    CHECK(devices.find(id)->patches.size() == 2);
+
+    // Only the input: nothing goes out, and the status says why
+    Device listening = d;
+    listening.name = "Listener";
+    listening.patches = {pxs::core::device::Patch{input, 1, 1}};
+    const quint64 only = devices.add(listening);
+    CHECK(only && !devices.online(only) && devices.status(only) == QStringLiteral("Receiving is not wired yet"));
+}
+
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
@@ -365,6 +422,7 @@ int main(int argc, char **argv)
     dmxDevices();
     saved();
     panel();
+    directions();
     discoveryLifecycle();
     if (failures) std::fprintf(stderr, "devices: %d check(s) failed\n", failures);
     else std::printf("devices: ok\n");

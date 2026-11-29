@@ -18,6 +18,7 @@ Palette graphite()
     p.border = "#7b7b82"; p.light = "#4c4c52"; p.midlight = "#3b3b40"; p.dark = "#141416"; p.shadow = "#0c0c0d";
     p.fill = "#55555c"; p.link = "#d4d4d8";
     p.text = "#f2f2f3"; p.muted = "#bdbdc2"; p.placeholder = "#bdbdc2";
+    p.in = "#4fd1c5"; p.out = "#f6ad55"; p.ok = "#68d391"; p.warn = "#f6c15b"; p.bad = "#fc8181";
     return p;
 }
 
@@ -28,6 +29,7 @@ Palette nyxmap()
     p.border = "#62626e"; p.light = "#4c4c59"; p.midlight = "#383841"; p.dark = "#25252b"; p.shadow = QColor(18, 18, 20);
     p.fill = "#4c4c59"; p.link = QColor(214, 214, 219);
     p.text = QColor(225, 225, 228); p.muted = QColor(150, 150, 158); p.placeholder = QColor(130, 130, 135);
+    p.in = "#4fd1c5"; p.out = "#f6ad55"; p.ok = "#68d391"; p.warn = "#f6c15b"; p.bad = "#fc8181";
     return p;
 }
 
@@ -38,7 +40,9 @@ QString resolve(QString s, const Palette &p)
         .replace("@window", p.window.name()).replace("@light", p.light.name())
         .replace("@text", p.text.name()).replace("@muted", p.muted.name()).replace("@fill", p.fill.name())
         .replace("@button", p.button.name()).replace("@base", p.base.name())
-        .replace("@border", p.border.name()).replace("@focus", p.link.name());
+        .replace("@border", p.border.name()).replace("@focus", p.link.name())
+        .replace("@in", p.in.name()).replace("@out", p.out.name()).replace("@ok", p.ok.name()).replace("@warn", p.warn.name())
+        .replace("@bad", p.bad.name());
 }
 
 QString baseStyleSheet(const Palette &p)
@@ -57,6 +61,31 @@ QTabBar::tab { background:@base; color:@muted; padding:5px 9px; margin-right:3px
 QTabBar::tab:selected { background:@light; color:@text; border-bottom-color:@focus; }
 QTabBar::tab:hover:!selected { background:@midlight; color:@text; }
 QTabBar::tab:disabled { color:@border; border-color:@midlight; }
+
+/* Roles: a widget takes a look by its role property, set in code (setProperty("role", ...)), so that no sheet carries a colour
+   of its own. A pill or a chip shows a state through its state property. */
+QFrame[role="card"] { background:@base; border:1px solid @border; border-radius:10px; }
+QFrame[role="card"][state="warn"] { border-color:@warn; }
+QFrame[role="card"][state="bad"] { border-color:@bad; }
+QLabel[role="kicker"] { color:@muted; font-size:10px; font-weight:600; }
+QLabel[role="title"] { color:@text; font-size:18px; font-weight:600; }
+QLabel[role="chip"] { color:@muted; border:1px solid @border; border-radius:10px; padding:2px 8px; }
+QLabel[role="chip"] b { color:@text; }
+QLabel[role="pill"] { color:@muted; border:1px solid @border; border-radius:9px; padding:1px 8px; font-size:11px; font-weight:600; }
+QLabel[role="pill"][state="in"] { color:@in; border-color:@in; }
+QLabel[role="pill"][state="out"] { color:@out; border-color:@out; }
+QLabel[role="pill"][state="ok"] { color:@ok; border-color:@ok; }
+QLabel[role="pill"][state="warn"] { color:@warn; border-color:@warn; }
+QLabel[role="pill"][state="bad"] { color:@bad; border-color:@bad; }
+QLabel[role="notice"] { color:@text; border:1px solid @border; border-radius:8px; padding:8px 10px; background:@alternate; }
+QLabel[role="notice"][state="warn"] { border-color:@warn; }
+QLabel[role="notice"][state="bad"] { border-color:@bad; }
+QPushButton[role="tab"] { background:transparent; color:@muted; border:1px solid @border; border-radius:6px; padding:3px 9px; font-weight:600; }
+QPushButton[role="tab"]:checked { color:@text; border-color:@focus; background:@midlight; }
+QPushButton[role="tab"]:hover:!checked { color:@text; }
+QTableView[role="table"] { background:transparent; border:none; gridline-color:transparent; alternate-background-color:@alternate; selection-background-color:@midlight; }
+QTableView[role="table"] QHeaderView::section { background:transparent; color:@muted; border:none; border-bottom:1px solid @border; padding:6px 8px; font-size:10px; font-weight:600; }
+QTableView[role="table"] QTableCornerButton::section { background:transparent; border:none; }
 )"), p);
 }
 
@@ -132,8 +161,15 @@ public:
 };
 } // namespace
 
+namespace {
+Palette &lastApplied() { static Palette p = graphite(); return p; }
+} // namespace
+
+Palette current() { return lastApplied(); }
+
 void apply(QApplication &app, const Palette &p, const QString &applicationStyleSheet)
 {
+    lastApplied() = p;
     // Fusion draws the same on every platform and follows the palette; the check boxes are ours. Chosen once, the first time: an application that
     // installed a style of its own (a proxy around Fusion: its own check boxes…) keeps it, and a later call only changes
     // the colours.
