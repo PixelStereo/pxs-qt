@@ -1,12 +1,12 @@
 #pragma once
-// The devices an application drives, and the endpoints they are patched on, the same in every application. pxs-core's model (the
-// logic: pxs/core/device/device.h) with its transport:
-//   Endpoint  a point of the transport, IN or OUT: an OSC host and port, an OSCQuery server (found on the network, or added by its
-//             address), a MIDI port, a DMX output (its settings are the application's: the output is the same id)
-//   Device    what is driven: an OSC namespace, a MIDI instrument, a DMX fixture (one circuit, or several), an OSCQuery namespace.
-//             It is patched on endpoints: a DMX fixture in one or more universes of DMX outputs, an OSC or MIDI device on one endpoint.
+// The devices an application drives or reads, and the endpoints they are patched on, the same in every application. pxs-core's model
+// (the logic: pxs/core/device/device.h) with its transport:
+//   Endpoint  a point of the transport: an OSC host and port, an OSCQuery server (found on the network, or added by its address), a MIDI
+//             port, an audio device, a DMX output (its settings are the application's: the output is the same id). No direction.
+//   Device    what is driven or read: an OSC namespace, a MIDI instrument, a DMX fixture (one circuit, or several), an OSCQuery namespace,
+//             a timecode. It is patched on endpoints, IN or OUT (the patch's direction).
 // The transport is opened here: OSCQuery clients and discovery, UDP, MIDI ports, and the DMX universes that the outputs send
-// (`dmxUniverses`). IN endpoints are listed; receiving into a device is not wired yet, so they are never online.
+// (`dmxUniverses`). Receiving into a device is not wired yet: an IN patch is offline until its receiver is.
 #include <pxs/DmxOut.h>
 #include <pxs/Parameter.h>
 #include <pxs/core/device/device.h>
@@ -18,6 +18,9 @@
 #include <QString>
 #include <QUdpSocket>
 
+#include <QStringList>
+
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -66,10 +69,20 @@ public:
     void removeEndpoint(quint64 id);        // made by hand; the devices patched on it lose that patch
     void refreshEndpoint(quint64 id);       // read again (OSCQuery), resolved again (OSC), its port opened again (MIDI)
 
+    // The audio devices of the machine, inputs or outputs, by name: the host lists them (its audio library). Empty without one
+    using AudioLister = std::function<QStringList(bool inputs)>;
+    void setAudioLister(AudioLister lister) { m_audioLister = std::move(lister); }
+    QStringList audioDeviceNames(bool inputs) const { return m_audioLister ? m_audioLister(inputs) : QStringList{}; }
+
     // The application's DMX outputs. Each is an OUT endpoint: its id is `dmxEndpointOf(output)`, a range of its own, so that it never
     // takes the id of a device. An output that goes takes its endpoint with it; the devices patched on it are offline until it is back
+    // Saved with the devices. Edited here (the Ports page), or by the host
     void setDmxOutputs(const std::vector<pxs::dmx::Output> &outputs);
     const std::vector<pxs::dmx::Output> &dmxOutputs() const { return m_outputs; }
+    // The state of an output as its sender reports it (the host's sender): shown by the page of the output
+    using DmxStateSource = std::function<pxs::dmx::OutputState(quint64)>;
+    void setDmxStateSource(DmxStateSource source) { m_dmxState = std::move(source); }
+    pxs::dmx::OutputState dmxOutputState(quint64 output) const { return m_dmxState ? m_dmxState(output) : pxs::dmx::OutputState{}; }
     static constexpr quint64 kDmxEndpointBase = quint64(1) << 32;
     static quint64 dmxEndpointOf(quint64 output) { return kDmxEndpointBase + output; }
     static quint64 outputOf(quint64 endpoint) { return endpoint >= kDmxEndpointBase ? endpoint - kDmxEndpointBase : 0; }
@@ -119,7 +132,8 @@ public:
 
 signals:
     void changed();    // a device or an endpoint came, went, was read or edited
-    void dmxChanged(); // a universe changed: the outputs have something new to send
+    void dmxChanged();     // a universe changed: the outputs have something new to send
+    void outputsChanged(); // the DMX outputs themselves changed (set, or read from a file)
 
 private:
     struct Link;
@@ -150,6 +164,8 @@ private:
     std::map<quint64, Endpoint> m_dmxEndpoints;          // the DMX outputs as endpoints, by dmxEndpointOf
     pxs::oscquery::Discovery *m_discovery = nullptr;
     QUdpSocket m_udp;
+    AudioLister m_audioLister;
+    DmxStateSource m_dmxState;
     int m_sent = 0;
 };
 

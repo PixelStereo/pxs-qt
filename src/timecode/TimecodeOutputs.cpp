@@ -16,63 +16,6 @@
 // ---------------------------------------------------------------------------
 // Model
 // ---------------------------------------------------------------------------
-QJsonObject MidiOutput::toJson() const
-{
-    QJsonObject o;
-    o["id"] = QString::number(id); // ids are strings in files
-    o["name"] = name;
-    if (!port.isEmpty()) o["port"] = port;
-    return o;
-}
-
-MidiOutput MidiOutput::fromJson(const QJsonObject &o)
-{
-    MidiOutput m;
-    m.id = o.value("id").toString().toULongLong();
-    m.name = o.value("name").toString();
-    m.port = o.value("port").toString();
-    return m;
-}
-
-QJsonObject TimecodeOutput::toJson() const
-{
-    QJsonObject o;
-    o["id"] = QString::number(id);
-    o["name"] = name;
-    o["routes"] = QJsonArray::fromStringList(routes);
-    return o;
-}
-
-TimecodeOutput TimecodeOutput::fromJson(const QJsonObject &o)
-{
-    TimecodeOutput t;
-    t.id = o.value("id").toString().toULongLong();
-    t.name = o.value("name").toString();
-    for (const QJsonValue &v : o.value("routes").toArray())
-        if (!v.toString().isEmpty() && !t.routes.contains(v.toString())) t.routes << v.toString();
-    return t;
-}
-
-QJsonObject AudioChannelOutput::toJson() const
-{
-    QJsonObject o;
-    o["id"] = QString::number(id);
-    o["name"] = name;
-    if (!device.isEmpty()) o["device"] = device;
-    o["channel"] = channel + 1; // as shown
-    return o;
-}
-
-AudioChannelOutput AudioChannelOutput::fromJson(const QJsonObject &o)
-{
-    AudioChannelOutput a;
-    a.id = o.value("id").toString().toULongLong();
-    a.name = o.value("name").toString();
-    a.device = o.value("device").toString();
-    a.channel = std::clamp(o.value("channel").toInt(1) - 1, 0, 63);
-    return a;
-}
-
 namespace tcroute {
 
 static const char *const kKinds[] = {"", "midi:", "audio:", "viewport:"};

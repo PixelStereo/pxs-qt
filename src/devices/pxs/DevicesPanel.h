@@ -1,14 +1,17 @@
 #pragma once
-// The device manager, the same in every application. A device is what an application drives (an OSC namespace, a MIDI instrument, a
-// DMX fixture); it is patched on ports: an input (IN) it receives from, an output (OUT) it sends to. The ports are the transport: an OSC
-// host and port, an OSCQuery server, a MIDI port, a DMX output (its channels are shown per universe).
+// The device manager, the same in every application. A device is what an application drives or reads (an OSC namespace, a MIDI
+// instrument, a DMX fixture, a timecode); it is patched on ports, IN or OUT: a patch says the direction, the port does not. The ports
+// are the transport: an OSC host and port, an OSCQuery server, a MIDI port, a DMX output, an audio device.
 //
-// The rail lists the devices, or the ports (switch with the Devices | Ports buttons). The page beside it shows the selected one:
-//   - a device: its parameters, its inputs and its outputs, and for a DMX fixture the universe its outputs send it in, on the 512 channels
-//   - a port: its address or settings, and for a DMX output its channels per universe with the fixtures patched there (overlaps in red)
+// The rail lists the devices, or the ports by kind with what is patched IN and OUT on each (switch with the Devices | Ports buttons).
+// The page beside it shows the selected one:
+//   - a device: its parameters, its inputs and its outputs; for a DMX fixture the universe its outputs send it in, on the 512 channels;
+//     for a timecode its channel on the audio device
+//   - a port: its address or settings, the devices patched on it IN and OUT, and for a DMX output its channels per universe
 // Styling comes from the shared sheet (pxs::baseStyleSheet) through roles: nothing here sets a colour.
 #include <QWidget>
 
+class QUndoStack;
 class QComboBox;
 class QLabel;
 class QLineEdit;
@@ -22,6 +25,9 @@ class QHBoxLayout;
 
 namespace pxs {
 class UniverseMap;
+}
+namespace pxs::dmx {
+class OutputsPanel;
 }
 
 namespace pxs::devices {
@@ -39,6 +45,8 @@ public:
     QWidget *inspector() const;                     // the selected item's page, to show beside the list
     void setCompactList();                          // the list only: the page is taken by the host through inspector()
     void select(quint64 id);                        // a device or a port, by its id
+    // The edits of the DMX outputs go on this stack (one undo step each); without one they apply at once
+    void setUndoStack(QUndoStack *stack);
 
 signals:
     void deviceSelected(quint64 id);
@@ -49,14 +57,14 @@ private:
     void showPort(quint64 id);
     void showDevice(quint64 id);
     void setMode(bool ports);
-    void addPort(int kind, int direction);
+    void addPort(int kind);
     void addDevice(int kind);
     void addOscQuery();
     void removeSelected();
     void applyPort();
     void applyDevice();
     void addAddressRow(const QStringList &values);
-    void addPatchRow(QTableWidget *table, quint64 endpoint, int universe, int start, int direction);
+    void addPatchRow(QTableWidget *table, quint64 endpoint, int universe, int start, int channel, int direction);
     void fillDeviceTables(quint64 id);
     void fillDeviceMap(quint64 id);
     void fillPortMap(quint64 port);
@@ -81,7 +89,7 @@ private:
     QWidget *m_portSettings, *m_portDmx, *m_portSettingsCard, *m_portChannelsCard;
     QLineEdit *m_portName, *m_portHost;
     QSpinBox *m_portPort;
-    QComboBox *m_portMidi;
+    QComboBox *m_portMidi, *m_portAudio;
     QPushButton *m_portApply;
     QHBoxLayout *m_portTabs;
     pxs::UniverseMap *m_portMap;
@@ -99,7 +107,10 @@ private:
     pxs::UniverseMap *m_deviceMap;
     QLabel *m_deviceCount;
     QLabel *m_inputsNote;
-    QWidget *m_inputsCard;
+    QWidget *m_inputsCard, *m_parametersCard;
+    pxs::dmx::OutputsPanel *m_dmxEditor = nullptr;
+    QWidget *m_dmxEditorCard = nullptr;
+    QUndoStack *m_undo = nullptr;
 };
 
 } // namespace pxs::devices
