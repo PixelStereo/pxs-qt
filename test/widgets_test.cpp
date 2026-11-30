@@ -1,8 +1,12 @@
 #include "ColorPicker.h"
 #include "Fields.h"
+#include "pxs/FoldBox.h"
 
 #include <QApplication>
+#include <QLabel>
 #include <QMouseEvent>
+#include <QSettings>
+#include <QVBoxLayout>
 #include <cstdio>
 
 static int failures = 0;
@@ -12,6 +16,9 @@ int main(int argc, char **argv)
 {
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QApplication app(argc, argv);
+    // The settings of the test are its own (the fold state is kept in them): on every platform they are written and read back
+    QCoreApplication::setOrganizationName(QStringLiteral("pxs-qt-tests"));
+    QCoreApplication::setApplicationName(QStringLiteral("widgets-test"));
     SliderField slider;
     slider.setRange(0, 1);
     slider.setDecimals(2);
@@ -51,6 +58,37 @@ int main(int argc, char **argv)
         range.setRange(0, 10);
         range.setValues(2, 8);
         CHECK(range.low() == 2 && range.high() == 8);
+    }
+    // A FoldBox folds to its title row, a click on the title opens it again, and the state is kept under its title
+    {
+        QWidget host;
+        auto *column = new QVBoxLayout(&host);
+        const QString title = QStringLiteral("Fold test section");
+        QSettings().remove(QStringLiteral("fold/") + title);
+        auto *box = new pxs::FoldBox(title);
+        column->addWidget(box);
+        auto *inside = new QVBoxLayout(box);
+        inside->addWidget(new QLabel(QStringLiteral("first row")));
+        inside->addWidget(new QLabel(QStringLiteral("second row")));
+        host.resize(300, 300);
+        host.show();
+        app.processEvents();
+        const int open = box->height();
+        CHECK(!box->folded() && open > 40);
+        box->setFolded(true);
+        app.processEvents();
+        CHECK(box->folded() && box->height() < open && box->maximumHeight() == box->minimumHeight());
+        const QPointF onTitle(10, 4);
+        QMouseEvent press(QEvent::MouseButtonPress, onTitle, box->mapToGlobal(onTitle), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(box, &press);
+        app.processEvents();
+        CHECK(!box->folded() && box->height() == open);
+        CHECK(!QSettings().value(QStringLiteral("fold/") + title, true).toBool());
+        box->setFolded(true);
+        QSettings().setValue(QStringLiteral("fold/") + title, true);
+        pxs::FoldBox again(title, false);
+        CHECK(again.folded());
+        QSettings().remove(QStringLiteral("fold/") + title);
     }
     ColorPicker picker(true);
     picker.setColor(QColor(10, 20, 30, 200));
