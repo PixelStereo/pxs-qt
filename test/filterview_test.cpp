@@ -14,6 +14,9 @@
 #include <QMimeData>
 #include <QProgressBar>
 #include <QtTest/QTest>
+#include <QMouseEvent>
+#include <QKeyEvent>
+#include <cmath>
 #include <cstdio>
 
 using namespace pxs::filterview;
@@ -196,6 +199,85 @@ static void groupAndSearch()
     CHECK(!list->item(0)->isHidden() && !list->item(1)->isHidden());
 }
 
+// The curve editor's selection: several keys selected and moved together (in order, held by the keys around them), a
+// rectangle over the keys, Delete for the selection, and the value axis it keeps (min, max, fit)
+static void curveSelection()
+{
+    using pxs::curveview::CurveLane;
+    // A lane 500 by 200: time 0..1 across (10 px margin), values 0..1 up (8 px)
+    const auto fresh = [](CurveLane &lane) {
+        lane.resize(500, 200);
+        AnimTrack t;
+        t.keys = {AnimKey{0.1, 0.2, 0}, AnimKey{0.3, 0.4, 0}, AnimKey{0.5, 0.6, 0}, AnimKey{0.9, 0.8, 0}};
+        lane.setTrack(t, 1.0, 0.0, 1.0);
+        lane.setView(0.0, 1.0, 0.0, 1.0);
+    };
+    const auto at = [](double t, double v) { return QPoint(int(std::lround(10 + t * 480)), int(std::lround(8 + (1 - v) * 184))); };
+    const auto send = [](QWidget *w, QEvent::Type type, QPoint p, Qt::MouseButton b, Qt::KeyboardModifiers m) {
+        QMouseEvent e(type, QPointF(p), QPointF(p), b, b == Qt::NoButton ? Qt::NoButton : b, m);
+        QApplication::sendEvent(w, &e);
+    };
+    const auto press = [&](QWidget *w, QPoint p, Qt::KeyboardModifiers m = Qt::NoModifier) { send(w, QEvent::MouseButtonPress, p, Qt::LeftButton, m); };
+    const auto move = [&](QWidget *w, QPoint p) { send(w, QEvent::MouseMove, p, Qt::NoButton, Qt::NoModifier); };
+    const auto release = [&](QWidget *w, QPoint p) { send(w, QEvent::MouseButtonRelease, p, Qt::LeftButton, Qt::NoModifier); };
+
+    {   // Ctrl/⌘+click adds keys to the selection; a plain click on a key selects it alone
+        CurveLane lane;
+        fresh(lane);
+        press(&lane, at(0.1, 0.2), Qt::ControlModifier); release(&lane, at(0.1, 0.2));
+        press(&lane, at(0.3, 0.4), Qt::ControlModifier); release(&lane, at(0.3, 0.4));
+        CHECK(lane.selection().size() == 2);
+        press(&lane, at(0.5, 0.6)); release(&lane, at(0.5, 0.6));
+        CHECK(lane.selection().size() == 1 && lane.selection()[0] == 2);
+    }
+    {   // A drag of a selected key moves the selection together, and stops against the unselected key after it
+        CurveLane lane;
+        fresh(lane);
+        press(&lane, at(0.1, 0.2), Qt::ControlModifier); release(&lane, at(0.1, 0.2));
+        press(&lane, at(0.3, 0.4), Qt::ControlModifier); release(&lane, at(0.3, 0.4));
+        press(&lane, at(0.3, 0.4));
+        move(&lane, at(0.4, 0.4));
+        release(&lane, at(0.4, 0.4));
+        const auto &k = lane.track().keys;
+        CHECK(std::abs(k[0].t - 0.2) < 0.01 && std::abs(k[1].t - 0.4) < 0.01);
+        CHECK(std::abs(k[2].t - 0.5) < 1e-9 && std::abs(k[3].t - 0.9) < 1e-9); // the others did not move
+        press(&lane, at(0.4, 0.4));
+        move(&lane, at(0.95, 0.4)); // far past the unselected key at 0.5: held there
+        release(&lane, at(0.95, 0.4));
+        CHECK(lane.track().keys[1].t < 0.5 + 1e-6 && lane.track().keys[0].t < lane.track().keys[1].t);
+    }
+    {   // Shift+drag over the empty place selects the keys inside the rectangle; Ctrl/⌘ adds to what was selected
+        CurveLane lane;
+        fresh(lane);
+        press(&lane, at(0.1, 0.2), Qt::ControlModifier); release(&lane, at(0.1, 0.2));
+        press(&lane, at(0.95, 0.05), Qt::ShiftModifier);
+        move(&lane, at(0.45, 0.9));
+        release(&lane, at(0.45, 0.9));
+        CHECK(lane.selection().size() == 2 && lane.selection()[0] == 2 && lane.selection()[1] == 3); // key 0 stayed out, the Shift drag was a rectangle
+    }
+    {   // Delete removes the selection; Ctrl/⌘+A selects all
+        CurveLane lane;
+        fresh(lane);
+        press(&lane, at(0.3, 0.4), Qt::ControlModifier); release(&lane, at(0.3, 0.4));
+        press(&lane, at(0.9, 0.8), Qt::ControlModifier); release(&lane, at(0.9, 0.8));
+        QTest::keyClick(&lane, Qt::Key_Delete);
+        CHECK(lane.track().keys.size() == 2 && lane.selection().empty());
+        QTest::keyClick(&lane, Qt::Key_A, Qt::ControlModifier);
+        CHECK(lane.selection().size() == 2);
+    }
+    {   // The value axis: its min and max are set, a range that is not ascending is refused; fit shows the whole curve
+        CurveLane lane;
+        fresh(lane);
+        lane.setValueRange(-1.0, 2.0);
+        CHECK(lane.visibleLo() == -1.0 && lane.visibleHi() == 2.0);
+        lane.setValueRange(3.0, 2.0);
+        CHECK(lane.visibleLo() == -1.0 && lane.visibleHi() == 2.0);
+        lane.setOwnView(true);
+        lane.fitView();
+        CHECK(lane.visibleLo() <= 0.2 && lane.visibleHi() >= 0.8 && lane.visibleHi() - lane.visibleLo() < 1.2);
+    }
+}
+
 int main(int argc, char **argv)
 {
     qputenv("QT_QPA_PLATFORM", "offscreen");
@@ -207,6 +289,7 @@ int main(int argc, char **argv)
     reorder();
     richFilters();
     infos();
+    curveSelection();
     if (failures) return 1;
     std::printf("filterview passed\n");
     return 0;
