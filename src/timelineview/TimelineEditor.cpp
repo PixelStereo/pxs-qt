@@ -1999,6 +1999,7 @@ AnimEditor::AnimEditor(TimelineHost *host, QUndoStack *undo, Layout layout, bool
         m_tracks = new QVBoxLayout;
         m_tracks->setContentsMargins(0, 0, 0, 0);
         m_tracks->setSpacing(1);
+        m_tracks->addStretch(); // the spare height goes here, never to the rows
         v->addLayout(m_tracks, 1);
     }
 
@@ -2264,7 +2265,7 @@ void AnimEditor::rebuildRows()
                 if (item >= 0) m_editTrack->setCurrentIndex(item);
             });
         // A row keeps the height its lanes give it: no stretch, so the number of tracks does not resize them
-        m_tracks->insertWidget(m_scrollTracks ? m_tracks->count() - 1 : m_tracks->count(), r, 0);
+        m_tracks->insertWidget(m_tracks->count() - 1, r, 0); // before the stretch at the end
         m_rows.push_back(r);
     }
     updateOverlay();
