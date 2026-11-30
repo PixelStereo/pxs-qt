@@ -74,6 +74,9 @@ public:
   void editStage(int index, const std::function<void(InteractionStage &)> &fn, const QString &text, const QString &merge = {}, bool final = true);
   // The list as high as its cards, with no scroll bar of its own: for an editor inside a panel that scrolls
   void setFitContent(bool on);
+  // Every card folded to its name, or every card unfolded (the cards one by one stay as they are: each has its own fold)
+  void setAllFolded(bool folded);
+  bool allFolded() const;
   void renameFilter(int index, const QString &name);
   // The range of the signal after the first `count` filters: a Remap writes its Out range, a Clamp its ends, a curve or a threshold 0 to 1
   static std::pair<double, double> spanAfter(const FilterChain &chain, double lo, double hi, size_t count);
@@ -106,7 +109,7 @@ private:
   QProgressBar *input;
   SignalMeter *output; // after the last filter: what is sent, with the incoming signal marked on it
   QPushButton *add;
-  QToolButton *clear;
+  QToolButton *clear, *foldAll, *unfoldAll;
   QListWidget *list;
   bool rebuilding = false, fitContent = false;
   double outLo = 0, outHi = 1; // the range of the bar after the filters

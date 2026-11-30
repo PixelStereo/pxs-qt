@@ -1407,7 +1407,6 @@ void TrackRow::rebuildFilters()
             changed(false);
             rebuildFilters();
         });
-        layout->addWidget(m_targets);
     }
     // The chain: the shared editor (cards, folds, the bars in and out, the add), with the track's driver bindings
     auto *editor = new pxs::filterview::FilterEditor;
@@ -1434,7 +1433,9 @@ void TrackRow::rebuildFilters()
                 editedFilters() = jsonOf(chain);
                 changed(false, merge.isEmpty() ? merge : QString::number(m_filterTarget) + QLatin1Char(':') + merge);
             });
-    layout->addWidget(editor);
+    // The filters are always there; the targets are tabs under them, to choose whose filters show
+    layout->addWidget(editor, 1);
+    if (m_targets) layout->addWidget(m_targets);
     m_filterEditor = editor;
 }
 
