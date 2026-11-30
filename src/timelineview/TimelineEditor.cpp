@@ -9,12 +9,15 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QContextMenuEvent>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QFontDatabase>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QInputDialog>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
@@ -30,6 +33,8 @@
 #include <QTimer>
 #include <QStatusTipEvent>
 #include <QVBoxLayout>
+
+#include <memory>
 #include <QWheelEvent>
 #include <algorithm>
 #include <cmath>
@@ -185,7 +190,7 @@ static bool sameKeys(const std::vector<AnimKey> &a, const std::vector<AnimKey> &
     for (size_t k = 0; k < a.size(); ++k) {
         const AnimKey &x = a[k], &y = b[k];
         if (x.t != y.t || x.v != y.v || x.curve != y.curve || x.isCurrentValue != y.isCurrentValue || x.inDt != y.inDt ||
-            x.inDv != y.inDv || x.outDt != y.outDt || x.outDv != y.outDv || x.rgb != y.rgb)
+            x.inDv != y.inDv || x.outDt != y.outDt || x.outDv != y.outDv || x.rgb != y.rgb || x.args != y.args)
             return false;
     }
     return true;
@@ -794,8 +799,22 @@ void EventLane::setTrack(const AnimTrack &track, double duration, const ParamInf
     update();
 }
 
+// What one typed argument reads as on a flag
+static QString argumentText(const pxs::core::Value &a)
+{
+    if (a.isNil()) return QStringLiteral("nil");
+    if (const auto *blob = a.get<pxs::core::Blob>()) return QStringLiteral("blob %1 B").arg(blob->size());
+    if (a.get<pxs::core::Vec2>() || a.get<pxs::core::Vec3>() || a.get<pxs::core::Vec4>()) return QStringLiteral("floats");
+    return QString::fromStdString(a.text());
+}
+
 QString EventLane::valueText(int key) const
 {
+    if (key >= 0 && key < int(m_track.keys.size()) && !m_track.keys[size_t(key)].args.empty()) {
+        QStringList parts;
+        for (const pxs::core::Value &a : m_track.keys[size_t(key)].args) parts << argumentText(a);
+        return parts.join(QStringLiteral(", "));
+    }
     if (!valued() || key < 0 || key >= int(m_track.keys.size())) return {};
     const double v = m_track.keys[size_t(key)].v;
     switch (m_target.type) {
@@ -955,6 +974,96 @@ void EventLane::wheelEvent(QWheelEvent *e)
     else { e->ignore(); return; }
     e->accept();
 }
+// The typed arguments a flag sends, one row each: a type, its text. With none, the flag sends its number
+void EventLane::editArguments(int key)
+{
+    if (key < 0 || key >= int(m_track.keys.size())) return;
+    static const QStringList kTypes{QStringLiteral("Float"), QStringLiteral("Double"), QStringLiteral("Integer"),
+                                    QStringLiteral("Integer 64"), QStringLiteral("Text"), QStringLiteral("Blob (base64)"),
+                                    QStringLiteral("Bool")};
+    QDialog dialog(window());
+    dialog.setWindowTitle(QStringLiteral("Event arguments"));
+    auto *layout = new QVBoxLayout(&dialog);
+    auto *hint = new QLabel(QStringLiteral("Sent once, each time the flag fires. With no argument, the flag sends its number."));
+    hint->setWordWrap(true);
+    layout->addWidget(hint);
+    auto *rows = new QVBoxLayout;
+    layout->addLayout(rows);
+    struct Row { QWidget *box; QComboBox *type; QLineEdit *text; bool removed; };
+    auto fields = std::make_shared<std::vector<Row>>();
+    const auto addRow = [rows, fields, &dialog](int type, const QString &text) {
+        auto *box = new QWidget;
+        auto *line = new QHBoxLayout(box);
+        line->setContentsMargins(0, 0, 0, 0);
+        auto *combo = new QComboBox;
+        combo->addItems(kTypes);
+        combo->setCurrentIndex(type);
+        auto *edit = new QLineEdit(text);
+        auto *remove = new QPushButton(QStringLiteral("×"));
+        remove->setToolTip(QStringLiteral("Remove this argument"));
+        line->addWidget(combo);
+        line->addWidget(edit, 1);
+        line->addWidget(remove);
+        rows->addWidget(box);
+        fields->push_back({box, combo, edit, false});
+        const size_t at = fields->size() - 1;
+        QObject::connect(remove, &QPushButton::clicked, &dialog, [fields, at] {
+            (*fields)[at].removed = true;
+            (*fields)[at].box->hide();
+        });
+    };
+    // What the key sends now, as rows
+    for (const pxs::core::Value &a : m_track.keys[size_t(key)].args) {
+        if (a.isNil()) continue;
+        if (const auto *b = a.get<bool>()) addRow(6, *b ? QStringLiteral("true") : QStringLiteral("false"));
+        else if (const auto *i = a.get<std::int32_t>()) addRow(2, QString::number(*i));
+        else if (const auto *h = a.get<std::int64_t>()) addRow(3, QString::number(*h));
+        else if (const auto *f = a.get<float>()) addRow(0, QString::number(*f, 'g', 9));
+        else if (const auto *d = a.get<double>()) addRow(1, QString::number(*d, 'g', 17));
+        else if (const auto *s = a.get<std::string>()) addRow(4, QString::fromStdString(*s));
+        else if (const auto *blob = a.get<pxs::core::Blob>())
+            addRow(5, QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(blob->data()), qsizetype(blob->size())).toBase64()));
+        else if (const auto *v3 = a.get<pxs::core::Vec3>()) for (const float f : *v3) addRow(0, QString::number(f, 'g', 9));
+        else if (const auto *v2 = a.get<pxs::core::Vec2>()) for (const float f : *v2) addRow(0, QString::number(f, 'g', 9));
+        else if (const auto *v4 = a.get<pxs::core::Vec4>()) for (const float f : *v4) addRow(0, QString::number(f, 'g', 9));
+    }
+    auto *add = new QPushButton(QStringLiteral("Add argument"));
+    QObject::connect(add, &QPushButton::clicked, &dialog, [addRow] { addRow(0, {}); });
+    layout->addWidget(add);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout->addWidget(buttons);
+
+    const QPointer<EventLane> guard(this);
+    if (dialog.exec() != QDialog::Accepted || !guard || key >= int(m_track.keys.size())) return;
+    std::vector<pxs::core::Value> args;
+    for (const Row &r : *fields) {
+        if (r.removed) continue;
+        const QString text = r.text->text();
+        switch (r.type->currentIndex()) {
+        case 0: args.emplace_back(float(text.toDouble())); break;
+        case 1: args.emplace_back(text.toDouble()); break;
+        case 2: args.emplace_back(text.toInt()); break;
+        case 3: args.emplace_back(std::int64_t(text.toLongLong())); break;
+        case 4: args.emplace_back(text.toStdString()); break;
+        case 5: {
+            const QByteArray bytes = QByteArray::fromBase64(text.toLatin1());
+            args.emplace_back(pxs::core::Blob(bytes.cbegin(), bytes.cend()));
+            break;
+        }
+        default: {
+            const QString word = text.trimmed().toLower();
+            args.emplace_back(word == QLatin1String("1") || word == QLatin1String("true") || word == QLatin1String("on"));
+            break;
+        }
+        }
+    }
+    m_track.keys[size_t(key)].args = std::move(args);
+    update();
+    emit edited(m_track, 0);
+}
+
 void EventLane::contextMenuEvent(QContextMenuEvent *e)
 {
     const int key = keyAt(e->pos());
@@ -1003,6 +1112,7 @@ void EventLane::contextMenuEvent(QContextMenuEvent *e)
                 });
             }
         }
+        menu->addAction(QStringLiteral("Arguments…"), this, [this, key] { editArguments(key); });
         menu->addSeparator();
         menu->addAction(QStringLiteral("Delete Event"), this, [this, key] { removeKey(key); });
     }

@@ -9,6 +9,7 @@
 // (`dmxUniverses`). Receiving into a device is not wired yet: an IN patch is offline until its receiver is.
 #include <pxs/DmxOut.h>
 #include <pxs/Parameter.h>
+#include <pxs/core/value.h>
 #include <pxs/core/device/device.h>
 
 #include <QByteArray>
@@ -109,10 +110,14 @@ public:
     std::vector<ParamInfo> params(quint64 id) const;
     bool value(quint64 id, const QString &path, double *v) const; // the last one known (read from the device, or sent)
     // Sends a value in the device's units. Sent again only when it changed (DMX: written in its universes, streamed by the outputs).
+    // `always`: sent even when it is the same as the last one (an event fires: each time it fires).
     // False: no such device or address, or it cannot be reached now
-    bool send(quint64 id, const QString &path, double value);
+    bool send(quint64 id, const QString &path, double value, bool always = false);
     // To an OSC endpoint, at any path, as `type` says (f, d, i, h, T): the address does not need to be declared
     bool sendTo(quint64 endpoint, const QString &path, char type, double value);
+    // A discrete event to a device's address: its typed arguments, as they are (a string, a blob, three floats, an integer, a float…),
+    // sent each time, never scaled nor held back because it is the same. OSC and OSCQuery only; false otherwise, or when it cannot be sent
+    bool sendEvent(quint64 id, const QString &path, const std::vector<pxs::core::Value> &args);
     int sent() const { return m_sent; } // messages sent since the start (shown)
 
     // Why a device cannot be patched like this, or empty: a DMX fixture on a DMX output, a MIDI device on a MIDI port, an OSC device on

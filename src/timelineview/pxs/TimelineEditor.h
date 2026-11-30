@@ -151,6 +151,7 @@ private:
     void addKey(double time);
     void removeKey(int key);
     void setKeyValue(int key, double v);
+    void editArguments(int key); // the typed arguments a flag sends (a dialog)
     bool valued() const { return m_target.type != ParamInfo::Type::Trigger; }
     AnimTrack m_track;
     ParamInfo m_target{{}, {}, ParamInfo::Type::Trigger};
