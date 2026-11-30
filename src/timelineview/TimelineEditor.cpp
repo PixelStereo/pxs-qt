@@ -96,6 +96,7 @@ static const QColor kPlayhead(76, 217, 100);
 static const QColor kCurrentStart(246, 196, 83);
 static int s_gestures = 0; // numbers the drags of the colour and event lanes
 constexpr int kLaneHeight = 100; // pt: a curve, colour or event lane, whatever the number of tracks
+constexpr int kMeterHeight = 36; // pt: the output meter under a curve lane, counted in its height
 static constexpr int kPlaybackSteps = 1000000;
 
 static QString playbackTime(double seconds)
@@ -1147,23 +1148,28 @@ class TrackSignalMeter : public QWidget
 public:
     TrackSignalMeter(const QString &label, const QString &objectName)
     {
-        auto *row = new QHBoxLayout(this);
-        row->setContentsMargins(4, 0, 4, 0);
-        row->addWidget(new QLabel(label));
+        // Its name, its limits and its value on one line; the bar under them takes the whole width
+        auto *column = new QVBoxLayout(this);
+        column->setContentsMargins(4, 0, 4, 0);
+        column->setSpacing(0);
+        auto *texts = new QHBoxLayout;
+        texts->addWidget(new QLabel(label));
+        m_low = new QLabel;
+        m_high = new QLabel;
+        texts->addWidget(m_low);
+        texts->addStretch(1);
+        texts->addWidget(m_high);
+        m_value = new QLabel(QStringLiteral("—"));
+        m_value->setMinimumWidth(54);
+        m_value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        texts->addWidget(m_value);
+        column->addLayout(texts);
         m_bar = new QSlider(Qt::Horizontal);
         m_bar->setObjectName(objectName);
         m_bar->setRange(0, 1000);
         m_bar->setFocusPolicy(Qt::NoFocus);
         m_bar->setAttribute(Qt::WA_TransparentForMouseEvents);
-        m_low = new QLabel;
-        m_high = new QLabel;
-        row->addWidget(m_low);
-        row->addWidget(m_bar, 1);
-        row->addWidget(m_high);
-        m_value = new QLabel(QStringLiteral("—"));
-        m_value->setMinimumWidth(54);
-        m_value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        row->addWidget(m_value);
+        column->addWidget(m_bar);
     }
 
     void showValue(double value, std::pair<double, double> span)
@@ -1357,7 +1363,7 @@ void TrackRow::build()
     if (side) g->setRowStretch(r + 5, 1);
     g->setColumnStretch(1, 1);
     m_lane = new CurveLane;
-    m_lane->setFixedHeight(kLaneHeight); // every lane is the same height, however many tracks there are
+    m_lane->setFixedHeight(kLaneHeight - kMeterHeight); // with the meter under it, every lane is kLaneHeight, however many tracks there are
     m_lane->setCurrentValue([this] { return currentValue(); });
     box->addWidget(head);
     auto *curveColumn = new QVBoxLayout;
@@ -1366,6 +1372,7 @@ void TrackRow::build()
     box->addLayout(curveColumn, 1);
     curveColumn->addWidget(m_lane);
     m_rawMeter = new TrackSignalMeter(QStringLiteral("Timeline out"), QStringLiteral("animationTimelineSignal"));
+    m_rawMeter->setFixedHeight(kMeterHeight);
     curveColumn->addWidget(m_rawMeter);
     m_colorLane = new ColorLane;
     m_colorLane->setCurrentColor([this] {
