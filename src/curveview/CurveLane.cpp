@@ -3,6 +3,8 @@
 #include <QContextMenuEvent>
 #include <QCoreApplication>
 #include <QInputDialog>
+#include <QKeyEvent>
+#include <QKeySequence>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
@@ -48,7 +50,100 @@ CurveLane::CurveLane(QWidget *parent) : QWidget(parent)
 {
     setMinimumHeight(70);
     setMouseTracking(true);
+    setFocusPolicy(Qt::ClickFocus); // Delete and Ctrl/⌘+A act on the selection
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+}
+
+bool CurveLane::isSelected(int k) const { return std::find(m_selection.begin(), m_selection.end(), k) != m_selection.end(); }
+
+void CurveLane::select(std::vector<int> keys)
+{
+    std::sort(keys.begin(), keys.end());
+    keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
+    m_selection = std::move(keys);
+    update();
+}
+
+void CurveLane::selectAll()
+{
+    std::vector<int> all(m_track.keys.size());
+    for (size_t k = 0; k < all.size(); ++k) all[k] = int(k);
+    select(std::move(all));
+}
+
+void CurveLane::removeSelected()
+{
+    if (m_selection.empty() || m_track.oscillator) return;
+    std::vector<AnimKey> kept;
+    for (size_t k = 0; k < m_track.keys.size(); ++k)
+        if (!isSelected(int(k))) kept.push_back(m_track.keys[k]);
+    // The first key stays a value of its own once another key takes its place
+    if (!kept.empty() && isSelected(0)) kept[0].isCurrentValue = false;
+    m_track.keys = std::move(kept);
+    m_selection.clear();
+    m_dragKey = -1;
+    update();
+    emitEdited();
+}
+
+void CurveLane::setValueRange(double vlo, double vhi)
+{
+    if (!(vhi > vlo)) return;
+    m_vlo = vlo;
+    m_vhi = vhi;
+    update();
+}
+
+void CurveLane::fitView()
+{
+    const double margin = 0.03 * m_duration;
+    double lo = std::numeric_limits<double>::infinity(), hi = -lo;
+    for (size_t k = 0; k < m_track.keys.size(); ++k) {
+        const double v = shownValue(k);
+        if (!std::isfinite(v)) continue;
+        lo = std::min(lo, v);
+        hi = std::max(hi, v);
+    }
+    if (!(hi > lo)) lo = m_lo, hi = m_hi;
+    const double pad = std::max(1e-6, (hi - lo) * 0.08);
+    m_t0 = -margin;
+    m_t1 = m_duration + margin;
+    m_vlo = lo - pad;
+    m_vhi = hi + pad;
+    update();
+}
+
+void CurveLane::zoomTimeWindow(double factor, double anchor)
+{
+    if (factor <= 0) return;
+    const double span = (m_t1 - m_t0) / factor;
+    m_t0 = anchor - (anchor - m_t0) / factor;
+    m_t1 = m_t0 + span;
+    update();
+}
+
+void CurveLane::panTimeWindow(double seconds)
+{
+    m_t0 += seconds;
+    m_t1 += seconds;
+    update();
+}
+
+void CurveLane::zoomValueWindow(double factor, double anchor)
+{
+    if (factor <= 0) return;
+    const double nlo = anchor - (anchor - m_vlo) / factor, nhi = anchor + (m_vhi - anchor) / factor;
+    if (nhi - nlo < 1e-9) return;
+    m_vlo = nlo;
+    m_vhi = nhi;
+    update();
+}
+
+void CurveLane::panValueWindow(double dv)
+{
+    m_vlo += dv;
+    m_vhi += dv;
+    update();
 }
 
 static bool startsFromCurrent(const AnimTrack &t) { return !t.oscillator && !t.keys.empty() && t.keys.front().isCurrentValue; }
@@ -60,6 +155,8 @@ static void sortKeys(std::vector<AnimKey> &keys)
 
 void CurveLane::setTrack(const AnimTrack &t, double duration, double lo, double hi)
 {
+    // The selection stays while the keys are the same in number (an edit of a value); another track's keys start unselected
+    if (t.keys.size() != m_track.keys.size()) m_selection.clear();
     m_track = t;
     m_duration = std::max(0.05, duration);
     // The range shows the parameter's, and anything beyond it the track holds
@@ -296,7 +393,7 @@ void CurveLane::paintEvent(QPaintEvent *)
             const AnimKey &key = m_track.keys[k];
             const QPointF c(xOf(key.t), yOf(shownValue(k)));
             if (c.x() < -6 || c.x() > width() + 6) continue;
-            const QColor fill = int(k) == m_dragKey ? QColor(Qt::white) : kCurve;
+            const QColor fill = isSelected(int(k)) ? QColor(Qt::white) : kCurve;
             if (k == 0 && key.isCurrentValue) {
                 p.setPen(QPen(kCurrentStart, 2.5));
                 p.setBrush(QColor(26, 26, 30));
@@ -313,6 +410,12 @@ void CurveLane::paintEvent(QPaintEvent *)
             else if (key.curve == kAnimBezier) p.drawPolygon(QPolygonF({c + QPointF(0, -5), c + QPointF(5, 0), c + QPointF(0, 5), c + QPointF(-5, 0)}));
             else p.drawEllipse(c, 4, 4);
         }
+    }
+    if (m_band) { // the rectangle of a selection
+        const QRectF band = QRectF(m_bandFrom, m_bandTo).normalized();
+        p.setPen(QPen(QColor(255, 255, 255, 170), 1, Qt::DashLine));
+        p.setBrush(QColor(255, 255, 255, 22));
+        p.drawRect(band);
     }
     if (m_showPlayhead) {
         p.setPen(QPen(kPlayhead, 1.5));
@@ -370,13 +473,30 @@ void CurveLane::mousePressEvent(QMouseEvent *e)
     }
     const int k = keyAt(e->position());
     if (k >= 0) {
+        if (e->modifiers() & Qt::ControlModifier) { // one more in the selection, or one less
+            std::vector<int> keys = m_selection;
+            if (isSelected(k)) keys.erase(std::remove(keys.begin(), keys.end(), k), keys.end());
+            else keys.push_back(k);
+            select(std::move(keys));
+            return;
+        }
+        if (!isSelected(k)) select({k}); // a selected key drags the whole selection
         m_dragKey = k;
+        m_dragKeys = m_selection;
+        m_pressKeys = m_track.keys;
         m_gesture = ++m_drags;
         m_press = e->position();
-        m_pressKey = m_track.keys[size_t(k)];
         update();
         return;
     }
+    if (e->modifiers() & Qt::ShiftModifier) { // a rectangle over the keys (Ctrl/⌘: added to the selection)
+        m_band = true;
+        m_bandBase = (e->modifiers() & Qt::ControlModifier) ? m_selection : std::vector<int>{};
+        m_bandFrom = m_bandTo = e->position();
+        updateBand();
+        return;
+    }
+    select({});
     // Drawing: a key now, then one every few pixels while dragging
     m_drawing = true;
     m_gesture = ++m_drags;
@@ -430,14 +550,70 @@ void CurveLane::dragHandle(QPointF pos, bool alone)
     }
 }
 
+// The selected keys move together, from where the drag started; the key pressed gives the step. Each one stays between the
+// unselected keys around it and the ends of the track, so the keys keep their order. Shift: along one axis (the one moved most)
+void CurveLane::moveSelection(QPointF pos, bool shift)
+{
+    const std::vector<AnimKey> &base = m_pressKeys;
+    const int n = int(base.size()), pressed = m_dragKey;
+    const QPointF d = pos - m_press;
+    const bool current = base[0].isCurrentValue && isSelected(0); // a start from the current value moves in time only
+    const bool timeOnly = (shift && std::abs(d.x()) >= std::abs(d.y())) || current;
+    const bool valueOnly = shift && !timeOnly;
+    const double vMin = std::min(m_lo, m_vlo), vMax = std::max(m_hi, m_vhi);
+    const double inf = std::numeric_limits<double>::infinity();
+    double dtLo = -inf, dtHi = inf, dvLo = -inf, dvHi = inf;
+    for (int k : m_dragKeys) {
+        double before = 0, after = m_duration;
+        for (int j = k - 1; j >= 0; --j)
+            if (!isSelected(j)) { before = base[size_t(j)].t; break; }
+        for (int j = k + 1; j < n; ++j)
+            if (!isSelected(j)) { after = base[size_t(j)].t; break; }
+        dtLo = std::max(dtLo, before - base[size_t(k)].t);
+        dtHi = std::min(dtHi, after - base[size_t(k)].t);
+        dvLo = std::max(dvLo, vMin - base[size_t(k)].v);
+        dvHi = std::min(dvHi, vMax - base[size_t(k)].v);
+    }
+    if (dtLo > dtHi) dtLo = dtHi = 0;
+    if (dvLo > dvHi) dvLo = dvHi = 0;
+    const AnimKey &p = base[size_t(pressed)];
+    const double dt = valueOnly ? 0.0 : std::clamp(tOf(xOf(p.t) + d.x()) - p.t, dtLo, dtHi);
+    const double dv = timeOnly ? 0.0 : std::clamp(vOf(yOf(p.v) + d.y()) - p.v, dvLo, dvHi);
+    m_track.keys = base;
+    for (int k : m_dragKeys) {
+        m_track.keys[size_t(k)].t += dt;
+        m_track.keys[size_t(k)].v += dv;
+    }
+    const AnimKey &moved = m_track.keys[size_t(pressed)];
+    const QString v = pressed == 0 && moved.isCurrentValue ? QStringLiteral("current value") : num(moved.v);
+    QStatusTipEvent help(QStringLiteral("%1 s → %2").arg(moved.t, 0, 'f', 2).arg(v));
+    QCoreApplication::sendEvent(this, &help);
+}
+
+// The keys inside the rectangle of a selection (added to the selection that was there, with Ctrl/⌘)
+void CurveLane::updateBand()
+{
+    const QRectF band = QRectF(m_bandFrom, m_bandTo).normalized();
+    std::vector<int> keys = m_bandBase;
+    for (size_t k = 0; k < m_track.keys.size(); ++k)
+        if (band.contains(QPointF(xOf(m_track.keys[k].t), yOf(shownValue(k))))) keys.push_back(int(k));
+    select(std::move(keys));
+}
+
 void CurveLane::mouseMoveEvent(QMouseEvent *e)
 {
     const QPointF pos = e->position();
     if (m_panning) {
         const QPointF d = pos - m_panFrom;
         m_panFrom = pos;
-        emit panTime(-d.x() / std::max(1, width() - 2 * kMargin) * (m_t1 - m_t0));
-        emit panValue(d.y() / std::max(1, height() - 16) * (m_vhi - m_vlo));
+        const double seconds = -d.x() / std::max(1, width() - 2 * kMargin) * (m_t1 - m_t0);
+        const double dv = d.y() / std::max(1, height() - 16) * (m_vhi - m_vlo);
+        if (m_ownView) {
+            panTimeWindow(seconds);
+            panValueWindow(dv);
+        }
+        emit panTime(seconds);
+        emit panValue(dv);
         return;
     }
     if (m_dragHandle >= 0) {
@@ -446,20 +622,13 @@ void CurveLane::mouseMoveEvent(QMouseEvent *e)
         emitEdited(m_gesture);
         return;
     }
-    if (m_dragKey >= 0 && m_dragKey < int(m_track.keys.size())) {
-        AnimKey &k = m_track.keys[size_t(m_dragKey)];
-        // Between its neighbours: the keys keep their order. Shift: along one axis only (the one moved most)
-        const double lo = m_dragKey > 0 ? m_track.keys[size_t(m_dragKey - 1)].t : 0.0;
-        const double hi = m_dragKey + 1 < int(m_track.keys.size()) ? m_track.keys[size_t(m_dragKey + 1)].t : m_duration;
-        const QPointF d = pos - m_press;
-        const bool shift = e->modifiers() & Qt::ShiftModifier;
-        const bool timeOnly = (shift && std::abs(d.x()) >= std::abs(d.y())) || (m_dragKey == 0 && k.isCurrentValue);
-        const bool valueOnly = shift && !timeOnly;
-        k.t = valueOnly ? m_pressKey.t : std::clamp(tOf(xOf(m_pressKey.t) + d.x()), lo, hi);
-        k.v = timeOnly ? m_pressKey.v : vOf(yOf(m_pressKey.v) + d.y());
-        const QString v = m_dragKey == 0 && k.isCurrentValue ? QStringLiteral("current value") : num(k.v);
-        QStatusTipEvent help(QStringLiteral("%1 s → %2").arg(k.t, 0, 'f', 2).arg(v));
-        QCoreApplication::sendEvent(this, &help);
+    if (m_band) {
+        m_bandTo = pos;
+        updateBand();
+        return;
+    }
+    if (m_dragKey >= 0 && m_dragKey < int(m_pressKeys.size())) {
+        moveSelection(pos, e->modifiers() & Qt::ShiftModifier);
         update();
         emitEdited(m_gesture);
         return;
@@ -503,12 +672,14 @@ void CurveLane::mouseMoveEvent(QMouseEvent *e)
     if (k >= 0) {
         const AnimKey &key = m_track.keys[size_t(k)];
         const QString v = k == 0 && key.isCurrentValue ? QStringLiteral("current value") : num(key.v);
-        setToolTip(QStringLiteral("%1 s → %2 · %3\nDrag: move · Shift+drag: along one axis · double-click: delete")
+        setToolTip(QStringLiteral("%1 s → %2 · %3\nDrag: move (the selection too) · Shift+drag: along one axis · Ctrl/⌘+click: select · "
+                                  "double-click: delete")
                        .arg(key.t, 0, 'f', 2).arg(v, animCurveName(key.curve)));
     } else {
         setToolTip(m_track.oscillator ? QStringLiteral("A wave: its settings are with the track")
                                       : QStringLiteral("Click: a key · drag a key: move it · drag elsewhere: draw · "
-                                                       "double-click a key: delete · right-click: curve (Bézier…), value\n"
+                                                       "Ctrl/⌘+click: select keys · Shift+drag elsewhere: select a rectangle · "
+                                                       "Ctrl/⌘+A: all · Delete: the selection · right-click: curve (Bézier…), value\n"
                                                        "⌘/Ctrl+wheel: zoom time · Alt+wheel: zoom values · "
                                                        "Shift+wheel or middle drag: move the view"));
     }
@@ -527,6 +698,9 @@ void CurveLane::mouseReleaseEvent(QMouseEvent *)
     m_dragKey = -1;
     m_dragHandle = -1;
     m_drawing = false;
+    m_band = false;
+    m_dragKeys.clear();
+    m_pressKeys.clear();
     m_base.clear();
     m_stroke.clear();
     update();
@@ -535,11 +709,22 @@ void CurveLane::mouseReleaseEvent(QMouseEvent *)
 void CurveLane::mouseDoubleClickEvent(QMouseEvent *e)
 {
     const int k = keyAt(e->position());
-    if (k < 0) return;
-    m_track.keys.erase(m_track.keys.begin() + k);
-    m_dragKey = -1;
-    update();
-    emitEdited();
+    if (k < 0 || m_track.oscillator) return;
+    select({k});
+    removeSelected();
+}
+
+void CurveLane::keyPressEvent(QKeyEvent *e)
+{
+    if (e->matches(QKeySequence::SelectAll)) {
+        selectAll();
+        e->accept();
+    } else if (e->key() == Qt::Key_Delete || e->key() == Qt::Key_Backspace) {
+        removeSelected();
+        e->accept();
+    } else {
+        QWidget::keyPressEvent(e);
+    }
 }
 
 void CurveLane::wheelEvent(QWheelEvent *e)
@@ -548,11 +733,14 @@ void CurveLane::wheelEvent(QWheelEvent *e)
     const double steps = (a.y() != 0 ? a.y() : a.x()) / 120.0;
     const Qt::KeyboardModifiers m = e->modifiers();
     if (m & Qt::ControlModifier) {
+        if (m_ownView) zoomTimeWindow(std::pow(1.2, steps), tOf(e->position().x()));
         emit zoomTime(std::pow(1.2, steps), tOf(e->position().x()));
     } else if (m & Qt::AltModifier) {
         const double v = m_vhi - (e->position().y() - 8) / std::max(1, height() - 16) * (m_vhi - m_vlo);
+        if (m_ownView) zoomValueWindow(std::pow(1.2, steps), v);
         emit zoomValue(std::pow(1.2, steps), v);
     } else if ((m & Qt::ShiftModifier) || (a.x() != 0 && std::abs(a.x()) > std::abs(a.y()))) {
+        if (m_ownView) panTimeWindow(-steps * 0.1 * (m_t1 - m_t0));
         emit panTime(-steps * 0.1 * (m_t1 - m_t0));
     } else {
         e->ignore(); // the tracks scroll
@@ -565,11 +753,20 @@ void CurveLane::contextMenuEvent(QContextMenuEvent *e)
 {
     if (m_track.oscillator) return;
     const int k = keyAt(e->pos());
+    if (k >= 0 && !isSelected(k)) select({k}); // a key outside the selection: it alone
     // Shown without waiting here: the menu goes with the lane, should the rows be rebuilt meanwhile
     auto *menu = new QMenu(this);
     menu->setAttribute(Qt::WA_DeleteOnClose);
     if (k >= 0) {
-        if (k == 0) {
+        const std::vector<int> sel = m_selection; // the keys the menu acts on
+        const int count = int(sel.size());
+        const auto onEach = [this](const std::vector<int> &keys, const std::function<void(AnimKey &)> &fn) {
+            for (int j : keys)
+                if (j < int(m_track.keys.size())) fn(m_track.keys[size_t(j)]);
+            update();
+            emitEdited();
+        };
+        if (isSelected(0)) {
             QAction *cur = menu->addAction(QStringLiteral("Start from the current value"), this, [this](bool on) {
                 m_track.keys[0].isCurrentValue = on;
                 if (on && m_current) m_track.keys[0].v = m_current(); // the placeholder, should it be turned off
@@ -581,56 +778,56 @@ void CurveLane::contextMenuEvent(QContextMenuEvent *e)
             cur->setToolTip(QStringLiteral("The number starts from where it is when the animation starts: no jump"));
             menu->addSeparator();
         }
-        QMenu *curve = menu->addMenu(QStringLiteral("Curve to the next key"));
+        QMenu *curve = menu->addMenu(count > 1 ? QStringLiteral("Curve to the next key (%1 keys)").arg(count)
+                                               : QStringLiteral("Curve to the next key"));
         for (int c : {0, 1, 2, 3, 4, 5, int(kAnimBezier), int(kAnimHold)}) {
-            QAction *a = curve->addAction(animCurveName(c), this, [this, k, c] {
-                m_track.keys[size_t(k)].curve = c;
-                update();
-                emitEdited();
+            QAction *a = curve->addAction(animCurveName(c), this, [onEach, sel, c] {
+                onEach(sel, [c](AnimKey &key) { key.curve = c; });
             });
             a->setCheckable(true);
-            a->setChecked(m_track.keys[size_t(k)].curve == c);
+            a->setChecked(std::all_of(sel.begin(), sel.end(), [this, c](int j) { return m_track.keys[size_t(j)].curve == c; }));
         }
-        const AnimKey &key = m_track.keys[size_t(k)];
-        if (key.hasIn() || key.hasOut()) {
-            menu->addAction(QStringLiteral("Automatic handles"), this, [this, k] {
-                AnimKey &x = m_track.keys[size_t(k)];
-                x.inDt = x.inDv = x.outDt = x.outDv = 0;
+        const bool handles = std::any_of(sel.begin(), sel.end(), [this](int j) {
+            return m_track.keys[size_t(j)].hasIn() || m_track.keys[size_t(j)].hasOut();
+        });
+        if (handles) {
+            menu->addAction(QStringLiteral("Automatic handles"), this, [onEach, sel] {
+                onEach(sel, [](AnimKey &x) { x.inDt = x.inDv = x.outDt = x.outDv = 0; });
+            });
+        }
+        if (count == 1) {
+            QAction *value = menu->addAction(QStringLiteral("Value…"), this, [this, k] {
+                if (k >= int(m_track.keys.size())) return; // reloaded meanwhile
+                bool ok = false;
+                const QPointer<CurveLane> guard(this);
+                const double v = QInputDialog::getDouble(this, QStringLiteral("Key"), QStringLiteral("Value"), m_track.keys[size_t(k)].v,
+                                                         -1e9, 1e9, 3, &ok);
+                if (!guard || !ok || k >= int(m_track.keys.size())) return;
+                m_track.keys[size_t(k)].v = v;
+                update();
+                emitEdited();
+            });
+            value->setEnabled(!(k == 0 && m_track.keys[0].isCurrentValue));
+            menu->addAction(QStringLiteral("Time…"), this, [this, k] {
+                if (k >= int(m_track.keys.size())) return; // reloaded meanwhile
+                bool ok = false;
+                const double lo = k > 0 ? m_track.keys[size_t(k - 1)].t : 0.0;
+                const double hi = k + 1 < int(m_track.keys.size()) ? m_track.keys[size_t(k + 1)].t : m_duration;
+                const QPointer<CurveLane> guard(this);
+                const double t = QInputDialog::getDouble(this, QStringLiteral("Key"), QStringLiteral("Time (s)"), m_track.keys[size_t(k)].t,
+                                                         lo, hi, 3, &ok);
+                if (!guard || !ok || k >= int(m_track.keys.size())) return;
+                m_track.keys[size_t(k)].t = t;
                 update();
                 emitEdited();
             });
         }
-        QAction *value = menu->addAction(QStringLiteral("Value…"), this, [this, k] {
-            if (k >= int(m_track.keys.size())) return; // reloaded meanwhile
-            bool ok = false;
-            const QPointer<CurveLane> guard(this);
-            const double v = QInputDialog::getDouble(this, QStringLiteral("Key"), QStringLiteral("Value"), m_track.keys[size_t(k)].v,
-                                                     -1e9, 1e9, 3, &ok);
-            if (!guard || !ok || k >= int(m_track.keys.size())) return;
-            m_track.keys[size_t(k)].v = v;
-            update();
-            emitEdited();
+        menu->addAction(count > 1 ? QStringLiteral("Delete %1 keys").arg(count) : QStringLiteral("Delete"), this, [this, sel] {
+            select(sel);
+            removeSelected();
         });
-        value->setEnabled(!(k == 0 && m_track.keys[0].isCurrentValue));
-        menu->addAction(QStringLiteral("Time…"), this, [this, k] {
-            if (k >= int(m_track.keys.size())) return; // reloaded meanwhile
-            bool ok = false;
-            const double lo = k > 0 ? m_track.keys[size_t(k - 1)].t : 0.0;
-            const double hi = k + 1 < int(m_track.keys.size()) ? m_track.keys[size_t(k + 1)].t : m_duration;
-            const QPointer<CurveLane> guard(this);
-            const double t = QInputDialog::getDouble(this, QStringLiteral("Key"), QStringLiteral("Time (s)"), m_track.keys[size_t(k)].t,
-                                                     lo, hi, 3, &ok);
-            if (!guard || !ok || k >= int(m_track.keys.size())) return;
-            m_track.keys[size_t(k)].t = t;
-            update();
-            emitEdited();
-        });
-        menu->addAction(QStringLiteral("Delete"), this, [this, k] {
-            m_track.keys.erase(m_track.keys.begin() + k);
-            if (!m_track.keys.empty() && k == 0) m_track.keys[0].isCurrentValue = false;
-            update();
-            emitEdited();
-        });
+        menu->addSeparator();
+        menu->addAction(QStringLiteral("Select all"), this, [this] { selectAll(); })->setShortcut(QKeySequence::SelectAll);
     } else {
         const double t = tOf(e->pos().x());
         QAction *cur = menu->addAction(QStringLiteral("Key here with the current value"), this, [this, t] {
@@ -649,10 +846,12 @@ void CurveLane::contextMenuEvent(QContextMenuEvent *e)
         smooth->setEnabled(m_track.keys.size() >= 2);
         QAction *clear = menu->addAction(QStringLiteral("Clear the keys"), this, [this] {
             m_track.keys.clear();
+            m_selection.clear();
             update();
             emitEdited();
         });
         clear->setEnabled(!m_track.keys.empty());
+        menu->addAction(QStringLiteral("Select all"), this, [this] { selectAll(); })->setEnabled(!m_track.keys.empty());
     }
 }
 

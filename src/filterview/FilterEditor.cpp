@@ -708,10 +708,53 @@ void FilterEditor::addCard(int index)
         lane->setObjectName(QStringLiteral("filterCurve%1").arg(index));
         lane->setTrack(stage.curve, 1.0, 0.0, 1.0);
         lane->setView(-0.03, 1.03, -0.08, 1.08);
+        lane->setOwnView(true); // the zoom and the pan are kept by the card
         lane->setFixedHeight(200);
         lane->setToolTip("Across: what comes in · up: what goes out. Click to add a key, drag it, "
-                         "double-click to remove it; right-click: its curve (easing, Bézier, hold)");
+                         "Ctrl/⌘+click or Shift+drag to select several, double-click to remove it; right-click: its curve (easing, Bézier, hold)");
         addExtra(lane, 200);
+        // The value axis, its min and max: the wheel's zoom and the middle drag's pan move the same two numbers
+        auto *range = new QWidget;
+        auto *line = new QHBoxLayout(range);
+        line->setContentsMargins(0, 0, 0, 0);
+        auto *low = new QDoubleSpinBox;
+        auto *high = new QDoubleSpinBox;
+        low->setObjectName(QStringLiteral("filterCurveMin%1").arg(index));
+        high->setObjectName(QStringLiteral("filterCurveMax%1").arg(index));
+        for (QDoubleSpinBox *box : {low, high}) {
+            box->setRange(-1e6, 1e6);
+            box->setDecimals(3);
+            box->setKeyboardTracking(false);
+        }
+        low->setToolTip("The lowest value shown");
+        high->setToolTip("The highest value shown");
+        const auto showRange = [lane, low, high] {
+            const QSignalBlocker a(low), b(high);
+            low->setValue(lane->visibleLo());
+            high->setValue(lane->visibleHi());
+        };
+        showRange();
+        const auto applyRange = [lane, low, high, showRange] {
+            lane->setValueRange(low->value(), high->value());
+            showRange(); // an empty range (min not below max) is refused: the lane's own shown
+        };
+        connect(low, qOverload<double>(&QDoubleSpinBox::valueChanged), lane, applyRange);
+        connect(high, qOverload<double>(&QDoubleSpinBox::valueChanged), lane, applyRange);
+        auto *fit = new QPushButton("Fit");
+        fit->setObjectName(QStringLiteral("filterCurveFit%1").arg(index));
+        fit->setToolTip("Show the whole curve: across 0..1, the values from the lowest key to the highest");
+        line->addWidget(new QLabel("Min"));
+        line->addWidget(low, 1);
+        line->addWidget(new QLabel("Max"));
+        line->addWidget(high, 1);
+        line->addWidget(fit);
+        addExtra(range, 26);
+        connect(lane, &curveview::CurveLane::zoomValue, lane, [showRange](double, double) { showRange(); });
+        connect(lane, &curveview::CurveLane::panValue, lane, [showRange](double) { showRange(); });
+        connect(fit, &QPushButton::clicked, lane, [lane, showRange] {
+            lane->fitView();
+            showRange();
+        });
         curveLanes.push_back({index, lane});
         connect(lane, &curveview::CurveLane::edited, this, [this, index](const AnimTrack &t, int gesture) {
             editStage(index, [t](InteractionStage &s) {

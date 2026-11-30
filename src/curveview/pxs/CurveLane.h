@@ -4,6 +4,7 @@
 
 #include <QWidget>
 #include <QColor>
+class QKeyEvent;
 #include <cmath>
 #include <functional>
 #include <limits>
@@ -30,6 +31,17 @@ public:
     struct Overlay { int index; AnimTrack track; QColor color; };
     void setOverlays(std::vector<Overlay> overlays, bool selectOnClick);
     void setCurrentValue(std::function<double()> f) { m_current = std::move(f); }
+    // The keys selected (their indices). Click: one key; Ctrl/⌘+click: add or remove one; Shift+drag over the empty place: a
+    // rectangle (added to with Ctrl/⌘); Ctrl/⌘+A: all. A drag of a selected key moves them all together.
+    const std::vector<int> &selection() const { return m_selection; }
+    void selectAll();
+    void clearSelection() { select({}); }
+    // Own view: the zoom (⌘/Ctrl+wheel, Alt+wheel) and the pan (Shift+wheel, middle drag) are kept here, not by the host
+    void setOwnView(bool on) { m_ownView = on; }
+    void setValueRange(double vlo, double vhi); // the value axis shown (min, max)
+    double visibleLo() const { return m_vlo; }
+    double visibleHi() const { return m_vhi; }
+    void fitView();                              // time: the track's duration; values: the keys' lowest to highest
     void setLive(double v); // the value a "current value" first key starts from (captured, or the number now)
     double sampleAtPlayhead() const;
     std::pair<double, double> signalSpan(std::pair<double, double> fallback) const;
@@ -56,6 +68,7 @@ protected:
     void mouseDoubleClickEvent(QMouseEvent *e) override;
     void contextMenuEvent(QContextMenuEvent *e) override;
     void wheelEvent(QWheelEvent *e) override;
+    void keyPressEvent(QKeyEvent *e) override;
 
 private:
     double playedAt(double time) const;
@@ -70,6 +83,22 @@ private:
     bool handleAt(QPointF p, int *key, bool *out) const;
     void dragHandle(QPointF pos, bool alone);
     void emitEdited(int gesture = 0);
+    bool isSelected(int k) const;
+    void select(std::vector<int> keys);
+    void removeSelected();
+    void moveSelection(QPointF pos, bool shift);
+    void updateBand();
+    void zoomTimeWindow(double factor, double anchor);
+    void panTimeWindow(double seconds);
+    void zoomValueWindow(double factor, double anchor);
+    void panValueWindow(double dv);
+    std::vector<int> m_selection;
+    std::vector<int> m_dragKeys;            // the selected keys moved by the drag going on
+    std::vector<AnimKey> m_pressKeys;       // the keys when that drag started
+    bool m_ownView = false;
+    bool m_band = false;
+    QPointF m_bandFrom, m_bandTo;
+    std::vector<int> m_bandBase;            // the selection the rectangle adds to (Ctrl/⌘)
     std::vector<Overlay> m_overlays;
     bool m_selectOverlay = false;
     AnimTrack m_track;
@@ -86,7 +115,6 @@ private:
     bool m_dragOut = false;
     int m_gesture = 0, m_drags = 0; // the number of the drag going on, and how many there have been in this lane
     QPointF m_press;         // where a key drag started
-    AnimKey m_pressKey;
     bool m_drawing = false;
     bool m_panning = false;
     QPointF m_panFrom;
