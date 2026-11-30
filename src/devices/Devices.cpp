@@ -706,7 +706,7 @@ void Devices::rebuildDmx()
     }
 }
 
-bool Devices::send(quint64 id, const QString &path, double value)
+bool Devices::send(quint64 id, const QString &path, double value, bool always)
 {
     const Device *d = m_registry.findDevice(id);
     if (!d || !std::isfinite(value)) return false;
@@ -718,7 +718,7 @@ bool Devices::send(quint64 id, const QString &path, double value)
         rebuildDmx();
         return true;
     }
-    if (const auto last = m_registry.last(id, p); d->kind != Kind::Midi && last && std::abs(*last - value) < 1e-9) return true; // the same: not again
+    if (const auto last = m_registry.last(id, p); !always && d->kind != Kind::Midi && last && std::abs(*last - value) < 1e-9) return true; // the same: not again
     if (!online(id)) return false;
     const Patch *out = firstOut(*d);
     if (!out) return false;
@@ -738,7 +738,7 @@ bool Devices::send(quint64 id, const QString &path, double value)
         if (!address || !e) return false;
         const auto message = core::midiBytes(*address, value);
         auto &last = m_midiSent[{id, p}];
-        if (message == last) return true;
+        if (!always && message == last) return true;
         if (!message.empty()) m_midi.at(text(e->midiPort))->send(message);
         last = message;
         done = true;
@@ -755,6 +755,74 @@ bool Devices::sendTo(quint64 endpoint, const QString &path, char type, double va
     const Endpoint *e = endpointAt(endpoint);
     if (!e || e->kind != Kind::Osc || !endpointOnline(endpoint) || !std::isfinite(value)) return false;
     if (m_udp.writeDatagram(bytes(pxs::core::osc::encode(core::oscMessage(utf8(path), type, value))), linkOf(endpoint)->address, e->port) <= 0) return false;
+    ++m_sent;
+    return true;
+}
+
+namespace {
+
+// One typed value as OSC arguments: a vector is its floats, one each
+pxs::core::osc::Message eventMessage(const std::string &address, const std::vector<pxs::core::Value> &args)
+{
+    pxs::core::osc::Message m;
+    m.address = address;
+    const auto add = [&m](char tag, pxs::core::osc::Value v) { m.types += tag; m.args.push_back(std::move(v)); };
+    const auto floats = [&add](const auto &vec) { for (const float f : vec) add('f', f); };
+    for (const pxs::core::Value &a : args) {
+        if (a.isNil()) add('N', std::monostate{});
+        else if (const auto *b = a.get<bool>()) add(*b ? 'T' : 'F', *b);
+        else if (const auto *i = a.get<std::int32_t>()) add('i', *i);
+        else if (const auto *h = a.get<std::int64_t>()) add('h', *h);
+        else if (const auto *f = a.get<float>()) add('f', *f);
+        else if (const auto *d = a.get<double>()) add('d', *d);
+        else if (const auto *s = a.get<std::string>()) add('s', *s);
+        else if (const auto *blob = a.get<pxs::core::Blob>()) add('b', *blob);
+        else if (const auto *v2 = a.get<pxs::core::Vec2>()) floats(*v2);
+        else if (const auto *v3 = a.get<pxs::core::Vec3>()) floats(*v3);
+        else if (const auto *v4 = a.get<pxs::core::Vec4>()) floats(*v4);
+    }
+    return m;
+}
+
+// The same arguments for an OSCQuery server: one JSON value each (a blob as base64)
+QJsonArray eventJson(const std::vector<pxs::core::Value> &args)
+{
+    QJsonArray out;
+    const auto floats = [&out](const auto &vec) { for (const float f : vec) out.append(double(f)); };
+    for (const pxs::core::Value &a : args) {
+        if (a.isNil()) out.append(QJsonValue::Null);
+        else if (const auto *b = a.get<bool>()) out.append(*b);
+        else if (const auto *i = a.get<std::int32_t>()) out.append(double(*i));
+        else if (const auto *h = a.get<std::int64_t>()) out.append(double(*h));
+        else if (const auto *f = a.get<float>()) out.append(double(*f));
+        else if (const auto *d = a.get<double>()) out.append(*d);
+        else if (const auto *s = a.get<std::string>()) out.append(QString::fromStdString(*s));
+        else if (const auto *blob = a.get<pxs::core::Blob>()) out.append(QString::fromLatin1(bytes(*blob).toBase64()));
+        else if (const auto *v2 = a.get<pxs::core::Vec2>()) floats(*v2);
+        else if (const auto *v3 = a.get<pxs::core::Vec3>()) floats(*v3);
+        else if (const auto *v4 = a.get<pxs::core::Vec4>()) floats(*v4);
+    }
+    return out;
+}
+
+} // namespace
+
+bool Devices::sendEvent(quint64 id, const QString &path, const std::vector<pxs::core::Value> &args)
+{
+    const Device *d = m_registry.findDevice(id);
+    if (!d || args.empty() || !online(id)) return false;
+    const Patch *out = firstOut(*d);
+    if (!out) return false;
+    if (d->kind == Kind::OscQuery) {
+        const Link *l = linkOf(out->endpoint);
+        if (!l || !l->client) return false;
+        if (!l->client->write(path, eventJson(args))) return false;
+    } else if (d->kind == Kind::Osc) {
+        const Endpoint *e = endpointAt(out->endpoint);
+        if (!e || m_udp.writeDatagram(bytes(pxs::core::osc::encode(eventMessage(utf8(path), args))), linkOf(out->endpoint)->address, e->port) <= 0) return false;
+    } else {
+        return false; // DMX and MIDI take numbers only (the sink sends their switch, choice or number)
+    }
     ++m_sent;
     return true;
 }

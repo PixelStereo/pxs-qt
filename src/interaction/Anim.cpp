@@ -3,8 +3,57 @@
 #include "Anim.h"
 #include "Interactions.h"
 
+#include <QByteArray>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <cmath>
+
+// The arguments of an event key, typed: [tag, value] pairs with OSC's tags (N nil, T and F bool, i int32, h int64 as text, f float,
+// d double, s string, b blob as base64). A vector is written as its floats, one each, and read back as such.
+static QJsonArray argsToJson(const std::vector<pxs::core::Value> &args)
+{
+    QJsonArray out;
+    const auto floats = [&out](const auto &vec) {
+        for (const float f : vec) out.append(QJsonArray{QStringLiteral("f"), double(f)});
+    };
+    for (const pxs::core::Value &a : args) {
+        if (a.isNil()) out.append(QJsonArray{QStringLiteral("N")});
+        else if (const auto *b = a.get<bool>()) out.append(QJsonArray{QString(*b ? "T" : "F")});
+        else if (const auto *i = a.get<std::int32_t>()) out.append(QJsonArray{QStringLiteral("i"), double(*i)});
+        else if (const auto *h = a.get<std::int64_t>()) out.append(QJsonArray{QStringLiteral("h"), QString::number(*h)});
+        else if (const auto *f = a.get<float>()) out.append(QJsonArray{QStringLiteral("f"), double(*f)});
+        else if (const auto *d = a.get<double>()) out.append(QJsonArray{QStringLiteral("d"), *d});
+        else if (const auto *s = a.get<std::string>()) out.append(QJsonArray{QStringLiteral("s"), QString::fromStdString(*s)});
+        else if (const auto *blob = a.get<pxs::core::Blob>())
+            out.append(QJsonArray{QStringLiteral("b"), QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(blob->data()), qsizetype(blob->size())).toBase64())});
+        else if (const auto *v2 = a.get<pxs::core::Vec2>()) floats(*v2);
+        else if (const auto *v3 = a.get<pxs::core::Vec3>()) floats(*v3);
+        else if (const auto *v4 = a.get<pxs::core::Vec4>()) floats(*v4);
+    }
+    return out;
+}
+
+static std::vector<pxs::core::Value> argsFromJson(const QJsonArray &array)
+{
+    std::vector<pxs::core::Value> args;
+    for (const QJsonValue &x : array) {
+        const QJsonArray pair = x.toArray();
+        const QString tag = pair.size() > 0 ? pair.at(0).toString() : QString();
+        const QJsonValue v = pair.size() > 1 ? pair.at(1) : QJsonValue();
+        if (tag == QLatin1String("N")) args.emplace_back(pxs::core::Nil{});
+        else if (tag == QLatin1String("T") || tag == QLatin1String("F")) args.emplace_back(tag == QLatin1String("T"));
+        else if (tag == QLatin1String("i")) args.emplace_back(std::int32_t(v.toInt()));
+        else if (tag == QLatin1String("h")) args.emplace_back(std::int64_t(v.toString().toLongLong()));
+        else if (tag == QLatin1String("f")) args.emplace_back(float(v.toDouble()));
+        else if (tag == QLatin1String("d")) args.emplace_back(v.toDouble());
+        else if (tag == QLatin1String("s")) args.emplace_back(v.toString().toStdString());
+        else if (tag == QLatin1String("b")) {
+            const QByteArray bytes = QByteArray::fromBase64(v.toString().toLatin1());
+            args.emplace_back(pxs::core::Blob(bytes.cbegin(), bytes.cend()));
+        }
+    }
+    return args;
+}
 
 void sortAnimKeys(AnimTrack &t)
 {
@@ -100,6 +149,13 @@ void animTrackToJson(const AnimTrack &t, QJsonObject &o)
         }
         o["keys"] = times;
         if (valued) o["values"] = values; // what each flag sets (a switch, a choice, a number); none: an action
+        QJsonArray flagArgs;
+        bool typed = false;
+        for (const AnimKey &k : t.keys) {
+            flagArgs.append(argsToJson(k.args));
+            typed = typed || !k.args.empty();
+        }
+        if (typed) o["args"] = flagArgs; // what each flag sends when it fires, typed (none: its number)
         return;
     }
     if (t.color) o["type"] = QStringLiteral("color");
@@ -120,6 +176,7 @@ void animTrackToJson(const AnimTrack &t, QJsonObject &o)
         QJsonObject handles;
         if (k.hasIn()) handles["in"] = QJsonArray{k.inDt, k.inDv};
         if (k.hasOut()) handles["out"] = QJsonArray{k.outDt, k.outDv};
+        if (!k.args.empty()) handles["args"] = argsToJson(k.args);
         const bool more = k.isCurrentValue || !handles.isEmpty();
         if (k.curve == kAnimHold) kv.append(QStringLiteral("hold"));
         else if (k.curve == kAnimBezier) kv.append(QStringLiteral("bezier"));
@@ -160,11 +217,13 @@ void animTrackFromJson(AnimTrack &t, const QJsonObject &o, double duration)
         t.color = t.oscillator = false;
         t.enabled = o.value("enable").toBool(true);
         t.keys.clear();
-        const QJsonArray times = o.value("keys").toArray(), values = o.value("values").toArray();
+        const QJsonArray times = o.value("keys").toArray(), values = o.value("values").toArray(), flagArgs = o.value("args").toArray();
         for (int k = 0; k < times.size(); ++k)
             if (times[k].isDouble()) {
                 const double v = values.at(k).toDouble();
-                t.keys.push_back(AnimKey{std::clamp(times[k].toDouble(), 0.0, duration), std::isfinite(v) ? v : 0.0, 0});
+                AnimKey key{std::clamp(times[k].toDouble(), 0.0, duration), std::isfinite(v) ? v : 0.0, 0};
+                if (k < flagArgs.size()) key.args = argsFromJson(flagArgs.at(k).toArray());
+                t.keys.push_back(key);
             }
         sortAnimKeys(t);
         return;
@@ -221,6 +280,7 @@ void animTrackFromJson(AnimTrack &t, const QJsonObject &o, double duration)
                 const QJsonArray in = x.toObject().value("in").toArray(), out = x.toObject().value("out").toArray();
                 if (in.size() == 2) key.inDt = std::min(0.0, in[0].toDouble()), key.inDv = in[1].toDouble();
                 if (out.size() == 2) key.outDt = std::max(0.0, out[0].toDouble()), key.outDv = out[1].toDouble();
+                key.args = argsFromJson(x.toObject().value("args").toArray());
             }
         }
         t.keys.push_back(key);

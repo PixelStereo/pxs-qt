@@ -128,7 +128,7 @@ void AnimPlayer::fireEvents(const Animation &a, double from, double to, bool fro
         }
         std::stable_sort(due.begin(), due.end(), [](const auto &x, const auto &y) { return x.first < y.first; });
         for (const auto &[c, k] : due) {
-            sink.setEvent(t.layer, t.param, t.keys[k].v);
+            sink.setEvent(t.layer, t.param, t.keys[k]);
             sink.eventFired(a.id, t.layer, t.param);
         }
     }

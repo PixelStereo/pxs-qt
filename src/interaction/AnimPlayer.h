@@ -24,8 +24,9 @@ public:
     virtual bool setNumber(quint64 holder, const QString &path, double value) = 0;
     virtual bool setColor(quint64 holder, const QString &path, const std::array<double, 3> &rgb) = 0; // path/r, path/g, path/b
     virtual bool setPoint(quint64 holder, const QString &path, double x, double y) = 0;               // path/x, path/y
-    // An event: a switch, a choice or a number takes `value`; an action (a Trigger) fires and `value` is ignored
-    virtual bool setEvent(quint64 holder, const QString &path, double value) = 0;
+    // A discrete event, fired by a flag: sent once, at the flag's time, never as a continuous value. Its key carries the typed
+    // arguments (`args`: a string, a blob, three floats, an integer…); without them, the key's number `v` (a switch, a choice, a number)
+    virtual bool setEvent(quint64 holder, const QString &path, const pxs::core::timeline::Key &key) = 0;
     // Whether an event track may drive this address (a flag, a choice, an action; not a number a curve drives)
     virtual bool isEventTarget(quint64 holder, const QString &path) const = 0;
     // The current value of an address: the "current value" keys of a track start from it when the timeline starts

@@ -153,7 +153,7 @@ int main()
     // The playback, shared by the applications: the sink records what a timeline writes and fires
     {
         struct Recorder : AnimSink {
-            struct Event { quint64 holder; QString path; double value; };
+            struct Event { quint64 holder; QString path; double value; std::vector<pxs::core::Value> args; };
             std::vector<Event> events;
             std::vector<std::pair<QString, double>> numbers;
             std::vector<std::array<double, 3>> colors;
@@ -161,7 +161,7 @@ int main()
             bool setNumber(quint64, const QString &path, double value) override { numbers.push_back({path, value}); return true; }
             bool setColor(quint64, const QString &, const std::array<double, 3> &rgb) override { colors.push_back(rgb); return true; }
             bool setPoint(quint64, const QString &, double x, double y) override { points.push_back({x, y}); return true; }
-            bool setEvent(quint64 holder, const QString &path, double value) override { events.push_back({holder, path, value}); return true; }
+            bool setEvent(quint64 holder, const QString &path, const pxs::core::timeline::Key &key) override { events.push_back({holder, path, key.v, key.args}); return true; }
             bool isEventTarget(quint64, const QString &) const override { return true; }
         };
         auto eventTrack = [](std::vector<AnimKey> keys, const QString &param) {
@@ -212,6 +212,39 @@ int main()
             for (int step = 0; step < 8; ++step) player.advance(a, 0.5, sink);
             CHECK(sink.events.size() == 1);
             CHECK(a.state == AnimState::Stopped && a.clock == 0); // over: stopped at its start, its values held
+        }
+        // Typed event arguments: each flag hands its own arguments to the sink, and two flags with the same value both fire
+        {
+            Animation a;
+            a.id = 13;
+            a.duration = 1;
+            a.loop = AnimLoop::Once;
+            AnimKey text{0.2, 0, 0};
+            text.args = {pxs::core::Value(std::string("hello")), pxs::core::Value(pxs::core::Vec3{1, 2, 3})};
+            AnimKey integer{0.4, 0, 0};
+            integer.args = {pxs::core::Value(std::int32_t(7))};
+            AnimKey same{0.6, 0, 0};
+            same.args = {pxs::core::Value(std::int32_t(7))};
+            a.tracks.push_back(eventTrack({text, integer, same}, "flag"));
+            Recorder sink;
+            AnimPlayer player;
+            player.control(a, AnimAction::Play, 0, AnimLoop::Once, 0, sink);
+            for (int step = 0; step < 4; ++step) player.advance(a, 0.5, sink);
+            CHECK(sink.events.size() == 3);
+            CHECK(sink.events.size() == 3 && sink.events[0].args.size() == 2 && sink.events[0].args[0] == pxs::core::Value(std::string("hello")));
+            CHECK(sink.events.size() == 3 && sink.events[1].args.size() == 1 && sink.events[1].args[0] == pxs::core::Value(std::int32_t(7)));
+            CHECK(sink.events.size() == 3 && sink.events[2].args.size() == 1 && sink.events[2].args[0] == pxs::core::Value(std::int32_t(7)));
+            // Saved and read back: the typed arguments are the same
+            // (A vector is saved as its floats, so the round trip uses the types that come back as they went)
+            AnimKey mixed{0.3, 0, 0};
+            mixed.args = {pxs::core::Value(std::string("hi")), pxs::core::Value(pxs::core::Blob{1, 2, 3}),
+                          pxs::core::Value(std::int64_t(1) << 40), pxs::core::Value(true)};
+            AnimTrack saved = eventTrack({mixed, integer}, "flag");
+            QJsonObject json;
+            animTrackToJson(saved, json);
+            AnimTrack loaded;
+            animTrackFromJson(loaded, json, 1);
+            CHECK(loaded.keys.size() == 2 && loaded.keys[0].args == mixed.args && loaded.keys[1].args == integer.args);
         }
         // A curve: the values where the timeline is, through the sink's numbers (a holder's and its path)
         {
