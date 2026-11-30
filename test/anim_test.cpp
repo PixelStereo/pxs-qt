@@ -162,7 +162,6 @@ int main()
             bool setColor(quint64, const QString &, const std::array<double, 3> &rgb) override { colors.push_back(rgb); return true; }
             bool setPoint(quint64, const QString &, double x, double y) override { points.push_back({x, y}); return true; }
             bool setEvent(quint64 holder, const QString &path, const pxs::core::timeline::Key &key) override { events.push_back({holder, path, key.v, key.args}); return true; }
-            bool isEventTarget(quint64, const QString &) const override { return true; }
         };
         auto eventTrack = [](std::vector<AnimKey> keys, const QString &param) {
             AnimTrack t;
@@ -185,6 +184,20 @@ int main()
             CHECK(sink.events.size() == 1 && near(sink.events[0].value, 1));
             CHECK(player.advance(a, 1.5, sink) && sink.events.size() == 2 && near(sink.events[1].value, 0));
             CHECK(player.advance(a, 1.0, sink) && sink.events.size() == 3 && near(sink.events[2].value, 1)); // the pass turns at 2
+        }
+        // No target yet: the events still fire, and the sink decides where they go
+        {
+            Animation a;
+            a.id = 11;
+            a.duration = 2;
+            a.loop = AnimLoop::Loop;
+            AnimTrack t = eventTrack({AnimKey{0, 1, 0}}, QString());
+            t.layer = 0;
+            a.tracks.push_back(t);
+            Recorder sink;
+            AnimPlayer player;
+            player.control(a, AnimAction::Play, 0, AnimLoop::Loop, 0, sink);
+            CHECK(sink.events.size() == 1 && sink.events[0].path.isEmpty() && near(sink.events[0].value, 1));
         }
         // PingPong: an event reached once on the way out and once on the way back, never twice at a turn
         {

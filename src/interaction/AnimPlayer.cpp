@@ -111,9 +111,8 @@ void AnimPlayer::fireEvents(const Animation &a, double from, double to, bool fro
     const double passes = a.loop == AnimLoop::Once ? 1 : a.repeat > 0 ? a.repeat : std::numeric_limits<double>::infinity();
     const double first = std::min(std::floor(from / d), passes - 1), last = std::min(std::floor(end / d), passes - 1);
     for (const AnimTrack &t : a.tracks) {
-        if (!t.event || !t.enabled || t.param.isEmpty() || t.keys.empty()) continue;
-        // A flag sets what a flag can (not a number a curve drives)
-        if (!sink.isEventTarget(t.layer, t.param)) continue;
+        // An event track fires whatever its target is: the sink takes the event where it goes (no target: nowhere, and that is fine)
+        if (!t.event || !t.enabled || t.keys.empty()) continue;
         std::vector<double> fired(t.keys.size(), -1); // a ping-pong's turn: the same key ends one pass and starts the next
         std::vector<std::pair<double, size_t>> due;   // the flags reached in this step, in the order of the clock
         for (double pass = first; pass <= last && pass - first < 1000; ++pass) {

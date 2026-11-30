@@ -4,6 +4,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QLineEdit>
 #include <QMouseEvent>
 #include <QSlider>
 #include <QDoubleSpinBox>
@@ -252,6 +253,40 @@ int main(int argc, char **argv)
         CHECK(!editor.actions.empty() && editor.actions.back() == AnimAction::Seek && editor.lastTime == 10);
         previous->click();
         CHECK(!editor.actions.empty() && editor.actions.back() == AnimAction::Seek && editor.lastTime == 13);
+    }
+
+    // The track's own line: on, its name, and the Events kind on a track with no target (no menu asks for one)
+    {
+        AnimTrack only;
+        only.param = "level";
+        only.oscillator = true;
+        only.wave = AnimWave::Sine;
+        timeline.tracks = {only};
+        editor.reload();
+        app.processEvents();
+        QCheckBox *on = nullptr;
+        QLineEdit *name = nullptr;
+        QComboBox *kind = nullptr;
+        for (auto *box : editor.findChildren<QCheckBox *>())
+            if (box->toolTip().startsWith("On:")) on = box;
+        for (auto *edit : editor.findChildren<QLineEdit *>())
+            if (edit->accessibleName() == "Track name") name = edit;
+        for (auto *box : editor.findChildren<QComboBox *>())
+            if (box->count() == 3 && box->itemText(2) == "Events") kind = box;
+        CHECK(on && name && kind);
+        if (on && name && kind) {
+            CHECK(on->isChecked());
+            on->setChecked(false);
+            CHECK(!timeline.tracks.front().enabled);
+            name->setText("Pad");
+            emit name->editingFinished();
+            CHECK(timeline.tracks.front().name == "Pad");
+            emit kind->activated(2);
+            CHECK(timeline.tracks.front().event && !timeline.tracks.front().oscillator && timeline.tracks.front().param == "level");
+            app.processEvents();
+        }
+        editor.deleteTrack(0);
+        CHECK(timeline.tracks.empty());
     }
 
     if (failures) std::fprintf(stderr, "timelineview: %d check(s) failed\n", failures);
