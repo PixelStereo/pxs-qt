@@ -1392,6 +1392,7 @@ void TrackRow::build()
     m_eventLane = new EventLane;
     m_eventLane->setFixedHeight(kLaneHeight);
     curveColumn->addWidget(m_eventLane);
+    curveColumn->addStretch(1); // the spare height of the row goes under the lanes, not between them
     connect(m_eventLane, &EventLane::edited, this, [this](const AnimTrack &t, int gesture) {
         track().keys = t.keys;
         changed(false, gesture ? QStringLiteral("track%1/lane%2/events").arg(m_i).arg(gesture) : QString());
