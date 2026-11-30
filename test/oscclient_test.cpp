@@ -242,6 +242,19 @@ int main(int argc, char **argv)
     CHECK(m.types == "fF" && m.args.size() == 2);
     CHECK(Client::toJson(m) == QJsonArray({0.5, false}));
 
+    // A writable node with no TYPE (Millumin's launchNextColumn) is an action with no arguments; one that holds nodes is not
+    {
+        RemoteTree t;
+        CHECK(t.load(QJsonDocument::fromJson(R"({"FULL_PATH": "/", "CONTENTS": {
+          "next": {"FULL_PATH": "/next", "ACCESS": 2, "DESCRIPTION": "Launch Next Column"},
+          "group": {"FULL_PATH": "/group", "ACCESS": 2, "CONTENTS": {"x": {"FULL_PATH": "/group/x", "TYPE": "f", "ACCESS": 3}}}}})").object()));
+        core::tree::ParamInfo info;
+        const RemoteNode *next = t.find("/next");
+        CHECK(next && next->isMomentaryAction() && next->toParamInfo(&info) && info.type == core::tree::ParamInfo::Type::Trigger && info.action);
+        CHECK(Client::toMessage(*next, {}).types.isEmpty() && Client::toMessage(*next, {}).args.isEmpty());
+        CHECK(!t.find("/group")->isMomentaryAction());
+    }
+
     // Discovery reads an announcement, and a goodbye
     Discovery discovery;
     QList<Device> found, lost;

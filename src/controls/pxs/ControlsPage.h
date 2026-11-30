@@ -101,6 +101,8 @@ header h1 { flex:1; margin:0 10px 0 0; font-size:16px; font-weight:600; white-sp
 .choice button { flex:1; min-width:0; margin-right:6px; border-radius:10px; border:1px solid var(--line); background:var(--panel2); color:var(--text); font:inherit; font-size:14px; padding:0 4px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .choice button:last-child { margin-right:0; }
 .choice button.on { border-color:var(--a); color:var(--a); box-shadow:0 0 8px var(--a) inset; }
+input.field { width:100%; height:44px; border-radius:10px; border:1px solid var(--line); background:var(--panel2); color:var(--text); font:inherit; font-size:16px; padding:0 10px; }
+.readout.words { font-size:18px; font-weight:500; overflow-wrap:anywhere; }
 select.menu { width:100%; height:44px; border-radius:10px; border:1px solid var(--line); background:var(--panel2); color:var(--text); font:inherit; font-size:16px; padding:0 10px; }
 input[type=color] { width:100%; height:100%; min-height:40px; max-height:80px; border:1px solid var(--line); border-radius:12px; background:var(--panel2); padding:4px; }
 .pad { position:relative; width:100%; height:100%; border-radius:10px; background:var(--panel2); touch-action:none; overflow:hidden; }
@@ -256,14 +258,15 @@ inline constexpr char kScriptA[] = R"JS(
 
 // B: the widgets, in SVG and CSS. Each takes its control and `io` (begin, input(v), end) and gives { el, set(v) }
 inline constexpr char kScriptB[] = R"JS(
-  const wDefault = { slider: 'slim', toggle: 'switch', choice: 'buttons', button: 'hold', color: 'picker', pad: 'pad', adsr: 'adsr', multi: 'multi', points: 'pad' };
-  const wChoices = { slider: ['fader', 'vfader', 'knob', 'number', 'slim', 'vslim', 'meter', 'hmeter', 'readout', 'graph'], toggle: ['switch', 'led'], choice: ['buttons', 'menu', 'readout'], button: ['hold', 'tap'], color: ['picker'], pad: ['pad'], adsr: ['adsr'], multi: ['multi', 'hmulti'], points: ['pad'] };
-  const wName = { fader: 'Fader', vfader: 'Vertical fader', slim: 'Slim fader', vslim: 'Slim vertical fader', knob: 'Encoder', number: 'Number', switch: 'Switch', buttons: 'Buttons', menu: 'Menu', hold: 'Hold button', tap: 'Tap button', picker: 'Color', pad: 'XY pad', adsr: 'ADSR', multi: 'Multi-slider', hmulti: 'Horizontal multi-slider', meter: 'Meter', hmeter: 'Horizontal meter', readout: 'Readout', graph: 'Graph', led: 'LED' };
+  const wDefault = { slider: 'slim', toggle: 'switch', choice: 'buttons', button: 'hold', color: 'picker', pad: 'pad', adsr: 'adsr', multi: 'multi', points: 'pad', text: 'field' };
+  const wChoices = { slider: ['fader', 'vfader', 'knob', 'number', 'slim', 'vslim', 'meter', 'hmeter', 'readout', 'graph'], toggle: ['switch', 'led'], choice: ['buttons', 'menu', 'readout'], button: ['push', 'hold', 'tap'], color: ['picker'], pad: ['pad'], adsr: ['adsr'], multi: ['multi', 'hmulti'], points: ['pad'], text: ['field', 'readout'] };
+  const wName = { fader: 'Fader', vfader: 'Vertical fader', slim: 'Slim fader', vslim: 'Slim vertical fader', knob: 'Encoder', number: 'Number', switch: 'Switch', buttons: 'Buttons', menu: 'Menu', hold: 'Hold button', tap: 'Tap button', push: 'Button', picker: 'Color', pad: 'XY pad', adsr: 'ADSR', multi: 'Multi-slider', hmulti: 'Horizontal multi-slider', meter: 'Meter', hmeter: 'Horizontal meter', readout: 'Readout', graph: 'Graph', led: 'LED', field: 'Text field' };
   const isView = c => ['meter', 'hmeter', 'readout', 'graph', 'led'].indexOf(widgetOf(c)) >= 0; // a view: it shows the value, it does not set it
   // A control with a physics shows where the physics has put it, not where the hand is: the hand sets where it should go
   const ballPhys = (c, b) => (b && b.own) ? b.physics : c.physics; // a ball's own physics, or the control's
   const physOf = c => c.kind === 'points' && c.balls && c.balls.length ? c.balls.some(b => { const p = ballPhys(c, b); return p && p.mode > 0; }) : !!(c.physics && c.physics.mode > 0);
-  const widgetOf = c => (wChoices[c.kind] || []).indexOf(c.widget) >= 0 ? c.widget : wDefault[c.kind];
+  const wList = c => c.kind === 'button' && c.ro ? ['led'] : wChoices[c.kind] || []; // a button nobody plays (a signal with no value) is a lamp only
+  const widgetOf = c => wList(c).indexOf(c.widget) >= 0 ? c.widget : c.kind === 'button' && c.ro ? 'led' : wDefault[c.kind];
   // The big one, as TouchOSC and Lemur have it: the whole tile is the fader, a finger anywhere puts the level there, and the level is
   // the filled part, ended by a bright edge. Nothing small to catch
   function slab(c, io, vertical) {
@@ -315,13 +318,17 @@ inline constexpr char kScriptB[] = R"JS(
     if (w === 'readout') return readout(c);
     if (w === 'graph') return graph(c);
     if (w === 'led') return led(c);
+    if (c.kind === 'text') return field(c);
     if (c.kind === 'slider') return w === 'knob' ? knob(c, io) : w === 'number' ? number(c, io) : w === 'slim' || w === 'vslim' ? fader(c, io, w === 'vslim') : slab(c, io, w === 'vfader');
     if (c.kind === 'toggle') { const b = el('button', 'sw', c.name); b.onclick = () => { io.begin(); io.input(values[c.id] >= 0.5 ? 0 : 1); io.end(); }; return { el: b, set: v => b.classList.toggle('on', v >= 0.5) }; }
     if (c.kind === 'button') {
-      const b = el('button', w === 'tap' ? 'tapb' : 'holdb', w === 'tap' ? 'Tap' : 'Hold');
-      press(b, { down: () => { io.begin(); io.input(1); }, move: () => {}, up: () => { if (w === 'tap') setTimeout(() => { io.input(0); io.end(); }, 90); else { io.input(0); io.end(); } } });
+      const b = el('button', w === 'hold' ? 'holdb' : 'tapb', w === 'push' ? leaf(c.name) : w === 'tap' ? 'Tap' : 'Hold'); // a button: the message once, named as its tile
+      let lit = false, since = 0, last = 0; // lit by the hand as soon as it presses, and long enough to be seen (a message with no value has no state to show)
+      const light = on => { lit = on; b.classList.toggle('on', on || last >= 0.5); };
+      press(b, { down: () => { since = Date.now(); light(true); io.begin(); io.input(1); }, move: () => {},
+        up: () => { setTimeout(() => light(false), Math.max(0, 180 - (Date.now() - since))); if (w !== 'hold') setTimeout(() => { io.input(0); io.end(); }, 90); else { io.input(0); io.end(); } } });
       b.addEventListener('contextmenu', e => e.preventDefault());
-      return { el: b, set: v => b.classList.toggle('on', v >= 0.5) };
+      return { el: b, set: v => { last = v; b.classList.toggle('on', lit || v >= 0.5); } };
     }
     if (c.kind === 'choice') {
       if (w === 'menu') { const s = el('select', 'menu'); c.choices.forEach((n, i) => { const o = el('option', '', n); o.value = i; s.appendChild(o); }); s.onchange = () => { io.begin(); io.input(Number(s.value)); io.end(); }; return { el: s, set: v => { s.value = Math.round(v); } }; }
@@ -371,8 +378,16 @@ inline constexpr char kScriptB2[] = R"JS(
     } };
   }
   function readout(c) {
-    const out = el('div', 'readout');
-    return { el: out, set: x => { out.textContent = c.kind === 'choice' ? (c.choices || [])[Math.round(x)] || '' : fmt(c, x); } };
+    const out = el('div', c.kind === 'text' ? 'readout words' : 'readout');
+    return { el: out, set: x => { out.textContent = c.kind === 'text' ? (x == null ? '' : String(x)) : c.kind === 'choice' ? (c.choices || [])[Math.round(x)] || '' : fmt(c, x); } };
+  }
+  // Words: sent on Enter or when the field is left; what the device says shows unless the field is being typed in
+  function field(c) {
+    const f = el('input', 'field'); f.type = 'text'; f.maxLength = 4096; f.spellcheck = false; f.readOnly = !!c.ro; let sent = null;
+    const commit = () => { if (f.value === sent) return; sent = f.value; values[c.id] = f.value; send({ t: 'text', id: c.id, v: f.value }); };
+    f.addEventListener('keydown', e => { if (e.key === 'Enter') { commit(); f.blur(); } else if (e.key === 'Escape') { f.value = sent == null ? '' : sent; f.blur(); } });
+    f.addEventListener('change', commit);
+    return { el: f, set: x => { const v = x == null ? '' : String(x); if (document.activeElement !== f) f.value = v; sent = v; } };
   }
   function graph(c) {
     const root = el('div', 'graph'), s = sv('svg', { viewBox: '0 0 100 40', preserveAspectRatio: 'none' }, root), line = sv('polyline', { fill: 'none', 'stroke-width': '1.5', 'vector-effect': 'non-scaling-stroke' }, s);
@@ -382,7 +397,12 @@ inline constexpr char kScriptB2[] = R"JS(
     draw();
     return { el: root, set: x => { hist.push(clamp((x - c.min) / span, 0, 1)); if (hist.length > 120) hist.shift(); draw(); } };
   }
-  function led(c) { const root = el('div', 'led'); return { el: root, set: x => root.classList.toggle('on', x >= 0.5) }; }
+  function led(c) {
+    const root = el('div', 'led');
+    if (c.kind !== 'button') return { el: root, set: x => root.classList.toggle('on', x >= 0.5) };
+    let last = null, off = 0; // a message with no value: the lamp flashes each time one comes (the count of them changes)
+    return { el: root, set: x => { if (last !== null && x !== last) { root.classList.add('on'); clearTimeout(off); off = setTimeout(() => root.classList.remove('on'), 150); } last = x; } };
+  }
   // A pad with several points: each finger takes the nearest free point and moves it (as many at once as there are fingers)
   function pointsPad(c, io) {
     const pad = el('div', 'pad'), n = c.count, dots = [], held = {}, balls = c.balls || [];
@@ -725,7 +745,7 @@ inline constexpr char kScriptD[] = R"JS(
     const numeric = (v, on, step) => { const i = el('input'); i.type = 'number'; i.value = v; i.step = step || 'any'; i.inputMode = 'decimal'; i.onchange = () => { if (i.value !== '' && isFinite(Number(i.value))) on(Number(i.value)); }; return i; };
     field('Name', text(c.name, v => push({ name: v })));
     if (c.kind !== 'group') {
-      const ws = wChoices[c.kind] || [];
+      const ws = wList(c);
       if (ws.length > 1) {
         const s = el('select'); ws.forEach(w => { const o = el('option', '', wName[w]); o.value = w; s.appendChild(o); }); s.value = widgetOf(c);
         s.onchange = () => send({ t: 'edit', id: c.id, props: { widget: s.value } }); // the tile keeps the place and the size it has been given

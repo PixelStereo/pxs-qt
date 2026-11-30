@@ -62,6 +62,7 @@ public:
     virtual bool setMulti(quint64 id, const std::vector<double> &values) = 0;
     virtual bool setAdsr(quint64 id, const std::array<double, 4> &values) = 0;
     virtual bool setColor(quint64 id, double r, double g, double b) = 0;
+    virtual bool setText(quint64 id, const QString &text) { Q_UNUSED(id) Q_UNUSED(text) return false; } // a Text control's words
     virtual bool setLayouts(const QHash<quint64, std::array<int, 4>> &places) = 0; // id -> x, y, w, h
     virtual bool update(quint64 id, const Control &changed) = 0;                    // a control's settings changed on the page
     virtual bool remove(quint64 id) = 0;
