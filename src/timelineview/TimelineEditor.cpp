@@ -1889,7 +1889,6 @@ AnimEditor::AnimEditor(TimelineHost *host, QUndoStack *undo, Layout layout, bool
     }
 
     if (side) {
-        auto *overlayOptions = new QHBoxLayout;
         m_overlay = new QCheckBox(QStringLiteral("Overlay tracks"));
         m_overlay->setObjectName(QStringLiteral("overlayTracks"));
         m_editTrack = new QComboBox;
@@ -1898,12 +1897,15 @@ AnimEditor::AnimEditor(TimelineHost *host, QUndoStack *undo, Layout layout, bool
         m_pickCurve = new QCheckBox(QStringLiteral("Click curve to select"));
         m_pickCurve->setObjectName(QStringLiteral("overlayClickSelect"));
         m_pickCurve->setChecked(true);
-        overlayOptions->addWidget(m_overlay);
-        overlayOptions->addWidget(m_editTrack, 1);
-        overlayOptions->addWidget(m_pickCurve);
+        // Beside the transport's buttons (the + Track of an application goes there too): always shown, its track menu with it
+        m_transport->addWidget(m_overlay);
+        m_transport->addWidget(m_editTrack);
         m_editTrack->hide();
         m_pickCurve->hide();
-        controlsLayout->addLayout(overlayOptions);
+        auto *pick = new QHBoxLayout;
+        pick->addWidget(m_pickCurve);
+        pick->addStretch(1);
+        controlsLayout->addLayout(pick);
         connect(m_overlay, &QCheckBox::toggled, this, &AnimEditor::updateOverlay);
         connect(m_pickCurve, &QCheckBox::toggled, this, &AnimEditor::updateOverlay);
         connect(m_editTrack, &QComboBox::currentIndexChanged, this, &AnimEditor::updateOverlay);
@@ -2256,7 +2258,7 @@ void AnimEditor::rebuildRows()
                 m_editTrack->addItem(trackLabel(m_edit.tracks[k]), k);
         const int selection = m_editTrack->findData(previous);
         if (selection >= 0) m_editTrack->setCurrentIndex(selection);
-        m_overlay->setVisible(m_editTrack->count() > 1);
+        m_overlay->setEnabled(m_editTrack->count() > 1); // there is a track to overlay: the box is shown either way
     }
     for (int k = 0; k < int(m_edit.tracks.size()); ++k) {
         TrackRow *r = makeRow(k);
