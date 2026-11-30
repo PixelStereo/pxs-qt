@@ -21,14 +21,14 @@ void sortAnimKeys(AnimTrack &t)
 
 void sampleAnimTargets(const AnimTrack &track, double position, double played,
                        const std::function<double(const QString &, const QJsonArray &, double)> &filter,
-                       const std::function<void(quint64, const QString &, double)> &write)
+                       const std::function<void(quint64, const QString &, double)> &write, double *common)
 {
     const double raw = track.valueAt(position, played);
-    if (!std::isfinite(raw)) return;
-    const double common = filter(track.param, track.dataFilters, raw);
-    if (!std::isfinite(common)) return;
+    const double shared = std::isfinite(raw) ? filter(track.param, track.dataFilters, raw) : std::numeric_limits<double>::quiet_NaN();
+    if (common) *common = shared;
+    if (!std::isfinite(shared)) return;
     const auto emitTarget = [&](quint64 holder, const QString &path, const QJsonArray &filters) {
-        const double value = filters.isEmpty() ? common : filter(track.targetFilterPath(holder, path), filters, common);
+        const double value = filters.isEmpty() ? shared : filter(track.targetFilterPath(holder, path), filters, shared);
         if (std::isfinite(value)) write(holder, path, value);
     };
     emitTarget(track.layer, track.param, track.targetFilters);
