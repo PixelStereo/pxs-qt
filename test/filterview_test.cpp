@@ -4,6 +4,8 @@
 #include "pxs/AdsrCurve.h"
 
 #include <QApplication>
+#include <QLineEdit>
+#include <QLabel>
 #include <QToolButton>
 #include <QDragEnterEvent>
 #include <QDragMoveEvent>
@@ -170,24 +172,28 @@ static void infos()
     }
 }
 
-// Fold all and Unfold all: every card at once; a card's own fold is still its own
-static void foldAll()
+// The group's arrow folds the whole list; the search keeps the cards whose name holds its text
+static void groupAndSearch()
 {
     FilterEditor editor;
     editor.resize(320, 480);
     editor.show();
     editor.setSignal(measure(), {InteractionStage::made(InteractionFilter::Average), InteractionStage::made(InteractionFilter::Hold)});
-    auto *fold = editor.findChild<QToolButton *>("foldAllFilters");
-    auto *unfold = editor.findChild<QToolButton *>("unfoldAllFilters");
-    CHECK(fold && unfold && fold->isEnabled() && unfold->isEnabled());
-    QTest::mouseClick(unfold, Qt::LeftButton);
+    auto *list = editor.findChild<QListWidget *>();
+    auto *group = editor.findChild<QToolButton *>("filtersGroupFold");
+    auto *search = editor.findChild<QLineEdit *>("filterSearch");
+    auto *first = editor.findChild<QLabel *>("filterName0");
+    CHECK(list && group && search && first);
+    QTest::mouseClick(group, Qt::LeftButton);
     QTest::qWait(20);
-    CHECK(!editor.allFolded());
-    QTest::mouseClick(fold, Qt::LeftButton);
+    CHECK(!list->isVisible());
+    QTest::mouseClick(group, Qt::LeftButton);
     QTest::qWait(20);
-    CHECK(editor.allFolded());
-    editor.setAllFolded(false);
-    CHECK(!editor.allFolded());
+    CHECK(list->isVisible());
+    search->setText(first->text());
+    CHECK(!list->item(0)->isHidden() && list->item(1)->isHidden() != list->item(0)->isHidden());
+    search->clear();
+    CHECK(!list->item(0)->isHidden() && !list->item(1)->isHidden());
 }
 
 int main(int argc, char **argv)
@@ -195,7 +201,7 @@ int main(int argc, char **argv)
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QApplication app(argc, argv);
     barsAndTrace();
-    foldAll();
+    groupAndSearch();
     sentValue();
     editsAreTold();
     reorder();

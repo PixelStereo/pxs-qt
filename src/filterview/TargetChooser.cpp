@@ -53,7 +53,8 @@ void TargetChooser::setEntries(const QStringList &labels, int current)
     QSignalBlocker block(m_tabs); // a reload is not a choice
     while (m_tabs->count() > 0) m_tabs->removeTab(0);
     for (const QString &label : labels) m_tabs->addTab(label);
-    if (m_tabs->count() > 0) m_tabs->setCurrentIndex(std::clamp(current, 0, m_tabs->count() - 1));
+    // -1: no tab chosen (the editor shows what no target owns)
+    if (m_tabs->count() > 0) m_tabs->setCurrentIndex(current < 0 ? -1 : std::clamp(current, 0, m_tabs->count() - 1));
 }
 
 int TargetChooser::current() const { return m_tabs->currentIndex(); }

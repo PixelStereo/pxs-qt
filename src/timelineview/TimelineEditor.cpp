@@ -1371,10 +1371,11 @@ void TrackRow::rebuildFilters()
     m_targets = nullptr;
     if (!holders.empty()) {
         m_targets = new pxs::filterview::TargetChooser;
-        QStringList labels{QStringLiteral("Shared filters"), label(track().layer, track().param)};
+        // The tabs are the targets only: the shared filters are the editor's own, shown when no tab is chosen
+        QStringList labels{label(track().layer, track().param)};
         for (const auto &target : track().additionalTargets) labels << label(target.layer, target.param);
-        m_targets->setEntries(labels, m_filterTarget + 1);
-        m_targets->setRemovableFrom(2);
+        m_targets->setEntries(labels, m_filterTarget);
+        m_targets->setRemovableFrom(1);
         m_targets->setAddMenu([this, holders](QMenu *menu) {
             for (const auto &[layer, name] : holders) {
                 const quint64 holder = layer;
@@ -1397,12 +1398,12 @@ void TrackRow::rebuildFilters()
             }
         });
         connect(m_targets, &pxs::filterview::TargetChooser::selected, this, [this](int index) {
-            m_filterTarget = index - 1;
+            m_filterTarget = m_filterTarget == index ? -1 : index; // the tab chosen again: back to the shared filters
             rebuildFilters();
         });
         connect(m_targets, &pxs::filterview::TargetChooser::removeRequested, this, [this](int index) {
             auto &targets = track().additionalTargets;
-            if (index - 2 >= 0 && index - 2 < int(targets.size())) targets.erase(targets.begin() + index - 2);
+            if (index >= 1 && index - 1 < int(targets.size())) targets.erase(targets.begin() + index - 1);
             m_filterTarget = -1;
             changed(false);
             rebuildFilters();
@@ -1414,7 +1415,10 @@ void TrackRow::rebuildFilters()
     editor->setFitContent(true);
     const auto [lo, hi] = m_lane->signalSpan(range());
     pxs::filterview::Signal signal;
-    signal.title = m_ed->trackLabel(editedTrack());
+    // The title says whose filters the editor shows: the shared ones, or a target's
+    if (m_filterTarget < 0) signal.title = QStringLiteral("Shared Filters");
+    else if (m_filterTarget == 0) signal.title = label(track().layer, track().param);
+    else signal.title = label(track().additionalTargets[size_t(m_filterTarget - 1)].layer, track().additionalTargets[size_t(m_filterTarget - 1)].param);
     signal.tooltip = QStringLiteral("Applied one after the other, from the top, between the track's range and its value");
     signal.unfolded = true;
     signal.lo = lo;
