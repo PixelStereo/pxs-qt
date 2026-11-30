@@ -16,6 +16,9 @@ int main(int argc, char **argv)
 {
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QApplication app(argc, argv);
+    // The settings of the test are its own (the fold state is kept in them): on every platform they are written and read back
+    QCoreApplication::setOrganizationName(QStringLiteral("pxs-qt-tests"));
+    QCoreApplication::setApplicationName(QStringLiteral("widgets-test"));
     SliderField slider;
     slider.setRange(0, 1);
     slider.setDecimals(2);
