@@ -232,6 +232,9 @@ protected:
     TimelineHost *m_host;
     int m_i;
     bool m_filling = false;
+    // The track's own line, above what a subclass adds: on (drives its lane), its name, delete
+    class QCheckBox *m_on = nullptr;
+    class QLineEdit *m_trackName = nullptr;
 
 private:
     QComboBox *m_kind = nullptr, *m_wave = nullptr;
@@ -245,7 +248,6 @@ private:
     QPushButton *m_showPath = nullptr;
     XyPathPreview *m_pointPreview = nullptr;
     void updateStartMode();
-    void applyEventTarget(const QString &path); // the track becomes an event track firing at each flag, one flag at the start
     int m_filterTarget = -1; // common chain, primary destination, then additional destinations
     QJsonArray &editedFilters();
     void rebuildFilters();
@@ -275,6 +277,7 @@ public:
     void selectTrack(int index);
     // m_edit from the engine (unless it is the same), the rows rebuilt. Call it once the subclass is built.
     void reload();
+    void deleteTrack(int index); // one undoable step: the track leaves the timeline, the selection stays on a track that exists
     void poll(); // where it is: the playhead, the time, the buttons
     bool isCommitting() const { return m_committing; } // its own edit is going to the engine
     TimelineHost *host() const { return m_host; }

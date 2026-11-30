@@ -27,8 +27,6 @@ public:
     // A discrete event, fired by a flag: sent once, at the flag's time, never as a continuous value. Its key carries the typed
     // arguments (`args`: a string, a blob, three floats, an integer…); without them, the key's number `v` (a switch, a choice, a number)
     virtual bool setEvent(quint64 holder, const QString &path, const pxs::core::timeline::Key &key) = 0;
-    // Whether an event track may drive this address (a flag, a choice, an action; not a number a curve drives)
-    virtual bool isEventTarget(quint64 holder, const QString &path) const = 0;
     // The current value of an address: the "current value" keys of a track start from it when the timeline starts
     virtual bool currentNumber(quint64 holder, const QString &path, double *value) const { Q_UNUSED(holder) Q_UNUSED(path) Q_UNUSED(value) return false; }
     virtual bool currentColor(quint64 holder, const QString &path, std::array<double, 3> *rgb) const { Q_UNUSED(holder) Q_UNUSED(path) Q_UNUSED(rgb) return false; }

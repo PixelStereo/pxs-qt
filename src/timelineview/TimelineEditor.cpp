@@ -1207,6 +1207,35 @@ void TrackRow::build()
     g->setContentsMargins(side ? 6 : 0, side ? 4 : 0, side ? 6 : 0, side ? 4 : 0);
     g->setHorizontalSpacing(4);
     g->setVerticalSpacing(3);
+    // The track's own line: on, its name, delete. A subclass adds its own rows under it (buildHeader)
+    m_on = new QCheckBox;
+    m_on->setToolTip(QStringLiteral("On: the track drives its lane while the timeline plays"));
+    m_trackName = new QLineEdit;
+    m_trackName->setMaxLength(32);
+    m_trackName->setPlaceholderText(QStringLiteral("Track name"));
+    m_trackName->setAccessibleName(QStringLiteral("Track name"));
+    auto *del = new QPushButton(QStringLiteral("×"));
+    del->setFixedWidth(26);
+    del->setToolTip(QStringLiteral("Delete the track"));
+    g->addWidget(m_on, 0, 0);
+    g->addWidget(m_trackName, 0, 1, 1, 2);
+    g->addWidget(del, 0, 3);
+    connect(m_on, &QCheckBox::toggled, this, [this](bool on) {
+        if (m_filling) return;
+        track().enabled = on;
+        changed();
+    });
+    connect(m_trackName, &QLineEdit::editingFinished, this, [this] {
+        const auto name = m_trackName->text().simplified();
+        if (!name.isEmpty() && track().name != name) {
+            track().name = name;
+            changed(false);
+        }
+        m_trackName->setText(track().name);
+    });
+    connect(del, &QPushButton::clicked, this, [this] {
+        QTimer::singleShot(0, m_ed, [ed = m_ed, i = m_i] { ed->deleteTrack(i); }); // not from inside this row
+    });
     buildHeader(g);
     int r = g->count() ? g->rowCount() : 0;
     m_axisIndex = m_ed->laneView(m_i).axis;
@@ -1362,13 +1391,13 @@ void TrackRow::build()
 
     connect(m_kind, qOverload<int>(&QComboBox::activated), this, [this](int k) {
         AnimTrack &t = editedTrack();
-        if (k == 2) { // Events: pick the target; the flag it starts with is one key at the start
-            QMenu menu;
-            const std::vector<ParamInfo> targets = m_host->eventParams(t.layer);
-            for (const ParamInfo &p : targets) menu.addAction(p.name(), [this, path = p.path] { applyEventTarget(path); });
-            if (targets.empty()) menu.addAction(QStringLiteral("No event target for this holder"))->setEnabled(false);
-            menu.exec(m_kind->mapToGlobal(QPoint(0, m_kind->height())));
-            fill(); // the combo shows what the track is, not what was clicked
+        if (k == 2) { // Events: a track that fires at each flag; where its events go is decided apart from the track
+            t.event = true;
+            t.oscillator = t.color = false;
+            t.axes.clear();
+            if (t.keys.empty()) t.keys = {AnimKey{0, 1, 0}}; // one flag at the start
+            fill();
+            changed();
             return;
         }
         const bool wasEvent = t.event;
@@ -1596,6 +1625,8 @@ void TrackRow::showSignals()
 void TrackRow::fill()
 {
     m_filling = true;
+    m_on->setChecked(track().enabled);
+    m_trackName->setText(track().name);
     const AnimTrack &t = editedTrack();
     m_axis->setVisible(track().isPoint());
     m_axisOn->setVisible(track().isPoint());
@@ -1705,28 +1736,6 @@ void TrackRow::applyView()
     m_lane->setView(m_ed->m_t0, m_ed->m_t1, vlo, vhi);
     m_colorLane->setView(m_ed->m_t0, m_ed->m_t1);
     m_eventLane->setView(m_ed->m_t0, m_ed->m_t1);
-}
-
-void TrackRow::applyEventTarget(const QString &path)
-{
-    AnimTrack &t = editedTrack();
-    const bool wasEvent = t.event;
-    ParamInfo before, after;
-    const bool hadTarget = wasEvent && m_host->parameterInfo(t.layer, t.param, &before);
-    m_host->parameterInfo(t.layer, path, &after);
-    t.param = path;
-    t.event = true;
-    t.color = t.oscillator = false;
-    t.axes.clear();
-    // What a flag sets at first: a switch on, anything else 0; a flag keeps its time when the target changes kind of value
-    const double first = after.type == ParamInfo::Type::Bool ? 1 : 0;
-    if (!wasEvent) t.keys = {AnimKey{0, first, 0}};
-    else if (!hadTarget || before.type != after.type || before.choices != after.choices) {
-        for (size_t k = 0; k < t.keys.size(); ++k)
-            t.keys[k].v = after.type == ParamInfo::Type::Bool ? (k % 2 == 0 ? 1 : 0) : 0;
-    }
-    fill();
-    changed();
 }
 
 void TrackRow::changed(bool lane, const QString &mergeKey)
@@ -2112,6 +2121,17 @@ std::pair<double, double> AnimEditor::rangeOf(const AnimTrack &t)
 void AnimEditor::setEditorEnabled(bool on) { m_body->setEnabled(on); }
 
 void AnimEditor::forgetView() { m_freshView = true; }
+
+void AnimEditor::deleteTrack(int index)
+{
+    if (index < 0 || index >= int(m_edit.tracks.size())) return;
+    m_edit.tracks.erase(m_edit.tracks.begin() + index);
+    if (index < int(m_laneViews.size())) m_laneViews.erase(m_laneViews.begin() + index);
+    m_selectedTrack = std::clamp(m_selectedTrack, 0, std::max(0, int(m_edit.tracks.size()) - 1));
+    commit(QStringLiteral("Delete Track"));
+    rebuildRows();
+    applyView();
+}
 
 void AnimEditor::reload()
 {
