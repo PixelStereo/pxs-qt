@@ -72,7 +72,7 @@ namespace {
 enum RowType { HeaderRow = 0, EndpointRow, DeviceRow };
 enum Roles { TypeRole = Qt::UserRole, IdRole, TitleRole, SubtitleRole, StateRole, BadgeRole, DirRole };
 enum RowState { Online = 0, Offline, Warning };
-enum Page { EmptyPage = 0, PortPage, DevicePage };
+enum Page { EmptyPage = 0, PortPage, DevicePage, OutputsPage };
 constexpr int kNewEndpoint = 0; // a patch menu entry that makes an endpoint: its data is 0
 
 std::string utf8(const QString &s) { return s.toUtf8().toStdString(); }
@@ -352,6 +352,7 @@ DevicesPanel::DevicesPanel(Devices *devices, const QString &hint, QWidget *paren
     // ---- a port
     auto *portPage = new QWidget;
     auto *pv = new QVBoxLayout(portPage);
+    m_portLayout = pv;
     pv->setSpacing(12);
     m_portKinds = new QLabel;
     setRole(m_portKinds, QStringLiteral("kicker"));
@@ -559,6 +560,11 @@ DevicesPanel::DevicesPanel(Devices *devices, const QString &hint, QWidget *paren
     deviceScroll->setFrameShape(QFrame::NoFrame);
     deviceScroll->setWidget(devicePage);
     m_pages->addWidget(deviceScroll);
+    // The DMX outputs, as the Ports: the page shown in the Ports when no port is selected (the card moves onto a DMX port's page)
+    auto *outputsPage = new QWidget;
+    m_outputsLayout = new QVBoxLayout(outputsPage);
+    m_outputsLayout->setContentsMargins(16, 16, 16, 16);
+    m_pages->addWidget(outputsPage);
     root->addWidget(m_pages, 1);
 
     // The menu of Add…
@@ -572,6 +578,7 @@ DevicesPanel::DevicesPanel(Devices *devices, const QString &hint, QWidget *paren
     menu->addAction(QStringLiteral("New OSC port"), this, [this] { addPort(int(Kind::Osc)); });
     menu->addAction(QStringLiteral("New MIDI port"), this, [this] { addPort(int(Kind::Midi)); });
     menu->addAction(QStringLiteral("New audio device"), this, [this] { addPort(int(Kind::Audio)); });
+    menu->addAction(QStringLiteral("New DMX output"), this, [this] { addDmxOutput(); });
     m_add->setMenu(menu);
 
     connect(m_modeDevices, &QPushButton::clicked, this, [this] { setMode(false); });
@@ -601,7 +608,7 @@ DevicesPanel::DevicesPanel(Devices *devices, const QString &hint, QWidget *paren
         if (d) addPatchRow(m_patches, 0, 1, 1, 1, int(Direction::Out));
     });
     connect(m_d, &Devices::changed, this, [this] { refresh(); });
-    connect(m_d, &Devices::dmxChanged, this, [this] { if (m_selected) showSelected(); });
+    connect(m_d, &Devices::dmxChanged, this, [this] { if (m_selected || m_ports) showSelected(); });
 
     setMode(false);
 }
@@ -730,6 +737,7 @@ void DevicesPanel::showSelected()
     m_remove->setEnabled(made);
     m_deviceRemove->setVisible(m_d->find(m_selected) && m_d->find(m_selected)->manual);
     if (!m_selected) {
+        if (m_ports) return showOutputs();
         m_pages->setCurrentIndex(EmptyPage);
         return;
     }
@@ -819,6 +827,7 @@ void DevicesPanel::showPort(quint64 id)
     // The channels of a DMX output, and the devices patched on it
     const bool dmx = e->kind == Kind::Dmx;
     m_portChannelsCard->setVisible(dmx);
+    if (dmx) m_portLayout->addWidget(m_dmxEditorCard); // onto the port's page
     m_dmxEditorCard->setVisible(dmx);
     if (dmx) {
         const auto &outputs = m_d->dmxOutputs();
@@ -1204,6 +1213,35 @@ void DevicesPanel::addPort(int kind)
     if (!fresh) return;
     const quint64 id = m_d->addEndpoint(*fresh);
     if (id) select(id);
+}
+
+// The DMX outputs, with nothing selected in the Ports: the card on its own page, filled with the outputs the devices keep
+void DevicesPanel::showOutputs()
+{
+    m_outputsLayout->addWidget(m_dmxEditorCard);
+    m_dmxEditorCard->setVisible(true);
+    const auto &outputs = m_d->dmxOutputs();
+    QSignalBlocker b(m_dmxEditor);
+    m_dmxEditor->setOutputs(QList<pxs::dmx::Output>(outputs.begin(), outputs.end()));
+    m_pages->setCurrentIndex(OutputsPage);
+}
+
+// A DMX output is made here, as the Ports are: it is selected at once, its settings in the DMX card. Off until it is set up.
+void DevicesPanel::addDmxOutput()
+{
+    const std::vector<pxs::dmx::Output> before = m_d->dmxOutputs();
+    pxs::dmx::Output o = pxs::dmx::Output::defaults(pxs::dmx::Protocol::ArtNet);
+    o.enabled = false;
+    o.sourceName = QApplication::applicationName().isEmpty() ? QStringLiteral("pxs") : QApplication::applicationName();
+    quint64 next = 1;
+    for (const pxs::dmx::Output &x : before) next = std::max<quint64>(next, x.id + 1);
+    o.id = next;
+    o.name = QStringLiteral("Art-Net %1").arg(before.size() + 1);
+    std::vector<pxs::dmx::Output> after = before;
+    after.push_back(o);
+    if (m_undo) m_undo->push(new DmxOutputsEdit(m_d, before, after, QStringLiteral("New DMX Output")));
+    else m_d->setDmxOutputs(after);
+    select(Devices::dmxEndpointOf(o.id));
 }
 
 void DevicesPanel::addOscQuery()

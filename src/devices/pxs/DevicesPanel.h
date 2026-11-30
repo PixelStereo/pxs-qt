@@ -58,6 +58,8 @@ private:
     void showDevice(quint64 id);
     void setMode(bool ports);
     void addPort(int kind);
+    void addDmxOutput(); // a new DMX output, off until it is set up: undone as a whole
+    void showOutputs();   // no port selected in the Ports: the DMX outputs, as the Ports list them
     void addDevice(int kind);
     void addOscQuery();
     void removeSelected();
@@ -75,6 +77,8 @@ private:
     quint64 m_selected = 0;
     bool m_filling = false;
     bool m_ports = false;
+    QVBoxLayout *m_portLayout = nullptr;    // the Ports page: the DMX outputs card moves onto it for a DMX port
+    QVBoxLayout *m_outputsLayout = nullptr; // the outputs page (Ports, nothing selected)
     int m_universe = 0;          // the universe shown by the DMX map of the page
     quint64 m_mapOutput = 0;     // the DMX output the map shows (a port, or a device's output)
     QPushButton *m_modeDevices, *m_modePorts;
