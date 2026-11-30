@@ -219,10 +219,10 @@ int main(int argc, char **argv)
     outputs = visibleMeters(QStringLiteral("animationTimelineSignal"));
     CHECK(outputs.size() == 1 && outputs.front()->value() == 500);
     // The chain is the shared filter editor's: a card per filter, in order (its bars show the values)
-    QList<QWidget *> cards;
-    for (auto *card : editor.findChildren<QWidget *>("filterCard"))
-        if (card->isVisibleTo(&editor)) cards.append(card);
+    // The selected track's filters are in the inspector's panel (the row has none)
+    QList<QWidget *> cards = editor.filterPanel()->findChildren<QWidget *>("filterCard");
     CHECK(cards.size() == 2);
+    CHECK(editor.findChildren<QWidget *>("filterCard").size() == 2);
     CHECK(editor.findChild<QWidget *>("animationFilters") != nullptr);
     CHECK(outputs.size() == 1 && outputs.front()->value() == 500);
     CHECK(visibleMeters(QStringLiteral("animationFilterSignal")).empty());

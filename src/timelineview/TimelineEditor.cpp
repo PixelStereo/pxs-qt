@@ -1344,13 +1344,17 @@ QJsonArray jsonOf(const pxs::filterview::FilterChain &chain)
 void TrackRow::rebuildFilters()
 {
     if (m_filters) {
-        m_outer->removeWidget(m_filters);
         m_filters->hide();
         m_filters->deleteLater();
+        m_filters = nullptr;
     }
+    m_filterEditor = nullptr;
+    m_targets = nullptr;
+    // Only the selected track's filters exist: they are shown in the inspector's panel, not in the track's row
+    if (m_ed->selectedTrack() != m_i) return;
     m_filters = new QWidget;
     m_filters->setObjectName("animationDataFilters");
-    m_outer->addWidget(m_filters);
+    m_ed->m_filterHost->addWidget(m_filters);
     auto *layout = new QVBoxLayout(m_filters);
     layout->setContentsMargins(4, 2, 4, 2);
     const int axis = track().isPoint() ? m_axisIndex : -1;
@@ -1602,6 +1606,21 @@ AnimEditor::AnimEditor(TimelineHost *host, QUndoStack *undo, Layout layout, bool
     : QWidget(parent), m_host(host), m_undo(undo), m_layout(layout), m_scrollTracks(scrollTracks)
 {
     const bool side = layout == Layout::Side;
+    // The inspector's panel: a track picker, then the selected track's filters (its editor is put here by its row)
+    m_filterPanel = new QWidget(this);
+    m_filterPanel->hide();
+    auto *panel = new QVBoxLayout(m_filterPanel);
+    panel->setContentsMargins(4, 4, 4, 4);
+    m_trackPick = new QComboBox;
+    m_trackPick->setObjectName(QStringLiteral("inspectorTrack"));
+    m_trackPick->setAccessibleName(QStringLiteral("Track"));
+    m_trackPick->setToolTip(QStringLiteral("The track whose filters are shown"));
+    connect(m_trackPick, qOverload<int>(&QComboBox::activated), this, [this](int at) { selectTrack(m_trackPick->itemData(at).toInt()); });
+    panel->addWidget(m_trackPick);
+    m_filterHost = new QVBoxLayout;
+    panel->addLayout(m_filterHost);
+    panel->addStretch(1);
+    qApp->installEventFilter(this);
     m_main = new QVBoxLayout(this);
     m_main->setContentsMargins(0, 0, 0, 0);
     m_body = new QWidget;
@@ -2008,6 +2027,39 @@ bool canOverlay(const AnimTrack &track)
 }
 }
 
+AnimEditor::~AnimEditor()
+{
+    qApp->removeEventFilter(this);
+}
+
+// A track is chosen: its filters are shown in the panel, the others' are taken away
+void AnimEditor::selectTrack(int index)
+{
+    if (index < 0 || index >= int(m_edit.tracks.size()) || index == m_selectedTrack) return;
+    m_selectedTrack = index;
+    const QSignalBlocker block(m_trackPick);
+    const int at = m_trackPick->findData(index);
+    if (at >= 0) m_trackPick->setCurrentIndex(at);
+    for (TrackRow *r : m_rows) r->rebuildFilters();
+}
+
+// A press in a track's row selects that track (after the press is over: the editor of the row is put elsewhere)
+bool AnimEditor::eventFilter(QObject *watched, QEvent *event)
+{
+    if (event->type() == QEvent::MouseButtonPress && watched->isWidgetType()) {
+        for (QObject *p = watched; p; p = p->parent()) {
+            if (TrackRow *row = dynamic_cast<TrackRow *>(p)) {
+                if (row->m_ed == this && row->m_i != m_selectedTrack) {
+                    const int index = row->m_i;
+                    QTimer::singleShot(0, this, [this, index] { selectTrack(index); });
+                }
+                break;
+            }
+        }
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
 void AnimEditor::rebuildRows()
 {
     const int previous = m_editTrack && m_editTrack->currentIndex() >= 0 ? m_editTrack->currentData().toInt() : -1;
@@ -2016,6 +2068,18 @@ void AnimEditor::rebuildRows()
         r->deleteLater();
     }
     m_rows.clear();
+    while (QLayoutItem *item = m_filterHost->takeAt(0)) {
+        if (item->widget()) item->widget()->deleteLater();
+        delete item;
+    }
+    if (m_selectedTrack >= int(m_edit.tracks.size())) m_selectedTrack = 0;
+    {
+        const QSignalBlocker block(m_trackPick);
+        m_trackPick->clear();
+        for (int k = 0; k < int(m_edit.tracks.size()); ++k) m_trackPick->addItem(trackLabel(m_edit.tracks[k]), k);
+        const int at = m_trackPick->findData(m_selectedTrack);
+        if (at >= 0) m_trackPick->setCurrentIndex(at);
+    }
     if (m_editTrack) {
         const QSignalBlocker block(m_editTrack);
         m_editTrack->clear();

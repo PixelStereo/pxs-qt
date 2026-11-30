@@ -13,6 +13,7 @@
 #include <pxs/TargetChooser.h>
 #include <Interactions.h>
 
+#include <QComboBox>
 #include <QWidget>
 #include <functional>
 #include <limits>
@@ -264,6 +265,12 @@ public:
     // Side: a track's settings left of its lane (a wide window); Stacked: above it (the narrow inspector)
     enum class Layout { Side, Stacked };
     AnimEditor(TimelineHost *host, QUndoStack *undo, Layout layout, bool scrollTracks, QWidget *parent = nullptr);
+    ~AnimEditor() override;
+    // The inspector's panel: a track picker, then the selected track's shared filters and targets. The track is chosen in the
+    // picker, or by a click on its row.
+    QWidget *filterPanel() const { return m_filterPanel; }
+    int selectedTrack() const { return m_selectedTrack; }
+    void selectTrack(int index);
     // m_edit from the engine (unless it is the same), the rows rebuilt. Call it once the subclass is built.
     void reload();
     void poll(); // where it is: the playhead, the time, the buttons
@@ -283,6 +290,7 @@ signals:
 
 protected:
     friend class TrackRow;
+    bool eventFilter(QObject *watched, QEvent *event) override; // a click on a track's row selects it
     static constexpr int kHeader = 300; // width of a track's settings, left of its lane (Side)
     // Where the animation lives
     virtual bool fetchPlayback(AnimationPlayback *a) const = 0;
@@ -330,6 +338,10 @@ protected:
     double m_t0 = 0, m_t1 = 4; // seconds shown
     std::vector<LaneView> m_laneViews;
     std::vector<TrackRow *> m_rows;
+    QWidget *m_filterPanel = nullptr;
+    QComboBox *m_trackPick = nullptr;
+    QVBoxLayout *m_filterHost = nullptr; // the selected track's filter editor goes here
+    int m_selectedTrack = 0;
     QPushButton *m_play, *m_pause, *m_stop, *m_rewind, *m_fit, *m_all;
     QSlider *m_position, *m_zoomX = nullptr, *m_zoomY = nullptr;
     QScrollBar *m_scrollX;
