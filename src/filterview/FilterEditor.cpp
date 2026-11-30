@@ -125,6 +125,7 @@ public:
     QCheckBox *enabled;
     QLabel *name;
     QWidget *body;
+    QProgressBar *level; // at its foot: the signal after this filter
     bool unfolded;
 
     // The height it takes: added up by hand, the layouts of a card that is not shown yet answer too small
@@ -134,7 +135,8 @@ public:
     {
         auto *outer = static_cast<QVBoxLayout *>(layout());
         auto *inner = static_cast<QVBoxLayout *>(body->layout());
-        int total = outer->contentsMargins().top() + outer->contentsMargins().bottom() + outer->itemAt(0)->sizeHint().height();
+        int total = outer->contentsMargins().top() + outer->contentsMargins().bottom() + outer->itemAt(0)->sizeHint().height()
+                  + outer->spacing() + level->height(); // the level bar is always there
         const int items = rows + extras;
         if (unfolded && items > 0) total += outer->spacing() + rows * 26 + extraHeight + (items - 1) * inner->spacing();
         return total;
@@ -181,6 +183,14 @@ public:
         body->layout()->setSpacing(4);
         column->addWidget(body);
         body->setVisible(unfolded);
+        level = new QProgressBar;
+        level->setObjectName(QStringLiteral("filterLevel"));
+        level->setRange(0, 1000);
+        level->setFixedHeight(12);
+        level->setTextVisible(true);
+        level->setFormat(QStringLiteral("—"));
+        level->setToolTip("The signal after this filter");
+        column->addWidget(level);
         // What the filter does is said in the status bar, as the pointer goes over its card
         const auto info = filterInfo(stage.kind);
         setToolTip(QStringLiteral("%1. %2").arg(info.summary, info.detail));
@@ -295,7 +305,17 @@ FilterEditor::FilterEditor(QWidget *parent) : QWidget(parent)
     bold.setBold(true);
     title->setFont(bold);
     title->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    column->addWidget(title);
+    // The group: its arrow folds the whole list of filters under the title, as a card folds its settings
+    groupFold = new QToolButton;
+    groupFold->setAutoRaise(true);
+    groupFold->setArrowType(Qt::DownArrow);
+    groupFold->setObjectName(QStringLiteral("filtersGroupFold"));
+    groupFold->setToolTip("Show or hide the filters");
+    connect(groupFold, &QToolButton::clicked, this, [this] { setGroupFolded(!groupUnfolded); });
+    auto *head = new QHBoxLayout;
+    head->addWidget(groupFold);
+    head->addWidget(title, 1);
+    column->addLayout(head);
     auto *tools = new QHBoxLayout;
     add = new QPushButton(QStringLiteral("Add filter"));
     add->setObjectName("addFilter");
@@ -303,21 +323,16 @@ FilterEditor::FilterEditor(QWidget *parent) : QWidget(parent)
     clear = new QToolButton;
     clear->setText(QStringLiteral("Clear"));
     clear->setToolTip("Remove every filter");
-    foldAll = new QToolButton;
-    foldAll->setText(QStringLiteral("Fold all"));
-    foldAll->setObjectName(QStringLiteral("foldAllFilters"));
-    foldAll->setToolTip("Fold every filter to its name");
-    unfoldAll = new QToolButton;
-    unfoldAll->setText(QStringLiteral("Unfold all"));
-    unfoldAll->setObjectName(QStringLiteral("unfoldAllFilters"));
-    unfoldAll->setToolTip("Show the settings of every filter");
-    connect(foldAll, &QToolButton::clicked, this, [this] { setAllFolded(true); });
-    connect(unfoldAll, &QToolButton::clicked, this, [this] { setAllFolded(false); });
+    search = new QLineEdit;
+    search->setObjectName(QStringLiteral("filterSearch"));
+    search->setPlaceholderText(QStringLiteral("Search filters"));
+    search->setClearButtonEnabled(true);
+    search->setMaximumWidth(160);
+    connect(search, &QLineEdit::textChanged, this, [this] { applySearch(); });
     tools->addWidget(add);
     tools->addWidget(clear);
-    tools->addWidget(foldAll);
-    tools->addWidget(unfoldAll);
     tools->addStretch();
+    tools->addWidget(search); // at the right: it narrows the cards by their names
     column->addLayout(tools);
     input = new QProgressBar;
     input->setObjectName("signalValue");
@@ -372,8 +387,6 @@ void FilterEditor::clearSignal()
     title->setToolTip({});
     add->setEnabled(false);
     clear->setEnabled(false);
-    foldAll->setEnabled(false);
-    unfoldAll->setEnabled(false);
     list->setVisible(false);
     input->setVisible(false);
     rebuild();
@@ -389,8 +402,6 @@ void FilterEditor::setSignal(const Signal &signal, const FilterChain &chain)
     title->setToolTip(spec.tooltip);
     add->setEnabled(true);
     clear->setEnabled(true);
-    foldAll->setEnabled(true);
-    unfoldAll->setEnabled(true);
     list->setVisible(true);
     input->setVisible(true);
     showValue(input, false, 0);
@@ -442,6 +453,15 @@ void FilterEditor::setTrace(bool available, double value, const std::vector<doub
 {
     showValue(input, available, value);
     showValue(output, available, afterEach.empty() ? value : afterEach.back(), true);
+    // Each card's own bar: the signal after its filter
+    for (int row = 0; row < list->count(); ++row) {
+        auto *card = dynamic_cast<FilterCard *>(list->itemWidget(list->item(row)));
+        if (!card) continue;
+        const size_t index = size_t(card->index);
+        const double v = index < afterEach.size() ? afterEach[index] : value;
+        card->level->setFormat(available ? QString::number(v, 'f', 3) : QStringLiteral("—"));
+        card->level->setValue(available ? levelOf(v, true) : 0);
+    }
     // The signal as it came in, marked on the bar after the filters: how far they have taken it
     output->setReference(available, levelOf(value, true));
     // A curve's own square shows where the signal that goes into it stands
@@ -498,16 +518,22 @@ void FilterEditor::fitItems()
     }
 }
 
-void FilterEditor::setAllFolded(bool folded)
+void FilterEditor::setGroupFolded(bool unfolded)
 {
-    if (open.empty() || allFolded() == folded) return;
-    open.assign(open.size(), !folded);
-    rebuild();
+    groupUnfolded = unfolded;
+    groupFold->setArrowType(unfolded ? Qt::DownArrow : Qt::RightArrow);
+    list->setVisible(unfolded);
+    output->setVisible(unfolded && active && !filters.empty());
 }
 
-bool FilterEditor::allFolded() const
+// The cards whose name holds the search text stay; the others are hidden (not removed: their settings and order stay)
+void FilterEditor::applySearch()
 {
-    return std::none_of(open.begin(), open.end(), [](bool unfolded) { return unfolded; });
+    const QString text = search->text().trimmed();
+    for (int row = 0; row < list->count(); ++row) {
+        const auto *card = dynamic_cast<const FilterCard *>(list->itemWidget(list->item(row)));
+        list->item(row)->setHidden(!text.isEmpty() && !(card && card->name->text().contains(text, Qt::CaseInsensitive)));
+    }
 }
 
 void FilterEditor::setFitContent(bool on)
@@ -535,7 +561,8 @@ void FilterEditor::rebuild()
     updateSpan();
     for (size_t i = 0; i < filters.size(); ++i) addCard(int(i));
     fitItems();
-    output->setVisible(active && !filters.empty());
+    output->setVisible(groupUnfolded && active && !filters.empty());
+    applySearch();
     rebuilding = false;
 }
 
