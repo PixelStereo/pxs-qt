@@ -234,7 +234,6 @@ protected:
     bool m_filling = false;
 
 private:
-    QCheckBox *m_curveScale = nullptr;
     QComboBox *m_kind = nullptr, *m_wave = nullptr;
     QComboBox *m_axis = nullptr;
     class QCheckBox *m_axisOn = nullptr;
@@ -284,8 +283,6 @@ public:
     // The numbers a track can drive on its layer, and the range of its number
     const std::vector<ParamInfo> &paramsOf(quint64 layer);
     std::pair<double, double> rangeOf(const AnimTrack &t);
-    void setLaneHeight(int px) { m_laneHeight = px; }
-    int laneHeight() const { return m_laneHeight; }
     double valueDuration() const { return m_edit.duration; }
 
 signals:
@@ -363,7 +360,6 @@ private:
     pxs::FlowLayout *m_transport;
     std::map<quint64, std::vector<ParamInfo>> m_params; // by layer, until the next reload
     bool m_freshView = true;
-    int m_laneHeight = 96;
     QCheckBox *m_overlay = nullptr, *m_pickCurve = nullptr;
     QComboBox *m_editTrack = nullptr;
     std::optional<std::pair<double, double>> m_overlayRange;

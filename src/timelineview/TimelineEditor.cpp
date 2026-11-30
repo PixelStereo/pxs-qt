@@ -1234,17 +1234,6 @@ void TrackRow::build()
         changed();
     });
 
-    m_curveScale = new QCheckBox(QStringLiteral("0–1 curve scale"));
-    m_curveScale->setToolTip(QStringLiteral("Changes the graph scale only. Use Remap to change the output."));
-    g->addWidget(m_curveScale, r++, 0, 1, 4);
-    connect(m_curveScale, &QCheckBox::toggled, this, [this](bool enabled) {
-        if (m_filling) return;
-        editedTrack().unitCurve = enabled;
-        m_ed->laneView(m_i).zoom = 1;
-        m_ed->laneView(m_i).center = NAN;
-        changed();
-    });
-
     m_kind = new QComboBox;
     m_kind->addItem(QStringLiteral("Keys"));
     m_kind->addItem(QStringLiteral("Wave"));
@@ -1338,7 +1327,7 @@ void TrackRow::build()
     if (side) g->setRowStretch(r + 5, 1);
     g->setColumnStretch(1, 1);
     m_lane = new CurveLane;
-    m_lane->setMinimumHeight(side ? 70 : std::max(70, m_ed->laneHeight()));
+    m_lane->setMinimumHeight(125);
     m_lane->setCurrentValue([this] { return currentValue(); });
     box->addWidget(head);
     auto *curveColumn = new QVBoxLayout;
@@ -1607,7 +1596,6 @@ void TrackRow::showSignals()
 void TrackRow::fill()
 {
     m_filling = true;
-    m_curveScale->setChecked(editedTrack().unitCurve);
     const AnimTrack &t = editedTrack();
     m_axis->setVisible(track().isPoint());
     m_axisOn->setVisible(track().isPoint());
@@ -1617,7 +1605,6 @@ void TrackRow::fill()
     m_showPath->setChecked(m_ed->laneView(m_i).xyPreview);
     m_pointPreview->setVisible(track().isPoint() && m_showPath->isChecked());
     const bool number = !t.color && !t.event;
-    m_curveScale->setVisible(number && !t.oscillator);
     m_kind->setVisible(!t.color);
     m_lane->setVisible(number);
     m_rawMeter->setVisible(number);
