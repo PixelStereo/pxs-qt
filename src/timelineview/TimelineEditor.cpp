@@ -95,7 +95,7 @@ static const QColor kHandle(235, 235, 240);
 static const QColor kPlayhead(76, 217, 100);
 static const QColor kCurrentStart(246, 196, 83);
 static int s_gestures = 0; // numbers the drags of the colour and event lanes
-constexpr int kLaneHeight = 110; // pt: a curve, colour or event lane, whatever the number of tracks
+constexpr int kLaneHeight = 100; // pt: a curve, colour or event lane, whatever the number of tracks
 static constexpr int kPlaybackSteps = 1000000;
 
 static QString playbackTime(double seconds)
