@@ -113,9 +113,10 @@ struct AnimTrack {
 };
 
 // Evaluate one scalar curve, then filter and emit each destination independently.
+// `common`, when given, gets the track's value after its own filters (nan: none)
 void sampleAnimTargets(const AnimTrack &track, double position, double played,
                        const std::function<double(const QString &, const QJsonArray &, double)> &filter,
-                       const std::function<void(quint64, const QString &, double)> &write);
+                       const std::function<void(quint64, const QString &, double)> &write, double *common = nullptr);
 
 // A timeline: its transport (pxs-core's: the duration, the loop, the passes, the speed, where it is) and its tracks
 struct Animation : pxs::core::timeline::Transport {

@@ -1,5 +1,6 @@
 // Timelines, the Qt face: the values come from pxs-core, and what is saved reads back the same
 #include "Anim.h"
+#include "AnimPlayer.h"
 
 #include <QJsonDocument>
 
@@ -147,6 +148,119 @@ int main()
     Animation fallback;
     animTransportFromJson(fallback, QJsonObject{});
     CHECK(near(fallback.duration, 4) && fallback.loop == AnimLoop::Loop && fallback.repeat == 0 && near(fallback.speed, 1));
+
+
+    // The playback, shared by the applications: the sink records what a timeline writes and fires
+    {
+        struct Recorder : AnimSink {
+            struct Event { quint64 holder; QString path; double value; };
+            std::vector<Event> events;
+            std::vector<std::pair<QString, double>> numbers;
+            std::vector<std::array<double, 3>> colors;
+            std::vector<std::array<double, 2>> points;
+            bool setNumber(quint64, const QString &path, double value) override { numbers.push_back({path, value}); return true; }
+            bool setColor(quint64, const QString &, const std::array<double, 3> &rgb) override { colors.push_back(rgb); return true; }
+            bool setPoint(quint64, const QString &, double x, double y) override { points.push_back({x, y}); return true; }
+            bool setEvent(quint64 holder, const QString &path, double value) override { events.push_back({holder, path, value}); return true; }
+            bool isEventTarget(quint64, const QString &) const override { return true; }
+        };
+        auto eventTrack = [](std::vector<AnimKey> keys, const QString &param) {
+            AnimTrack t;
+            t.event = true;
+            t.layer = 3;
+            t.param = param;
+            t.keys = std::move(keys);
+            return t;
+        };
+        // Loop: the key at 0 starts the play (its start event), the one at 1 fires as the clock reaches it, then the next pass
+        {
+            Animation a;
+            a.id = 9;
+            a.duration = 2;
+            a.loop = AnimLoop::Loop;
+            a.tracks.push_back(eventTrack({AnimKey{0, 1, 0}, AnimKey{1, 0, 0}}, "flag"));
+            Recorder sink;
+            AnimPlayer player;
+            player.control(a, AnimAction::Play, 0, AnimLoop::Loop, 0, sink);
+            CHECK(sink.events.size() == 1 && near(sink.events[0].value, 1));
+            CHECK(player.advance(a, 1.5, sink) && sink.events.size() == 2 && near(sink.events[1].value, 0));
+            CHECK(player.advance(a, 1.0, sink) && sink.events.size() == 3 && near(sink.events[2].value, 1)); // the pass turns at 2
+        }
+        // PingPong: an event reached once on the way out and once on the way back, never twice at a turn
+        {
+            Animation a;
+            a.id = 10;
+            a.duration = 1;
+            a.loop = AnimLoop::PingPong;
+            a.tracks.push_back(eventTrack({AnimKey{0.5, 1, 0}}, "flag"));
+            Recorder sink;
+            AnimPlayer player;
+            player.control(a, AnimAction::Play, 0, AnimLoop::PingPong, 0, sink);
+            for (int step = 0; step < 12; ++step) player.advance(a, 0.5, sink); // 6 seconds
+            CHECK(sink.events.size() == 6); // 0.5, 1.5, 2.5, 3.5, 4.5, 5.5
+        }
+        // Once: the events of a single pass, and nothing after it
+        {
+            Animation a;
+            a.id = 11;
+            a.duration = 1;
+            a.loop = AnimLoop::Once;
+            a.tracks.push_back(eventTrack({AnimKey{0.5, 1, 0}}, "flag"));
+            Recorder sink;
+            AnimPlayer player;
+            player.control(a, AnimAction::Play, 0, AnimLoop::Once, 0, sink);
+            for (int step = 0; step < 8; ++step) player.advance(a, 0.5, sink);
+            CHECK(sink.events.size() == 1);
+            CHECK(a.state == AnimState::Stopped && a.clock == 0); // over: stopped at its start, its values held
+        }
+        // A curve: the values where the timeline is, through the sink's numbers (a holder's and its path)
+        {
+            Animation a;
+            a.id = 12;
+            a.duration = 2;
+            a.loop = AnimLoop::Loop;
+            AnimTrack curve;
+            curve.layer = 7;
+            curve.param = "level";
+            curve.keys = {AnimKey{0, 0, 0}, AnimKey{2, 10, 0}};
+            a.tracks.push_back(curve);
+            Recorder sink;
+            AnimPlayer player;
+            std::vector<double> values;
+            player.control(a, AnimAction::Play, 0, AnimLoop::Loop, 0, sink);
+            player.advance(a, 1, sink, &values);
+            CHECK(sink.numbers.size() >= 1 && sink.numbers.back().first == "level" && near(sink.numbers.back().second, 5));
+            CHECK(values.size() == 1 && near(values[0], 5));
+        }
+        // A colour and a point: the sink gets each whole
+        {
+            Animation a;
+            a.id = 13;
+            a.duration = 1;
+            AnimTrack colour;
+            colour.color = true;
+            colour.layer = 2;
+            colour.param = "tint";
+            colour.keys = {AnimKey{0, 0, 0}, AnimKey{1, 0, 0}};
+            colour.keys[0].rgb = {1, 0, 0};
+            colour.keys[1].rgb = {1, 0, 0};
+            AnimTrack point;
+            point.layer = 2;
+            point.param = "position";
+            point.axes.resize(2);
+            point.axes[0].param = "position/x";
+            point.axes[0].keys = {AnimKey{0, 0.25, 0}};
+            point.axes[1].param = "position/y";
+            point.axes[1].keys = {AnimKey{0, 0.75, 0}};
+            point.axes[0].enabled = point.axes[1].enabled = true;
+            a.tracks = {colour, point};
+            Recorder sink;
+            AnimPlayer player;
+            player.apply(a, 0, sink);
+            CHECK(sink.colors.size() == 1 && near(sink.colors[0][0], 1));
+            CHECK(sink.points.size() == 1 && near(sink.points[0][0], 0.25) && near(sink.points[0][1], 0.75));
+        }
+    }
 
     if (failures) std::fprintf(stderr, "anim: %d check(s) failed\n", failures);
     else std::printf("anim: ok\n");
