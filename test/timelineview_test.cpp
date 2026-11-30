@@ -107,6 +107,7 @@ int main(int argc, char **argv)
 
     Editor editor(&host, &timeline);
     editor.reload();
+    editor.addOverlayControls();
     editor.resize(900, 300);
     editor.show();
     app.processEvents();

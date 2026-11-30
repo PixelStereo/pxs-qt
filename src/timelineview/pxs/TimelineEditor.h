@@ -266,6 +266,8 @@ class AnimEditor : public QWidget
 {
     Q_OBJECT
 public:
+    // The overlay box and its track menu, at the end of the transport: a subclass calls it after its own buttons (e.g. + Track)
+    void addOverlayControls();
     // Side: a track's settings left of its lane (a wide window); Stacked: above it (the narrow inspector)
     enum class Layout { Side, Stacked };
     AnimEditor(TimelineHost *host, QUndoStack *undo, Layout layout, bool scrollTracks, QWidget *parent = nullptr);
@@ -364,6 +366,7 @@ private:
     std::map<quint64, std::vector<ParamInfo>> m_params; // by layer, until the next reload
     bool m_freshView = true;
     QCheckBox *m_overlay = nullptr, *m_pickCurve = nullptr;
+    bool m_overlayAdded = false; // addOverlayControls put them in the transport
     QComboBox *m_editTrack = nullptr;
     std::optional<std::pair<double, double>> m_overlayRange;
     int m_overlayIndex = -1;

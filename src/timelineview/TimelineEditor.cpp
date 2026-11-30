@@ -1897,9 +1897,6 @@ AnimEditor::AnimEditor(TimelineHost *host, QUndoStack *undo, Layout layout, bool
         m_pickCurve = new QCheckBox(QStringLiteral("Click curve to select"));
         m_pickCurve->setObjectName(QStringLiteral("overlayClickSelect"));
         m_pickCurve->setChecked(true);
-        // Beside the transport's buttons (the + Track of an application goes there too): always shown, its track menu with it
-        m_transport->addWidget(m_overlay);
-        m_transport->addWidget(m_editTrack);
         m_editTrack->hide();
         m_pickCurve->hide();
         auto *pick = new QHBoxLayout;
@@ -2273,6 +2270,14 @@ void AnimEditor::rebuildRows()
         m_rows.push_back(r);
     }
     updateOverlay();
+}
+
+void AnimEditor::addOverlayControls()
+{
+    if (!m_overlay || m_overlayAdded) return; // not built (narrow layout), or added already
+    m_overlayAdded = true;
+    m_transport->addWidget(m_overlay);
+    m_transport->addWidget(m_editTrack);
 }
 
 void AnimEditor::updateOverlay()
