@@ -234,7 +234,7 @@ QJsonArray Client::toJson(const osc::Message &m)
         else if (tag == QLatin1Char('N') || tag == QLatin1Char('I')) out.append(QJsonValue::Null);
         else if (k < m.args.size()) {
             const QVariant &v = m.args[k++];
-            if (tag == QLatin1Char('s')) out.append(v.toString());
+            if (tag == QLatin1Char('s') || tag == QLatin1Char('S')) out.append(v.toString());
             else if (tag == QLatin1Char('i') || tag == QLatin1Char('h')) out.append(v.toLongLong());
             else out.append(v.toDouble());
         }
@@ -251,11 +251,13 @@ osc::Message Client::toMessage(const RemoteNode &node, const QJsonArray &values)
     for (int k = 0; k < node.type.size(); ++k) {
         const QChar tag = node.type[k];
         const QJsonValue v = k < values.size() ? values[k] : QJsonValue();
-        if (tag == QLatin1Char('T') || tag == QLatin1Char('F')) {
+        if (tag == QLatin1Char('N') || tag == QLatin1Char('I')) { // no value of its own: the tag alone
+            continue;
+        } else if (tag == QLatin1Char('T') || tag == QLatin1Char('F')) {
             const bool on = v.isBool() ? v.toBool() : v.toDouble() != 0;
             m.types[k] = on ? QLatin1Char('T') : QLatin1Char('F');
             m.args << on;
-        } else if (tag == QLatin1Char('s')) {
+        } else if (tag == QLatin1Char('s') || tag == QLatin1Char('S')) {
             m.args << v.toString();
         } else if (tag == QLatin1Char('i') || tag == QLatin1Char('h')) {
             m.args << int(std::lround(v.toDouble()));
@@ -269,7 +271,7 @@ osc::Message Client::toMessage(const RemoteNode &node, const QJsonArray &values)
 bool Client::write(const QString &path, const QJsonArray &values)
 {
     const RemoteNode *n = m_tree.find(path);
-    if (m_state != State::Ready || !n || n->type.isEmpty() || !(n->access & 2) || !m_oscPort) return false;
+    if (m_state != State::Ready || !n || (n->type.isEmpty() && !n->isMomentaryAction()) || !(n->access & 2) || !m_oscPort) return false;
     const bool action = n->isMomentaryAction();
     if (!action && values.size() != n->type.size()) return false;
     if (m_udp.state() == QAbstractSocket::UnconnectedState) m_udp.bind(QHostAddress::AnyIPv4, 0);

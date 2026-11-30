@@ -519,7 +519,7 @@ void Server::onFrame(Client &c, int opcode, const QByteArray &payload)
             return;
         }
         const bool setting = type == QLatin1String("set") || type == QLatin1String("color") || type == QLatin1String("point") || type == QLatin1String("adsr") ||
-                             type == QLatin1String("multi") || type == QLatin1String("points");
+                             type == QLatin1String("multi") || type == QLatin1String("points") || type == QLatin1String("text");
         if (!setting) {
             message(c.socket, type, o);
             return;
@@ -552,6 +552,8 @@ void Server::onFrame(Client &c, int opcode, const QByteArray &payload)
         } else if (type == QLatin1String("color")) {
             const QJsonArray rgb = o.value("rgb").toArray();
             moved = rgb.size() == 3 && m_backend->setColor(id, rgb[0].toDouble(), rgb[1].toDouble(), rgb[2].toDouble());
+        } else if (type == QLatin1String("text") && o.value("v").isString()) {
+            moved = m_backend->setText(id, o.value("v").toString().left(Control::kTextMax));
         }
         if (moved) emit controlMoved();
         break;
@@ -725,7 +727,7 @@ void Server::push()
             auto found = c.sent.find(control.id);
             if (found != c.sent.end() && found.value() == now) continue;
             c.sent.insert(control.id, now);
-            changed[QString::number(control.id)] = jsonOf(now);
+            changed[QString::number(control.id)] = control.kind == Control::Kind::Text ? QJsonValue(control.text) : jsonOf(now); // words go as they are
         }
         if (!changed.isEmpty())
             send(c.socket, websocket::encode(websocket::Text, QJsonDocument(QJsonObject{{"t", "values"}, {"v", changed}}).toJson(QJsonDocument::Compact)));

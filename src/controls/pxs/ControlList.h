@@ -36,6 +36,7 @@ public:
     virtual bool setNumber(quint64 scope, const QString &path, double v) = 0;
     virtual bool setJson(quint64 scope, const QString &path, const QJsonValue &v) = 0;
     virtual void touched(quint64 scope, const QString &path) { Q_UNUSED(scope); Q_UNUSED(path); } // after a write that took
+    virtual quint64 received(quint64 scope, const QString &path) const { Q_UNUSED(scope); Q_UNUSED(path); return 0; } // how many values came: a signal with none ("N") is seen by it
 };
 
 // The list
@@ -83,6 +84,7 @@ bool setBoundPoint(const Control &c, ParameterSource &source, double x, double y
 void fillFeedback(Control &c, const ParameterSource &source);
 void fillBound(Control &c, const ParameterSource &source);                  // its value, range, step and choices, now
 bool setBound(const Control &c, ParameterSource &source, double value);      // the parameter is what is set
+bool setBoundText(const Control &c, ParameterSource &source, const QString &text); // a Text control: the words are what is set
 // A macro's value (a Slider, a Toggle, a Button, or one axis of a Pad), sent to each target of that axis through its curve into its range. A button sends
 // nothing when it is let go if `onRelease` is false (a scene: it sends what it was set to once). True when something was sent
 bool setTargets(const Control &c, ParameterSource &source, double value, int axis = 0, bool onRelease = true);
