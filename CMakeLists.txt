@@ -97,7 +97,8 @@ target_link_libraries(pxs_oscquery PUBLIC pxs::tree Qt6::Network)
 
 # Widgets used by several applications: the slider field (drag, type, snap) and the color picker
 add_library(pxs_widgets STATIC src/widgets/Fields.cpp src/widgets/Fields.h src/widgets/SliderField.h
-    src/widgets/ColorPicker.cpp src/widgets/ColorPicker.h src/widgets/Status.cpp src/widgets/pxs/Status.h)
+    src/widgets/ColorPicker.cpp src/widgets/ColorPicker.h src/widgets/Status.cpp src/widgets/pxs/Status.h
+    src/widgets/FoldBox.cpp src/widgets/pxs/FoldBox.h)
 add_library(pxs::widgets ALIAS pxs_widgets)
 set_target_properties(pxs_widgets PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_widgets PUBLIC src/widgets)
