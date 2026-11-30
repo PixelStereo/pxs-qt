@@ -1197,6 +1197,8 @@ private:
 void TrackRow::build()
 {
     const bool side = m_ed->layout() == AnimEditor::Layout::Side;
+    // Its height is what its lanes and settings need: the spare height of the list never grows it
+    setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
     m_outer = new QVBoxLayout(this);
     m_outer->setContentsMargins(0, 0, 0, 0);
     QBoxLayout *box = side ? static_cast<QBoxLayout *>(new QHBoxLayout) : new QVBoxLayout;
