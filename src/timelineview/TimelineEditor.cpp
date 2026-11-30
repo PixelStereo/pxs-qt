@@ -95,6 +95,7 @@ static const QColor kHandle(235, 235, 240);
 static const QColor kPlayhead(76, 217, 100);
 static const QColor kCurrentStart(246, 196, 83);
 static int s_gestures = 0; // numbers the drags of the colour and event lanes
+constexpr int kLaneHeight = 250; // px: a curve, colour or event lane, whatever the number of tracks
 static constexpr int kPlaybackSteps = 1000000;
 
 static QString playbackTime(double seconds)
@@ -1356,14 +1357,14 @@ void TrackRow::build()
     if (side) g->setRowStretch(r + 5, 1);
     g->setColumnStretch(1, 1);
     m_lane = new CurveLane;
-    m_lane->setMinimumHeight(125);
+    m_lane->setFixedHeight(kLaneHeight); // every lane is the same height, however many tracks there are
     m_lane->setCurrentValue([this] { return currentValue(); });
     box->addWidget(head);
     auto *curveColumn = new QVBoxLayout;
     curveColumn->setContentsMargins(0, 0, 0, 0);
     curveColumn->setSpacing(2);
     box->addLayout(curveColumn, 1);
-    curveColumn->addWidget(m_lane, 1);
+    curveColumn->addWidget(m_lane);
     m_rawMeter = new TrackSignalMeter(QStringLiteral("Timeline out"), QStringLiteral("animationTimelineSignal"));
     curveColumn->addWidget(m_rawMeter);
     m_colorLane = new ColorLane;
@@ -1372,7 +1373,8 @@ void TrackRow::build()
         m_host->animColorValue(editedTrack().layer, editedTrack().param, &rgb);
         return rgb;
     });
-    curveColumn->addWidget(m_colorLane, 1);
+    m_colorLane->setFixedHeight(kLaneHeight);
+    curveColumn->addWidget(m_colorLane);
     connect(m_colorLane, &ColorLane::edited, this, [this](const AnimTrack &t, int gesture) {
         editedTrack().keys = t.keys;
         updateStartMode();
@@ -1381,7 +1383,8 @@ void TrackRow::build()
     connect(m_colorLane, &ColorLane::zoomTime, m_ed, &AnimEditor::zoomTime);
     connect(m_colorLane, &ColorLane::panTime, m_ed, &AnimEditor::panTime);
     m_eventLane = new EventLane;
-    curveColumn->addWidget(m_eventLane, 1);
+    m_eventLane->setFixedHeight(kLaneHeight);
+    curveColumn->addWidget(m_eventLane);
     connect(m_eventLane, &EventLane::edited, this, [this](const AnimTrack &t, int gesture) {
         track().keys = t.keys;
         changed(false, gesture ? QStringLiteral("track%1/lane%2/events").arg(m_i).arg(gesture) : QString());
