@@ -245,6 +245,7 @@ private:
     QPushButton *m_showPath = nullptr;
     XyPathPreview *m_pointPreview = nullptr;
     void updateStartMode();
+    void applyEventTarget(const QString &path); // the track becomes an event track firing at each flag, one flag at the start
     int m_filterTarget = -1; // common chain, primary destination, then additional destinations
     QJsonArray &editedFilters();
     void rebuildFilters();

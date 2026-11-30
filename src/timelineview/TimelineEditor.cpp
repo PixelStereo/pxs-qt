@@ -1138,8 +1138,10 @@ void TrackRow::build()
     m_kind = new QComboBox;
     m_kind->addItem(QStringLiteral("Keys"));
     m_kind->addItem(QStringLiteral("Wave"));
+    m_kind->addItem(QStringLiteral("Events"));
     m_kind->setToolTip(QStringLiteral("Keys: drawn over the duration (the pattern repeats when it loops; Bézier, easings, holds)\n"
-                                      "Wave: a waveform of its own period, going on without a jump across the loops"));
+                                      "Wave: a waveform of its own period, going on without a jump across the loops\n"
+                                      "Events: sends a value (or fires an action) at each flag, once per flag; pick the target in the menu"));
     m_wave = new QComboBox;
     for (int w = 0; w < kAnimWaveCount; ++w) m_wave->addItem(animWaveName(AnimWave(w)));
     m_wave->setToolTip(QStringLiteral("Saw from -amplitude to +amplitude: on a rotation of 180°, the layer turns round and round.\n"
@@ -1260,9 +1262,25 @@ void TrackRow::build()
     connect(m_eventLane, &EventLane::panTime, m_ed, &AnimEditor::panTime);
 
     connect(m_kind, qOverload<int>(&QComboBox::activated), this, [this](int k) {
+        AnimTrack &t = editedTrack();
+        if (k == 2) { // Events: pick the target; the flag it starts with is one key at the start
+            QMenu menu;
+            const std::vector<ParamInfo> targets = m_host->eventParams(t.layer);
+            for (const ParamInfo &p : targets) menu.addAction(p.name(), [this, path = p.path] { applyEventTarget(path); });
+            if (targets.empty()) menu.addAction(QStringLiteral("No event target for this holder"))->setEnabled(false);
+            menu.exec(m_kind->mapToGlobal(QPoint(0, m_kind->height())));
+            fill(); // the combo shows what the track is, not what was clicked
+            return;
+        }
+        const bool wasEvent = t.event;
+        if (wasEvent) { // back to a number: the flags go, the target picker of the application gives a number again
+            t.event = false;
+            t.param.clear();
+            t.keys.clear();
+        }
         const bool osc = k == 1;
-        if (osc == editedTrack().oscillator) return;
-        editedTrack().oscillator = osc;
+        if (osc == t.oscillator && !wasEvent) { fill(); return; }
+        t.oscillator = osc;
         fill();
         changed();
     });
@@ -1490,12 +1508,12 @@ void TrackRow::fill()
     m_pointPreview->setVisible(track().isPoint() && m_showPath->isChecked());
     const bool number = !t.color && !t.event;
     m_curveScale->setVisible(number && !t.oscillator);
-    m_kind->setVisible(number);
+    m_kind->setVisible(!t.color);
     m_lane->setVisible(number);
     m_rawMeter->setVisible(number);
     m_colorLane->setVisible(t.color && !t.event);
     m_eventLane->setVisible(t.event);
-    m_kind->setCurrentIndex(t.oscillator ? 1 : 0);
+    m_kind->setCurrentIndex(t.event ? 2 : t.oscillator ? 1 : 0);
     m_wave->setCurrentIndex(int(t.wave));
     m_wave->setVisible(number && t.oscillator);
     m_reseed->setVisible(number && t.oscillator && (t.wave == AnimWave::Random || t.wave == AnimWave::SmoothRandom));
@@ -1590,6 +1608,28 @@ void TrackRow::applyView()
     m_lane->setView(m_ed->m_t0, m_ed->m_t1, vlo, vhi);
     m_colorLane->setView(m_ed->m_t0, m_ed->m_t1);
     m_eventLane->setView(m_ed->m_t0, m_ed->m_t1);
+}
+
+void TrackRow::applyEventTarget(const QString &path)
+{
+    AnimTrack &t = editedTrack();
+    const bool wasEvent = t.event;
+    ParamInfo before, after;
+    const bool hadTarget = wasEvent && m_host->parameterInfo(t.layer, t.param, &before);
+    m_host->parameterInfo(t.layer, path, &after);
+    t.param = path;
+    t.event = true;
+    t.color = t.oscillator = false;
+    t.axes.clear();
+    // What a flag sets at first: a switch on, anything else 0; a flag keeps its time when the target changes kind of value
+    const double first = after.type == ParamInfo::Type::Bool ? 1 : 0;
+    if (!wasEvent) t.keys = {AnimKey{0, first, 0}};
+    else if (!hadTarget || before.type != after.type || before.choices != after.choices) {
+        for (size_t k = 0; k < t.keys.size(); ++k)
+            t.keys[k].v = after.type == ParamInfo::Type::Bool ? (k % 2 == 0 ? 1 : 0) : 0;
+    }
+    fill();
+    changed();
 }
 
 void TrackRow::changed(bool lane, const QString &mergeKey)

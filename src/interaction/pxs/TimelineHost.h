@@ -33,6 +33,8 @@ public:
     virtual ~TimelineHost() = default;
     // The numbers of a holder a track can drive, with their ranges (ParamInfo::label "Category › Name" puts them in sub-menus)
     virtual std::vector<ParamInfo> animatableParams(quint64 holder) const = 0;
+    // What an event track can drive for a holder: its triggers, switches, choices and numbers (empty: no events there)
+    virtual std::vector<ParamInfo> eventParams(quint64) const { return {}; }
     virtual std::optional<std::pair<double, double>> externalAnimationRange(quint64, const QString &) const { return {}; }
     // Its value now; false: it has none at that address
     virtual bool animParamValue(quint64 holder, const QString &path, double *value) const = 0;
