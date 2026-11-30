@@ -2262,7 +2262,8 @@ void AnimEditor::rebuildRows()
                 const int item = m_editTrack->findData(index);
                 if (item >= 0) m_editTrack->setCurrentIndex(item);
             });
-        m_tracks->insertWidget(m_scrollTracks ? m_tracks->count() - 1 : m_tracks->count(), r, m_scrollTracks ? 0 : 1);
+        // A row keeps the height its lanes give it: no stretch, so the number of tracks does not resize them
+        m_tracks->insertWidget(m_scrollTracks ? m_tracks->count() - 1 : m_tracks->count(), r, 0);
         m_rows.push_back(r);
     }
     updateOverlay();
