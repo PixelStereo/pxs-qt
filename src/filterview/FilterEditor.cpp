@@ -303,8 +303,20 @@ FilterEditor::FilterEditor(QWidget *parent) : QWidget(parent)
     clear = new QToolButton;
     clear->setText(QStringLiteral("Clear"));
     clear->setToolTip("Remove every filter");
+    foldAll = new QToolButton;
+    foldAll->setText(QStringLiteral("Fold all"));
+    foldAll->setObjectName(QStringLiteral("foldAllFilters"));
+    foldAll->setToolTip("Fold every filter to its name");
+    unfoldAll = new QToolButton;
+    unfoldAll->setText(QStringLiteral("Unfold all"));
+    unfoldAll->setObjectName(QStringLiteral("unfoldAllFilters"));
+    unfoldAll->setToolTip("Show the settings of every filter");
+    connect(foldAll, &QToolButton::clicked, this, [this] { setAllFolded(true); });
+    connect(unfoldAll, &QToolButton::clicked, this, [this] { setAllFolded(false); });
     tools->addWidget(add);
     tools->addWidget(clear);
+    tools->addWidget(foldAll);
+    tools->addWidget(unfoldAll);
     tools->addStretch();
     column->addLayout(tools);
     input = new QProgressBar;
@@ -360,6 +372,8 @@ void FilterEditor::clearSignal()
     title->setToolTip({});
     add->setEnabled(false);
     clear->setEnabled(false);
+    foldAll->setEnabled(false);
+    unfoldAll->setEnabled(false);
     list->setVisible(false);
     input->setVisible(false);
     rebuild();
@@ -375,6 +389,8 @@ void FilterEditor::setSignal(const Signal &signal, const FilterChain &chain)
     title->setToolTip(spec.tooltip);
     add->setEnabled(true);
     clear->setEnabled(true);
+    foldAll->setEnabled(true);
+    unfoldAll->setEnabled(true);
     list->setVisible(true);
     input->setVisible(true);
     showValue(input, false, 0);
@@ -480,6 +496,18 @@ void FilterEditor::fitItems()
         list->setFixedHeight(std::max(total, 4));
         updateGeometry();
     }
+}
+
+void FilterEditor::setAllFolded(bool folded)
+{
+    if (open.empty() || allFolded() == folded) return;
+    open.assign(open.size(), !folded);
+    rebuild();
+}
+
+bool FilterEditor::allFolded() const
+{
+    return std::none_of(open.begin(), open.end(), [](bool unfolded) { return unfolded; });
 }
 
 void FilterEditor::setFitContent(bool on)

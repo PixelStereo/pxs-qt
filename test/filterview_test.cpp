@@ -4,6 +4,7 @@
 #include "pxs/AdsrCurve.h"
 
 #include <QApplication>
+#include <QToolButton>
 #include <QDragEnterEvent>
 #include <QDragMoveEvent>
 #include <QDropEvent>
@@ -169,11 +170,32 @@ static void infos()
     }
 }
 
+// Fold all and Unfold all: every card at once; a card's own fold is still its own
+static void foldAll()
+{
+    FilterEditor editor;
+    editor.resize(320, 480);
+    editor.show();
+    editor.setSignal(measure(), {InteractionStage::made(InteractionFilter::Average), InteractionStage::made(InteractionFilter::Hold)});
+    auto *fold = editor.findChild<QToolButton *>("foldAllFilters");
+    auto *unfold = editor.findChild<QToolButton *>("unfoldAllFilters");
+    CHECK(fold && unfold && fold->isEnabled() && unfold->isEnabled());
+    QTest::mouseClick(unfold, Qt::LeftButton);
+    QTest::qWait(20);
+    CHECK(!editor.allFolded());
+    QTest::mouseClick(fold, Qt::LeftButton);
+    QTest::qWait(20);
+    CHECK(editor.allFolded());
+    editor.setAllFolded(false);
+    CHECK(!editor.allFolded());
+}
+
 int main(int argc, char **argv)
 {
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QApplication app(argc, argv);
     barsAndTrace();
+    foldAll();
     sentValue();
     editsAreTold();
     reorder();
