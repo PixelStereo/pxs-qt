@@ -367,10 +367,11 @@ bool setPhysics(std::vector<Control> &list, quint64 id, double value)
 std::optional<Control> forParameter(const ParameterSource &source, quint64 scope, const QString &path, quint64 group)
 {
     ParamInfo info;
-    if (!source.info(scope, path, &info) || info.type == ParamInfo::Type::Text) return std::nullopt;
+    if (!source.info(scope, path, &info)) return std::nullopt;
     const bool writable = info.access & ParamInfo::Write;
-    // What cannot be set can be seen: a number, a switch or a choice that is read only is a view (a meter, a lamp, a readout)
-    if (!writable && (info.colorComponent >= 0 || info.type == ParamInfo::Type::Trigger)) return std::nullopt;
+    // What cannot be set can be seen: a number, a switch, a choice or words that are read only are a view (a meter, a lamp, a readout), and a
+    // message with no value that is only read (a signal "N") is a lamp that flashes as each one comes
+    if (!writable && info.colorComponent >= 0) return std::nullopt;
     QString target = path; // what the control drives: the parameter, or a whole color
     Control c;
     c.group = group;
@@ -393,6 +394,10 @@ std::optional<Control> forParameter(const ParameterSource &source, quint64 scope
         c.value = std::max(0, int(c.choices.indexOf(now.toString())));
     } else if (info.type == ParamInfo::Type::Trigger) {
         c.kind = Kind::Button;
+        if (!writable) c.value = double(source.received(scope, path));
+    } else if (info.type == ParamInfo::Type::Text) {
+        c.kind = Kind::Text;
+        c.text = now.isString() ? now.toString().left(Control::kTextMax) : QString();
     } else {
         c.kind = Kind::Slider;
         c.min = info.min;
@@ -409,7 +414,7 @@ std::optional<Control> forParameter(const ParameterSource &source, quint64 scope
     c.boundParam = target;
     c.signal = info.signal;
     c.readOnly = !writable;
-    if (!writable) c.widget = c.kind == Kind::Slider ? QStringLiteral("meter") : c.kind == Kind::Toggle ? QStringLiteral("led") : QStringLiteral("readout");
+    if (!writable) c.widget = c.kind == Kind::Slider ? QStringLiteral("meter") : c.kind == Kind::Toggle || c.kind == Kind::Button ? QStringLiteral("led") : QStringLiteral("readout");
     return c;
 }
 
@@ -559,8 +564,23 @@ void fillBound(Control &c, const ParameterSource &source)
         if (!info.choices.empty()) c.choices = choicesOf(info);
         c.value = std::max<qsizetype>(0, c.choices.indexOf(now.toString()));
         break;
+    case Kind::Text:
+        if (now.isString()) c.text = now.toString().left(Control::kTextMax);
+        break;
+    case Kind::Button:
+        if (!(info.access & ParamInfo::Write)) c.value = double(source.received(c.boundScope, c.boundParam)); // a signal: how many came, the lamp flashes when it changes
+        break;
     default: break;
     }
+}
+
+bool setBoundText(const Control &c, ParameterSource &source, const QString &text)
+{
+    ParamInfo info;
+    if (c.kind != Kind::Text || !source.info(c.boundScope, c.boundParam, &info) || !(info.access & ParamInfo::Write) || info.type != ParamInfo::Type::Text) return false;
+    const bool ok = source.setJson(c.boundScope, c.boundParam, text.left(Control::kTextMax));
+    if (ok) source.touched(c.boundScope, c.boundParam);
+    return ok;
 }
 
 bool setBound(const Control &c, ParameterSource &source, double value)
@@ -612,7 +632,7 @@ bool setTargets(const Control &c, ParameterSource &source, double value, int axi
             ok = !info.choices.empty() && source.setJson(t.scope, t.path, qs(info.choices[std::size_t(k)]));
             break;
         }
-        case ParamInfo::Type::Trigger: ok = out >= 0.5 && n >= 0.5 && source.setJson(t.scope, t.path, true); break; // sent when pressed
+        case ParamInfo::Type::Trigger: ok = info.action && out >= 0.5 && n >= 0.5 && source.setJson(t.scope, t.path, true); break; // sent when pressed
         default: break;
         }
         if (ok) source.touched(t.scope, t.path);

@@ -95,6 +95,7 @@ bool RemoteTree::setValue(const QString &path, const QJsonArray &value)
     RemoteNode *n = const_cast<RemoteNode *>(find(path));
     if (!n) return false;
     n->value = value;
+    ++n->hits;
     return true;
 }
 
@@ -127,11 +128,23 @@ QStringList RemoteTree::leaves() const
 
 bool RemoteNode::isMomentaryAction() const
 {
+    // A writable node with no TYPE and nothing under it takes no arguments either (Millumin's /millumin/action/launchNextColumn)
+    if (type.isEmpty()) return (access & 2) && children.empty();
     return core::tree::isMomentaryAction(convert::toUtf8(type), access);
 }
 
 bool RemoteNode::toParamInfo(core::tree::ParamInfo *out) const
 {
+    if (type.isEmpty() && isMomentaryAction()) { // a message with no arguments: an action, as an "N" is
+        core::tree::ParamInfo info;
+        info.path = convert::toUtf8(path);
+        info.label = convert::toUtf8(name.isEmpty() ? name : name.left(1).toUpper() + name.mid(1));
+        info.access = core::tree::ParamInfo::Write;
+        info.type = core::tree::ParamInfo::Type::Trigger;
+        info.action = true;
+        *out = info;
+        return true;
+    }
     core::tree::RemoteNode c;
     c.name = convert::toUtf8(name);
     c.path = convert::toUtf8(path);

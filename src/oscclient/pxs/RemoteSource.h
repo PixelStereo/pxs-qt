@@ -21,6 +21,11 @@ public:
         const RemoteNode *n = m_client->tree().find(path);
         return n && !n->value.isEmpty() ? n->value[0] : QJsonValue(QJsonValue::Undefined);
     }
+    quint64 received(quint64, const QString &path) const override
+    {
+        const RemoteNode *n = m_client->tree().find(path);
+        return n ? n->hits : 0;
+    }
     bool setNumber(quint64, const QString &path, double v) override { return m_client->write(path, QJsonArray{v}); }
     bool setJson(quint64, const QString &path, const QJsonValue &v) override
     {

@@ -10,6 +10,7 @@
 
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QHash>
 #include <QString>
 #include <QStringList>
 #include <algorithm>
@@ -98,8 +99,8 @@ struct Ball {
 };
 
 struct Control {
-    enum class Kind { Slider = 0, Toggle, Choice, Button, Color, Pad, Group, Adsr, Multi, Points };
-    static constexpr int kKindCount = 10;
+    enum class Kind { Slider = 0, Toggle, Choice, Button, Color, Pad, Group, Adsr, Multi, Points, Text };
+    static constexpr int kKindCount = 11;
     static constexpr int kGridColumns = 12, kGridRowsMax = 400; // the remote page's grid
     quint64 id = 0;
     QString name = QStringLiteral("Control");
@@ -142,6 +143,8 @@ struct Control {
     QString unit;                         // Slider: " %", " Hz", " s"
     double def = 0;                       // Slider, Pad: where a reset goes
     QStringList choices;                  // Choice: its names (also its keys: renaming one renames what was set)
+    QString text;                         // Text: its words
+    static constexpr int kTextMax = 4096;
     // Its value: a slider's number, a switch's 0 / 1, a choice's index, a button's 0 / 1 (1 while it is held down)
     double value = 0;
     double value2 = 0; // Pad: Y (value is X)
@@ -223,7 +226,7 @@ struct Control {
     }
     static QString kindKey(Kind k)
     {
-        static const char *const keys[] = {"slider", "toggle", "choice", "button", "color", "pad", "group", "adsr", "multi", "points"};
+        static const char *const keys[] = {"slider", "toggle", "choice", "button", "color", "pad", "group", "adsr", "multi", "points", "text"};
         return QString::fromLatin1(keys[std::clamp(int(k), 0, kKindCount - 1)]);
     }
     static Kind kindFromKey(const QString &s)
@@ -234,7 +237,7 @@ struct Control {
     }
     static QString kindName(Kind k)
     {
-        static const char *const names[] = {"Slider", "Toggle", "Selector", "Button", "Color", "2D Slider", "Group", "ADSR", "Multi-slider", "Multi-point pad"};
+        static const char *const names[] = {"Slider", "Toggle", "Selector", "Button", "Color", "2D Slider", "Group", "ADSR", "Multi-slider", "Multi-point pad", "Text"};
         return QString::fromLatin1(names[std::clamp(int(k), 0, kKindCount - 1)]);
     }
     // The value kept within what the control takes
@@ -251,6 +254,7 @@ struct Control {
         case Kind::Adsr:
         case Kind::Multi:
         case Kind::Points:
+        case Kind::Text:
         case Kind::Group: return value;
         }
         return value;
@@ -343,6 +347,7 @@ struct Control {
             o["max"] = max;
             o["adsr"] = QJsonArray{adsr[0], adsr[1], adsr[2], adsr[3]};
             break;
+        case Kind::Text: o["text"] = text; break;
         }
         return o;
     }
@@ -504,6 +509,7 @@ struct Control {
         case Kind::Toggle:
         case Kind::Button: o["value"] = value; break;
         case Kind::Color: o["rgb"] = QJsonArray{rgb[0], rgb[1], rgb[2]}; break;
+        case Kind::Text: o["value"] = text; break;
         }
         return o;
     }
@@ -520,6 +526,7 @@ struct Control {
             for (const auto &q : points) flat.push_back(q[0]), flat.push_back(q[1]);
             return flat;
         }
+        case Kind::Text: return {double(qHash(text)), double(text.size())}; // not the words: enough to see that they changed
         default: return {value};
         }
     }
@@ -648,6 +655,7 @@ struct Control {
             for (int i = 0; i < 3; ++i) c.rgb[size_t(i)] = std::clamp(finite(a.at(i).toDouble(1), 1), 0.0, 1.0);
             break;
         }
+        case Kind::Text: c.text = o.value("text").toString().left(kTextMax); break;
         }
         return c;
     }

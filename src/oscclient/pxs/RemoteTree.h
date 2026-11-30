@@ -20,6 +20,7 @@ struct RemoteNode {
     int access = 0;      // 0 none (a container), 1 read, 2 write, 3 both
     QJsonArray range;    // one entry per argument: {"MIN","MAX"} or {"VALS"}
     QJsonArray value;    // the last one known, one entry per argument (empty: none known)
+    quint64 hits = 0;    // how many values were told: a message with no value (a signal "N") is seen by this count changing
     QStringList extendedType; // EXTENDED_TYPE, one per argument ("" for none): "color.rgb.r", "filepath"…
     QStringList unit;         // UNIT, one per argument ("" for none): "distance.m"
     QStringList tags;         // TAGS
@@ -43,7 +44,7 @@ public:
     bool loaded() const { return m_loaded; }
     const RemoteNode &root() const { return m_root; }
     const RemoteNode *find(const QString &path) const;
-    // A value the device told (LISTEN, ?VALUE, a message); false: no such node
+    // A value the device told (LISTEN, ?VALUE, a message), counted in its hits; false: no such node
     bool setValue(const QString &path, const QJsonArray &value);
     // What the tree is made of, not its values: two trees with the same signature show the same
     QByteArray signature() const;
