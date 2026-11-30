@@ -1,4 +1,5 @@
 #include <pxs/TimelineEditor.h>
+#include <pxs/FlowLayout.h>
 
 #include <ColorPicker.h>
 #include <Fields.h>
@@ -1683,7 +1684,7 @@ AnimEditor::AnimEditor(TimelineHost *host, QUndoStack *undo, Layout layout, bool
         if (dim) l->setStyleSheet("color:#9a9aa0;");
         return l;
     };
-    m_transport = new QHBoxLayout;
+    m_transport = new pxs::FlowLayout(nullptr, 6); // wraps in a narrow pane: its width is the widest item, not the sum
     for (QWidget *w : std::initializer_list<QWidget *>{m_play, m_pause, m_stop, m_rewind}) m_transport->addWidget(w);
     controlsLayout->addLayout(m_transport);
     if (side) {
@@ -1697,22 +1698,18 @@ AnimEditor::AnimEditor(TimelineHost *host, QUndoStack *undo, Layout layout, bool
         m_zoomX->setToolTip(QStringLiteral("Horizontal zoom: the time shown (⌘/Ctrl+wheel over a lane or the ruler)"));
         m_zoomY->setToolTip(QStringLiteral("Vertical zoom: the values shown in every lane (Alt+wheel over a lane: that lane only)"));
         // One line with the transport: the timing, the loop, the zoom (time, values), fit and all
-        m_transport->addSpacing(8);
         m_transport->addWidget(durationLabel(false));
         m_transport->addWidget(m_duration);
         m_transport->addWidget(speedLabel(false));
         m_transport->addWidget(m_speed);
-        m_transport->addSpacing(8);
         m_transport->addWidget(m_loop);
         m_transport->addWidget(m_repeat);
-        m_transport->addSpacing(8);
         m_transport->addWidget(gray(QStringLiteral("Time")));
         m_transport->addWidget(m_zoomX);
         m_transport->addWidget(gray(QStringLiteral("Values")));
         m_transport->addWidget(m_zoomY);
         m_transport->addWidget(m_fit);
         m_transport->addWidget(m_all);
-        m_transport->addStretch();
     } else { // narrow: three short rows
         m_transport->setSpacing(3);
         auto *r2 = new QHBoxLayout;
