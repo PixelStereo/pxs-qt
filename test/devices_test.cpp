@@ -487,6 +487,19 @@ static void applicationMidi()
     // Its endpoint removed: the device loses its patches, the endpoint is gone
     four.removeEndpoint(four.find(four.applicationMidiDevice())->patches[0].endpoint);
     CHECK(four.endpoints().empty() && four.find(four.applicationMidiDevice())->patches.empty());
+    // Its port's page: applied as it is, it stays the application's virtual ports (not a port of the machine)
+    {
+        Devices shown;
+        const quint64 own = shown.setApplicationMidi(app);
+        const quint64 virtualPort = shown.find(own)->patches[0].endpoint;
+        DevicesPanel panel(&shown);
+        if (auto *ports = panel.findChild<QPushButton *>(QStringLiteral("modePorts"))) ports->click();
+        panel.select(virtualPort);
+        auto *apply = panel.findChild<QPushButton *>(QStringLiteral("applyEndpoint"));
+        CHECK(apply != nullptr);
+        if (apply) apply->click();
+        CHECK(shown.endpoint(virtualPort) && shown.endpoint(virtualPort)->isVirtual());
+    }
     // No application name: nothing made
     Devices none;
     CHECK(none.fromJson(QJsonObject{}) && none.all().empty() && none.applicationMidiDevice() == 0);

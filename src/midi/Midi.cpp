@@ -26,12 +26,12 @@ std::multiset<QString> &ownNames()
     static std::multiset<QString> names;
     return names;
 }
-void addOwn(const QString &name)
+[[maybe_unused]] void addOwn(const QString &name)
 {
     std::lock_guard<std::mutex> lock(ownMutex());
     ownNames().insert(name);
 }
-void removeOwn(const QString &name)
+[[maybe_unused]] void removeOwn(const QString &name)
 {
     std::lock_guard<std::mutex> lock(ownMutex());
     const auto it = ownNames().find(name);

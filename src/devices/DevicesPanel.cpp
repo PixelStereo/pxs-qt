@@ -806,10 +806,14 @@ void DevicesPanel::showPort(quint64 id)
         m_portMidi->setVisible(midi);
         if (midi) {
             m_portMidi->clear();
-            m_portMidi->addItem(QString());
-            m_portMidi->addItems(pxs::midi::outputNames());
-            if (!e->midiPort.empty() && m_portMidi->findText(text(e->midiPort)) < 0) m_portMidi->addItem(text(e->midiPort));
-            m_portMidi->setCurrentIndex(m_portMidi->findText(text(e->midiPort)));
+            m_portMidi->addItem(QString(), QString());
+            for (const QString &port : pxs::midi::outputNames()) m_portMidi->addItem(port, port);
+            // The application's own ports, In and Out, named after this port (not a port of the machine)
+            if (pxs::midi::virtualPorts() || e->isVirtual())
+                m_portMidi->addItem(QStringLiteral("Virtual ports (\u201c%1 In\u201d, \u201c%1 Out\u201d)").arg(text(e->name)),
+                                    QString::fromLatin1(pxs::core::device::kVirtualMidiPort));
+            if (!e->midiPort.empty() && m_portMidi->findData(text(e->midiPort)) < 0) m_portMidi->addItem(text(e->midiPort), text(e->midiPort));
+            m_portMidi->setCurrentIndex(m_portMidi->findData(text(e->midiPort)));
         }
         m_portAudio->setVisible(audio);
         m_portHost->setVisible(osc);
@@ -910,7 +914,10 @@ void DevicesPanel::applyPort()
     e.name = utf8(name);
     e.host = utf8(m_portHost->text().trimmed());
     e.port = std::uint16_t(m_portPort->value());
-    e.midiPort = utf8(m_portMidi->currentText().trimmed());
+    // A port chosen in the list is its data (the virtual ports: kVirtualMidiPort); one typed is its name
+    const int chosen = m_portMidi->currentIndex();
+    const bool listed = chosen >= 0 && m_portMidi->itemText(chosen) == m_portMidi->currentText();
+    e.midiPort = utf8(listed ? m_portMidi->itemData(chosen).toString() : m_portMidi->currentText().trimmed());
     if (e.kind == Kind::Audio) e.audioDevice = utf8(m_portAudio->currentData().toString());
     const std::string problem = e.validate();
     if (!problem.empty()) {
