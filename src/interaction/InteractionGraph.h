@@ -106,6 +106,7 @@ struct InteractionGraph {
     }
 };
 
+// TO REMOVE SOON: a copy of pxs-core's GraphProcessor, kept for NyxMap's engine (see the note above InteractionProcessor).
 // Scalar execution foundation: topology and storage are prepared at edit time.
 // Sources are supplied by the engine; disconnected nodes produce no value.
 class InteractionGraphProcessor {
