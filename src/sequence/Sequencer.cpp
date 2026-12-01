@@ -511,8 +511,8 @@ void Sequencer::playAtOnce(const std::vector<Step> &steps)
         }
         const int index = st.preset ? m_engine.indexOfPreset(st.preset) : m_engine.indexOfSnapshot(st.snapshot);
         if (index < 0) continue;
-        if (st.preset) m_engine.recallPresetTimed(index, st.fade(), st.presetOverrides);
-        else m_engine.recallSnapshotTimed(index, st.fade());
+        if (st.preset) m_engine.recallPresetTimed(index, resolvedFade(st), st.presetOverrides);
+        else m_engine.recallSnapshotTimed(index, resolvedFade(st));
         m_engine.finishRecalls();
     }
 }
@@ -1045,15 +1045,15 @@ void Sequencer::advance(double dt)
                 if (index < 0) continue;
                 std::function<void(int, const StepFade &)> recaller;
                 { QMutexLocker lk(&m_mutex); recaller = m_presetRecaller; }
-                if (QThread::currentThread() == thread() && recaller) recaller(index, st.fade());
-                else m_engine.recallPresetTimed(index, st.fade(), st.presetOverrides);
+                if (QThread::currentThread() == thread() && recaller) recaller(index, resolvedFade(st));
+                else m_engine.recallPresetTimed(index, resolvedFade(st), st.presetOverrides);
                 continue;
             }
             if (st.timeline) {
                 m_engine.controlAnimation(st.timeline, st.action, st.action == AnimAction::Speed ? st.speed : st.seekTime, st.loop, st.repeat);
                 continue;
             }
-            fireSnapshot(st.snapshot, st.fade()); // a step without its snapshot (gone): the position moves, nothing else
+            fireSnapshot(st.snapshot, resolvedFade(st)); // a step without its snapshot (gone): the position moves, nothing else
         }
         {
             QMutexLocker lk(&m_mutex); // the Plays are issued: their steps follow the timelines from now on
@@ -1084,6 +1084,42 @@ void Sequencer::advance(double dt)
     if (moved) emit positionChanged();
 }
 
+namespace {
+
+QJsonObject rulesToJson(const std::map<QString, StepFade::Rule> &rules)
+{
+    QJsonObject out;
+    for (const auto &[key, rule] : rules) {
+        if (rule.isEmpty()) continue;
+        QJsonObject r;
+        if (rule.time >= 0) r["time"] = rule.time;
+        if (rule.delay >= 0) r["delay"] = rule.delay;
+        if (rule.curve >= 0) r["curve"] = rule.curve;
+        if (rule.anchor >= 0) r["anchor"] = rule.anchor;
+        if (rule.offset != 0) r["offset"] = rule.offset;
+        out[key] = r;
+    }
+    return out;
+}
+
+std::map<QString, StepFade::Rule> rulesFromJson(const QJsonObject &rules)
+{
+    std::map<QString, StepFade::Rule> out;
+    for (auto it = rules.begin(); it != rules.end(); ++it) {
+        const QJsonObject r = it.value().toObject();
+        StepFade::Rule rule;
+        rule.time = r.contains("time") ? std::clamp(r.value("time").toDouble(-1), -1.0, 3600.0) : -1;
+        rule.delay = r.contains("delay") ? std::clamp(r.value("delay").toDouble(-1), -1.0, 3600.0) : -1;
+        rule.curve = std::clamp(r.value("curve").toInt(-1), -1, 255);
+        rule.anchor = std::clamp(r.value("anchor").toInt(-1), -1, 2);
+        rule.offset = std::clamp(r.value("offset").toDouble(0), -3600.0, 3600.0);
+        if (!rule.isEmpty()) out[it.key()] = rule;
+    }
+    return out;
+}
+
+} // namespace
+
 QJsonObject Sequencer::stepToJson(const Step &st)
 {
     QJsonObject o;
@@ -1110,9 +1146,14 @@ QJsonObject Sequencer::stepToJson(const Step &st)
     if (!st.description.isEmpty())
         o["description"] = st.description;
     if (st.fadeOverride >= 0 && (st.snapshot || st.preset)) o["fade_override"] = st.fadeOverride;
-    if (st.fadeMode != StepFade::Mode::Follow && (st.snapshot || st.preset))
-        o["fade_mode"] = st.fadeMode == StepFade::Mode::Scale ? QStringLiteral("scale") : QStringLiteral("uniform");
+    if ((st.fadeMode != StepFade::Mode::Follow || st.fadeModeSet) && (st.snapshot || st.preset))
+        o["fade_mode"] = st.fadeMode == StepFade::Mode::Scale ? QStringLiteral("scale") : st.fadeMode == StepFade::Mode::Uniform ? QStringLiteral("uniform") : QStringLiteral("follow");
+    if (st.fadeProfile && (st.snapshot || st.preset)) o["profile"] = QString::number(st.fadeProfile);
     if (st.fadeCurve >= 0 && (st.snapshot || st.preset)) o["fade_curve"] = st.fadeCurve;
+    if (!st.fadeRules.empty() && (st.snapshot || st.preset)) {
+        const QJsonObject rules = rulesToJson(st.fadeRules);
+        if (!rules.isEmpty()) o["fade_rules"] = rules;
+    }
     if (st.preset && (!st.presetOverrides.isEmpty() || !st.presetOverrides.times.empty() || !st.presetOverrides.delays.empty() || !st.presetOverrides.curves.empty()))
         o["preset_overrides"] = QString::fromStdString(st.presetOverrides.toJson());
     if (st.preWait > 0)
@@ -1170,8 +1211,11 @@ Sequencer::Step Sequencer::stepFromJson(const QJsonObject &so)
         const QString mode = so.value("fade_mode").toString();
         st.fadeMode = mode == QLatin1String("scale") ? StepFade::Mode::Scale
                     : mode == QLatin1String("uniform") ? StepFade::Mode::Uniform : StepFade::Mode::Follow;
+        st.fadeModeSet = mode == QLatin1String("follow") || st.fadeMode != StepFade::Mode::Follow; // "follow" said: its own, over a profile's
+        st.fadeProfile = so.value("profile").toString().toULongLong();
     }
     st.fadeCurve = std::clamp(so.value("fade_curve").toInt(-1), -1, 255);
+    st.fadeRules = rulesFromJson(so.value("fade_rules").toObject());
     st.presetOverrides = pxs::core::tree::Preset::fromJson(so.value("preset_overrides").toString().toStdString());
     st.preWait = std::clamp(so.value("pre_wait").toDouble(0), 0.0, 3600.0);
     st.postWait = std::clamp(so.value("post_wait").toDouble(0), 0.0, 3600.0);
@@ -1195,6 +1239,109 @@ Sequencer::Step Sequencer::stepFromJson(const QJsonObject &so)
     if (!st.actions.empty())
         st.snapshot = st.timeline = st.preset = st.sequence = 0;
     return st;
+}
+
+std::vector<Sequencer::TimingProfile> Sequencer::profiles() const
+{
+    QMutexLocker lk(&m_mutex);
+    return m_profiles;
+}
+
+void Sequencer::setProfiles(const std::vector<TimingProfile> &profiles)
+{
+    {
+        QMutexLocker lk(&m_mutex);
+        m_profiles = profiles;
+        for (const TimingProfile &p : m_profiles) m_nextProfileId = std::max(m_nextProfileId, p.id + 1);
+    }
+    emit changed();
+}
+
+quint64 Sequencer::addProfile(const QString &name, const StepFade &fade)
+{
+    quint64 id;
+    {
+        QMutexLocker lk(&m_mutex);
+        id = m_nextProfileId++;
+        TimingProfile p;
+        p.id = id;
+        p.name = name;
+        p.fade = fade;
+        p.fade.profile = 0;
+        m_profiles.push_back(p);
+    }
+    emit changed();
+    return id;
+}
+
+// A step's fade as the host plays it: the step's own seconds, mode, curve and rules, over its profile's
+StepFade Sequencer::resolvedFade(const Step &step) const { return resolvedFade(step.fade()); }
+
+StepFade Sequencer::resolvedFade(const StepFade &own) const
+{
+    StepFade f = own;
+    if (f.profile) {
+        QMutexLocker lk(&m_mutex);
+        const auto found = std::find_if(m_profiles.begin(), m_profiles.end(), [&](const TimingProfile &p) { return p.id == f.profile; });
+        if (found != m_profiles.end()) {
+            const StepFade &base = found->fade;
+            if (f.seconds < 0) f.seconds = base.seconds;
+            if (!f.modeSet) f.mode = base.mode;
+            if (f.curve < 0) f.curve = base.curve;
+            for (const auto &[key, rule] : base.rules) {
+                StepFade::Rule merged = rule;
+                const auto own = f.rules.find(key);
+                if (own != f.rules.end()) { // what the step says of it wins, field by field
+                    const StepFade::Rule &r = own->second;
+                    if (r.time >= 0) merged.time = r.time;
+                    if (r.delay >= 0) merged.delay = r.delay;
+                    if (r.curve >= 0) merged.curve = r.curve;
+                    if (r.anchor >= 0) merged.anchor = r.anchor;
+                    if (r.offset != 0) merged.offset = r.offset;
+                }
+                f.rules[key] = merged;
+            }
+        }
+    }
+    f.profile = 0;
+    f.modeSet = false;
+    return f;
+}
+
+QJsonArray Sequencer::profilesToJson() const
+{
+    QMutexLocker lk(&m_mutex);
+    QJsonArray out;
+    for (const TimingProfile &p : m_profiles) {
+        QJsonObject o{{"id", QString::number(p.id)}, {"name", p.name}};
+        if (p.fade.seconds >= 0) o["seconds"] = p.fade.seconds;
+        if (p.fade.mode != StepFade::Mode::Follow)
+            o["mode"] = p.fade.mode == StepFade::Mode::Scale ? QStringLiteral("scale") : QStringLiteral("uniform");
+        if (p.fade.curve >= 0) o["curve"] = p.fade.curve;
+        const QJsonObject rules = rulesToJson(p.fade.rules);
+        if (!rules.isEmpty()) o["rules"] = rules;
+        out.append(o);
+    }
+    return out;
+}
+
+void Sequencer::profilesFromJson(const QJsonArray &a)
+{
+    std::vector<TimingProfile> profiles;
+    for (const QJsonValue &v : a) {
+        const QJsonObject o = v.toObject();
+        TimingProfile p;
+        p.id = o.value("id").toString().toULongLong();
+        if (!p.id) continue;
+        p.name = o.value("name").toString();
+        p.fade.seconds = o.contains("seconds") ? std::clamp(o.value("seconds").toDouble(-1), -1.0, 3600.0) : -1;
+        const QString mode = o.value("mode").toString();
+        p.fade.mode = mode == QLatin1String("scale") ? StepFade::Mode::Scale : mode == QLatin1String("uniform") ? StepFade::Mode::Uniform : StepFade::Mode::Follow;
+        p.fade.curve = std::clamp(o.value("curve").toInt(-1), -1, 255);
+        p.fade.rules = rulesFromJson(o.value("rules").toObject());
+        profiles.push_back(p);
+    }
+    setProfiles(profiles);
 }
 
 QJsonArray Sequencer::toJson() const
@@ -1280,6 +1427,8 @@ void Sequencer::clear()
     for (auto &[owner, token] : m_commandTokens) *token = false;
     m_commandTokens.clear();
     m_sequences.clear();
+    m_profiles.clear();
+    m_nextProfileId = 1;
     m_stepStartedNs.clear();
     m_positions.clear();
     m_sequenceIds.clear();
@@ -1302,8 +1451,8 @@ double Sequencer::stepDuration(const Step &st, double unit) const
         return duration;
     }
     if (st.sequence) return 0; // starts an independent sequence, which owns its waits and follows
-    if (st.preset) return m_engine.presetDurationTimed(st.preset, st.fade(), st.presetOverrides);
-    if (!st.timeline) return m_engine.snapshotDurationTimed(st.snapshot, st.fade());
+    if (st.preset) return m_engine.presetDurationTimed(st.preset, resolvedFade(st), st.presetOverrides);
+    if (!st.timeline) return m_engine.snapshotDurationTimed(st.snapshot, resolvedFade(st));
     return st.action == AnimAction::Play ? m_engine.animationPlayTime(st.timeline) : 0;
 }
 

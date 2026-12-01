@@ -199,6 +199,89 @@ void stepFade()
     check(!Sequencer::stepToJson(st).contains("fade_mode") && !Sequencer::stepToJson(st).contains("fade_curve"),
           "Follow and no curve: not written, as a project before the modes");
 
+    // What a step says of some values and categories: only what is set is written, and read back as it was
+    {
+        QJsonObject withRules = QJsonDocument::fromJson(R"({"snapshot":"10","fade_rules":{
+            "layer:3/opacity":{"time":0},
+            "layer:3/cat:color":{"delay":1.5,"curve":2},
+            "*/cat:spatial":{"time":4},
+            "layer:3/source/file":{"anchor":2,"offset":0.25}}})").object();
+        const Sequencer::Step ruled = Sequencer::stepFromJson(withRules);
+        check(ruled.fadeRules.size() == 4, "four rules read");
+        const auto &opacity = ruled.fadeRules.at("layer:3/opacity");
+        check(opacity.time == 0 && opacity.delay < 0 && opacity.curve < 0 && opacity.anchor < 0, "a cut is a time of 0, the rest unsaid");
+        const auto &color = ruled.fadeRules.at("layer:3/cat:color");
+        check(color.time < 0 && color.delay == 1.5 && color.curve == 2, "a category's delay and curve");
+        check(ruled.fadeRules.at("layer:3/source/file").anchor == 2 && ruled.fadeRules.at("layer:3/source/file").offset == 0.25,
+              "a moment: its anchor and offset");
+        check(Sequencer::stepToJson(ruled) == withRules, "the rules written back as they were");
+        check(ruled.fade().rules == ruled.fadeRules && !ruled.fade().isDefault(), "the step's fade carries them");
+        Sequencer::Step empty = ruled;
+        for (auto &[key, rule] : empty.fadeRules) rule = {};
+        check(!Sequencer::stepToJson(empty).contains("fade_rules"), "empty rules are not written");
+        check(!Sequencer::stepToJson(Sequencer::stepFromJson(QJsonDocument::fromJson(R"({"snapshot":"10","fade_rules":{"a":{}}})").object()))
+                   .contains("fade_rules"), "a rule that says nothing is dropped");
+    }
+
+    // Timing profiles: a way to time a recall, kept under a name; a step that uses one says only what it changes
+    {
+        TimedHost host;
+        pxs::Annotated<QRecursiveMutex> mutex;
+        Sequencer seq(host, mutex);
+        StepFade slow;
+        slow.seconds = 12;
+        slow.mode = StepFade::Mode::Scale;
+        slow.curve = 2;
+        slow.rules["*/cat:color"].delay = 1;
+        slow.rules["*/cat:color"].time = 6;
+        const quint64 id = seq.addProfile(QStringLiteral("Slow build"), slow);
+        check(id != 0 && seq.profiles().size() == 1, "a profile is added");
+
+        Sequencer::Step plain = snapshotStep(10);
+        plain.fadeProfile = id;
+        const StepFade fromProfile = seq.resolvedFade(plain);
+        check(fromProfile.seconds == 12 && fromProfile.mode == StepFade::Mode::Scale && fromProfile.curve == 2 && fromProfile.profile == 0,
+              "a step that says nothing takes its profile's time, mode and curve");
+        check(fromProfile.rules.at("*/cat:color").delay == 1 && fromProfile.rules.at("*/cat:color").time == 6, "and its rules");
+
+        Sequencer::Step changed = plain;
+        changed.fadeOverride = 4;
+        changed.fadeMode = StepFade::Mode::Follow;
+        changed.fadeModeSet = true; // Follow chosen, over the profile's Scale
+        changed.fadeRules["*/cat:color"].time = 2;
+        const StepFade over = seq.resolvedFade(changed);
+        check(over.seconds == 4 && over.mode == StepFade::Mode::Follow && over.curve == 2, "what the step sets wins: its time, its mode (even Follow), the rest from the profile");
+        check(over.rules.at("*/cat:color").time == 2 && over.rules.at("*/cat:color").delay == 1, "a rule is merged field by field");
+        check(!plain.fade().isDefault() && !Sequencer::Step().fade().isDefault() == false, "a step with a profile is not default; one without is");
+
+        const QJsonObject json = Sequencer::stepToJson(changed);
+        check(json["profile"].toString() == QString::number(id) && json["fade_mode"].toString() == "follow", "the profile and an explicit Follow are saved");
+        const Sequencer::Step back = Sequencer::stepFromJson(json);
+        check(back.fadeProfile == id && back.fadeModeSet && back.fadeMode == StepFade::Mode::Follow, "and read back");
+        check(!Sequencer::stepToJson(snapshotStep(10)).contains("profile"), "no profile, nothing written");
+
+        // The host is given the resolved fade, never the profile
+        Sequencer::Sequence s;
+        s.steps = {plain, snapshotStep(11)};
+        seq.add(s);
+        seq.setCurrent(0);
+        seq.go();
+        check(host.fades.size() == 1 && host.fades[0].seconds == 12 && host.fades[0].mode == StepFade::Mode::Scale && host.fades[0].profile == 0,
+              "the host plays the resolved timing");
+
+        // Saved with the project, and gone: the step plays by itself
+        const QJsonArray saved = seq.profilesToJson();
+        Sequencer other(host, mutex);
+        other.profilesFromJson(saved);
+        check(other.profiles().size() == 1 && other.profiles()[0].name == "Slow build" && other.profiles()[0].fade.seconds == 12
+                  && other.profiles()[0].fade.rules.at("*/cat:color").delay == 1, "profiles saved and read");
+        check(other.profilesToJson() == saved, "as they were");
+        other.setProfiles({});
+        check(other.resolvedFade(plain).seconds < 0 && other.resolvedFade(plain).mode == StepFade::Mode::Follow, "a profile that is gone: the step's own timing");
+        other.clear();
+        check(other.profiles().empty(), "clear() drops the profiles");
+    }
+
     // A GO gives the host the step's whole timing, and the follow waits for the duration the host gives for it
     TimedHost host;
     pxs::Annotated<QRecursiveMutex> mutex;
