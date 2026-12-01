@@ -44,11 +44,23 @@ void Sequencer::shutdownClock()
 
 void Sequencer::setRecaller(std::function<void(int snapshotIndex, double fadeOverride)> f)
 {
+    if (f) setTimedRecaller([f = std::move(f)](int index, const StepFade &fade) { f(index, fade.seconds); });
+    else setTimedRecaller(nullptr);
+}
+
+void Sequencer::setPresetRecaller(std::function<void(int, double)> f)
+{
+    if (f) setTimedPresetRecaller([f = std::move(f)](int index, const StepFade &fade) { f(index, fade.seconds); });
+    else setTimedPresetRecaller(nullptr);
+}
+
+void Sequencer::setTimedRecaller(std::function<void(int, const StepFade &)> f)
+{
     QMutexLocker lk(&m_mutex);
     m_recaller = std::move(f);
 }
 
-void Sequencer::setPresetRecaller(std::function<void(int, double)> f)
+void Sequencer::setTimedPresetRecaller(std::function<void(int, const StepFade &)> f)
 {
     QMutexLocker lk(&m_mutex);
     m_presetRecaller = std::move(f);
@@ -499,8 +511,8 @@ void Sequencer::playAtOnce(const std::vector<Step> &steps)
         }
         const int index = st.preset ? m_engine.indexOfPreset(st.preset) : m_engine.indexOfSnapshot(st.snapshot);
         if (index < 0) continue;
-        if (st.preset) m_engine.recallPreset(index, st.fadeOverride, st.presetOverrides);
-        else m_engine.recallSnapshot(index, st.fadeOverride);
+        if (st.preset) m_engine.recallPresetTimed(index, st.fade(), st.presetOverrides);
+        else m_engine.recallSnapshotTimed(index, st.fade());
         m_engine.finishRecalls();
     }
 }
@@ -789,7 +801,7 @@ void Sequencer::tick()
     { QMutexLocker lock(&m_mutex); pending.swap(m_pendingSnapshots); }
     for (const auto &request : pending) {
         QMutexLocker dispatch(&m_dispatchMutex);
-        if (request.valid->load()) fireSnapshot(request.id, request.fadeOverride);
+        if (request.valid->load()) fireSnapshot(request.id, request.fade);
     }
     advance(dt);
     bool empty;
@@ -803,9 +815,9 @@ void Sequencer::tick()
     }
 }
 
-void Sequencer::fireSnapshot(quint64 snapshotId, double fadeOverride)
+void Sequencer::fireSnapshot(quint64 snapshotId, const StepFade &fade)
 {
-    std::function<void(int, double)> recaller;
+    std::function<void(int, const StepFade &)> recaller;
     std::function<void(int, const RecallBefore &)> recorder;
     {
         QMutexLocker lk(&m_mutex);
@@ -816,8 +828,8 @@ void Sequencer::fireSnapshot(quint64 snapshotId, double fadeOverride)
         // The interface edits snapshots on this thread: the index stays the same until the recall
         const int mi = m_engine.indexOfSnapshot(snapshotId);
         if (mi < 0) return;
-        if (recaller) recaller(mi, fadeOverride);
-        else m_engine.recallSnapshot(mi, fadeOverride);
+        if (recaller) recaller(mi, fade);
+        else m_engine.recallSnapshotTimed(mi, fade);
         return;
     }
     // The cue clock: by id only, the interface may add or remove a snapshot meanwhile (an index would then recall
@@ -834,14 +846,14 @@ void Sequencer::fireSnapshot(quint64 snapshotId, double fadeOverride)
         m_workTiming.total.add(double(applied - start) / 1e6);
     };
     if (!recorder) {
-        if (!m_engine.recallSnapshotById(snapshotId, fadeOverride)) return;
+        if (!m_engine.recallSnapshotByIdTimed(snapshotId, fade)) return;
         const qint64 done = pxs::TimingHistogram::nowNs();
         recordWork(start, done); // no UI Undo recording, so capture time is zero
         return;
     }
     RecallBefore before = m_engine.captureBeforeRecall(snapshotId);
     const qint64 captured = pxs::TimingHistogram::nowNs();
-    if (!m_engine.recallSnapshotById(snapshotId, fadeOverride)) return;
+    if (!m_engine.recallSnapshotByIdTimed(snapshotId, fade)) return;
     recordWork(captured, pxs::TimingHistogram::nowNs());
     {
         QMutexLocker lock(&m_mutex);
@@ -1031,17 +1043,17 @@ void Sequencer::advance(double dt)
             if (st.preset) {
                 const int index = m_engine.indexOfPreset(st.preset);
                 if (index < 0) continue;
-                std::function<void(int, double)> recaller;
+                std::function<void(int, const StepFade &)> recaller;
                 { QMutexLocker lk(&m_mutex); recaller = m_presetRecaller; }
-                if (QThread::currentThread() == thread() && recaller) recaller(index, st.fadeOverride);
-                else m_engine.recallPreset(index, st.fadeOverride, st.presetOverrides);
+                if (QThread::currentThread() == thread() && recaller) recaller(index, st.fade());
+                else m_engine.recallPresetTimed(index, st.fade(), st.presetOverrides);
                 continue;
             }
             if (st.timeline) {
                 m_engine.controlAnimation(st.timeline, st.action, st.action == AnimAction::Speed ? st.speed : st.seekTime, st.loop, st.repeat);
                 continue;
             }
-            fireSnapshot(st.snapshot, st.fadeOverride); // a step without its snapshot (gone): the position moves, nothing else
+            fireSnapshot(st.snapshot, st.fade()); // a step without its snapshot (gone): the position moves, nothing else
         }
         {
             QMutexLocker lk(&m_mutex); // the Plays are issued: their steps follow the timelines from now on
@@ -1098,6 +1110,9 @@ QJsonObject Sequencer::stepToJson(const Step &st)
     if (!st.description.isEmpty())
         o["description"] = st.description;
     if (st.fadeOverride >= 0 && (st.snapshot || st.preset)) o["fade_override"] = st.fadeOverride;
+    if (st.fadeMode != StepFade::Mode::Follow && (st.snapshot || st.preset))
+        o["fade_mode"] = st.fadeMode == StepFade::Mode::Scale ? QStringLiteral("scale") : QStringLiteral("uniform");
+    if (st.fadeCurve >= 0 && (st.snapshot || st.preset)) o["fade_curve"] = st.fadeCurve;
     if (st.preset && (!st.presetOverrides.isEmpty() || !st.presetOverrides.times.empty() || !st.presetOverrides.delays.empty() || !st.presetOverrides.curves.empty()))
         o["preset_overrides"] = QString::fromStdString(st.presetOverrides.toJson());
     if (st.preWait > 0)
@@ -1151,6 +1166,12 @@ Sequencer::Step Sequencer::stepFromJson(const QJsonObject &so)
     }
     st.description = so.value("description").toString();
     st.fadeOverride = std::clamp(so.value("fade_override").toDouble(-1), -1.0, 3600.0);
+    { // a mode it does not know: Follow, as a project written before the modes plays
+        const QString mode = so.value("fade_mode").toString();
+        st.fadeMode = mode == QLatin1String("scale") ? StepFade::Mode::Scale
+                    : mode == QLatin1String("uniform") ? StepFade::Mode::Uniform : StepFade::Mode::Follow;
+    }
+    st.fadeCurve = std::clamp(so.value("fade_curve").toInt(-1), -1, 255);
     st.presetOverrides = pxs::core::tree::Preset::fromJson(so.value("preset_overrides").toString().toStdString());
     st.preWait = std::clamp(so.value("pre_wait").toDouble(0), 0.0, 3600.0);
     st.postWait = std::clamp(so.value("post_wait").toDouble(0), 0.0, 3600.0);
@@ -1281,8 +1302,8 @@ double Sequencer::stepDuration(const Step &st, double unit) const
         return duration;
     }
     if (st.sequence) return 0; // starts an independent sequence, which owns its waits and follows
-    if (st.preset) return m_engine.presetDuration(st.preset, st.fadeOverride, st.presetOverrides);
-    if (!st.timeline) return m_engine.snapshotDuration(st.snapshot, st.fadeOverride);
+    if (st.preset) return m_engine.presetDurationTimed(st.preset, st.fade(), st.presetOverrides);
+    if (!st.timeline) return m_engine.snapshotDurationTimed(st.snapshot, st.fade());
     return st.action == AnimAction::Play ? m_engine.animationPlayTime(st.timeline) : 0;
 }
 
@@ -1291,8 +1312,15 @@ double Sequencer::stepDuration(const Step &st, double unit) const
 
 bool Sequencer::requestSnapshot(quint64 id, double fadeOverride)
 {
+    StepFade fade;
+    fade.seconds = fadeOverride;
+    return requestSnapshot(id, fade);
+}
+
+bool Sequencer::requestSnapshot(quint64 id, const StepFade &fade)
+{
     if (m_engine.indexOfSnapshot(id) < 0 || !m_engine.isThreaded() || m_engine.fadesManual()) return false;
-    { QMutexLocker lock(&m_mutex); m_pendingSnapshots.push_back({id, fadeOverride, commandTokenLocked(0)}); }
+    { QMutexLocker lock(&m_mutex); m_pendingSnapshots.push_back({id, fade, commandTokenLocked(0)}); }
     startTimer();
     return true;
 }
