@@ -3,6 +3,7 @@
 
 #include <ColorPicker.h>
 #include <Fields.h>
+#include <AnimPlayer.h>
 #include <Interactions.h>
 
 #include <QApplication>
@@ -203,8 +204,7 @@ static bool sameTrack(const AnimTrack &a, const AnimTrack &b)
     if (a.name != b.name || a.slug != b.slug || a.layer != b.layer || a.param != b.param || a.enabled != b.enabled || a.oscillator != b.oscillator || a.unitCurve != b.unitCurve ||
         a.color != b.color || a.event != b.event || a.wave != b.wave || a.period != b.period || a.center != b.center ||
         a.amplitude != b.amplitude || a.phase != b.phase || a.seed != b.seed || !sameKeys(a.keys, b.keys) ||
-        a.axes.size() != b.axes.size() || a.dataFilters != b.dataFilters ||
-        a.targetFilters != b.targetFilters || a.additionalTargets != b.additionalTargets)
+        a.axes.size() != b.axes.size() || a.filters != b.filters)
         return false;
     for (size_t i = 0; i < a.axes.size(); ++i) if (!sameTrack(a.axes[i], b.axes[i])) return false;
     return true;
@@ -1475,31 +1475,7 @@ void TrackRow::build()
     fill();
 }
 
-QJsonArray &TrackRow::editedFilters()
-{
-    if (m_filterTarget < 0) return editedTrack().dataFilters;
-    if (m_filterTarget == 0) return track().targetFilters;
-    return track().additionalTargets[size_t(m_filterTarget - 1)].filters;
-}
-
-namespace {
-
-// A track's filters as the shared editor shows them (the same stages, in the same order)
-pxs::filterview::FilterChain chainOf(const QJsonArray &array)
-{
-    pxs::filterview::FilterChain chain;
-    for (const auto &value : array) chain.push_back(InteractionStage::fromJson(value.toObject()));
-    return chain;
-}
-
-QJsonArray jsonOf(const pxs::filterview::FilterChain &chain)
-{
-    QJsonArray array;
-    for (const InteractionStage &stage : chain) array.append(stage.toJson());
-    return array;
-}
-
-} // namespace
+std::vector<InteractionStage> &TrackRow::editedFilters() { return editedTrack().filters; }
 
 void TrackRow::rebuildFilters()
 {
@@ -1509,7 +1485,6 @@ void TrackRow::rebuildFilters()
         m_filters = nullptr;
     }
     m_filterEditor = nullptr;
-    m_targets = nullptr;
     // Only the selected track's filters exist: they are shown in the inspector's panel, not in the track's row
     if (m_ed->selectedTrack() != m_i) return;
     m_filters = new QWidget;
@@ -1521,57 +1496,7 @@ void TrackRow::rebuildFilters()
     if (editedTrack().event) {
         m_filters->hide();
         m_filterEditor = nullptr;
-        m_targets = nullptr;
         return;
-    }
-    const auto holders = track().supportsMultipleTargets() ? m_ed->targetHolders()
-                                                          : std::vector<std::pair<quint64, QString>>{};
-    if (holders.empty() || m_filterTarget > int(track().additionalTargets.size())) m_filterTarget = -1;
-    const auto label = [&](quint64 layer, const QString &path) {
-        for (const auto &[id, name] : holders) if (id == layer) return name + QStringLiteral(" › ") + path;
-        return path;
-    };
-    // The target row: what the filters are for (the shared ones, or one target), its add and remove, in every application
-    m_targets = nullptr;
-    if (!holders.empty()) {
-        m_targets = new pxs::filterview::TargetChooser;
-        // The tabs are the targets only: the shared filters are the editor's own, shown when no tab is chosen
-        QStringList labels{label(track().layer, track().param)};
-        for (const auto &target : track().additionalTargets) labels << label(target.layer, target.param);
-        m_targets->setEntries(labels, m_filterTarget);
-        m_targets->setRemovableFrom(1);
-        m_targets->setAddMenu([this, holders](QMenu *menu) {
-            for (const auto &[layer, name] : holders) {
-                const quint64 holder = layer;
-                auto params = m_host->animatableParams(holder);
-                params.erase(std::remove_if(params.begin(), params.end(), [&](const auto &param) {
-                    if (holder == track().layer && param.path == track().param) return true;
-                    return std::any_of(track().additionalTargets.begin(), track().additionalTargets.end(), [&](const auto &target) {
-                        return holder == target.layer && param.path == target.param;
-                    });
-                }), params.end());
-                if (params.empty()) continue;
-                addParamMenu(menu->addMenu(name), params, [this, holder](QMenu *into, const ParamInfo &param, const QString &text) {
-                    into->addAction(text, this, [this, holder, path = param.path] {
-                        track().additionalTargets.push_back({holder, path, {}});
-                        m_filterTarget = int(track().additionalTargets.size());
-                        changed(false);
-                        rebuildFilters();
-                    });
-                });
-            }
-        });
-        connect(m_targets, &pxs::filterview::TargetChooser::selected, this, [this](int index) {
-            m_filterTarget = m_filterTarget == index ? -1 : index; // the tab chosen again: back to the shared filters
-            rebuildFilters();
-        });
-        connect(m_targets, &pxs::filterview::TargetChooser::removeRequested, this, [this](int index) {
-            auto &targets = track().additionalTargets;
-            if (index >= 1 && index - 1 < int(targets.size())) targets.erase(targets.begin() + index - 1);
-            m_filterTarget = -1;
-            changed(false);
-            rebuildFilters();
-        });
     }
     // The chain: the shared editor (cards, folds, the bars in and out, the add), with the track's driver bindings
     auto *editor = new pxs::filterview::FilterEditor;
@@ -1579,31 +1504,26 @@ void TrackRow::rebuildFilters()
     editor->setFitContent(true);
     const auto [lo, hi] = m_lane->signalSpan(range());
     pxs::filterview::Signal signal;
-    // The title says whose filters the editor shows: the shared ones, or a target's
-    if (m_filterTarget < 0) signal.title = QStringLiteral("Shared Filters");
-    else if (m_filterTarget == 0) signal.title = label(track().layer, track().param);
-    else signal.title = label(track().additionalTargets[size_t(m_filterTarget - 1)].layer, track().additionalTargets[size_t(m_filterTarget - 1)].param);
-    signal.tooltip = QStringLiteral("Applied one after the other, from the top, between the track's range and its value");
+    signal.title = QStringLiteral("Filters");
+    signal.tooltip = QStringLiteral("Applied one after the other, from the top, to the track's value: what its destination and its own address get");
     signal.unfolded = true;
     signal.lo = lo;
     signal.hi = hi;
     signal.text = [](double v) { return QString::number(v, 'g', 5); };
     signal.decorate = [this, axis](int index, const QString &key, QWidget *, QWidget *field) {
-        if (m_filterTarget >= 0 || !field) return; // a target's own filters are not driven
+        if (!field) return;
         const QString base = QStringLiteral("filters/%1/").arg(index + 1);
         if (key == QLatin1String("enable")) m_ed->bindDriverWidget(field, axis, base + QStringLiteral("enable"));
         else if (key == QLatin1String("op")) m_ed->bindDriverWidget(field, axis, base + QStringLiteral("operation"));
         else m_ed->bindDriverWidget(field, axis, base + key);
     };
-    editor->setSignal(signal, chainOf(editedFilters()));
+    editor->setSignal(signal, editedFilters());
     connect(editor, &pxs::filterview::FilterEditor::chainEdited, this,
             [this](const pxs::filterview::FilterChain &chain, const QString &, const QString &merge) {
-                editedFilters() = jsonOf(chain);
-                changed(false, merge.isEmpty() ? merge : QString::number(m_filterTarget) + QLatin1Char(':') + merge);
+                editedFilters() = chain;
+                changed(false, merge);
             });
-    // The filters are always there; the targets are tabs under them, to choose whose filters show
     layout->addWidget(editor, 1);
-    if (m_targets) layout->addWidget(m_targets);
     m_filterEditor = editor;
 }
 
@@ -1612,25 +1532,17 @@ void TrackRow::showSignals()
     if (!isVisible() || track().color || track().event) return;
     const AnimTrack &t = editedTrack();
     double input = m_lane->sampleAtPlayhead();
-    QString filterPath = t.param;
-    if (m_filterTarget == 0) filterPath = t.targetFilterPath(t.layer, t.param);
-    if (m_filterTarget > 0 && m_filterTarget <= int(t.additionalTargets.size())) {
-        const auto &target = t.additionalTargets[size_t(m_filterTarget - 1)];
-        filterPath = t.targetFilterPath(target.layer, target.param);
-    }
-    filterPath = t.filterStatePath(filterPath, size_t(m_i));
+    // The key the player keeps this track's filters under (a point's axis: its own)
+    const QString key = AnimPlayer::filterKey(size_t(m_i), track().isPoint() ? (m_axisIndex ? QStringLiteral("y") : QStringLiteral("x")) : QString());
     std::vector<double> stages;
     if (m_filterEditor) {
         double filteredInput = 0;
         // A timeline uses its own id. Layer animations use id 0.
-        if (m_host->animationFilterSignal(t.layer, m_ed->m_edit.id, filterPath, &filteredInput, &stages) ||
-            (m_filterTarget < 0 && m_host->animationFilterSignal(t.layer, 0, filterPath, &filteredInput, &stages)))
+        if (m_host->animationFilterSignal(track().layer, m_ed->m_edit.id, key, &filteredInput, &stages) ||
+            m_host->animationFilterSignal(track().layer, 0, key, &filteredInput, &stages))
             input = filteredInput;
     }
-    auto span = m_lane->signalSpan(range());
-    if (m_filterTarget >= 0)
-        for (const auto &value : t.dataFilters)
-            span = InteractionStage::fromJson(value.toObject()).outputSpan(span);
+    const auto span = m_lane->signalSpan(range());
     m_rawMeter->showValue(input, span);
     if (m_filterEditor) m_filterEditor->setTrace(true, input, stages);
 }

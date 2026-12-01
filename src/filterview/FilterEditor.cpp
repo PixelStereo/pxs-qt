@@ -28,6 +28,7 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <QWidgetAction>
 #include <algorithm>
 #include <cmath>
 #include <tuple>
@@ -280,6 +281,18 @@ void setMenuWatcher(std::function<void(QMenu *)> watcher) { menuWatcher = std::m
 void addFilterActions(QMenu *menu, const std::vector<InteractionFilter> &kinds, const std::function<void(InteractionFilter)> &chosen)
 {
     if (menuWatcher) menuWatcher(menu);
+    // A search field at the top: typing narrows the filters to those whose name, group or description holds the text, in one flat list
+    // (Return adds the first one); empty, the groups are back
+    auto *search = new QLineEdit(menu);
+    search->setObjectName(QStringLiteral("filterMenuSearch"));
+    search->setPlaceholderText(QStringLiteral("Search filters"));
+    search->setClearButtonEnabled(true);
+    auto *field = new QWidgetAction(menu);
+    field->setDefaultWidget(search);
+    menu->addAction(field);
+    menu->addSeparator();
+    std::vector<QAction *> groups;
+    std::vector<std::pair<QAction *, QString>> found; // each filter once more, flat, with the text it is found by
     for (const auto &group : filterGroups()) {
         QMenu *sub = nullptr;
         for (auto kind : kinds) {
@@ -287,13 +300,39 @@ void addFilterActions(QMenu *menu, const std::vector<InteractionFilter> &kinds, 
             if (info.group != group) continue;
             if (!sub) {
                 sub = menu->addMenu(group);
+                groups.push_back(sub->menuAction());
                 if (menuWatcher) menuWatcher(sub);
             }
+            const QString tip = QStringLiteral("%1. %2").arg(info.summary, info.detail);
             auto *action = sub->addAction(interactionFilterName(kind));
-            action->setToolTip(QStringLiteral("%1. %2").arg(info.summary, info.detail));
+            action->setToolTip(tip);
             QObject::connect(action, &QAction::triggered, menu, [chosen, kind] { chosen(kind); });
+            auto *flat = menu->addAction(interactionFilterName(kind));
+            flat->setObjectName(QStringLiteral("filterMenuResult"));
+            flat->setToolTip(tip);
+            flat->setVisible(false);
+            QObject::connect(flat, &QAction::triggered, menu, [chosen, kind] { chosen(kind); });
+            found.push_back({flat, interactionFilterName(kind) + QLatin1Char(' ') + info.group + QLatin1Char(' ') + info.summary});
         }
     }
+    QObject::connect(search, &QLineEdit::textChanged, menu, [groups, found](const QString &text) {
+        const QString wanted = text.trimmed();
+        for (QAction *group : groups) group->setVisible(wanted.isEmpty());
+        for (const auto &[flat, words] : found) flat->setVisible(!wanted.isEmpty() && words.contains(wanted, Qt::CaseInsensitive));
+    });
+    QObject::connect(search, &QLineEdit::returnPressed, menu, [menu, found] {
+        for (const auto &[flat, words] : found)
+            if (flat->isVisible()) {
+                menu->close();
+                flat->trigger();
+                return;
+            }
+    });
+    // Typed at once: the field has the keys as the menu opens
+    QObject::connect(menu, &QMenu::aboutToShow, search, [search] {
+        search->clear();
+        QTimer::singleShot(0, search, [search] { search->setFocus(Qt::PopupFocusReason); });
+    });
 }
 
 FilterEditor::FilterEditor(QWidget *parent) : QWidget(parent)

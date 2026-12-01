@@ -48,7 +48,7 @@ int main()
     t.keys[1].outDv = 0.5;
     t.keys[2].inDt = -0.3;
     t.keys[2].inDv = 1.5;
-    t.dataFilters = QJsonArray{QJsonObject{{"type", "smooth"}}};
+    t.filters = {InteractionStage::made(InteractionFilter::Damper), InteractionStage::remap(0, 1, 0, 255)};
     AnimTrack back;
     animTrackFromJson(back, saved(t), 10);
     CHECK(back.keys.size() == 4);
@@ -57,7 +57,8 @@ int main()
         CHECK(near(back.keys[k].outDt, t.keys[k].outDt) && near(back.keys[k].inDv, t.keys[k].inDv));
     }
     CHECK(back.keys[0].isCurrentValue);
-    CHECK(back.dataFilters == t.dataFilters);
+    CHECK(back.filters == t.filters); // the same stack as an interaction's, saved under "filters"
+    CHECK(saved(t).value("filters").toArray().size() == 2);
     CHECK(saved(back) == saved(t));
 
     AnimTrack w;
@@ -76,29 +77,45 @@ int main()
     // The keys of NyxMap's projects
     CHECK(saved(w).value("oscillator").toObject().value("wave").toString() == "smooth_random");
 
-    AnimTrack multi;
-    multi.layer = 7;
-    multi.param = "level";
-    multi.keys = {{0, 2, 0}};
-    multi.dataFilters = {QJsonObject{{"value", 3}}};
-    multi.targetFilters = {QJsonObject{{"value", 5}}};
-    multi.additionalTargets = {{12, "gain", {QJsonObject{{"value", 10}}}}};
-    AnimTrack restored;
-    restored.layer = multi.layer;
-    restored.param = multi.param;
-    animTrackFromJson(restored, saved(multi), 4);
-    CHECK(restored.dataFilters == multi.dataFilters && restored.targetFilters == multi.targetFilters);
-    CHECK(restored.additionalTargets == multi.additionalTargets);
-    std::vector<double> outputs;
-    int commonCalls = 0;
-    sampleAnimTargets(restored, 0, 0, [&](const QString &path, const QJsonArray &filters, double input) {
-        if (path == restored.param) ++commonCalls;
-        return input + filters.first().toObject().value("value").toDouble();
-    }, [&](quint64 holder, const QString &path, double value) {
-        CHECK((holder == 7 && path == "level") || (holder == 12 && path == "gain"));
-        outputs.push_back(value);
-    });
-    CHECK(commonCalls == 1 && outputs == (std::vector<double>{10, 15}));
+    // A track drives one destination, through its filters; nothing else is read from a file (no other targets, no other filters)
+    AnimTrack old;
+    animTrackFromJson(old, QJsonObject{{"keys", QJsonArray{QJsonArray{0, 2}}}, {"data_filters", QJsonArray{QJsonObject{{"type", "math"}}}},
+                                       {"target_filters", QJsonArray{QJsonObject{{"type", "math"}}}},
+                                       {"targets", QJsonArray{QJsonObject{{"holder", "12"}, {"path", "gain"}}}}}, 4);
+    CHECK(old.filters.empty());
+    CHECK(!saved(old).contains("targets") && !saved(old).contains("data_filters") && !saved(old).contains("filters"));
+
+    // The player runs the track's filters (pxs-core's chain) and writes the result to its destination, and gives it for its own address;
+    // a track with no destination is computed all the same
+    struct Sink : AnimSink {
+        std::vector<std::pair<QString, double>> written;
+        bool setNumber(quint64, const QString &path, double value) override { written.push_back({path, value}); return true; }
+        bool setColor(quint64, const QString &, const std::array<double, 3> &) override { return true; }
+        bool setPoint(quint64, const QString &, double, double) override { return true; }
+        bool setEvent(quint64, const QString &, const pxs::core::timeline::Key &) override { return true; }
+    } sink;
+    Animation timeline;
+    timeline.id = 3;
+    AnimTrack driven;
+    driven.layer = 7;
+    driven.param = "level";
+    driven.keys = {{0, 0.5, 0}};
+    auto times = InteractionStage::made(InteractionFilter::Math);
+    times.op = MathOp::Multiply;
+    times.a = 4;
+    driven.filters = {times};
+    AnimTrack alone = driven;
+    alone.layer = 0;
+    alone.param.clear();
+    timeline.tracks = {driven, alone};
+    AnimPlayer player;
+    std::vector<double> values;
+    player.apply(timeline, 0.01, sink, &values);
+    CHECK(sink.written.size() == 1 && sink.written[0].first == "level" && near(sink.written[0].second, 2));
+    CHECK(values.size() == 2 && near(values[0], 2) && near(values[1], 2));
+    double input = 0;
+    std::vector<double> stages;
+    CHECK(player.signal(7, 3, AnimPlayer::filterKey(0), &input, &stages) && near(input, 0.5) && stages.size() == 1 && near(stages[0], 2));
 
     // A colour track, an event track, a point: each its own form
     AnimTrack c;

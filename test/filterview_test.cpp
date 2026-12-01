@@ -5,6 +5,8 @@
 
 #include <QApplication>
 #include <QLineEdit>
+#include <QMenu>
+#include <QPushButton>
 #include <QLabel>
 #include <QToolButton>
 #include <QDragEnterEvent>
@@ -278,6 +280,44 @@ static void curveSelection()
     }
 }
 
+
+// The Add filter menu starts with a search field: typing lists the filters that match, flat; Return adds the first; empty, the groups
+static void menuSearch()
+{
+    FilterEditor editor;
+    editor.setSignal(measure(), {});
+    auto *add = editor.findChild<QPushButton *>("addFilter");
+    CHECK(add && add->menu());
+    if (!add || !add->menu()) return;
+    QMenu *menu = add->menu();
+    auto *search = menu->findChild<QLineEdit *>("filterMenuSearch");
+    CHECK(search != nullptr);
+    if (!search) return;
+    const auto shown = [menu] {
+        QStringList names;
+        for (QAction *a : menu->actions())
+            if (a->objectName() == QLatin1String("filterMenuResult") && a->isVisible()) names << a->text();
+        return names;
+    };
+    const auto groupsShown = [menu] {
+        int n = 0;
+        for (QAction *a : menu->actions()) n += a->menu() && a->isVisible();
+        return n;
+    };
+    CHECK(shown().isEmpty() && groupsShown() > 0);
+    search->setText(QStringLiteral("damp"));
+    CHECK(shown() == QStringList{QStringLiteral("Damper")} && groupsShown() == 0);
+    search->setText(QStringLiteral("zzz"));
+    CHECK(shown().isEmpty());
+    int added = 0;
+    QObject::connect(&editor, &FilterEditor::chainChanged, [&added](const FilterChain &chain, bool) { added = int(chain.size()); });
+    search->setText(QStringLiteral("toggle"));
+    emit search->returnPressed();
+    CHECK(added == 1 && editor.chain().size() == 1 && editor.chain().front().kind == InteractionFilter::Toggle);
+    search->clear();
+    CHECK(shown().isEmpty() && groupsShown() > 0);
+}
+
 int main(int argc, char **argv)
 {
     qputenv("QT_QPA_PLATFORM", "offscreen");
@@ -290,6 +330,7 @@ int main(int argc, char **argv)
     richFilters();
     infos();
     curveSelection();
+    menuSearch();
     if (failures) return 1;
     std::printf("filterview passed\n");
     return 0;

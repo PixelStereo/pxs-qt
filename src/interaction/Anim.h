@@ -38,15 +38,8 @@ using AnimKey = pxs::core::timeline::Key;
 // The easing of normalized time 0..1: 0 linear, 1 in, 2 out, 3 in-out, 4 in cubic, 5 out cubic
 inline double easeCurve(double t, int curve) { return pxs::core::timeline::ease(t, curve); }
 
-struct AnimTarget {
-    quint64 layer = 0;
-    QString param;
-    QJsonArray filters;
-    bool operator==(const AnimTarget &other) const
-    {
-        return layer == other.layer && param == other.param && filters == other.filters;
-    }
-};
+// A filter of a chain (Interactions.h, which includes this header: a track holds them, and a Curve filter holds a track's keys)
+struct InteractionStage;
 
 struct AnimTrack {
     QString name;     // display name, independent of the destination
@@ -59,19 +52,10 @@ struct AnimTrack {
     std::vector<AnimKey> keys; // curve: sorted by time
     AnimWave wave = AnimWave::Sine;
     double period = 1, center = 0.5, amplitude = 0.5, phase = 0; // oscillator (phase: 0..1 of a period)
-    QJsonArray dataFilters; // Same ordered filter definitions as interaction chains; runtime history lives in Engine.
-    QJsonArray targetFilters; // Filters for the primary destination, after dataFilters.
-    std::vector<AnimTarget> additionalTargets;
-    QString filterStatePath(const QString &path, size_t trackIndex) const
-    {
-        return targetFilters.isEmpty() && additionalTargets.empty()
-            ? path : QString::number(trackIndex) + QChar(u'\0') + path;
-    }
-    QString targetFilterPath(quint64 holder, const QString &path) const
-    {
-        return param + QChar(u'\0') + QString::number(holder) + ':' + path;
-    }
-    bool supportsMultipleTargets() const { return !color && !event && !isPoint(); }
+    // Its filters: the same stack as an interaction's (filter.h, the editor's FilterEditor), run on its value before it goes to its
+    // destination and to its own address. What it drives beyond its destination (shared filters, several targets) is an interaction that
+    // reads its address
+    std::vector<InteractionStage> filters;
     quint32 seed = 1;                                          // Random waves
     // Its oscillator, as pxs-core has it
     pxs::core::timeline::Oscillator oscillatorOf() const { return {wave, period, center, amplitude, phase, seed}; }
@@ -112,12 +96,6 @@ struct AnimTrack {
     bool drives(const QString &path) const { return path == param || ((color || isPoint()) && drivenParams().contains(path)); }
 };
 
-// Evaluate one scalar curve, then filter and emit each destination independently.
-// `common`, when given, gets the track's value after its own filters (nan: none)
-void sampleAnimTargets(const AnimTrack &track, double position, double played,
-                       const std::function<double(const QString &, const QJsonArray &, double)> &filter,
-                       const std::function<void(quint64, const QString &, double)> &write, double *common = nullptr);
-
 // A timeline: its transport (pxs-core's: the duration, the loop, the passes, the speed, where it is) and its tracks
 struct Animation : pxs::core::timeline::Transport {
     quint64 id = 0; // a timeline: stable (sequences refer to it), given by Engine::addAnimation
@@ -129,7 +107,6 @@ struct Animation : pxs::core::timeline::Transport {
 
 // The keys of a track in time order (a point's two axes too, which take the track's layer and their own /x and /y)
 void sortAnimKeys(AnimTrack &t);
-void appendTrackRemap(AnimTrack &track, double inMin, double inMax, double outMin, double outMax);
 
 // Saved: the keys of the waves ("sine", "triangle", "saw", "square", "random", "smooth_random") and of the loop modes ("once", "loop",
 // "pingpong"); what drives a number, into a JSON object (its keys [t, v, curve, "current", {"in": [dt, dv], "out": [dt, dv]}], all but t
@@ -146,3 +123,6 @@ QJsonObject animationDefinitionToJson(const Animation &animation);
 std::optional<Animation> animationDefinitionFromJson(const QJsonObject &definition);
 QJsonObject animationSnapshotToJson(const Animation &animation);
 std::optional<Animation> animationSnapshotFromJson(const QJsonObject &snapshot);
+
+// A track holds its filters (InteractionStage), and a Curve filter holds keys as a track does: whoever includes one has both, complete
+#include "Interactions.h"

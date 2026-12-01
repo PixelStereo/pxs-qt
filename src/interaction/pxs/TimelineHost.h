@@ -44,7 +44,7 @@ public:
     virtual void waveAround(quint64 holder, const QString &path, double *center, double *amplitude) const;
     // The declaration of what is at that address (an event track's target: an action, a switch, a choice, a number)
     virtual bool parameterInfo(quint64 holder, const QString &path, ParamInfo *info) const;
-    // A filtered value's signal, as last computed: what came in, then the value after each filter (a timeline's id; a holder's
-    // own animation: 0). false: none
+    // A track's filtered value, as last computed: what came in, then the value after each filter. The holder, the timeline (a holder's
+    // own animation: 0) and the track's key (AnimPlayer::filterKey: its index, and a point's axis). false: none
     virtual bool animationFilterSignal(quint64, quint64, const QString &, double *, std::vector<double> *) const { return false; }
 };

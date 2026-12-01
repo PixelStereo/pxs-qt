@@ -1,6 +1,7 @@
 #include "AnimPlayer.h"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 
 namespace {
@@ -74,32 +75,30 @@ void AnimPlayer::apply(const Animation &a, double dt, AnimSink &sink, std::vecto
     if (values) values->assign(a.tracks.size(), kNoValueD);
     for (size_t index = 0; index < a.tracks.size(); ++index) {
         const AnimTrack &t = a.tracks[index];
-        if (!t.enabled || t.param.isEmpty() || t.event) continue;
+        if (!t.enabled || t.event) continue;
+        // Its value is computed whether or not it has a destination: it is also at its own address, where interactions read it
+        const bool destination = !t.param.isEmpty();
         if (t.isPoint()) {
             std::array<double, 2> v{kNoValueD, kNoValueD};
             for (int c = 0; c < 2; ++c) {
                 const AnimTrack &axis = t.axes[size_t(c)];
                 if (axis.enabled)
-                    v[size_t(c)] = filter(t.layer, a.id, t.param + (c ? "/y" : "/x"), axis.dataFilters, axis.valueAt(pos, played), dt, played);
+                    v[size_t(c)] = filter(t.layer, a.id, filterKey(index, c ? QStringLiteral("y") : QStringLiteral("x")), axis.filters,
+                                          axis.valueAt(pos, played), dt, played);
             }
-            sink.setPoint(t.layer, t.param, v[0], v[1]);
+            if (destination) sink.setPoint(t.layer, t.param, v[0], v[1]);
             continue;
         }
         if (t.color) {
             auto rgb = t.colorAt(pos);
             for (int c = 0; c < 3; ++c)
-                rgb[size_t(c)] = filter(t.layer, a.id, t.param + QString("/rgb%1").arg(c), t.dataFilters, rgb[size_t(c)], dt, played);
-            sink.setColor(t.layer, t.param, rgb);
+                rgb[size_t(c)] = filter(t.layer, a.id, filterKey(index, QStringLiteral("rgb%1").arg(c)), t.filters, rgb[size_t(c)], dt, played);
+            if (destination) sink.setColor(t.layer, t.param, rgb);
             continue;
         }
-        // One curve, filtered once (the track's own filters), then each destination through its own (pxs-qt's sampler)
-        double common = std::numeric_limits<double>::quiet_NaN();
-        sampleAnimTargets(t, pos, played,
-                          [&](const QString &path, const QJsonArray &filters, double value) {
-                              return filter(t.layer, a.id, t.filterStatePath(path, index), filters, value, dt, played);
-                          },
-                          [&](quint64 holder, const QString &path, double value) { sink.setNumber(holder, path, value); }, &common);
-        if (values) (*values)[index] = common;
+        const double value = filter(t.layer, a.id, filterKey(index), t.filters, t.valueAt(pos, played), dt, played);
+        if (values) (*values)[index] = value;
+        if (destination && std::isfinite(value)) sink.setNumber(t.layer, t.param, value);
     }
 }
 
@@ -133,18 +132,26 @@ void AnimPlayer::fireEvents(const Animation &a, double from, double to, bool fro
     }
 }
 
-double AnimPlayer::filter(quint64 layer, quint64 animation, const QString &path, const QJsonArray &filters, double raw, double dt, double played)
+QString AnimPlayer::filterKey(size_t track, const QString &component)
 {
-    if (filters.isEmpty() || !std::isfinite(raw)) return raw;
-    const QString key = QString::number(layer) + ":" + QString::number(animation) + ":" + path;
-    auto &state = m_filters[key];
-    if (played < state.played) state.processor.reset(); // it went back: the filters from scratch
+    return QStringLiteral("track/%1").arg(track) + (component.isEmpty() ? QString() : QLatin1Char('/') + component);
+}
+
+double AnimPlayer::filter(quint64 layer, quint64 animation, const QString &key, const std::vector<InteractionStage> &filters, double raw,
+                          double dt, double played)
+{
+    if (filters.empty() || !std::isfinite(raw)) return raw;
+    auto &state = m_filters[QString::number(layer) + ":" + QString::number(animation) + ":" + key];
+    if (played < state.played) state.chain.reset(); // it went back: the filters from scratch
     state.played = played;
-    if (state.definition != filters) {
-        state.config.filters = Interaction::filtersFromJson(QJsonObject{{"filters", filters}});
-        state.definition = filters;
+    if (state.definition != filters) state.definition = filters;
+    state.views.resize(state.definition.size());
+    for (size_t i = 0; i < state.definition.size(); ++i) {
+        const InteractionStage &f = state.definition[i];
+        state.views[i] = {f.kind, f.enabled, f.a, f.b, f.c, f.d, f.op, &f.curve.keys};
     }
-    return state.processor.sample(state.config, raw, dt).value_or(raw);
+    state.chain.input(raw);
+    return state.chain.step(state.views, dt).value_or(raw);
 }
 
 void AnimPlayer::clearHistory(quint64 layer, quint64 animation)
@@ -158,11 +165,11 @@ void AnimPlayer::clearHistory(quint64 layer, quint64 animation)
     }
 }
 
-bool AnimPlayer::signal(quint64 layer, quint64 animation, const QString &path, double *input, std::vector<double> *stages) const
+bool AnimPlayer::signal(quint64 layer, quint64 animation, const QString &key, double *input, std::vector<double> *stages) const
 {
-    const auto it = m_filters.constFind(QString::number(layer) + ":" + QString::number(animation) + ":" + path);
-    if (it == m_filters.constEnd() || !it->processor.level()) return false;
-    if (input) *input = *it->processor.level();
-    if (stages) *stages = it->processor.stageOutputs();
+    const auto it = m_filters.constFind(QString::number(layer) + ":" + QString::number(animation) + ":" + key);
+    if (it == m_filters.constEnd() || !it->chain.level()) return false;
+    if (input) *input = *it->chain.level();
+    if (stages) *stages = it->chain.stageOutputs();
     return true;
 }

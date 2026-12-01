@@ -156,24 +156,19 @@ void declareFields(core::tree::Tree &tree, const std::string &path, const AnimTr
               });
 
     parameter("filters/definition", "Filter chain (JSON)", Parameter::Type::Text, [](const auto &t) {
-        return Value(QJsonDocument(t.dataFilters).toJson(QJsonDocument::Compact).toStdString());
+        return Value(QJsonDocument(Interaction::filtersToJson(t.filters)).toJson(QJsonDocument::Compact).toStdString());
     }, [](auto &t, const Value &v) {
         const auto filters = QJsonDocument::fromJson(QByteArray::fromStdString(v.text()));
-        if (filters.isArray()) t.dataFilters = Interaction::filtersToJson(Interaction::filtersFromJson({{"filters", filters.array()}}));
+        if (filters.isArray()) t.filters = Interaction::filtersFromJson({{"filters", filters.array()}});
     });
     std::set<std::string> filters{"definition"};
-    for (int i = 0; i < layout.dataFilters.size(); ++i) {
-        const auto configured = InteractionStage::fromJson(layout.dataFilters[i].toObject());
+    for (size_t i = 0; i < layout.filters.size(); ++i) {
+        const auto &configured = layout.filters[i];
         const auto stem = "filters/" + claimSegment(configured.displayName().toStdString(), filters);
         tree.add(path + "/" + stem).label = configured.displayName().toStdString();
-        const auto filter = [i](const AnimTrack &t) {
-            return InteractionStage::fromJson(i < t.dataFilters.size() ? t.dataFilters.at(i).toObject() : QJsonObject{});
-        };
-        const auto change = [i, filter](AnimTrack &t, const auto &edit) {
-            if (i >= t.dataFilters.size()) return;
-            auto stage = filter(t);
-            edit(stage);
-            t.dataFilters[i] = stage.toJson();
+        const auto filter = [i](const AnimTrack &t) { return i < t.filters.size() ? t.filters[i] : InteractionStage{}; };
+        const auto change = [i](AnimTrack &t, const auto &edit) {
+            if (i < t.filters.size()) edit(t.filters[i]);
         };
         parameter(stem + "/type", "Filter type", Parameter::Type::Text,
                   [filter](const auto &t) { return Value(interactionFilterKey(filter(t).kind).toStdString()); });
@@ -220,13 +215,10 @@ void declareFields(core::tree::Tree &tree, const std::string &path, const AnimTr
 bool sameFields(const AnimTrack &a, const AnimTrack &b)
 {
     if (a.slug != b.slug || a.name != b.name || a.layer != b.layer || a.param != b.param || a.axes.size() != b.axes.size() ||
-        a.keys.size() != b.keys.size() || a.color != b.color || a.event != b.event || a.dataFilters.size() != b.dataFilters.size())
+        a.keys.size() != b.keys.size() || a.color != b.color || a.event != b.event || a.filters.size() != b.filters.size())
         return false;
-    for (int i = 0; i < a.dataFilters.size(); ++i) {
-        const auto left = InteractionStage::fromJson(a.dataFilters[i].toObject());
-        const auto right = InteractionStage::fromJson(b.dataFilters[i].toObject());
-        if (left.kind != right.kind || left.displayName() != right.displayName()) return false;
-    }
+    for (size_t i = 0; i < a.filters.size(); ++i)
+        if (a.filters[i].kind != b.filters[i].kind || a.filters[i].displayName() != b.filters[i].displayName()) return false;
     for (size_t i = 0; i < a.axes.size(); ++i)
         if (!sameFields(a.axes[i], b.axes[i])) return false;
     return true;

@@ -209,11 +209,11 @@ int main(int argc, char **argv)
     CHECK(outputs.size() == 1 && outputs.front()->accessibleDescription() == QStringLiteral("Range: 0 to 1"));
     CHECK(visibleMeters(QStringLiteral("animationFilterSignal")).empty());
 
-    appendTrackRemap(timeline.tracks[0], 0, 1, 0, 255);
+    timeline.tracks[0].filters.push_back(InteractionStage::remap(0, 1, 0, 255));
     auto clamp = InteractionStage::made(InteractionFilter::Clamp);
     clamp.a = 0;
     clamp.b = 200;
-    timeline.tracks[0].dataFilters.append(clamp.toJson());
+    timeline.tracks[0].filters.push_back(clamp);
     host.filterValues = {127.5, 127.5};
     editor.reload();
     app.processEvents();

@@ -34,7 +34,8 @@ struct FilterInfo {
 FilterInfo filterInfo(InteractionFilter kind);
 QStringList filterGroups(); // in the order the menus list them
 
-// The filters in a menu: by group, each with what it does in a line and, in its tooltip, when to use it
+// The filters in a menu: a search field first (typing lists the filters whose name, group or description match; Return adds the
+// first), then by group, each with what it does in a line and, in its tooltip, when to use it
 void addFilterActions(QMenu *menu, const std::vector<InteractionFilter> &kinds, const std::function<void(InteractionFilter)> &chosen);
 // A menu made here is handed to this function first: an application shows the tooltips of menu entries in its status bar there
 void setMenuWatcher(std::function<void(QMenu *)> watcher);
