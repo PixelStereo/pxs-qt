@@ -244,6 +244,11 @@ struct InteractionTelemetry {
     std::vector<double> stages, yStages; // the value after each filter (X's, Y's), in their order
 };
 
+// TO REMOVE SOON: InteractionProcessor, SharedFilterChain, InteractionTargetState, InteractionColorTargetState (below),
+// InteractionGraphProcessor (InteractionGraph.h) and OnsetDetector (OnsetAnalysis.h) are copies of what pxs-core runs
+// (pxs/core/interaction). They are kept only because NyxMap's engine and the timelines (AnimPlayer's track filters) still call them
+// each frame. Delete them once both run on InteractionRunner (pxs/InteractionRunner.h): NyxMap's port, and phase 2 of the timelines
+// (a track drives its own address only; its filters and targets become interactions).
 // The chain of one interaction, from its source's values to the value of its target. Pure: no engine, no clock.
 class InteractionProcessor
 {

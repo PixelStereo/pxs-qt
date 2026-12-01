@@ -163,6 +163,8 @@ private:
     Published<OnsetFlux> m_published;
 };
 
+// TO REMOVE SOON: a copy of pxs-core's OnsetDetector, kept for NyxMap's engine (see the note above InteractionProcessor in
+// Interactions.h). The analysis above (OnsetAnalysis) stays: it is the application's.
 // In the interaction (one per interaction, and per XY axis): from the flux of the bands of a region to a trigger
 class OnsetDetector
 {
