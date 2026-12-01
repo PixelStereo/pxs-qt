@@ -70,8 +70,18 @@ public:
         StepFade::Mode fadeMode = StepFade::Mode::Follow; // how the content's own times take fadeOverride (StepFade)
         int fadeCurve = -1;       // an easing of the application for every value (-1: each value's own)
         std::map<QString, StepFade::Rule> fadeRules; // what this step says of some values and categories (StepFade::rules)
-        StepFade fade() const { return {fadeOverride, fadeMode, fadeCurve, fadeRules}; }
-        void setFade(const StepFade &f) { fadeOverride = f.seconds; fadeMode = f.mode; fadeCurve = f.curve; fadeRules = f.rules; }
+        quint64 fadeProfile = 0;  // the timing profile it uses: the fade, mode, curve and rules it does not set itself
+        bool fadeModeSet = false; // its mode is its own, even Follow
+        StepFade fade() const { return {fadeOverride, fadeMode, fadeCurve, fadeRules, fadeProfile, fadeModeSet}; }
+        void setFade(const StepFade &f)
+        {
+            fadeOverride = f.seconds;
+            fadeMode = f.mode;
+            fadeCurve = f.curve;
+            fadeRules = f.rules;
+            fadeProfile = f.profile;
+            fadeModeSet = f.modeSet;
+        }
         double preWait = 0, postWait = 0; // seconds (beats when its sequence counts in beats: Sequence::beats)
         // A step started by a GO waits for the next multiple of this many beats of the show's clock (SequencerHost::beatClock;
         // 1: the beat, 4: the bar), then its pre-wait. 0: no grid. A stopped clock never gets there: no grid then
@@ -114,6 +124,13 @@ public:
         }
         double end() const { return std::max(preWait + duration, continueAt()); }
     };
+    // A way to time a recall, kept under a name and shared by the steps that use it: a mode, a time, a curve and rules. A step that
+    // uses one says only what it changes
+    struct TimingProfile {
+        quint64 id = 0;
+        QString name;
+        StepFade fade;
+    };
     struct Sequence {
         QString name;
         bool loop = false; // GO on the last step goes to the first
@@ -152,6 +169,15 @@ public:
     bool requestSnapshot(quint64 id, double fadeOverride = -1); // serialized on the cue clock; GUI stays available during source loading
     bool requestSnapshot(quint64 id, const StepFade &fade);
     void shutdownClock(); // the clock thread stopped (the engine, before it goes)
+
+    // The timing profiles, saved with the project. A step's fade as the host is given it: its profile's, then what the step sets
+    std::vector<TimingProfile> profiles() const;
+    void setProfiles(const std::vector<TimingProfile> &profiles); // as they are: an edit, an undo
+    quint64 addProfile(const QString &name, const StepFade &fade); // its id
+    StepFade resolvedFade(const Step &step) const;
+    StepFade resolvedFade(const StepFade &own) const; // the same for a step's fade (its profile, then what it sets)
+    QJsonArray profilesToJson() const;
+    void profilesFromJson(const QJsonArray &a);
 
     int count() const;
     quint64 revision() const { return m_revision.load(); } // definition edits, not clock ticks
@@ -262,6 +288,8 @@ private:
     // a synchronous recaller that invokes STOP on its own thread.
     pxs::Annotated<QRecursiveMutex> m_dispatchMutex;
     std::vector<Sequence> m_sequences;
+    std::vector<TimingProfile> m_profiles;
+    quint64 m_nextProfileId = 1;
     int m_current = -1; // UI selection only, never the owner of all active runs
     std::vector<int> m_positions; // playhead per sequence (not persisted)
     std::map<quint64, quint64> m_loadedNext; // sequence id → the step GO plays next (Load as Next), by its runtime id

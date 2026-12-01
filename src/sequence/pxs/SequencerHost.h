@@ -45,10 +45,14 @@ struct StepFade {
     Mode mode = Mode::Follow;
     int curve = -1;
     std::map<QString, Rule> rules;
-    bool isDefault() const { return seconds < 0 && mode == Mode::Follow && curve < 0 && rules.empty(); }
+    // Of the step, not of what the host plays: the timing profile it uses (0: none), and whether its mode is its own even when it
+    // is Follow (a profile's Scale left for Follow). The sequencer resolves them (Sequencer::resolvedFade): a host is given neither
+    quint64 profile = 0;
+    bool modeSet = false;
+    bool isDefault() const { return seconds < 0 && mode == Mode::Follow && curve < 0 && rules.empty() && !profile && !modeSet; }
     bool operator==(const StepFade &o) const
     {
-        return seconds == o.seconds && mode == o.mode && curve == o.curve && rules == o.rules;
+        return seconds == o.seconds && mode == o.mode && curve == o.curve && rules == o.rules && profile == o.profile && modeSet == o.modeSet;
     }
     bool operator!=(const StepFade &o) const { return !(*this == o); }
 };
