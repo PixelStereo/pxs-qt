@@ -69,8 +69,9 @@ public:
         double fadeOverride = -1; // seconds; negative uses the preset or snapshot default
         StepFade::Mode fadeMode = StepFade::Mode::Follow; // how the content's own times take fadeOverride (StepFade)
         int fadeCurve = -1;       // an easing of the application for every value (-1: each value's own)
-        StepFade fade() const { return {fadeOverride, fadeMode, fadeCurve}; }
-        void setFade(const StepFade &f) { fadeOverride = f.seconds; fadeMode = f.mode; fadeCurve = f.curve; }
+        std::map<QString, StepFade::Rule> fadeRules; // what this step says of some values and categories (StepFade::rules)
+        StepFade fade() const { return {fadeOverride, fadeMode, fadeCurve, fadeRules}; }
+        void setFade(const StepFade &f) { fadeOverride = f.seconds; fadeMode = f.mode; fadeCurve = f.curve; fadeRules = f.rules; }
         double preWait = 0, postWait = 0; // seconds (beats when its sequence counts in beats: Sequence::beats)
         // A step started by a GO waits for the next multiple of this many beats of the show's clock (SequencerHost::beatClock;
         // 1: the beat, 4: the bar), then its pre-wait. 0: no grid. A stopped clock never gets there: no grid then

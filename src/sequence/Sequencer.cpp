@@ -1113,6 +1113,20 @@ QJsonObject Sequencer::stepToJson(const Step &st)
     if (st.fadeMode != StepFade::Mode::Follow && (st.snapshot || st.preset))
         o["fade_mode"] = st.fadeMode == StepFade::Mode::Scale ? QStringLiteral("scale") : QStringLiteral("uniform");
     if (st.fadeCurve >= 0 && (st.snapshot || st.preset)) o["fade_curve"] = st.fadeCurve;
+    if (!st.fadeRules.empty() && (st.snapshot || st.preset)) {
+        QJsonObject rules;
+        for (const auto &[key, rule] : st.fadeRules) {
+            if (rule.isEmpty()) continue;
+            QJsonObject r;
+            if (rule.time >= 0) r["time"] = rule.time;
+            if (rule.delay >= 0) r["delay"] = rule.delay;
+            if (rule.curve >= 0) r["curve"] = rule.curve;
+            if (rule.anchor >= 0) r["anchor"] = rule.anchor;
+            if (rule.offset != 0) r["offset"] = rule.offset;
+            rules[key] = r;
+        }
+        if (!rules.isEmpty()) o["fade_rules"] = rules;
+    }
     if (st.preset && (!st.presetOverrides.isEmpty() || !st.presetOverrides.times.empty() || !st.presetOverrides.delays.empty() || !st.presetOverrides.curves.empty()))
         o["preset_overrides"] = QString::fromStdString(st.presetOverrides.toJson());
     if (st.preWait > 0)
@@ -1172,6 +1186,19 @@ Sequencer::Step Sequencer::stepFromJson(const QJsonObject &so)
                     : mode == QLatin1String("uniform") ? StepFade::Mode::Uniform : StepFade::Mode::Follow;
     }
     st.fadeCurve = std::clamp(so.value("fade_curve").toInt(-1), -1, 255);
+    {
+        const QJsonObject rules = so.value("fade_rules").toObject();
+        for (auto it = rules.begin(); it != rules.end(); ++it) {
+            const QJsonObject r = it.value().toObject();
+            StepFade::Rule rule;
+            rule.time = r.contains("time") ? std::clamp(r.value("time").toDouble(-1), -1.0, 3600.0) : -1;
+            rule.delay = r.contains("delay") ? std::clamp(r.value("delay").toDouble(-1), -1.0, 3600.0) : -1;
+            rule.curve = std::clamp(r.value("curve").toInt(-1), -1, 255);
+            rule.anchor = std::clamp(r.value("anchor").toInt(-1), -1, 2);
+            rule.offset = std::clamp(r.value("offset").toDouble(0), -3600.0, 3600.0);
+            if (!rule.isEmpty()) st.fadeRules[it.key()] = rule;
+        }
+    }
     st.presetOverrides = pxs::core::tree::Preset::fromJson(so.value("preset_overrides").toString().toStdString());
     st.preWait = std::clamp(so.value("pre_wait").toDouble(0), 0.0, 3600.0);
     st.postWait = std::clamp(so.value("post_wait").toDouble(0), 0.0, 3600.0);

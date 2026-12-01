@@ -8,7 +8,9 @@
 #include <pxs/core/tree/preset.h>
 
 #include <QJsonObject>
+#include <QString>
 #include <QtGlobal>
+#include <map>
 
 // How a step times the snapshot or preset it recalls (Sequencer::Step::fade()). The content keeps its own times; the step says
 // how long the recall takes and how those times follow:
@@ -17,13 +19,37 @@
 //  - Uniform: every value over `seconds`, without delay.
 // A cut (a time of 0) stays a cut. `seconds` < 0: the content's own fade (Scale and Uniform then change nothing).
 // `curve`: an easing of the application for every value (-1: each value's own).
+// `rules`: what the step says of some values, over the mode. A rule is kept by a key the sequencer does not read: the
+// application gives it one and resolves it. The grammar NyxMap uses:
+//   layer:<id>/<path>        one value of a layer      composition/<path>     one value of the composition
+//   interaction:<id>/<path>  of an interaction         fixture:<id>/<path>    of a fixture
+//   layer:<id>/cat:<key>     a category of one layer   */cat:<key>            a category of every layer
+// A value's own rule wins over its layer's category, which wins over the category of every layer, which wins over the
+// mode. Fields left at their default say nothing: a rule only changes what it sets.
 struct StepFade {
     enum class Mode { Follow = 0, Scale = 1, Uniform = 2 };
+    // time and delay in seconds (< 0: as the step says), curve an easing of the application (-1: as the step says), anchor
+    // for a value that does not fade, its moment: 0 start, 1 middle, 2 end of the step's fade (-1: none), plus `offset`
+    struct Rule {
+        double time = -1, delay = -1;
+        int curve = -1;
+        int anchor = -1;
+        double offset = 0;
+        bool isEmpty() const { return time < 0 && delay < 0 && curve < 0 && anchor < 0 && offset == 0; }
+        bool operator==(const Rule &o) const
+        {
+            return time == o.time && delay == o.delay && curve == o.curve && anchor == o.anchor && offset == o.offset;
+        }
+    };
     double seconds = -1;
     Mode mode = Mode::Follow;
     int curve = -1;
-    bool isDefault() const { return seconds < 0 && mode == Mode::Follow && curve < 0; }
-    bool operator==(const StepFade &o) const { return seconds == o.seconds && mode == o.mode && curve == o.curve; }
+    std::map<QString, Rule> rules;
+    bool isDefault() const { return seconds < 0 && mode == Mode::Follow && curve < 0 && rules.empty(); }
+    bool operator==(const StepFade &o) const
+    {
+        return seconds == o.seconds && mode == o.mode && curve == o.curve && rules == o.rules;
+    }
     bool operator!=(const StepFade &o) const { return !(*this == o); }
 };
 

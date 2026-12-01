@@ -199,6 +199,30 @@ void stepFade()
     check(!Sequencer::stepToJson(st).contains("fade_mode") && !Sequencer::stepToJson(st).contains("fade_curve"),
           "Follow and no curve: not written, as a project before the modes");
 
+    // What a step says of some values and categories: only what is set is written, and read back as it was
+    {
+        QJsonObject withRules = QJsonDocument::fromJson(R"({"snapshot":"10","fade_rules":{
+            "layer:3/opacity":{"time":0},
+            "layer:3/cat:color":{"delay":1.5,"curve":2},
+            "*/cat:spatial":{"time":4},
+            "layer:3/source/file":{"anchor":2,"offset":0.25}}})").object();
+        const Sequencer::Step ruled = Sequencer::stepFromJson(withRules);
+        check(ruled.fadeRules.size() == 4, "four rules read");
+        const auto &opacity = ruled.fadeRules.at("layer:3/opacity");
+        check(opacity.time == 0 && opacity.delay < 0 && opacity.curve < 0 && opacity.anchor < 0, "a cut is a time of 0, the rest unsaid");
+        const auto &color = ruled.fadeRules.at("layer:3/cat:color");
+        check(color.time < 0 && color.delay == 1.5 && color.curve == 2, "a category's delay and curve");
+        check(ruled.fadeRules.at("layer:3/source/file").anchor == 2 && ruled.fadeRules.at("layer:3/source/file").offset == 0.25,
+              "a moment: its anchor and offset");
+        check(Sequencer::stepToJson(ruled) == withRules, "the rules written back as they were");
+        check(ruled.fade().rules == ruled.fadeRules && !ruled.fade().isDefault(), "the step's fade carries them");
+        Sequencer::Step empty = ruled;
+        for (auto &[key, rule] : empty.fadeRules) rule = {};
+        check(!Sequencer::stepToJson(empty).contains("fade_rules"), "empty rules are not written");
+        check(!Sequencer::stepToJson(Sequencer::stepFromJson(QJsonDocument::fromJson(R"({"snapshot":"10","fade_rules":{"a":{}}})").object()))
+                   .contains("fade_rules"), "a rule that says nothing is dropped");
+    }
+
     // A GO gives the host the step's whole timing, and the follow waits for the duration the host gives for it
     TimedHost host;
     pxs::Annotated<QRecursiveMutex> mutex;
