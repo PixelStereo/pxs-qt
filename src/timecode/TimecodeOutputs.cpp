@@ -281,9 +281,16 @@ void TimecodeRouter::openPorts(qint64 now, bool testSink, std::map<quint64, QStr
         Port &p = m_ports[key];
         if (!p.out && (p.triedAt < 0 || now - p.triedAt >= kRetryMs)) {
             p.triedAt = now;
-            auto out = std::make_unique<pxs::midi::Output>();
+            std::shared_ptr<pxs::midi::Output> out;
             QString err;
-            const bool ok = m.port == QLatin1String(MidiOutput::kVirtualPort) ? out->openVirtual(m.name, &err) : out->open(m.port, &err);
+            if (m.port == QLatin1String(MidiOutput::kVirtualPort)) {
+                // The output of the application's own ports, shared with the devices patched on them (one port for others to see)
+                out = pxs::midi::virtualOutput(MidiOutput::virtualPortName(m.name), &err);
+            } else {
+                out = std::make_shared<pxs::midi::Output>();
+                if (!out->open(m.port, &err)) out.reset();
+            }
+            const bool ok = bool(out);
             if (ok) {
                 p.out = std::move(out);
                 for (Running &r : m_running) // a port opened (plugged in, made again): its receivers get a full frame first

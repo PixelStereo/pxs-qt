@@ -27,8 +27,10 @@
 struct MidiOutput {
     quint64 id = 0;
     QString name;
-    QString port; // a port of this machine, by its name ("": none; kVirtualPort: a virtual port named after the output)
-    static constexpr const char *kVirtualPort = "@virtual";
+    QString port; // a port of this machine, by its name ("": none; kVirtualPort: the application's own, see virtualPortName)
+    static constexpr const char *kVirtualPort = "@virtual"; // pxs-core's kVirtualMidiPort
+    // The virtual output MTC goes to for an output of that name: "NyxMap Midi Out" for "NyxMap Midi", as pxs-core's virtualPortName
+    static QString virtualPortName(const QString &name) { return name + QStringLiteral(" Out"); }
 
     bool operator==(const MidiOutput &o) const { return id == o.id && name == o.name && port == o.port; }
 };
@@ -132,7 +134,7 @@ private:
         std::vector<quint64> audio;
     };
     struct Port {
-        std::unique_ptr<pxs::midi::Output> out;
+        std::shared_ptr<pxs::midi::Output> out;
         QString error;
         qint64 triedAt = -1;
     };

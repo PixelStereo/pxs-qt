@@ -172,6 +172,10 @@ applications that draw or play, since it needs frames, decoders and libraries th
   opens every input while a MIDI interaction exists or the application is learning and looks again for controllers. The
   ports need an RtMidi that `pxs` does not carry: the application names its target (`set(PXS_RTMIDI_TARGET rtmidi)`
   before `add_subdirectory`, as NyxMap patches its own), or a system RtMidi is found. A MIDI controller is a **signal**.
+  The application's own ports (`virtualOutput`, `virtualInput`) exist once per name, shared by whatever uses them, and are
+  never listed as ports of the machine. `Devices::setApplicationMidi("NyxMap")` makes, once per show, the virtual endpoint
+  *NyxMap Midi* (ports *NyxMap Midi In* and *NyxMap Midi Out*) and a MIDI device *NyxMap* patched IN and OUT on it; the
+  timecode's MTC to that endpoint goes out on the same *NyxMap Midi Out*.
 
 ## Other ideas, not yet decided
 

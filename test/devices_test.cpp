@@ -448,6 +448,50 @@ static void managerWindow()
     CHECK(!window.isVisible());
 }
 
+// The application's own MIDI: a virtual endpoint and a device patched IN and OUT on it, made once for a show; a show keeps them as it left
+// them, and one that never had them gets them
+static void applicationMidi()
+{
+    const QString app = QStringLiteral("pxs-test %1").arg(QCoreApplication::applicationPid());
+    Devices one;
+    const quint64 id = one.setApplicationMidi(app);
+    const Device *device = one.find(id);
+    CHECK(device && device->kind == Kind::Midi && device->name == app.toStdString() && device->patches.size() == 2);
+    if (!device || device->patches.size() != 2) return;
+    const quint64 port = device->patches[0].endpoint;
+    CHECK(device->patches[1].endpoint == port && device->patches[0].direction == Direction::In && device->patches[1].direction == Direction::Out);
+    const auto *endpoint = one.endpoint(port);
+    CHECK(endpoint && endpoint->isVirtual() && endpoint->name == (app + QStringLiteral(" Midi")).toStdString());
+    CHECK(one.setApplicationMidi(app) == id && one.all().size() == 1 && one.endpoints().size() == 1); // once
+    if (one.endpointOnline(port))
+        CHECK(one.endpointStatus(port).contains(app + QStringLiteral(" Midi In")) && one.endpointStatus(port).contains(app + QStringLiteral(" Midi Out")));
+
+    // Its IN unpatched: read back without it
+    Device outOnly = *device;
+    outOnly.patches.erase(outOnly.patches.begin());
+    CHECK(one.set(outOnly));
+    Devices two;
+    two.setApplicationMidi(app);
+    CHECK(two.fromJson(one.toJson()));
+    CHECK(two.find(id) && two.find(id)->patches.size() == 1 && two.find(id)->patches[0].direction == Direction::Out);
+    CHECK(two.all().size() == 1);
+    // Removed: not made again
+    two.remove(id);
+    Devices three;
+    three.setApplicationMidi(app);
+    CHECK(three.fromJson(two.toJson()) && three.all().empty() && three.applicationMidiDevice() == 0);
+    // A show that never had them gets them
+    Devices four;
+    four.setApplicationMidi(app);
+    CHECK(four.fromJson(QJsonObject{}) && four.applicationMidiDevice() != 0 && four.all().size() == 1);
+    // Its endpoint removed: the device loses its patches, the endpoint is gone
+    four.removeEndpoint(four.find(four.applicationMidiDevice())->patches[0].endpoint);
+    CHECK(four.endpoints().empty() && four.find(four.applicationMidiDevice())->patches.empty());
+    // No application name: nothing made
+    Devices none;
+    CHECK(none.fromJson(QJsonObject{}) && none.all().empty() && none.applicationMidiDevice() == 0);
+}
+
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
@@ -455,6 +499,7 @@ int main(int argc, char **argv)
     oscDevices();
     dmxDevices();
     saved();
+    applicationMidi();
     panel();
     directions();
     managerWindow();

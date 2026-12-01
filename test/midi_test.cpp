@@ -1,6 +1,10 @@
 #include "pxs/Midi.h"
 
 #include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QThread>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 
@@ -8,6 +12,8 @@ using namespace pxs::midi;
 
 static int failures = 0;
 #define CHECK(condition) do { if (!(condition)) { std::fprintf(stderr, "FAILED %s:%d %s\n", __FILE__, __LINE__, #condition); ++failures; } } while (0)
+// Opened, or the failure told
+#define CHECK_OPEN(opened) [&] { const bool ok_ = (opened); CHECK(ok_); return ok_; }()
 static bool near(double a, double b) { return std::abs(a - b) < 1e-3; }
 
 int main(int argc, char **argv)
@@ -83,6 +89,48 @@ int main(int argc, char **argv)
         Output out;
         QString err;
         if (!available()) CHECK(!out.open({}, &err) && !err.isEmpty());
+    }
+
+    // The application's own ports: one per name, shared, never listed as a port of the machine, gone with the last holder; what another
+    // program sends to the virtual input reaches every listener
+    bool sequencer = true;
+#ifdef Q_OS_LINUX
+    sequencer = QFile::exists(QStringLiteral("/dev/snd/seq")); // no ALSA sequencer in CI containers
+#endif
+    if (available() && virtualPorts() && sequencer) {
+        const QString outName = QStringLiteral("pxs-test %1 Midi Out").arg(QCoreApplication::applicationPid());
+        const QString inName = QStringLiteral("pxs-test %1 Midi In").arg(QCoreApplication::applicationPid());
+        QString err;
+        auto first = virtualOutput(outName, &err);
+        auto second = virtualOutput(outName, &err);
+        CHECK(first && first == second && first->name() == outName);
+        auto in = virtualInput(inName, &err);
+        CHECK(in && in == virtualInput(inName, &err) && in->name() == inName);
+        CHECK(isOwnPort(outName) && isOwnPort(inName) && !isOwnPort(QStringLiteral("Someone else's port")));
+        CHECK(!inputNames().contains(outName) && !outputNames().contains(inName));
+
+        std::atomic<int> heard{0}, alsoHeard{0};
+        const int token = in->listen([&](const uint8_t *msg, size_t len) {
+            if (len == 3 && (msg[0] & 0xF0) == 0xB0 && msg[1] == 21) ++heard;
+        });
+        in->listen([&](const uint8_t *, size_t) { ++alsoHeard; });
+        Output other; // another program, sending to our input by its name
+        if (CHECK_OPEN(other.open(inName, &err))) {
+            other.send(controlChange(1, 21, 0.5));
+            QElapsedTimer t;
+            t.start();
+            while ((heard == 0 || alsoHeard == 0) && t.elapsed() < 3000) QThread::msleep(10);
+            CHECK(heard == 1 && alsoHeard >= 1);
+            in->stop(token);
+            other.send(controlChange(1, 21, 0.75));
+            t.restart();
+            while (alsoHeard < 2 && t.elapsed() < 3000) QThread::msleep(10);
+            CHECK(heard == 1 && alsoHeard >= 2);
+        }
+        first.reset();
+        second.reset();
+        in.reset();
+        CHECK(!isOwnPort(outName) && !isOwnPort(inName));
     }
 
     if (failures) return 1;

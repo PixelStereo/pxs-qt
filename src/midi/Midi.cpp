@@ -1,9 +1,57 @@
 #include "pxs/Midi.h"
 
+#include <QRegularExpression>
+
+#include <map>
+#include <mutex>
+#include <set>
+
+namespace {
+
+// ALSA names its ports "Client:Port 20:0": the numbers change from a boot to the next, the names do not
+QString baseName(const QString &port)
+{
+    static const QRegularExpression numbers(QStringLiteral("\\s+\\d+:\\d+$"));
+    return QString(port).remove(numbers);
+}
+
+// The virtual ports this application made, by the name it gave them
+std::mutex &ownMutex()
+{
+    static std::mutex m;
+    return m;
+}
+std::multiset<QString> &ownNames()
+{
+    static std::multiset<QString> names;
+    return names;
+}
+void addOwn(const QString &name)
+{
+    std::lock_guard<std::mutex> lock(ownMutex());
+    ownNames().insert(name);
+}
+void removeOwn(const QString &name)
+{
+    std::lock_guard<std::mutex> lock(ownMutex());
+    const auto it = ownNames().find(name);
+    if (it != ownNames().end()) ownNames().erase(it);
+}
+
+} // namespace
+
+// As a port list names it: its name, with ALSA's numbers, or after its client's name ("NyxMap:NyxMap Midi Out 128:0")
+bool pxs::midi::isOwnPort(const QString &port)
+{
+    const QString base = baseName(port);
+    std::lock_guard<std::mutex> lock(ownMutex());
+    for (const QString &own : ownNames())
+        if (base == own || base.endsWith(QLatin1Char(':') + own)) return true;
+    return false;
+}
+
 #ifdef PXS_HAS_RTMIDI
 #include <RtMidi.h>
-
-#include <QRegularExpression>
 
 namespace {
 QByteArray &clientName()
@@ -37,18 +85,12 @@ template <class Port> static QStringList portNames()
         const unsigned n = p->getPortCount();
         for (unsigned i = 0; i < n; ++i) {
             const QString name = QString::fromStdString(p->getPortName(i));
-            if (!name.isEmpty() && !name.startsWith(QLatin1String(kClient) + QLatin1Char(':'))) out << name; // not ours
+            if (!name.isEmpty() && !name.startsWith(QLatin1String(kClient) + QLatin1Char(':')) && !pxs::midi::isOwnPort(name))
+                out << name; // not ours
         }
     } catch (const RtMidiError &) {
     }
     return out;
-}
-
-// ALSA names its ports "Client:Port 20:0": the numbers change from a boot to the next, the names do not
-static QString baseName(const QString &port)
-{
-    static const QRegularExpression numbers(QStringLiteral("\\s+\\d+:\\d+$"));
-    return QString(port).remove(numbers);
 }
 
 // The port of that name (empty: the first one; else the same name but its numbers), -1 when there is none
@@ -86,8 +128,14 @@ QStringList pxs::midi::outputNames() { return portNames<RtMidiOut>(); }
 QStringList pxs::midi::inputNames() { return portNames<RtMidiIn>(); }
 
 struct pxs::midi::Output::Impl {
+    std::mutex sending; // the devices and the timecode's MTC may send on one virtual port from two threads
     std::unique_ptr<RtMidiOut> port;
     QString name;
+    bool own = false; // a virtual port: its name is ours
+    ~Impl()
+    {
+        if (own) removeOwn(name);
+    }
 };
 
 pxs::midi::Output::Output() : d(std::make_unique<Impl>()) {}
@@ -138,6 +186,8 @@ bool pxs::midi::Output::openVirtual(const QString &name, QString *err)
             return false;
         }
         d->name = name;
+        d->own = true;
+        addOwn(name);
         return true;
     } catch (const RtMidiError &e) {
         if (err) *err = message(e);
@@ -148,6 +198,7 @@ bool pxs::midi::Output::openVirtual(const QString &name, QString *err)
 
 void pxs::midi::Output::send(const std::vector<uint8_t> &msg)
 {
+    std::lock_guard<std::mutex> lock(d->sending);
     if (!d->port) return;
     try {
         d->port->sendMessage(msg.data(), msg.size());
@@ -161,6 +212,7 @@ struct pxs::midi::Input::Impl {
     std::unique_ptr<RtMidiIn> port;
     Callback cb;
     QString name;
+    bool own = false; // a virtual port: its name is ours
     static void received(double, std::vector<unsigned char> *msg, void *self)
     {
         auto *impl = static_cast<Impl *>(self);
@@ -178,6 +230,7 @@ pxs::midi::Input::~Input()
         } catch (const RtMidiError &) {
         }
     }
+    if (d->own) removeOwn(d->name);
 }
 
 bool pxs::midi::Input::open(const QString &name, Callback cb, QString *err)
@@ -195,6 +248,37 @@ bool pxs::midi::Input::open(const QString &name, Callback cb, QString *err)
         d->port->ignoreTypes(false, false, true); // SysEx (MTC full frames) and time code kept, active sensing not
         d->port->setCallback(&Impl::received, d.get());
         d->name = QString::fromStdString(d->port->getPortName(unsigned(i)));
+        return true;
+    } catch (const RtMidiError &e) {
+        if (err) *err = message(e);
+        d->port.reset();
+        return false;
+    }
+}
+
+bool pxs::midi::Input::openVirtual(const QString &name, Callback cb, QString *err)
+{
+    if (!virtualPorts()) {
+        if (err) *err = QStringLiteral("no virtual MIDI ports on this system");
+        return false;
+    }
+    try {
+        d->port = makePort<RtMidiIn>();
+        std::string failed; // told through the error callback only, as for an output
+        d->port->setErrorCallback(&record, &failed);
+        d->port->openVirtualPort(name.toStdString());
+        d->port->setErrorCallback(&quiet);
+        if (!failed.empty()) {
+            if (err) *err = QStringLiteral("cannot make the virtual port \"%1\": %2").arg(name, QString::fromStdString(failed));
+            d->port.reset();
+            return false;
+        }
+        d->cb = std::move(cb);
+        d->port->ignoreTypes(false, false, true);
+        d->port->setCallback(&Impl::received, d.get());
+        d->name = name;
+        d->own = true;
+        addOwn(name);
         return true;
     } catch (const RtMidiError &e) {
         if (err) *err = message(e);
@@ -235,6 +319,80 @@ bool pxs::midi::Input::open(const QString &, Callback, QString *err)
     if (err) *err = QStringLiteral("built without MIDI");
     return false;
 }
+bool pxs::midi::Input::openVirtual(const QString &, Callback, QString *err)
+{
+    if (err) *err = QStringLiteral("built without MIDI");
+    return false;
+}
 QString pxs::midi::Input::name() const { return {}; }
 
 #endif
+
+// ---- the application's own ports, shared
+
+struct pxs::midi::VirtualInput::Impl {
+    std::mutex listening;
+    std::map<int, Callback> listeners;
+    int next = 1;
+    Input port; // last: closed first, before the listeners go
+};
+
+pxs::midi::VirtualInput::VirtualInput() : d(std::make_shared<Impl>()) {}
+pxs::midi::VirtualInput::~VirtualInput() = default;
+
+int pxs::midi::VirtualInput::listen(Callback cb)
+{
+    std::lock_guard<std::mutex> lock(d->listening);
+    const int token = d->next++;
+    d->listeners[token] = std::move(cb);
+    return token;
+}
+
+void pxs::midi::VirtualInput::stop(int token)
+{
+    std::lock_guard<std::mutex> lock(d->listening);
+    d->listeners.erase(token);
+}
+
+QString pxs::midi::VirtualInput::name() const { return d->port.name(); }
+
+namespace {
+std::mutex &poolMutex()
+{
+    static std::mutex m;
+    return m;
+}
+} // namespace
+
+std::shared_ptr<pxs::midi::Output> pxs::midi::virtualOutput(const QString &name, QString *err)
+{
+    static std::map<QString, std::weak_ptr<Output>> pool;
+    std::lock_guard<std::mutex> lock(poolMutex());
+    if (auto held = pool[name].lock()) return held;
+    auto out = std::make_shared<Output>();
+    if (!out->openVirtual(name, err)) {
+        pool.erase(name);
+        return nullptr;
+    }
+    pool[name] = out;
+    return out;
+}
+
+std::shared_ptr<pxs::midi::VirtualInput> pxs::midi::virtualInput(const QString &name, QString *err)
+{
+    static std::map<QString, std::weak_ptr<VirtualInput>> pool;
+    std::lock_guard<std::mutex> lock(poolMutex());
+    if (auto held = pool[name].lock()) return held;
+    auto in = std::make_shared<VirtualInput>();
+    VirtualInput::Impl *impl = in->d.get();
+    const bool ok = impl->port.openVirtual(name, [impl](const uint8_t *msg, size_t len) {
+        std::lock_guard<std::mutex> listening(impl->listening);
+        for (const auto &[token, cb] : impl->listeners) cb(msg, len);
+    }, err);
+    if (!ok) {
+        pool.erase(name);
+        return nullptr;
+    }
+    pool[name] = in;
+    return in;
+}
