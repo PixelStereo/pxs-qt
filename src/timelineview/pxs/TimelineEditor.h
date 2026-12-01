@@ -10,7 +10,6 @@
 #include <pxs/TimelineHost.h>
 #include <pxs/CurveLane.h>
 #include <pxs/FilterEditor.h>
-#include <pxs/TargetChooser.h>
 #include <Interactions.h>
 
 #include <QComboBox>
@@ -248,14 +247,12 @@ private:
     QPushButton *m_showPath = nullptr;
     XyPathPreview *m_pointPreview = nullptr;
     void updateStartMode();
-    int m_filterTarget = -1; // common chain, primary destination, then additional destinations
-    QJsonArray &editedFilters();
+    std::vector<InteractionStage> &editedFilters(); // the track's filters (a point: the axis edited)
     void rebuildFilters();
     void showSignals();
     QWidget *m_filters = nullptr;
     TrackSignalMeter *m_rawMeter = nullptr;
     pxs::filterview::FilterEditor *m_filterEditor = nullptr; // the track's chain (the shared editor)
-    pxs::filterview::TargetChooser *m_targets = nullptr;     // what it drives: its targets
     QVBoxLayout *m_outer = nullptr;
     pxs::curveview::CurveLane *m_lane = nullptr;
     ColorLane *m_colorLane = nullptr;
@@ -304,7 +301,6 @@ protected:
     // the arrows of a number) form one step.
     virtual void store(const Animation &before, const Animation &after, const QString &text, const QString &mergeKey) = 0;
     virtual void control(AnimAction action, double time = 0) = 0;
-    virtual std::vector<std::pair<quint64, QString>> targetHolders() const { return {}; }
     virtual QString trackLabel(const AnimTrack &track) const { return track.param; }
     virtual TrackRow *makeRow(int index) { return new TrackRow(this, index); }
     virtual void bindDriverWidget(QWidget *, int, const QString &) {}

@@ -51,19 +51,23 @@ public:
     void apply(const Animation &a, double dt, AnimSink &sink, std::vector<double> *values = nullptr);
     // The event keys the clock goes through in (from, to], and those at `from` too when fromIncluded
     void fireEvents(const Animation &a, double from, double to, bool fromIncluded, AnimSink &sink);
-    // A filter through its own history, keyed by the layer, the timeline and the path (the signal of a filtered value is the editor's)
-    double filter(quint64 layer, quint64 animation, const QString &path, const QJsonArray &filters, double raw, double dt, double played);
+    // A track's filters through their own history, keyed by the holder, the timeline and the track (filterKey). Not a number: as is
+    double filter(quint64 layer, quint64 animation, const QString &key, const std::vector<InteractionStage> &filters, double raw, double dt,
+                  double played);
+    // The key of a track's filter history: its index in the timeline, and a component ("x", "y", "rgb0"…) for a point or a colour
+    static QString filterKey(size_t track, const QString &component = {});
     // Forgets the filters' history of a layer (animation 0), or of a timeline (layer 0); all of them
     void clearHistory(quint64 layer, quint64 animation);
     void clear() { m_filters.clear(); }
     // The signal of a filtered value as last computed: what came in, then the value after each filter. false: not computed yet
-    bool signal(quint64 layer, quint64 animation, const QString &path, double *input, std::vector<double> *stages) const;
+    bool signal(quint64 layer, quint64 animation, const QString &key, double *input, std::vector<double> *stages) const;
 
 private:
+    // A chain of filters as pxs-core runs it (filter.h): the same filters as an interaction's
     struct Runtime {
-        QJsonArray definition;
-        Interaction config;
-        SharedFilterChain processor;
+        std::vector<InteractionStage> definition;
+        std::vector<pxs::core::filter::StageView> views;
+        pxs::core::filter::Chain chain;
         double played = -1;
     };
     QHash<QString, Runtime> m_filters;
