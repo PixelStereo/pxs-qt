@@ -10,10 +10,41 @@
 #include <QJsonObject>
 #include <QtGlobal>
 
+// How a step times the snapshot or preset it recalls (Sequencer::Step::fade()). The content keeps its own times; the step says
+// how long the recall takes and how those times follow:
+//  - Follow: the values with a time of their own keep it, the others take `seconds` (a step's fade until now);
+//  - Scale: every stored time and delay stretched together, so that the longest stored one ends at `seconds`;
+//  - Uniform: every value over `seconds`, without delay.
+// A cut (a time of 0) stays a cut. `seconds` < 0: the content's own fade (Scale and Uniform then change nothing).
+// `curve`: an easing of the application for every value (-1: each value's own).
+struct StepFade {
+    enum class Mode { Follow = 0, Scale = 1, Uniform = 2 };
+    double seconds = -1;
+    Mode mode = Mode::Follow;
+    int curve = -1;
+    bool isDefault() const { return seconds < 0 && mode == Mode::Follow && curve < 0; }
+    bool operator==(const StepFade &o) const { return seconds == o.seconds && mode == o.mode && curve == o.curve; }
+    bool operator!=(const StepFade &o) const { return !(*this == o); }
+};
+
 class SequencerHost
 {
 public:
     virtual ~SequencerHost() = default;
+
+    // A step's recall, timed by the step (StepFade). The sequencer calls only these; by default they are the recalls below with
+    // the step's seconds, as an application that does not know the modes plays them (Follow)
+    virtual void recallSnapshotTimed(int index, const StepFade &fade) { recallSnapshot(index, fade.seconds); }
+    virtual bool recallSnapshotByIdTimed(quint64 id, const StepFade &fade) { return recallSnapshotById(id, fade.seconds); }
+    virtual double snapshotDurationTimed(quint64 id, const StepFade &fade) const { return snapshotDuration(id, fade.seconds); }
+    virtual void recallPresetTimed(int index, const StepFade &fade, const pxs::core::tree::Preset &overrides)
+    {
+        recallPreset(index, fade.seconds, overrides);
+    }
+    virtual double presetDurationTimed(quint64 id, const StepFade &fade, const pxs::core::tree::Preset &overrides) const
+    {
+        return presetDuration(id, fade.seconds, overrides);
+    }
 
     // Snapshots: an index for an id (-1: none), its recall (with its fade, or `fadeOverride` seconds when >= 0), how long it takes
     virtual int indexOfSnapshot(quint64) const { return -1; }

@@ -571,7 +571,7 @@ QWidget *SequenceView::stepInspector(int row, QWidget *parent)
         found->postWait = post->value();
         found->next = follow->currentIndex() ? Sequencer::StepContinue::AutoFollow : Sequencer::StepContinue::Wait;
         if (found->preset == step->preset) {
-            found->fadeOverride = step->fadeOverride;
+            found->setFade(step->fade());
             found->presetOverrides = step->presetOverrides;
         }
         apply(after, QStringLiteral("Edit Step"));

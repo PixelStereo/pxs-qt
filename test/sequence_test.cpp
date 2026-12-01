@@ -169,6 +169,62 @@ void groups()
     check(!seq.anyActive(), "stop all: nothing on its way");
 }
 
+// A host that plays the step's whole timing (StepFade): it is given the mode, and its duration drives the follow
+class TimedHost : public Host
+{
+public:
+    std::vector<StepFade> fades;
+    void recallSnapshotTimed(int index, const StepFade &fade) override
+    {
+        fades.push_back(fade);
+        Host::recallSnapshot(index, fade.seconds);
+    }
+    double snapshotDurationTimed(quint64, const StepFade &fade) const override
+    {
+        return fade.mode == StepFade::Mode::Scale ? 3 : 1; // what the host makes of it: the sequencer only follows it
+    }
+};
+
+void stepFade()
+{
+    // Written only when it is not Follow; read back as it was
+    QJsonObject o = QJsonDocument::fromJson(R"({"snapshot":"10","fade_override":4,"fade_mode":"scale","fade_curve":2})").object();
+    Sequencer::Step st = Sequencer::stepFromJson(o);
+    check(st.fadeMode == StepFade::Mode::Scale && st.fadeCurve == 2 && st.fadeOverride == 4, "a step's fade mode and curve read");
+    check(Sequencer::stepToJson(st) == o, "and written back as they were");
+    st = Sequencer::stepFromJson(QJsonDocument::fromJson(R"({"snapshot":"10","fade_mode":"uniform"})").object());
+    check(st.fadeMode == StepFade::Mode::Uniform, "uniform read");
+    st = Sequencer::stepFromJson(QJsonDocument::fromJson(R"({"snapshot":"10","fade_override":2,"fade_mode":"warp"})").object());
+    check(st.fadeMode == StepFade::Mode::Follow && st.fadeCurve == -1, "a mode it does not know: Follow");
+    check(!Sequencer::stepToJson(st).contains("fade_mode") && !Sequencer::stepToJson(st).contains("fade_curve"),
+          "Follow and no curve: not written, as a project before the modes");
+
+    // A GO gives the host the step's whole timing, and the follow waits for the duration the host gives for it
+    TimedHost host;
+    pxs::Annotated<QRecursiveMutex> mutex;
+    Sequencer seq(host, mutex);
+    Sequencer::Step scaled = snapshotStep(10, 0, 0, true);
+    scaled.setFade({4, StepFade::Mode::Scale, 1});
+    Sequencer::Sequence s;
+    s.steps = {scaled, snapshotStep(11)};
+    seq.add(s);
+    seq.setCurrent(0);
+    seq.go();
+    check(host.fades.size() == 1 && host.fades[0] == StepFade{4, StepFade::Mode::Scale, 1}, "the host is given the step's mode");
+    host.pass(seq, 2.5);
+    check(host.recalled.size() == 1, "the follow waits for the duration of the scaled recall");
+    host.pass(seq, 1);
+    check(host.recalled.size() == 2 && host.recalled[1] == 11, "and then the next step");
+
+    // A host that does not know the modes is given the seconds, as before
+    Host plain;
+    Sequencer seq2(plain, mutex);
+    seq2.add(s);
+    seq2.setCurrent(0);
+    seq2.go();
+    check(!plain.recalled.empty() && plain.recalled[0] == 10, "a host without the modes: the recall with the step's seconds");
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -177,6 +233,7 @@ int main(int argc, char **argv)
     json();
     go();
     groups();
+    stepFade();
     if (failures) std::fprintf(stderr, "sequence: %d failure(s)\n", failures);
     else std::puts("sequence: ok");
     return failures ? 1 : 0;
