@@ -11,6 +11,8 @@
 // Styling comes from the shared sheet (pxs::baseStyleSheet) through roles: nothing here sets a colour.
 #include <QWidget>
 
+#include <functional>
+
 class QUndoStack;
 class QComboBox;
 class QLabel;
@@ -45,7 +47,8 @@ public:
     QWidget *inspector() const;                     // the selected item's page, to show beside the list
     void setCompactList();                          // the list only: the page is taken by the host through inspector()
     void select(quint64 id);                        // a device or a port, by its id
-    // The edits of the DMX outputs go on this stack (one undo step each); without one they apply at once
+    // Every edit goes on this stack, one undo step each: a device or a port made, edited, unpatched or removed, the DMX outputs. Without
+    // one they apply at once
     void setUndoStack(QUndoStack *stack);
 
 signals:
@@ -66,6 +69,10 @@ private:
     void applyPort();
     void applyDevice();
     void addAddressRow(const QStringList &values);
+    // One undo step: what `change` did to the devices and the ports, named `what` ("Edit Device")
+    void edit(const QString &what, const std::function<void()> &change);
+    void unpatchRow(QTableWidget *table, int direction); // the selected input or output of the device
+    void unpatchFromPort();                             // the selected patch of the port's devices
     void addPatchRow(QTableWidget *table, quint64 endpoint, int universe, int start, int channel, int direction);
     void fillDeviceTables(quint64 id);
     void fillDeviceMap(quint64 id);
@@ -106,6 +113,7 @@ private:
     QLineEdit *m_deviceName;
     QTableWidget *m_addresses, *m_inputs, *m_patches;
     QPushButton *m_deviceApply, *m_deviceRemove, *m_addAddress, *m_removeAddress, *m_addInput, *m_addPatch;
+    QPushButton *m_unpatchInput, *m_unpatchOutput, *m_unpatchPort;
     QWidget *m_deviceUniverse;
     QHBoxLayout *m_deviceTabs;
     pxs::UniverseMap *m_deviceMap;

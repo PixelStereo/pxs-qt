@@ -7,6 +7,8 @@
 //             a timecode. It is patched on endpoints, IN or OUT (the patch's direction).
 // The transport is opened here: OSCQuery clients and discovery, UDP, MIDI ports, and the DMX universes that the outputs send
 // (`dmxUniverses`). Receiving into a device is not wired yet: an IN patch is offline until its receiver is.
+// A virtual MIDI endpoint (pxs-core's kVirtualMidiPort) is the application's own pair of ports, made here for others to see: its input
+// and its output are shared with whatever else uses ports of those names (the timecode's MTC), so that each exists once.
 #include <pxs/DmxOut.h>
 #include <pxs/Parameter.h>
 #include <pxs/core/value.h>
@@ -36,6 +38,7 @@ struct Device;
 
 namespace pxs::midi {
 class Output;
+class VirtualInput;
 }
 
 namespace pxs::devices {
@@ -56,6 +59,12 @@ public:
     ~Devices() override;
 
     void startDiscovery(); // the OSCQuery servers of the network come and go
+
+    // The application's own MIDI: a virtual endpoint "<name> Midi" (its ports "<name> Midi In" and "<name> Midi Out") and a MIDI device
+    // "<name>" patched IN and OUT on it. Made once for a show: a show that had them keeps them as they were left (unpatched, renamed,
+    // removed). Call it at start; a show read afterwards gets them if it never had them. Its id, 0: none
+    quint64 setApplicationMidi(const QString &name);
+    quint64 applicationMidiDevice() const;
     void setReferencedDevices(std::set<quint64> ids); // keep these found devices visible while absent
 
     // ---- endpoints: IN then OUT, by kind and name
@@ -131,6 +140,17 @@ public:
     // The levels of every (DMX output, application universe) that a fixture is patched on: 512 bytes each
     pxs::dmx::AppUniverses dmxUniverses() const;
 
+    // What was made by hand, devices and endpoints by their ids: an undo step keeps two of them. The DMX outputs are apart (setDmxOutputs)
+    struct State {
+        std::map<quint64, Device> devices;
+        std::map<quint64, Endpoint> endpoints;
+        bool operator==(const State &o) const { return devices == o.devices && endpoints == o.endpoints; }
+        bool operator!=(const State &o) const { return !(*this == o); }
+    };
+    State state() const;
+    // Back to a state, by difference: what is the same stays as it is (its port open, its values sent), what differs takes its id again
+    void restore(const State &state);
+
     // Devices made by hand and endpoints made by hand, with every id; and back. The servers found on the network are read again
     QJsonObject toJson() const;
     bool fromJson(const QJsonObject &json);
@@ -159,7 +179,12 @@ private:
     quint16 m_selfPort;
     pxs::core::device::Registry m_registry;
     std::map<quint64, std::unique_ptr<Link>> m_links; // by endpoint
-    std::map<QString, std::unique_ptr<pxs::midi::Output>> m_midi; // by port name
+    std::map<QString, std::shared_ptr<pxs::midi::Output>> m_midi; // by port (midiKey)
+    std::map<QString, std::shared_ptr<pxs::midi::VirtualInput>> m_virtualIn; // the virtual endpoints' inputs, by midiKey
+    void pruneMidi(); // the ports no endpoint uses are closed (a virtual one is gone for others)
+    void ensureApplicationMidi();
+    QString m_appMidi;          // the application's name for its own MIDI ("": none)
+    bool m_appMidiMade = false; // this show has had them (saved)
     std::set<QString> m_announced;                       // the OSCQuery servers on the network, by name
     std::set<quint64> m_referenced;                      // found devices kept while absent
     std::map<std::pair<quint64, QString>, double> m_values; // a fixture's circuit: its last value

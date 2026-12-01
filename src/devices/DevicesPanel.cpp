@@ -64,6 +64,22 @@ private:
     std::vector<pxs::dmx::Output> m_before, m_after;
 };
 
+// An edit of the devices and the ports made by hand, undone as a whole: what they were before and after it
+class DevicesEdit : public QUndoCommand
+{
+public:
+    DevicesEdit(Devices *devices, Devices::State before, Devices::State after, const QString &text)
+        : QUndoCommand(text), m_d(devices), m_before(std::move(before)), m_after(std::move(after))
+    {
+    }
+    void undo() override { m_d->restore(m_before); }
+    void redo() override { m_d->restore(m_after); } // pushed after the edit is done: nothing to do then
+
+private:
+    Devices *m_d;
+    Devices::State m_before, m_after;
+};
+
 } // namespace
 
 
@@ -440,7 +456,16 @@ DevicesPanel::DevicesPanel(Devices *devices, const QString &hint, QWidget *paren
     m_portTable = table({QStringLiteral("Device"), QStringLiteral("Patch"), QStringLiteral("Universe"), QStringLiteral("Start"),
                          QStringLiteral("Channels"), QStringLiteral("State")},
                         false);
-    pv->addWidget(card(QStringLiteral("Patched devices"), m_portTable));
+    m_portTable->setObjectName(QStringLiteral("portDevices"));
+    auto *patchedBody = new QWidget;
+    auto *patchedLayout = new QVBoxLayout(patchedBody);
+    patchedLayout->setContentsMargins(0, 0, 0, 0);
+    patchedLayout->addWidget(m_portTable);
+    m_unpatchPort = new QPushButton(QStringLiteral("Unpatch"));
+    m_unpatchPort->setObjectName(QStringLiteral("unpatchPort"));
+    m_unpatchPort->setToolTip(QStringLiteral("The selected device is no longer patched on this port, in that direction"));
+    patchedLayout->addWidget(m_unpatchPort, 0, Qt::AlignLeft);
+    pv->addWidget(card(QStringLiteral("Patched devices"), patchedBody));
     pv->addStretch(1);
     auto *portScroll = new QScrollArea;
     portScroll->setWidgetResizable(true);
@@ -512,7 +537,14 @@ DevicesPanel::DevicesPanel(Devices *devices, const QString &hint, QWidget *paren
     ib->addWidget(m_inputs);
     m_addInput = new QPushButton(QStringLiteral("Add input"));
     m_addInput->setObjectName(QStringLiteral("addInput"));
-    ib->addWidget(m_addInput, 0, Qt::AlignLeft);
+    m_unpatchInput = new QPushButton(QStringLiteral("Unpatch"));
+    m_unpatchInput->setObjectName(QStringLiteral("unpatchInput"));
+    m_unpatchInput->setToolTip(QStringLiteral("The selected input: the device is no longer patched on that port"));
+    auto *inputButtons = new QHBoxLayout;
+    inputButtons->addWidget(m_addInput);
+    inputButtons->addWidget(m_unpatchInput);
+    inputButtons->addStretch(1);
+    ib->addLayout(inputButtons);
     m_inputsNote = pill(QStringLiteral("Receiving not wired yet"), QStringLiteral("warn"));
     m_inputsCard = card(QStringLiteral("Inputs"), inputsBody, m_inputsNote);
     dl->addWidget(m_inputsCard);
@@ -525,7 +557,14 @@ DevicesPanel::DevicesPanel(Devices *devices, const QString &hint, QWidget *paren
     ob->addWidget(m_patches);
     m_addPatch = new QPushButton(QStringLiteral("Add output"));
     m_addPatch->setObjectName(QStringLiteral("addPatch"));
-    ob->addWidget(m_addPatch, 0, Qt::AlignLeft);
+    m_unpatchOutput = new QPushButton(QStringLiteral("Unpatch"));
+    m_unpatchOutput->setObjectName(QStringLiteral("unpatchOutput"));
+    m_unpatchOutput->setToolTip(QStringLiteral("The selected output: the device is no longer patched on that port"));
+    auto *outputButtons = new QHBoxLayout;
+    outputButtons->addWidget(m_addPatch);
+    outputButtons->addWidget(m_unpatchOutput);
+    outputButtons->addStretch(1);
+    ob->addLayout(outputButtons);
     dl->addWidget(card(QStringLiteral("Outputs"), outputsBody));
 
     // The universe the outputs send the fixture in
@@ -607,6 +646,9 @@ DevicesPanel::DevicesPanel(Devices *devices, const QString &hint, QWidget *paren
         const Device *d = m_d->find(m_selected);
         if (d) addPatchRow(m_patches, 0, 1, 1, 1, int(Direction::Out));
     });
+    connect(m_unpatchInput, &QPushButton::clicked, this, [this] { unpatchRow(m_inputs, int(Direction::In)); });
+    connect(m_unpatchOutput, &QPushButton::clicked, this, [this] { unpatchRow(m_patches, int(Direction::Out)); });
+    connect(m_unpatchPort, &QPushButton::clicked, this, [this] { unpatchFromPort(); });
     connect(m_d, &Devices::changed, this, [this] { refresh(); });
     connect(m_d, &Devices::dmxChanged, this, [this] { if (m_selected || m_ports) showSelected(); });
 
@@ -806,10 +848,14 @@ void DevicesPanel::showPort(quint64 id)
         m_portMidi->setVisible(midi);
         if (midi) {
             m_portMidi->clear();
-            m_portMidi->addItem(QString());
-            m_portMidi->addItems(pxs::midi::outputNames());
-            if (!e->midiPort.empty() && m_portMidi->findText(text(e->midiPort)) < 0) m_portMidi->addItem(text(e->midiPort));
-            m_portMidi->setCurrentIndex(m_portMidi->findText(text(e->midiPort)));
+            m_portMidi->addItem(QString(), QString());
+            for (const QString &port : pxs::midi::outputNames()) m_portMidi->addItem(port, port);
+            // The application's own ports, In and Out, named after this port (not a port of the machine)
+            if (pxs::midi::virtualPorts() || e->isVirtual())
+                m_portMidi->addItem(QStringLiteral("Virtual ports (\u201c%1 In\u201d, \u201c%1 Out\u201d)").arg(text(e->name)),
+                                    QString::fromLatin1(pxs::core::device::kVirtualMidiPort));
+            if (!e->midiPort.empty() && m_portMidi->findData(text(e->midiPort)) < 0) m_portMidi->addItem(text(e->midiPort), text(e->midiPort));
+            m_portMidi->setCurrentIndex(m_portMidi->findData(text(e->midiPort)));
         }
         m_portAudio->setVisible(audio);
         m_portHost->setVisible(osc);
@@ -840,11 +886,14 @@ void DevicesPanel::showPort(quint64 id)
     m_portTable->setRowCount(0);
     int row = 0;
     for (const Device *d : m_d->all()) {
-        for (const core::Patch &p : d->patches) {
+        for (std::size_t index = 0; index < d->patches.size(); ++index) {
+            const core::Patch &p = d->patches[index];
             if (p.endpoint != id) continue;
             const bool dmxRow = d->kind == Kind::Dmx;
             m_portTable->insertRow(row);
             setCellText(m_portTable, row, 0, text(d->name));
+            m_portTable->item(row, 0)->setData(Qt::UserRole, qulonglong(d->id)); // what Unpatch takes away
+            m_portTable->item(row, 0)->setData(Qt::UserRole + 1, qulonglong(index));
             m_portTable->setCellWidget(row, 1, cellOf(pill(directionName(p.direction), directionState(p.direction))));
             int width = 0;
             for (const Address &a : d->addresses) width = std::max(width, a.channel + (a.fine ? 1 : 0));
@@ -910,7 +959,10 @@ void DevicesPanel::applyPort()
     e.name = utf8(name);
     e.host = utf8(m_portHost->text().trimmed());
     e.port = std::uint16_t(m_portPort->value());
-    e.midiPort = utf8(m_portMidi->currentText().trimmed());
+    // A port chosen in the list is its data (the virtual ports: kVirtualMidiPort); one typed is its name
+    const int chosen = m_portMidi->currentIndex();
+    const bool listed = chosen >= 0 && m_portMidi->itemText(chosen) == m_portMidi->currentText();
+    e.midiPort = utf8(listed ? m_portMidi->itemData(chosen).toString() : m_portMidi->currentText().trimmed());
     if (e.kind == Kind::Audio) e.audioDevice = utf8(m_portAudio->currentData().toString());
     const std::string problem = e.validate();
     if (!problem.empty()) {
@@ -919,7 +971,7 @@ void DevicesPanel::applyPort()
         return;
     }
     m_portProblem->hide();
-    m_d->setEndpoint(e);
+    edit(QStringLiteral("Edit Port"), [&] { m_d->setEndpoint(e); });
 }
 
 // ---- a device
@@ -948,6 +1000,8 @@ void DevicesPanel::showDevice(quint64 id)
     m_removeAddress->setVisible(editable && d->kind != Kind::OscQuery);
     m_addPatch->setVisible(editable);
     m_addInput->setVisible(editable);
+    m_unpatchOutput->setVisible(editable);
+    m_unpatchInput->setVisible(editable);
     m_inputsCard->setVisible(true);
     m_deviceProblem->hide();
 
@@ -1041,7 +1095,8 @@ void DevicesPanel::addPatchRow(QTableWidget *t, quint64 endpoint, int universe, 
         if (box->itemData(index).toULongLong() != kNewEndpoint) return;
         const auto fresh = core::defaultEndpoint(d->kind);
         if (!fresh) return;
-        const quint64 id = m_d->addEndpoint(*fresh);
+        quint64 id = 0;
+        edit(QStringLiteral("New Port"), [&] { id = m_d->addEndpoint(*fresh); });
         if (!id) return;
         // The new endpoint goes before the menu entries, and is chosen
         int at = 0;
@@ -1202,7 +1257,7 @@ void DevicesPanel::applyDevice()
         return;
     }
     m_deviceProblem->hide();
-    m_d->set(d);
+    edit(QStringLiteral("Edit Device"), [&] { m_d->set(d); });
 }
 
 // ---- adding and removing
@@ -1211,7 +1266,8 @@ void DevicesPanel::addPort(int kind)
 {
     const auto fresh = core::defaultEndpoint(Kind(kind));
     if (!fresh) return;
-    const quint64 id = m_d->addEndpoint(*fresh);
+    quint64 id = 0;
+    edit(QStringLiteral("New Port"), [&] { id = m_d->addEndpoint(*fresh); });
     if (id) select(id);
 }
 
@@ -1252,22 +1308,66 @@ void DevicesPanel::addOscQuery()
     if (!ok) return;
     const int colon = address.lastIndexOf(':');
     if (colon <= 0) return;
-    const quint64 id = m_d->addOscQuery(address.left(colon), quint16(address.mid(colon + 1).toUShort()));
+    quint64 id = 0;
+    edit(QStringLiteral("New OSCQuery Server"), [&] { id = m_d->addOscQuery(address.left(colon), quint16(address.mid(colon + 1).toUShort())); });
     if (id) select(id);
 }
 
 void DevicesPanel::addDevice(int kind)
 {
-    const quint64 id = m_d->add(Kind(kind));
+    quint64 id = 0;
+    edit(QStringLiteral("New Device"), [&] { id = m_d->add(Kind(kind)); });
     if (id) select(id);
 }
 
 void DevicesPanel::removeSelected()
 {
     if (!m_selected) return;
-    if (m_d->endpoint(m_selected)) m_d->removeEndpoint(m_selected);
-    else m_d->remove(m_selected);
+    const quint64 id = m_selected;
+    if (m_d->endpoint(id)) edit(QStringLiteral("Remove Port"), [&] { m_d->removeEndpoint(id); });
+    else edit(QStringLiteral("Remove Device"), [&] { m_d->remove(id); });
     m_selected = 0;
+}
+
+// ---- undo, and unpatching
+
+void DevicesPanel::edit(const QString &what, const std::function<void()> &change)
+{
+    Devices::State before = m_d->state();
+    change();
+    Devices::State after = m_d->state();
+    if (m_undo && before != after) m_undo->push(new DevicesEdit(m_d, std::move(before), std::move(after), what));
+}
+
+void DevicesPanel::unpatchRow(QTableWidget *table, int direction)
+{
+    const int row = table->currentRow();
+    const Device *held = m_d->find(m_selected);
+    if (row < 0 || !held || !held->manual) return;
+    // The row is the n-th patch of its direction; a row past them was added and not applied: only the row goes
+    int n = 0;
+    for (std::size_t i = 0; i < held->patches.size(); ++i) {
+        if (held->patches[i].direction != Direction(direction)) continue;
+        if (n++ != row) continue;
+        Device d = *held;
+        d.patches.erase(d.patches.begin() + std::ptrdiff_t(i));
+        edit(Direction(direction) == Direction::In ? QStringLiteral("Unpatch Input") : QStringLiteral("Unpatch Output"), [&] { m_d->set(d); });
+        return;
+    }
+    table->removeRow(row);
+}
+
+void DevicesPanel::unpatchFromPort()
+{
+    const int row = m_portTable->currentRow();
+    const QTableWidgetItem *item = row >= 0 ? m_portTable->item(row, 0) : nullptr;
+    if (!item) return;
+    const Device *held = m_d->find(item->data(Qt::UserRole).toULongLong());
+    const auto index = std::size_t(item->data(Qt::UserRole + 1).toULongLong());
+    if (!held || !held->manual || index >= held->patches.size() || held->patches[index].endpoint != m_selected) return;
+    Device d = *held;
+    d.patches.erase(d.patches.begin() + std::ptrdiff_t(index));
+    edit(QStringLiteral("Unpatch"), [&] { m_d->set(d); });
 }
 
 } // namespace pxs::devices

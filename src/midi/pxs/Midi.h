@@ -20,7 +20,8 @@ bool available();          // built with a MIDI backend
 bool virtualPorts();       // ports of its own can be made (macOS, Linux)
 void setClientName(const QString &name); // what other software sees of us; before the first port (default "pxs")
 QStringList outputNames(); // the ports to send to (not our own virtual ones)
-QStringList inputNames();  // the ports to receive from
+QStringList inputNames();  // the ports to receive from (not our own virtual ones)
+bool isOwnPort(const QString &name); // one of the virtual ports this application made, as a port list may name it
 
 class Output
 {
@@ -30,7 +31,7 @@ public:
     bool open(const QString &name, QString *err); // empty: the first port
     // A port of its own other software reads from, named so (macOS, Linux; false elsewhere)
     bool openVirtual(const QString &name, QString *err);
-    void send(const std::vector<uint8_t> &msg);
+    void send(const std::vector<uint8_t> &msg); // from any thread
     QString name() const;
 
 private:
@@ -45,12 +46,38 @@ public:
     Input();
     ~Input();
     bool open(const QString &name, Callback cb, QString *err); // empty: the first port
+    // A port of its own other software sends to, named so (macOS, Linux; false elsewhere)
+    bool openVirtual(const QString &name, Callback cb, QString *err);
     QString name() const;
 
 private:
     struct Impl;
     std::unique_ptr<Impl> d;
 };
+
+// --- The application's own ports ----------------------------------------------------------------------------------------
+
+// A virtual input, shared: what comes in goes to every listener, on the port's thread
+class VirtualInput
+{
+public:
+    using Callback = Input::Callback;
+    VirtualInput();
+    ~VirtualInput();
+    int listen(Callback cb); // its token
+    void stop(int token);
+    QString name() const;
+
+private:
+    friend std::shared_ptr<VirtualInput> virtualInput(const QString &, QString *);
+    struct Impl;
+    std::shared_ptr<Impl> d;
+};
+
+// The virtual port of that name, made by the first one who asks and shared by every other (the devices that send on it, the
+// timecode's MTC): one port for other software to see. It goes with the last one who holds it. None: it cannot be made (`err`)
+std::shared_ptr<Output> virtualOutput(const QString &name, QString *err);
+std::shared_ptr<VirtualInput> virtualInput(const QString &name, QString *err);
 
 // --- Messages ---------------------------------------------------------------------------------------------------------
 

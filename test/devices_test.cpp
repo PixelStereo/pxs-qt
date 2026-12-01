@@ -21,6 +21,7 @@
 #include <QTableWidget>
 #include <QTimer>
 #include <QUdpSocket>
+#include <QUndoStack>
 
 #include <cstdio>
 #include <functional>
@@ -448,6 +449,126 @@ static void managerWindow()
     CHECK(!window.isVisible());
 }
 
+// The application's own MIDI: a virtual endpoint and a device patched IN and OUT on it, made once for a show; a show keeps them as it left
+// them, and one that never had them gets them
+static void applicationMidi()
+{
+    const QString app = QStringLiteral("pxs-test %1").arg(QCoreApplication::applicationPid());
+    Devices one;
+    const quint64 id = one.setApplicationMidi(app);
+    const Device *device = one.find(id);
+    CHECK(device && device->kind == Kind::Midi && device->name == app.toStdString() && device->patches.size() == 2);
+    if (!device || device->patches.size() != 2) return;
+    const quint64 port = device->patches[0].endpoint;
+    CHECK(device->patches[1].endpoint == port && device->patches[0].direction == Direction::In && device->patches[1].direction == Direction::Out);
+    const auto *endpoint = one.endpoint(port);
+    CHECK(endpoint && endpoint->isVirtual() && endpoint->name == (app + QStringLiteral(" Midi")).toStdString());
+    CHECK(one.setApplicationMidi(app) == id && one.all().size() == 1 && one.endpoints().size() == 1); // once
+    if (one.endpointOnline(port))
+        CHECK(one.endpointStatus(port).contains(app + QStringLiteral(" Midi In")) && one.endpointStatus(port).contains(app + QStringLiteral(" Midi Out")));
+
+    // Its IN unpatched: read back without it
+    Device outOnly = *device;
+    outOnly.patches.erase(outOnly.patches.begin());
+    CHECK(one.set(outOnly));
+    Devices two;
+    two.setApplicationMidi(app);
+    CHECK(two.fromJson(one.toJson()));
+    CHECK(two.find(id) && two.find(id)->patches.size() == 1 && two.find(id)->patches[0].direction == Direction::Out);
+    CHECK(two.all().size() == 1);
+    // Removed: not made again
+    two.remove(id);
+    Devices three;
+    three.setApplicationMidi(app);
+    CHECK(three.fromJson(two.toJson()) && three.all().empty() && three.applicationMidiDevice() == 0);
+    // A show that never had them gets them
+    Devices four;
+    four.setApplicationMidi(app);
+    CHECK(four.fromJson(QJsonObject{}) && four.applicationMidiDevice() != 0 && four.all().size() == 1);
+    // Its endpoint removed: the device loses its patches, the endpoint is gone
+    four.removeEndpoint(four.find(four.applicationMidiDevice())->patches[0].endpoint);
+    CHECK(four.endpoints().empty() && four.find(four.applicationMidiDevice())->patches.empty());
+    // Its port's page: applied as it is, it stays the application's virtual ports (not a port of the machine)
+    {
+        Devices shown;
+        const quint64 own = shown.setApplicationMidi(app);
+        const quint64 virtualPort = shown.find(own)->patches[0].endpoint;
+        DevicesPanel panel(&shown);
+        if (auto *ports = panel.findChild<QPushButton *>(QStringLiteral("modePorts"))) ports->click();
+        panel.select(virtualPort);
+        auto *apply = panel.findChild<QPushButton *>(QStringLiteral("applyEndpoint"));
+        CHECK(apply != nullptr);
+        if (apply) apply->click();
+        CHECK(shown.endpoint(virtualPort) && shown.endpoint(virtualPort)->isVirtual());
+    }
+    // No application name: nothing made
+    Devices none;
+    CHECK(none.fromJson(QJsonObject{}) && none.all().empty() && none.applicationMidiDevice() == 0);
+}
+
+// Undo and unpatch: each edit of the panel is one step on the stack, undone and redone with the same ids; a device is unpatched from its
+// page (an input, an output) or from its port's page
+static void undoAndUnpatch()
+{
+    const QString app = QStringLiteral("pxs-undo %1").arg(QCoreApplication::applicationPid());
+    Devices devices;
+    const quint64 device = devices.setApplicationMidi(app);
+    const quint64 port = devices.find(device)->patches[0].endpoint;
+    const bool wasOnline = devices.endpointOnline(port);
+    QUndoStack stack;
+    DevicesPanel panel(&devices);
+    panel.setUndoStack(&stack);
+    auto patches = [&] { return devices.find(device) ? devices.find(device)->patches : std::vector<pxs::core::device::Patch>{}; };
+    auto click = [&](const char *name) {
+        auto *button = panel.findChild<QPushButton *>(QString::fromLatin1(name));
+        CHECK(button != nullptr);
+        if (button) button->click();
+    };
+
+    // Its input, from its page
+    panel.select(device);
+    auto *inputs = panel.findChild<QTableWidget *>(QStringLiteral("deviceInputs"));
+    CHECK(inputs && inputs->rowCount() == 1);
+    if (inputs) inputs->setCurrentCell(0, 0);
+    click("unpatchInput");
+    CHECK(patches().size() == 1 && patches()[0].direction == Direction::Out && stack.count() == 1);
+    stack.undo();
+    CHECK(patches().size() == 2 && patches()[0].direction == Direction::In);
+    stack.redo();
+    CHECK(patches().size() == 1);
+    stack.undo();
+
+    // Its output, from its port's page
+    panel.select(port);
+    auto *patched = panel.findChild<QTableWidget *>(QStringLiteral("portDevices"));
+    CHECK(patched && patched->rowCount() == 2);
+    if (patched) patched->setCurrentCell(1, 0); // the OUT patch
+    click("unpatchPort");
+    CHECK(patches().size() == 1 && patches()[0].direction == Direction::In);
+    stack.undo();
+    CHECK(patches().size() == 2);
+
+    // Removed, then back with its id and its patches
+    panel.select(device);
+    click("removeDeviceHead");
+    CHECK(!devices.find(device));
+    stack.undo();
+    CHECK(devices.find(device) && patches().size() == 2);
+
+    // Its port removed: the device loses its patches; undone, the port is back with its id, the patches with it, its ports open again
+    panel.select(port);
+    click("removeDevice");
+    CHECK(!devices.endpoint(port) && patches().empty());
+    stack.undo();
+    CHECK(devices.endpoint(port) && devices.endpoint(port)->isVirtual() && patches().size() == 2);
+    CHECK(devices.endpointOnline(port) == wasOnline);
+
+    // Back to the state it is in: nothing changes
+    const auto now = devices.state();
+    devices.restore(now);
+    CHECK(devices.state() == now && devices.all().size() == 1);
+}
+
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
@@ -455,6 +576,8 @@ int main(int argc, char **argv)
     oscDevices();
     dmxDevices();
     saved();
+    applicationMidi();
+    undoAndUnpatch();
     panel();
     directions();
     managerWindow();

@@ -52,6 +52,9 @@ void collect(const RemoteNode &node, const QString &category, std::vector<ParamI
     }
 }
 
+// The port an endpoint opens: a port of the machine by its name, or a virtual one by its endpoint's name
+QString midiKey(const Endpoint &e) { return e.isVirtual() ? QStringLiteral("@virtual:") + text(e.name) : text(e.midiPort); }
+
 bool patchedOn(const Device &device, std::uint64_t endpoint)
 {
     return std::any_of(device.patches.begin(), device.patches.end(), [endpoint](const Patch &p) { return p.endpoint == endpoint; });
@@ -260,15 +263,22 @@ void Devices::connectEndpoint(quint64 endpoint)
             l.error = QStringLiteral("Built without MIDI");
             break;
         }
-        const QString port = text(e->midiPort);
-        auto &out = m_midi[port];
-        if (!out) {
-            out = std::make_unique<pxs::midi::Output>();
+        const QString key = midiKey(*e);
+        auto &out = m_midi[key];
+        if (e->isVirtual()) {
+            // Both made: others see the input and the output whatever is patched on them
             QString err;
-            if (!out->open(port, &err)) {
-                out.reset();
-                l.error = err.isEmpty() ? QStringLiteral("Cannot open the MIDI port") : err;
-            }
+            if (!out) out = pxs::midi::virtualOutput(text(core::virtualPortName(*e, Direction::Out)), &err);
+            auto &in = m_virtualIn[key];
+            if (!in && out) in = pxs::midi::virtualInput(text(core::virtualPortName(*e, Direction::In)), &err);
+            if (!out || !in) l.error = err.isEmpty() ? QStringLiteral("Cannot make the virtual MIDI ports") : err;
+            break;
+        }
+        if (!out) {
+            auto port = std::make_shared<pxs::midi::Output>();
+            QString err;
+            if (port->open(key, &err)) out = std::move(port);
+            else l.error = err.isEmpty() ? QStringLiteral("Cannot open the MIDI port") : err;
         }
         break;
     }
@@ -305,7 +315,7 @@ bool Devices::endpointOnline(quint64 id) const
     case Kind::OscQuery: return l && l->ready;
     case Kind::Osc: return l && !l->address.isNull() && l->error.isEmpty();
     case Kind::Midi: {
-        const auto port = m_midi.find(text(e->midiPort));
+        const auto port = m_midi.find(midiKey(*e));
         return l && l->error.isEmpty() && port != m_midi.end() && port->second;
     }
     case Kind::Dmx: return e->validate().empty();
@@ -321,6 +331,8 @@ QString Devices::endpointStatus(quint64 id) const
     if (!e) return {};
     if (endpointOnline(id)) {
         if (e->kind == Kind::Dmx) return QStringLiteral("Sends its universes");
+        if (e->kind == Kind::Midi && e->isVirtual())
+            return QStringLiteral("Ports %1 and %2").arg(text(core::virtualPortName(*e, Direction::In)), text(core::virtualPortName(*e, Direction::Out)));
         if (e->kind == Kind::Midi) return QStringLiteral("Port open");
         return QStringLiteral("Connected");
     }
@@ -354,8 +366,10 @@ bool Devices::setEndpoint(const Endpoint &endpoint)
     const bool moved = e.host != was->host || e.port != was->port || e.midiPort != was->midiPort || e.audioDevice != was->audioDevice
         || e.name != was->name;
     m_registry.put(e);
-    if (moved) connectEndpoint(e.id);
-    else m_registry.forgetSent(e.id);
+    if (moved) {
+        connectEndpoint(e.id);
+        pruneMidi(); // the port it had, if nothing else uses it
+    } else m_registry.forgetSent(e.id);
     emit changed();
     emit dmxChanged();
     return true;
@@ -376,6 +390,7 @@ void Devices::removeEndpoint(quint64 id)
     }
     m_links.erase(id);
     m_registry.remove(id);
+    pruneMidi();
     rebuildDmx();
     emit changed();
     if (dmx) emit dmxChanged();
@@ -383,7 +398,10 @@ void Devices::removeEndpoint(quint64 id)
 
 void Devices::refreshEndpoint(quint64 id)
 {
-    if (const Endpoint *e = endpointAt(id); e && e->kind == Kind::Midi) m_midi.erase(text(e->midiPort)); // opened again
+    if (const Endpoint *e = endpointAt(id); e && e->kind == Kind::Midi) { // opened again
+        m_midi.erase(midiKey(*e));
+        m_virtualIn.erase(midiKey(*e));
+    }
     connectEndpoint(id);
     emit changed();
 }
@@ -739,7 +757,7 @@ bool Devices::send(quint64 id, const QString &path, double value, bool always)
         const auto message = core::midiBytes(*address, value);
         auto &last = m_midiSent[{id, p}];
         if (!always && message == last) return true;
-        if (!message.empty()) m_midi.at(text(e->midiPort))->send(message);
+        if (!message.empty()) m_midi.at(midiKey(*e))->send(message);
         last = message;
         done = true;
     }
@@ -846,6 +864,7 @@ QJsonObject Devices::toJson() const
     QJsonArray outputs;
     for (const pxs::dmx::Output &o : m_outputs) outputs.append(o.toJson());
     json["dmx_outputs"] = outputs;
+    if (m_appMidiMade) json["application_midi"] = true; // made once: kept as the show left them
     return json;
 }
 
@@ -855,6 +874,7 @@ bool Devices::fromJson(const QJsonObject &json)
     // The links follow the things: the ids of the ones found on the network may have changed
     m_links.clear();
     m_midi.clear();
+    m_virtualIn.clear();
     m_values.clear();
     m_midiSent.clear();
     for (const auto &entry : json.value("remembered_endpoints").toArray()) {
@@ -874,11 +894,114 @@ bool Devices::fromJson(const QJsonObject &json)
     std::vector<pxs::dmx::Output> outputs;
     for (const auto &entry : json.value("dmx_outputs").toArray()) outputs.push_back(pxs::dmx::Output::fromJson(entry.toObject()));
     setDmxOutputs(outputs);
+    m_appMidiMade = json.value("application_midi").toBool();
+    ensureApplicationMidi(); // a show that never had them gets them
     for (const Endpoint *e : endpointList()) connectEndpoint(e->id);
     rebuildDmx();
     emit changed();
     emit dmxChanged();
     return true;
+}
+
+// ---- undo
+
+Devices::State Devices::state() const
+{
+    State s;
+    for (const Device *d : m_registry.devices())
+        if (d->manual) s.devices[d->id] = *d;
+    for (const Endpoint *e : m_registry.endpoints())
+        if (e->manual) s.endpoints[e->id] = *e;
+    return s;
+}
+
+void Devices::restore(const State &state)
+{
+    const State now = this->state();
+    if (now == state) return;
+    // The endpoints first: the devices' patches name them
+    for (const auto &[id, e] : now.endpoints)
+        if (!state.endpoints.count(id)) {
+            m_links.erase(id);
+            m_registry.remove(id);
+        }
+    for (const auto &[id, e] : state.endpoints) {
+        const auto was = now.endpoints.find(id);
+        if (was != now.endpoints.end() && was->second == e) continue;
+        const bool moved = was == now.endpoints.end() || e.host != was->second.host || e.port != was->second.port ||
+                           e.midiPort != was->second.midiPort || e.audioDevice != was->second.audioDevice || e.name != was->second.name;
+        m_registry.put(e);
+        if (moved) connectEndpoint(id);
+    }
+    for (const auto &[id, d] : now.devices)
+        if (!state.devices.count(id)) {
+            m_registry.remove(id);
+            for (auto it = m_values.begin(); it != m_values.end();) it = it->first.first == id ? m_values.erase(it) : std::next(it);
+            for (auto it = m_midiSent.begin(); it != m_midiSent.end();) it = it->first.first == id ? m_midiSent.erase(it) : std::next(it);
+        }
+    for (const auto &[id, d] : state.devices) {
+        const auto was = now.devices.find(id);
+        if (was != now.devices.end() && was->second == d) continue;
+        m_registry.put(d);
+        m_registry.forgetSent(id);
+    }
+    pruneMidi();
+    rebuildDmx();
+    emit changed();
+    emit dmxChanged();
+}
+
+// ---- the application's own MIDI
+
+quint64 Devices::setApplicationMidi(const QString &name)
+{
+    m_appMidi = name.trimmed();
+    ensureApplicationMidi();
+    emit changed();
+    return applicationMidiDevice();
+}
+
+void Devices::ensureApplicationMidi()
+{
+    if (m_appMidi.isEmpty() || m_appMidiMade) return;
+    m_appMidiMade = true;
+    Endpoint port;
+    port.kind = Kind::Midi;
+    port.name = utf8(m_appMidi + QStringLiteral(" Midi"));
+    port.midiPort = core::kVirtualMidiPort;
+    quint64 endpoint = 0;
+    for (const Endpoint *e : endpointList())
+        if (e->key() == port.key()) endpoint = e->id;
+    if (!endpoint) {
+        endpoint = m_registry.put(port);
+        connectEndpoint(endpoint);
+    }
+    Device device = *core::defaultDevice(Kind::Midi);
+    device.name = utf8(m_appMidi);
+    device.patches = {Patch{endpoint, Direction::In}, Patch{endpoint, Direction::Out}};
+    for (const Device *d : m_registry.devices())
+        if (d->key() == device.key()) return; // already there
+    m_registry.put(device);
+}
+
+quint64 Devices::applicationMidiDevice() const
+{
+    if (m_appMidi.isEmpty()) return 0;
+    Device probe;
+    probe.kind = Kind::Midi;
+    probe.name = utf8(m_appMidi);
+    for (const Device *d : m_registry.devices())
+        if (d->key() == probe.key()) return d->id;
+    return 0;
+}
+
+void Devices::pruneMidi()
+{
+    std::set<QString> used;
+    for (const Endpoint *e : endpointList())
+        if (e->kind == Kind::Midi) used.insert(midiKey(*e));
+    for (auto it = m_midi.begin(); it != m_midi.end();) it = used.count(it->first) ? std::next(it) : m_midi.erase(it);
+    for (auto it = m_virtualIn.begin(); it != m_virtualIn.end();) it = used.count(it->first) ? std::next(it) : m_virtualIn.erase(it);
 }
 
 } // namespace pxs::devices
