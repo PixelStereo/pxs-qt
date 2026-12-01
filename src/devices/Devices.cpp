@@ -903,6 +903,54 @@ bool Devices::fromJson(const QJsonObject &json)
     return true;
 }
 
+// ---- undo
+
+Devices::State Devices::state() const
+{
+    State s;
+    for (const Device *d : m_registry.devices())
+        if (d->manual) s.devices[d->id] = *d;
+    for (const Endpoint *e : m_registry.endpoints())
+        if (e->manual) s.endpoints[e->id] = *e;
+    return s;
+}
+
+void Devices::restore(const State &state)
+{
+    const State now = this->state();
+    if (now == state) return;
+    // The endpoints first: the devices' patches name them
+    for (const auto &[id, e] : now.endpoints)
+        if (!state.endpoints.count(id)) {
+            m_links.erase(id);
+            m_registry.remove(id);
+        }
+    for (const auto &[id, e] : state.endpoints) {
+        const auto was = now.endpoints.find(id);
+        if (was != now.endpoints.end() && was->second == e) continue;
+        const bool moved = was == now.endpoints.end() || e.host != was->second.host || e.port != was->second.port ||
+                           e.midiPort != was->second.midiPort || e.audioDevice != was->second.audioDevice || e.name != was->second.name;
+        m_registry.put(e);
+        if (moved) connectEndpoint(id);
+    }
+    for (const auto &[id, d] : now.devices)
+        if (!state.devices.count(id)) {
+            m_registry.remove(id);
+            for (auto it = m_values.begin(); it != m_values.end();) it = it->first.first == id ? m_values.erase(it) : std::next(it);
+            for (auto it = m_midiSent.begin(); it != m_midiSent.end();) it = it->first.first == id ? m_midiSent.erase(it) : std::next(it);
+        }
+    for (const auto &[id, d] : state.devices) {
+        const auto was = now.devices.find(id);
+        if (was != now.devices.end() && was->second == d) continue;
+        m_registry.put(d);
+        m_registry.forgetSent(id);
+    }
+    pruneMidi();
+    rebuildDmx();
+    emit changed();
+    emit dmxChanged();
+}
+
 // ---- the application's own MIDI
 
 quint64 Devices::setApplicationMidi(const QString &name)

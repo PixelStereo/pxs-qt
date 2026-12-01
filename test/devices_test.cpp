@@ -21,6 +21,7 @@
 #include <QTableWidget>
 #include <QTimer>
 #include <QUdpSocket>
+#include <QUndoStack>
 
 #include <cstdio>
 #include <functional>
@@ -505,6 +506,69 @@ static void applicationMidi()
     CHECK(none.fromJson(QJsonObject{}) && none.all().empty() && none.applicationMidiDevice() == 0);
 }
 
+// Undo and unpatch: each edit of the panel is one step on the stack, undone and redone with the same ids; a device is unpatched from its
+// page (an input, an output) or from its port's page
+static void undoAndUnpatch()
+{
+    const QString app = QStringLiteral("pxs-undo %1").arg(QCoreApplication::applicationPid());
+    Devices devices;
+    const quint64 device = devices.setApplicationMidi(app);
+    const quint64 port = devices.find(device)->patches[0].endpoint;
+    const bool wasOnline = devices.endpointOnline(port);
+    QUndoStack stack;
+    DevicesPanel panel(&devices);
+    panel.setUndoStack(&stack);
+    auto patches = [&] { return devices.find(device) ? devices.find(device)->patches : std::vector<pxs::core::device::Patch>{}; };
+    auto click = [&](const char *name) {
+        auto *button = panel.findChild<QPushButton *>(QString::fromLatin1(name));
+        CHECK(button != nullptr);
+        if (button) button->click();
+    };
+
+    // Its input, from its page
+    panel.select(device);
+    auto *inputs = panel.findChild<QTableWidget *>(QStringLiteral("deviceInputs"));
+    CHECK(inputs && inputs->rowCount() == 1);
+    if (inputs) inputs->setCurrentCell(0, 0);
+    click("unpatchInput");
+    CHECK(patches().size() == 1 && patches()[0].direction == Direction::Out && stack.count() == 1);
+    stack.undo();
+    CHECK(patches().size() == 2 && patches()[0].direction == Direction::In);
+    stack.redo();
+    CHECK(patches().size() == 1);
+    stack.undo();
+
+    // Its output, from its port's page
+    panel.select(port);
+    auto *patched = panel.findChild<QTableWidget *>(QStringLiteral("portDevices"));
+    CHECK(patched && patched->rowCount() == 2);
+    if (patched) patched->setCurrentCell(1, 0); // the OUT patch
+    click("unpatchPort");
+    CHECK(patches().size() == 1 && patches()[0].direction == Direction::In);
+    stack.undo();
+    CHECK(patches().size() == 2);
+
+    // Removed, then back with its id and its patches
+    panel.select(device);
+    click("removeDeviceHead");
+    CHECK(!devices.find(device));
+    stack.undo();
+    CHECK(devices.find(device) && patches().size() == 2);
+
+    // Its port removed: the device loses its patches; undone, the port is back with its id, the patches with it, its ports open again
+    panel.select(port);
+    click("removeDevice");
+    CHECK(!devices.endpoint(port) && patches().empty());
+    stack.undo();
+    CHECK(devices.endpoint(port) && devices.endpoint(port)->isVirtual() && patches().size() == 2);
+    CHECK(devices.endpointOnline(port) == wasOnline);
+
+    // Back to the state it is in: nothing changes
+    const auto now = devices.state();
+    devices.restore(now);
+    CHECK(devices.state() == now && devices.all().size() == 1);
+}
+
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
@@ -513,6 +577,7 @@ int main(int argc, char **argv)
     dmxDevices();
     saved();
     applicationMidi();
+    undoAndUnpatch();
     panel();
     directions();
     managerWindow();

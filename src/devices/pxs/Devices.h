@@ -140,6 +140,17 @@ public:
     // The levels of every (DMX output, application universe) that a fixture is patched on: 512 bytes each
     pxs::dmx::AppUniverses dmxUniverses() const;
 
+    // What was made by hand, devices and endpoints by their ids: an undo step keeps two of them. The DMX outputs are apart (setDmxOutputs)
+    struct State {
+        std::map<quint64, Device> devices;
+        std::map<quint64, Endpoint> endpoints;
+        bool operator==(const State &o) const { return devices == o.devices && endpoints == o.endpoints; }
+        bool operator!=(const State &o) const { return !(*this == o); }
+    };
+    State state() const;
+    // Back to a state, by difference: what is the same stays as it is (its port open, its values sent), what differs takes its id again
+    void restore(const State &state);
+
     // Devices made by hand and endpoints made by hand, with every id; and back. The servers found on the network are read again
     QJsonObject toJson() const;
     bool fromJson(const QJsonObject &json);
