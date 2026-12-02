@@ -47,8 +47,7 @@ Inputs::Inputs(QObject *parent) : QObject(parent)
 Inputs::~Inputs()
 {
     setCallback({});
-    stopVirtualInputs();
-    m_inputs.clear();
+    stopInputs();
 }
 
 void Inputs::setCallback(Callback callback)
@@ -57,8 +56,10 @@ void Inputs::setCallback(Callback callback)
     m_listener->callback = std::move(callback);
 }
 
-void Inputs::stopVirtualInputs()
+void Inputs::stopInputs()
 {
+    for (const auto &[input, token] : m_inputs) input->stop(token);
+    m_inputs.clear();
     for (const auto &[name, subscription] : m_virtualInputs)
         if (auto input = subscription.first.lock()) input->stop(subscription.second);
     m_virtualInputs.clear();
@@ -70,8 +71,7 @@ void Inputs::setWanted(bool on)
     m_wanted = on;
     if (!on) {
         m_scan.stop();
-        stopVirtualInputs();
-        m_inputs.clear();
+        stopInputs();
         m_names.clear();
         m_tried.clear();
         return;
@@ -120,14 +120,14 @@ void Inputs::rescan()
     // A port that failed to open is not tried again every scan (that would close and reopen all the others, losing their
     // messages), only when the list of devices changes
     if (names == m_tried) return;
+    for (const auto &[input, token] : m_inputs) input->stop(token);
     m_inputs.clear();
     m_names.clear();
     for (const QString &name : names) {
-        auto in = std::make_unique<Input>();
-        QString err;
-        const bool ok = in->open(name, listener(name), &err);
-        if (!ok) continue;
-        m_inputs.push_back(std::move(in));
+        auto in = openInput(name, nullptr);
+        if (!in) continue;
+        const int subscription = in->listen(listener(name));
+        m_inputs.emplace_back(std::move(in), subscription);
         m_names << name;
     }
     m_tried = names;

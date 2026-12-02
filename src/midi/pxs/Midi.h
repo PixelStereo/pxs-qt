@@ -59,28 +59,31 @@ private:
 
 // --- The application's own ports ----------------------------------------------------------------------------------------
 
-// A virtual input, shared: what comes in goes to every listener, on the port's thread
-class VirtualInput
+// A hardware or virtual input shared by the device patches and the interaction listeners.
+class SharedInput
 {
 public:
     using Callback = Input::Callback;
-    VirtualInput();
-    ~VirtualInput();
+    SharedInput();
+    ~SharedInput();
     int listen(Callback cb); // its token
     void stop(int token);
     QString name() const;
 
 private:
-    friend std::shared_ptr<VirtualInput> virtualInput(const QString &, QString *);
+    friend std::shared_ptr<SharedInput> virtualInput(const QString &, QString *);
+    friend std::shared_ptr<SharedInput> openInput(const QString &, QString *);
     struct Impl;
-    std::shared_ptr<Impl> d;
+    std::unique_ptr<Impl> d;
+    bool open(const QString &name, bool virtualPort, QString *error);
 };
 
 // The virtual port of that name, made by the first one who asks and shared by every other (the devices that send on it, the
 // timecode's MTC): one port for other software to see. It goes with the last one who holds it. None: it cannot be made (`err`)
 std::shared_ptr<Output> virtualOutput(const QString &name, QString *err);
-std::shared_ptr<VirtualInput> virtualInput(const QString &name, QString *err);
-std::vector<std::shared_ptr<VirtualInput>> openVirtualInputs();
+std::shared_ptr<SharedInput> virtualInput(const QString &name, QString *err);
+std::shared_ptr<SharedInput> openInput(const QString &name, QString *err);
+std::vector<std::shared_ptr<SharedInput>> openVirtualInputs();
 
 // --- Messages ---------------------------------------------------------------------------------------------------------
 
@@ -120,12 +123,12 @@ private:
         Callback callback;
     };
     Input::Callback listener(const QString &name);
-    void stopVirtualInputs();
+    void stopInputs();
     std::shared_ptr<Listener> m_listener = std::make_shared<Listener>();
     bool m_wanted = false;
     QTimer m_scan;
-    std::vector<std::unique_ptr<Input>> m_inputs;
-    std::map<QString, std::pair<std::weak_ptr<VirtualInput>, int>> m_virtualInputs;
+    std::vector<std::pair<std::shared_ptr<SharedInput>, int>> m_inputs;
+    std::map<QString, std::pair<std::weak_ptr<SharedInput>, int>> m_virtualInputs;
     QStringList m_names, m_tried;
 };
 

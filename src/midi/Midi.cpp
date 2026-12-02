@@ -330,17 +330,17 @@ QString pxs::midi::Input::name() const { return {}; }
 
 // ---- the application's own ports, shared
 
-struct pxs::midi::VirtualInput::Impl {
+struct pxs::midi::SharedInput::Impl {
     std::mutex listening;
     std::map<int, Callback> listeners;
     int next = 1;
     Input port; // last: closed first, before the listeners go
 };
 
-pxs::midi::VirtualInput::VirtualInput() : d(std::make_shared<Impl>()) {}
-pxs::midi::VirtualInput::~VirtualInput() = default;
+pxs::midi::SharedInput::SharedInput() : d(std::make_unique<Impl>()) {}
+pxs::midi::SharedInput::~SharedInput() = default;
 
-int pxs::midi::VirtualInput::listen(Callback cb)
+int pxs::midi::SharedInput::listen(Callback cb)
 {
     std::lock_guard<std::mutex> lock(d->listening);
     const int token = d->next++;
@@ -348,13 +348,22 @@ int pxs::midi::VirtualInput::listen(Callback cb)
     return token;
 }
 
-void pxs::midi::VirtualInput::stop(int token)
+void pxs::midi::SharedInput::stop(int token)
 {
     std::lock_guard<std::mutex> lock(d->listening);
     d->listeners.erase(token);
 }
 
-QString pxs::midi::VirtualInput::name() const { return d->port.name(); }
+QString pxs::midi::SharedInput::name() const { return d->port.name(); }
+
+bool pxs::midi::SharedInput::open(const QString &name, bool virtualPort, QString *error)
+{
+    const auto dispatch = [impl = d.get()](const uint8_t *msg, size_t len) {
+        std::lock_guard<std::mutex> listening(impl->listening);
+        for (const auto &listener : impl->listeners) listener.second(msg, len);
+    };
+    return virtualPort ? d->port.openVirtual(name, dispatch, error) : d->port.open(name, dispatch, error);
+}
 
 namespace {
 std::mutex &poolMutex()
@@ -362,9 +371,9 @@ std::mutex &poolMutex()
     static std::mutex m;
     return m;
 }
-std::map<QString, std::weak_ptr<pxs::midi::VirtualInput>> &virtualInputPool()
+std::map<QString, std::weak_ptr<pxs::midi::SharedInput>> &virtualInputPool()
 {
-    static std::map<QString, std::weak_ptr<pxs::midi::VirtualInput>> pool;
+    static std::map<QString, std::weak_ptr<pxs::midi::SharedInput>> pool;
     return pool;
 }
 } // namespace
@@ -383,18 +392,13 @@ std::shared_ptr<pxs::midi::Output> pxs::midi::virtualOutput(const QString &name,
     return out;
 }
 
-std::shared_ptr<pxs::midi::VirtualInput> pxs::midi::virtualInput(const QString &name, QString *err)
+std::shared_ptr<pxs::midi::SharedInput> pxs::midi::virtualInput(const QString &name, QString *err)
 {
     std::lock_guard<std::mutex> lock(poolMutex());
     auto &pool = virtualInputPool();
     if (auto held = pool[name].lock()) return held;
-    auto in = std::make_shared<VirtualInput>();
-    VirtualInput::Impl *impl = in->d.get();
-    const bool ok = impl->port.openVirtual(name, [impl](const uint8_t *msg, size_t len) {
-        std::lock_guard<std::mutex> listening(impl->listening);
-        for (const auto &[token, cb] : impl->listeners) cb(msg, len);
-    }, err);
-    if (!ok) {
+    auto in = std::make_shared<SharedInput>();
+    if (!in->open(name, true, err)) {
         pool.erase(name);
         return nullptr;
     }
@@ -402,9 +406,28 @@ std::shared_ptr<pxs::midi::VirtualInput> pxs::midi::virtualInput(const QString &
     return in;
 }
 
-std::vector<std::shared_ptr<pxs::midi::VirtualInput>> pxs::midi::openVirtualInputs()
+std::shared_ptr<pxs::midi::SharedInput> pxs::midi::openInput(const QString &name, QString *err)
 {
-    std::vector<std::shared_ptr<VirtualInput>> inputs;
+    const auto portName = name.isEmpty() ? inputNames().value(0) : name;
+    if (portName.isEmpty() || isOwnPort(portName)) {
+        if (err) *err = QStringLiteral("No matching hardware MIDI input");
+        return {};
+    }
+    static std::map<QString, std::weak_ptr<SharedInput>> pool;
+    std::lock_guard<std::mutex> lock(poolMutex());
+    if (auto held = pool[portName].lock()) return held;
+    auto in = std::make_shared<SharedInput>();
+    if (!in->open(portName, false, err)) {
+        pool.erase(portName);
+        return {};
+    }
+    pool[portName] = in;
+    return in;
+}
+
+std::vector<std::shared_ptr<pxs::midi::SharedInput>> pxs::midi::openVirtualInputs()
+{
+    std::vector<std::shared_ptr<SharedInput>> inputs;
     std::lock_guard<std::mutex> lock(poolMutex());
     auto &pool = virtualInputPool();
     for (auto it = pool.begin(); it != pool.end();) {

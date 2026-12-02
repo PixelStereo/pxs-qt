@@ -39,7 +39,7 @@ struct Device;
 
 namespace pxs::midi {
 class Output;
-class VirtualInput;
+class SharedInput;
 }
 namespace pxs::dmx { class Monitor; }
 
@@ -191,6 +191,7 @@ private:
     void receiveMidi(quint64 endpoint, const pxs::core::midi::Message &message);
     void receiveOsc(QUdpSocket &socket);
     void storeReceived(quint64 id, const QString &path, double value);
+    void forgetReceived(quint64 id);
     std::map<quint64, std::unique_ptr<MidiReceiver>> m_midiReceivers;
     std::map<quint16, std::unique_ptr<QUdpSocket>> m_oscReceivers;
     std::map<DmxReceiverKey, std::unique_ptr<pxs::dmx::Monitor>> m_dmxReceivers;
@@ -204,7 +205,7 @@ private:
     pxs::core::device::Registry m_registry;
     std::map<quint64, std::unique_ptr<Link>> m_links; // by endpoint
     std::map<QString, std::shared_ptr<pxs::midi::Output>> m_midi; // by port (midiKey)
-    std::map<QString, std::shared_ptr<pxs::midi::VirtualInput>> m_virtualIn; // the virtual endpoints' inputs, by midiKey
+    std::map<QString, std::shared_ptr<pxs::midi::SharedInput>> m_virtualIn; // the virtual endpoints' inputs, by midiKey
     void pruneMidi(); // the ports no endpoint uses are closed (a virtual one is gone for others)
     void ensureApplicationMidi();
     QString m_appMidi;          // the application's name for its own MIDI ("": none)
