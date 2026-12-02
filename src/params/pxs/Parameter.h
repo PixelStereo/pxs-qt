@@ -48,8 +48,8 @@ struct ParamInfo {
     bool action = false;      // an action rather than a value (a Trigger, or a value it can only be sent)
     bool signal = false;      // a stream the device emits, with no value of its own: it can be seen, not set
     bool unbounded = false;   // no range to tell (OSCQuery omits RANGE): the value is not limited to what is shown
-    QString unit;         // what it measures, as OSCQuery names it ("distance.m", "angle.degree"); empty: none said
-    QString extendedType; // what it is, as OSCQuery names it ("color.rgb.r", "filepath"); empty: said by its components
+    QString unit{};         // what it measures, as OSCQuery names it ("distance.m", "angle.degree"); empty: none said
+    QString extendedType{}; // what it is, as OSCQuery names it ("color.rgb.r", "filepath"); empty: said by its components
 
     bool isNumber() const { return type == Type::Float || type == Type::Int; }
     QString name() const; // its own name, without the category ("Rotation (°)")
