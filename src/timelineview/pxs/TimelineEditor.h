@@ -126,7 +126,7 @@ class EventLane : public QWidget
 public:
     explicit EventLane(QWidget *parent = nullptr);
     // `target`: what its flags drive — an action (fired), or a switch, a choice, a number (each flag sets its value)
-    void setTrack(const AnimTrack &track, double duration, const ParamInfo &target = ParamInfo{ {}, {}, ParamInfo::Type::Trigger });
+    void setTrack(const AnimTrack &track, double duration, const ParamInfo &target = ParamInfo{ {}, {}, ParamInfo::Type::Trigger, {} });
     void setView(double t0, double t1);
     void setPlayhead(double position, bool shown);
     QString valueText(int key) const; // what a flag sets ("On", "add", "12.5"); empty: an action
@@ -153,7 +153,7 @@ private:
     void editArguments(int key); // the typed arguments a flag sends (a dialog)
     bool valued() const { return m_target.type != ParamInfo::Type::Trigger; }
     AnimTrack m_track;
-    ParamInfo m_target{{}, {}, ParamInfo::Type::Trigger};
+    ParamInfo m_target{{}, {}, ParamInfo::Type::Trigger, {}};
     double m_duration = 4, m_t0 = 0, m_t1 = 4, m_playhead = 0;
     bool m_shown = false, m_panning = false, m_add = false;
     int m_selected = -1, m_drag = -1, m_gesture = 0;
