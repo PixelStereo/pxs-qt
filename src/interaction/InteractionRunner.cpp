@@ -147,6 +147,15 @@ std::uint64_t InteractionRunner::droppedEvents() const { return d->runner.droppe
 void InteractionRunner::feedControlAction(const QString &path, double value) { d->runner.feedControlAction(toUtf8(path), value); }
 void InteractionRunner::step(double dt) { d->runner.step(dt); }
 void InteractionRunner::reset() { d->runner.reset(); }
+void InteractionRunner::invalidateOutputs(const QString &prefix) { d->runner.invalidateOutputs(toUtf8(prefix)); }
+void InteractionRunner::remapControlEvents(const std::function<void(QString &)> &remap)
+{
+    d->runner.remapControlEvents([&](std::string &address) {
+        auto path = fromUtf8(address);
+        remap(path);
+        address = toUtf8(path);
+    });
+}
 
 bool InteractionRunner::levels(quint64 id, double *level, double *output, double *curveIn) const
 {

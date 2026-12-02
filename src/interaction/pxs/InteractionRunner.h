@@ -26,6 +26,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -108,6 +109,8 @@ public:
     // ---- each frame: the chains step by dt seconds and their targets are written through the host
     void step(double dt);
     void reset(); // every chain starts again
+    void invalidateOutputs(const QString &prefix);
+    void remapControlEvents(const std::function<void(QString &)> &remap);
 
     // ---- what is shown and asked
     bool levels(quint64 id, double *level, double *output, double *curveIn) const;

@@ -1,4 +1,5 @@
 #include "pxs/Filters.h"
+#include <pxs/InteractionCore.h>
 
 #include <QJsonDocument>
 #include <algorithm>
@@ -97,10 +98,12 @@ std::optional<double> FilterRunner::input(quint64 id, const QJsonArray &filters,
     const QByteArray sig = QJsonDocument(filters).toJson(QJsonDocument::Compact);
     if (sig != r.signature) {
         r.signature = sig;
-        r.chain.filters = stagesOf(filters);
+        r.chain.filters.clear();
         double patience = 2;
-        for (const InteractionStage &s : r.chain.filters)
+        for (const InteractionStage &s : stagesOf(filters)) {
+            r.chain.filters.push_back(pxs::interaction::toCore(s));
             if (s.enabled) patience = std::max(patience, 2 + s.a + s.b);
+        }
         r.patience = std::min(patience, 70.0); // Delay, Hold, Auto Return: as long as they take
     }
     r.processor.input(r.chain, std::clamp(x, 0.0, 1.0));

@@ -104,10 +104,23 @@ int main(int argc, char **argv)
         auto first = virtualOutput(outName, &err);
         auto second = virtualOutput(outName, &err);
         CHECK(first && first == second && first->name() == outName);
+        std::atomic<int> learned{0};
+        Inputs inputs;
+        inputs.setCallback([&](const InteractionEvent &event) {
+            Interaction binding = Interaction::made(InteractionSource::Osc);
+            learn(binding, event);
+            if (binding.midiPort == inName && binding.midiChannel == 1 && binding.midiNumber == 21 &&
+                binding.matches(event))
+                ++learned;
+        });
+        inputs.setWanted(true);
         auto in = virtualInput(inName, &err);
         CHECK(in && in == virtualInput(inName, &err) && in->name() == inName);
+        if (!in || !first) return 1;
         CHECK(isOwnPort(outName) && isOwnPort(inName) && !isOwnPort(QStringLiteral("Someone else's port")));
         CHECK(!inputNames().contains(outName) && !outputNames().contains(inName));
+        inputs.rescan();
+        CHECK(inputs.open().contains(inName) && !inputs.open().contains(outName));
 
         std::atomic<int> heard{0}, alsoHeard{0};
         const int token = in->listen([&](const uint8_t *msg, size_t len) {
@@ -119,13 +132,14 @@ int main(int argc, char **argv)
             other.send(controlChange(1, 21, 0.5));
             QElapsedTimer t;
             t.start();
-            while ((heard == 0 || alsoHeard == 0) && t.elapsed() < 3000) QThread::msleep(10);
-            CHECK(heard == 1 && alsoHeard >= 1);
+            while ((heard == 0 || alsoHeard == 0 || learned == 0) && t.elapsed() < 3000) QThread::msleep(10);
+            CHECK(heard == 1 && alsoHeard >= 1 && learned == 1);
+            inputs.setWanted(false);
             in->stop(token);
             other.send(controlChange(1, 21, 0.75));
             t.restart();
             while (alsoHeard < 2 && t.elapsed() < 3000) QThread::msleep(10);
-            CHECK(heard == 1 && alsoHeard >= 2);
+            CHECK(heard == 1 && alsoHeard >= 2 && learned == 1);
         }
         first.reset();
         second.reset();

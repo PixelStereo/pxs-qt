@@ -2,25 +2,29 @@
 #include <pxs/Devices.h>
 
 #include <QMenu>
+#include <algorithm>
 
 namespace pxs::devices {
 
-void addDeviceTargets(QMenu *menu, const Devices &devices, QObject *context,
+namespace {
+
+void addDeviceParameters(QMenu *menu, const Devices &devices, QObject *context,
                       const std::function<void(quint64, const ParamInfo &)> &select,
-                      quint64 selectedDevice, const QString &selectedPath)
+                      quint64 selectedDevice, const QString &selectedPath, bool input)
 {
     using namespace pxs::core::device;
-    const auto entries = devices.all();
-    if (entries.empty())
-        menu->addAction(QStringLiteral("Add a device in Devices"))->setEnabled(false);
-
-    for (const auto *device : entries) {
+    for (const auto *device : devices.all()) {
+        const auto receives = [](const Patch &p) { return p.direction == Direction::In; };
+        if (input && ((device->kind != Kind::Midi && device->kind != Kind::Osc && device->kind != Kind::Dmx) ||
+            std::none_of(device->patches.begin(), device->patches.end(), receives))) continue;
         const quint64 id = device->id;
         auto *sub = menu->addMenu(devices.nameOf(id));
-        if (!devices.online(id)) sub->setTitle(sub->title() + QStringLiteral(" (offline)"));
+        const bool online = !input ? devices.online(id) :
+            std::any_of(device->patches.begin(), device->patches.end(), [&](const Patch &p) { return receives(p) && devices.patchOnline(p); });
+        if (!online) sub->setTitle(sub->title() + QStringLiteral(" (offline)"));
         const auto params = devices.params(id);
         if (params.empty()) {
-            sub->addAction(QStringLiteral("No writable parameters"))->setEnabled(false);
+            sub->addAction(input ? QStringLiteral("No declared addresses") : QStringLiteral("No writable parameters"))->setEnabled(false);
             continue;
         }
 
@@ -46,6 +50,24 @@ void addDeviceTargets(QMenu *menu, const Devices &devices, QObject *context,
         };
         addBranch(addBranch, sub, parameterTree(paths));
     }
+    if (menu->isEmpty())
+        menu->addAction(input ? QStringLiteral("Patch a device on an input") : QStringLiteral("Add a device in Devices"))->setEnabled(false);
+}
+
+} // namespace
+
+void addDeviceTargets(QMenu *menu, const Devices &devices, QObject *context,
+                      const std::function<void(quint64, const ParamInfo &)> &select,
+                      quint64 selectedDevice, const QString &selectedPath)
+{
+    addDeviceParameters(menu, devices, context, select, selectedDevice, selectedPath, false);
+}
+
+void addDeviceSources(QMenu *menu, const Devices &devices, QObject *context,
+                      const std::function<void(quint64, const ParamInfo &)> &select,
+                      quint64 selectedDevice, const QString &selectedPath)
+{
+    addDeviceParameters(menu, devices, context, select, selectedDevice, selectedPath, true);
 }
 
 } // namespace pxs::devices

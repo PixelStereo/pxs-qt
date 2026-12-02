@@ -362,6 +362,11 @@ std::mutex &poolMutex()
     static std::mutex m;
     return m;
 }
+std::map<QString, std::weak_ptr<pxs::midi::VirtualInput>> &virtualInputPool()
+{
+    static std::map<QString, std::weak_ptr<pxs::midi::VirtualInput>> pool;
+    return pool;
+}
 } // namespace
 
 std::shared_ptr<pxs::midi::Output> pxs::midi::virtualOutput(const QString &name, QString *err)
@@ -380,8 +385,8 @@ std::shared_ptr<pxs::midi::Output> pxs::midi::virtualOutput(const QString &name,
 
 std::shared_ptr<pxs::midi::VirtualInput> pxs::midi::virtualInput(const QString &name, QString *err)
 {
-    static std::map<QString, std::weak_ptr<VirtualInput>> pool;
     std::lock_guard<std::mutex> lock(poolMutex());
+    auto &pool = virtualInputPool();
     if (auto held = pool[name].lock()) return held;
     auto in = std::make_shared<VirtualInput>();
     VirtualInput::Impl *impl = in->d.get();
@@ -395,4 +400,20 @@ std::shared_ptr<pxs::midi::VirtualInput> pxs::midi::virtualInput(const QString &
     }
     pool[name] = in;
     return in;
+}
+
+std::vector<std::shared_ptr<pxs::midi::VirtualInput>> pxs::midi::openVirtualInputs()
+{
+    std::vector<std::shared_ptr<VirtualInput>> inputs;
+    std::lock_guard<std::mutex> lock(poolMutex());
+    auto &pool = virtualInputPool();
+    for (auto it = pool.begin(); it != pool.end();) {
+        if (auto input = it->second.lock()) {
+            inputs.push_back(std::move(input));
+            ++it;
+        } else {
+            it = pool.erase(it);
+        }
+    }
+    return inputs;
 }

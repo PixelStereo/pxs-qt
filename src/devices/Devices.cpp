@@ -2,13 +2,16 @@
 
 #include <pxs/Client.h>
 #include <pxs/Discovery.h>
+#include <pxs/DmxNet.h>
 #include <pxs/Midi.h>
 #include <pxs/core/dmx/frame.h>
 
 #include <QHostInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QNetworkDatagram>
 #include <QNetworkInterface>
+#include <QTimer>
 
 #include <algorithm>
 #include <cmath>
@@ -60,6 +63,33 @@ bool patchedOn(const Device &device, std::uint64_t endpoint)
     return std::any_of(device.patches.begin(), device.patches.end(), [endpoint](const Patch &p) { return p.endpoint == endpoint; });
 }
 
+bool patchedIn(const Device &device, quint64 endpoint)
+{
+    return std::any_of(device.patches.begin(), device.patches.end(), [endpoint](const Patch &p) {
+        return p.endpoint == endpoint && p.direction == Direction::In;
+    });
+}
+
+QNetworkInterface dmxInterface(const QString &address)
+{
+    const QHostAddress ip(address);
+    QNetworkInterface fallback;
+    for (const auto &network : QNetworkInterface::allInterfaces()) {
+        if (!network.flags().testFlag(QNetworkInterface::IsUp)) continue;
+        for (const auto &entry : network.addressEntries()) {
+            if (entry.ip().protocol() != QAbstractSocket::IPv4Protocol) continue;
+            if (!address.isEmpty()) {
+                if (entry.ip() == ip) return network;
+            } else {
+                if (!network.flags().testFlag(QNetworkInterface::IsLoopBack) &&
+                    network.flags().testFlag(QNetworkInterface::CanMulticast)) return network;
+                fallback = network;
+            }
+        }
+    }
+    return fallback;
+}
+
 } // namespace
 
 // What an endpoint is connected through, as it is now
@@ -70,12 +100,240 @@ struct Devices::Link {
     QString error;                  // why it cannot carry values
 };
 
+struct Devices::MidiReceiver {
+    QString key;
+    std::unique_ptr<pxs::midi::Input> input;
+    std::shared_ptr<pxs::midi::VirtualInput> virtualPort;
+    int subscription = 0;
+    std::shared_ptr<int> lifetime = std::make_shared<int>();
+    std::array<std::array<int, 64>, 16> controls{};
+
+    ~MidiReceiver()
+    {
+        lifetime.reset();
+        if (virtualPort) virtualPort->stop(subscription);
+        input.reset();
+    }
+};
+
 Devices::Devices(const QString &selfName, quint16 selfPort, QObject *parent) : QObject(parent), m_selfName(selfName), m_selfPort(selfPort)
 {
     m_udp.bind(QHostAddress::AnyIPv4, 0);
+    connect(this, &Devices::changed, this, &Devices::syncReceivers, Qt::DirectConnection);
 }
 
-Devices::~Devices() = default;
+Devices::~Devices() { m_midiReceivers.clear(); }
+
+void Devices::setOwnOscPort(quint16 port)
+{
+    m_selfOscPort = port;
+    emit changed();
+}
+
+void Devices::syncReceivers()
+{
+    std::map<quint64, QString> midi;
+    std::set<quint16> osc;
+    for (const Device *d : m_registry.devices()) {
+        for (const Patch &p : d->patches) {
+            const Endpoint *e = endpointAt(p.endpoint);
+            if (p.direction != Direction::In || !e || e->kind != d->kind) continue;
+            if (e->kind == Kind::Midi) midi.emplace(e->id, midiKey(*e));
+            if (e->kind == Kind::Osc && e->port && e->port != m_selfOscPort) osc.insert(e->port);
+        }
+    }
+
+    for (auto it = m_oscReceivers.begin(); it != m_oscReceivers.end();)
+        it = osc.count(it->first) ? std::next(it) : m_oscReceivers.erase(it);
+    for (const auto port : osc) {
+        if (m_oscReceivers.count(port)) continue;
+        auto socket = std::make_unique<QUdpSocket>();
+        if (!socket->bind(QHostAddress::Any, port, QUdpSocket::DontShareAddress)) continue;
+        connect(socket.get(), &QUdpSocket::readyRead, this, [this, port] {
+            if (const auto it = m_oscReceivers.find(port); it != m_oscReceivers.end()) receiveOsc(*it->second);
+        });
+        m_oscReceivers.emplace(port, std::move(socket));
+    }
+
+    for (auto it = m_midiReceivers.begin(); it != m_midiReceivers.end();) {
+        const auto desired = midi.find(it->first);
+        it = desired != midi.end() && desired->second == it->second->key ? std::next(it) : m_midiReceivers.erase(it);
+    }
+    for (const auto &[id, key] : midi) {
+        if (m_midiReceivers.count(id)) continue;
+        auto receiver = std::make_unique<MidiReceiver>();
+        receiver->key = key;
+        const auto callback = [this, id = id, lifetime = std::weak_ptr<int>(receiver->lifetime)](const uint8_t *data, size_t size) {
+            pxs::core::midi::Message message;
+            if (!pxs::core::midi::parse(data, size, message)) return;
+            QMetaObject::invokeMethod(this, [this, id, message, lifetime] {
+                if (!lifetime.expired()) receiveMidi(id, message);
+            }, Qt::QueuedConnection);
+        };
+        const Endpoint *e = endpointAt(id);
+        if (e->isVirtual()) {
+            const auto port = m_virtualIn.find(key);
+            if (port == m_virtualIn.end() || !port->second) continue;
+            receiver->virtualPort = port->second;
+            receiver->subscription = receiver->virtualPort->listen(callback);
+        } else {
+            receiver->input = std::make_unique<pxs::midi::Input>();
+            if (!receiver->input->open(key, callback, nullptr)) continue;
+        }
+        m_midiReceivers.emplace(id, std::move(receiver));
+    }
+    syncDmxReceivers();
+}
+
+void Devices::syncDmxReceivers()
+{
+    std::map<DmxReceiverKey, QSet<int>> desired;
+    m_dmxReceiverOf.clear();
+    for (const auto &output : m_outputs) {
+        const quint64 endpoint = dmxEndpointOf(output.id);
+        const bool sacn = output.protocol == pxs::dmx::Protocol::Sacn;
+        QSet<int> universes;
+        for (const Device *d : m_registry.devices())
+            if (d->kind == Kind::Dmx)
+                for (const Patch &p : d->patches)
+                    if (p.endpoint == endpoint && p.direction == Direction::In && p.universe >= 1 &&
+                        output.wireUniverse(p.universe) <= output.highestUniverse())
+                        universes.insert(output.wireUniverse(p.universe));
+        if (universes.isEmpty()) continue;
+        const auto network = dmxInterface(output.interfaceAddress);
+        if (!network.isValid()) continue;
+        const DmxReceiverKey key{sacn, quint16(output.effectivePort()), network.index()};
+        desired[key].unite(universes);
+        m_dmxReceiverOf.emplace(endpoint, key);
+    }
+    for (auto it = m_dmxReceivers.begin(); it != m_dmxReceivers.end();)
+        it = desired.count(it->first) ? std::next(it) : m_dmxReceivers.erase(it);
+    for (const auto &[key, universes] : desired) {
+        const auto [sacn, port, index] = key;
+        if (!m_dmxReceivers.count(key)) {
+            auto monitor = std::make_unique<pxs::dmx::Monitor>();
+            monitor->setPorts(port, port);
+            if (!monitor->start(QNetworkInterface::interfaceFromIndex(index), nullptr, !sacn, sacn)) continue;
+            monitor->setOwnSource([this](const pxs::dmx::Frame &frame, const QHostAddress &from, quint16 sourcePort) {
+                return m_dmxSender && m_dmxSender->ownsFrame(frame, from, sourcePort);
+            });
+            connect(monitor.get(), &pxs::dmx::Monitor::frameReceived, this, [this, key = key](bool, int universe) {
+                receiveDmx(key, universe);
+            }, Qt::QueuedConnection);
+            m_dmxReceivers.emplace(key, std::move(monitor));
+        }
+        auto &monitor = *m_dmxReceivers.at(key);
+        if (sacn) monitor.listenToUniverses(universes, nullptr);
+        monitor.prune();
+    }
+}
+
+bool Devices::dmxPatchOnline(const Patch &patch) const
+{
+    const auto source = m_dmxReceiverOf.find(patch.endpoint);
+    if (source == m_dmxReceiverOf.end()) return false;
+    const auto monitor = m_dmxReceivers.find(source->second);
+    if (monitor == m_dmxReceivers.end() || !monitor->second->listening() || patch.universe < 1) return false;
+    return std::get<0>(source->second) ? monitor->second->listensToUniverse(patch.universe) : patch.universe <= 32768;
+}
+
+void Devices::receiveDmx(const DmxReceiverKey &key, int universe)
+{
+    const auto monitor = m_dmxReceivers.find(key);
+    if (monitor == m_dmxReceivers.end()) return;
+    const bool sacn = std::get<0>(key);
+    monitor->second->prune();
+    const auto levels = monitor->second->merged(sacn, universe, pxs::dmx::MergeMode::HTP, true);
+    if (levels.isEmpty()) return;
+    std::map<std::pair<quint64, QString>, double> updates;
+    for (const Device *d : m_registry.devices()) {
+        if (d->kind != Kind::Dmx) continue;
+        for (const Patch &p : d->patches) {
+            if (p.direction != Direction::In || p.universe != universe + (sacn ? 0 : 1)) continue;
+            const auto source = m_dmxReceiverOf.find(p.endpoint);
+            if (source == m_dmxReceiverOf.end() || source->second != key || !dmxPatchOnline(p)) continue;
+            for (const Address &a : d->addresses) {
+                const auto [first, width] = core::dmxChannels(*d, p, a);
+                if (!first || first - 1 + width > levels.size()) continue;
+                const int coarse = quint8(levels[first - 1]);
+                const int level = width == 2 ? (coarse << 8) | quint8(levels[first]) : coarse;
+                updates[{d->id, text(a.path)}] = level;
+            }
+        }
+    }
+    for (const auto &[target, value] : updates) {
+        const auto &[id, path] = target;
+        if (!m_registry.findDevice(id)) continue;
+        const auto before = m_received.find(target);
+        if (before == m_received.end() || before->second != value) storeReceived(id, path, value);
+    }
+}
+
+void Devices::storeReceived(quint64 id, const QString &path, double value)
+{
+    m_received[{id, path}] = value;
+    emit received(id, path, value);
+}
+
+void Devices::receiveMidi(quint64 endpoint, const pxs::core::midi::Message &message)
+{
+    using MidiKind = pxs::core::midi::Kind;
+    const auto receiver = m_midiReceivers.find(endpoint);
+    if (receiver == m_midiReceivers.end()) return;
+    const int rawCc = int(std::round(message.value * 127));
+    auto &controls = receiver->second->controls[size_t(message.channel - 1)];
+    if (message.kind == MidiKind::ControlChange && message.number < 64)
+        controls[size_t(message.number)] = rawCc;
+    std::vector<std::tuple<quint64, QString, double>> updates;
+    for (const Device *d : m_registry.devices()) {
+        if (d->kind != Kind::Midi || !patchedIn(*d, endpoint)) continue;
+        for (const Address &a : d->addresses) {
+            if (a.midiChannel != message.channel || a.message != message.kind) continue;
+            double value;
+            if (a.message == MidiKind::ControlChange && a.fine && a.number >= 0 && a.number < 32) {
+                if (message.number != a.number && message.number != a.number + 32) continue;
+                value = (controls[size_t(a.number)] << 7) | controls[size_t(a.number + 32)];
+            } else {
+                if (a.message != MidiKind::PitchBend && a.number != message.number) continue;
+                value = std::round(message.value * core::nativeMaximum(Kind::Midi, a));
+            }
+            updates.emplace_back(d->id, text(a.path), value);
+        }
+    }
+    for (const auto &[id, path, value] : updates)
+        if (const Device *d = m_registry.findDevice(id); d && patchedIn(*d, endpoint)) storeReceived(id, path, value);
+}
+
+void Devices::receiveOsc(QUdpSocket &socket)
+{
+    const auto port = socket.localPort();
+    std::vector<pxs::core::osc::Message> messages;
+    while (socket.hasPendingDatagrams()) {
+        const auto datagram = socket.receiveDatagram();
+        const QByteArray data = datagram.data();
+        if (datagram.senderPort() == m_udp.localPort() &&
+            (datagram.senderAddress().isLoopback() || QNetworkInterface::allAddresses().contains(datagram.senderAddress()))) continue;
+        pxs::core::osc::decode(reinterpret_cast<const uint8_t *>(data.constData()), size_t(data.size()), messages);
+    }
+    for (const auto &message : messages) {
+        if (message.args.empty() || message.types.empty() || std::string_view("TFihfd").find(message.types.front()) == std::string_view::npos) continue;
+        const auto value = std::visit([](const auto &arg) -> double {
+            if constexpr (std::is_arithmetic_v<std::decay_t<decltype(arg)>>) return double(arg);
+            return 0.0;
+        }, message.args.front());
+        if (!std::isfinite(value)) continue;
+        std::vector<quint64> targets;
+        for (const Device *d : m_registry.devices()) {
+            if (d->kind != Kind::Osc || (!d->addresses.empty() && !d->address(message.address))) continue;
+            if (std::any_of(d->patches.begin(), d->patches.end(), [this, port](const Patch &p) {
+                const Endpoint *e = endpointAt(p.endpoint);
+                return p.direction == Direction::In && e && e->kind == Kind::Osc && e->port == port;
+            })) targets.push_back(d->id);
+        }
+        for (const auto id : targets)
+            if (m_registry.findDevice(id)) storeReceived(id, text(message.address), value);
+    }
+}
 
 Devices::Link &Devices::link(quint64 endpoint)
 {
@@ -308,8 +566,22 @@ const Endpoint *Devices::endpoint(quint64 id) const { return endpointAt(id); }
 
 bool Devices::endpointOnline(quint64 id) const
 {
+    return endpointOnline(id, Direction::In) || endpointOnline(id, Direction::Out);
+}
+
+bool Devices::endpointOnline(quint64 id, Direction direction) const
+{
     const Endpoint *e = endpointAt(id);
     if (!e) return false;
+    if (direction == Direction::In) {
+        if (e->kind == Kind::Midi) return m_midiReceivers.count(id) != 0;
+        if (e->kind == Kind::Osc) return m_oscReceivers.count(e->port) != 0;
+        if (e->kind == Kind::Dmx) {
+            const auto source = m_dmxReceiverOf.find(id);
+            return source != m_dmxReceiverOf.end() && m_dmxReceivers.count(source->second) != 0;
+        }
+        return false;
+    }
     const Link *l = linkOf(id);
     switch (e->kind) {
     case Kind::OscQuery: return l && l->ready;
@@ -323,6 +595,13 @@ bool Devices::endpointOnline(quint64 id) const
     case Kind::Timecode: return false;
     }
     return false;
+}
+
+bool Devices::patchOnline(const Patch &patch) const
+{
+    const auto *e = endpointAt(patch.endpoint);
+    if (e && e->kind == Kind::Dmx && patch.direction == Direction::In) return dmxPatchOnline(patch);
+    return endpointOnline(patch.endpoint, patch.direction);
 }
 
 QString Devices::endpointStatus(quint64 id) const
@@ -399,6 +678,7 @@ void Devices::removeEndpoint(quint64 id)
 void Devices::refreshEndpoint(quint64 id)
 {
     if (const Endpoint *e = endpointAt(id); e && e->kind == Kind::Midi) { // opened again
+        m_midiReceivers.erase(id);
         m_midi.erase(midiKey(*e));
         m_virtualIn.erase(midiKey(*e));
     }
@@ -440,6 +720,8 @@ QString Devices::patchProblem(const Device &d) const
     // The one table (pxs-core's allowed): a patch on an endpoint that is not there yet is not wrong, the device is offline until it is
     for (const Patch &p : d.patches) {
         const Endpoint *e = endpointAt(p.endpoint);
+        if (e && p.direction == Direction::In && e->kind == Kind::Osc && m_selfOscPort && e->port == m_selfOscPort)
+            return QStringLiteral("UDP port %1 is used by this application's OSC server").arg(e->port);
         if (!e || core::allowed(d.kind, e->kind, p.direction)) continue;
         return QStringLiteral("%1 cannot be patched on %2 %3").arg(QString::fromLatin1(core::name(d.kind)), QString::fromLatin1(core::name(e->kind)),
                                                                    p.direction == Direction::In ? QStringLiteral("IN") : QStringLiteral("OUT"));
@@ -452,15 +734,18 @@ bool Devices::online(quint64 id) const
     const Device *d = m_registry.findDevice(id);
     if (!d) return false;
     if (d->kind == Kind::Dmx) {
-        if (d->patches.empty() || !firstOut(*d)) return false;
+        if (d->patches.empty()) return false;
         if (!d->validate().empty()) return false;
         return std::all_of(d->patches.begin(), d->patches.end(), [this](const Patch &p) {
             const Endpoint *e = endpointAt(p.endpoint);
-            return e && e->kind == Kind::Dmx;
+            return e && e->kind == Kind::Dmx && patchOnline(p);
         });
     }
     const Patch *out = firstOut(*d);
-    return out && endpointOnline(out->endpoint);
+    if (out && endpointOnline(out->endpoint, Direction::Out)) return true;
+    return std::any_of(d->patches.begin(), d->patches.end(), [this](const Patch &p) {
+        return p.direction == Direction::In && endpointOnline(p.endpoint, Direction::In);
+    });
 }
 
 QString Devices::status(quint64 id) const
@@ -470,7 +755,8 @@ QString Devices::status(quint64 id) const
     const Patch *out = firstOut(*d);
     if (!out) {
         if (d->kind == Kind::OscQuery) return QStringLiteral("Not read yet");
-        return d->patches.empty() ? QStringLiteral("Not patched on an output") : QStringLiteral("Receiving is not wired yet");
+        if (d->patches.empty()) return QStringLiteral("Not patched on an output");
+        return online(id) ? QStringLiteral("Receiving") : QStringLiteral("Input unavailable");
     }
     if (!online(id)) {
         const Link *l = linkOf(out->endpoint);
@@ -553,6 +839,10 @@ bool Devices::set(const Device &device)
     if (d.kind != Kind::OscQuery) d.name = utf8(uniqueName(d));
     const bool patchesChanged = d.patches != was->patches || d.addresses != was->addresses;
     m_registry.put(d);
+    if (patchesChanged) {
+        auto it = m_received.lower_bound({d.id, {}});
+        while (it != m_received.end() && it->first.first == d.id) it = m_received.erase(it);
+    }
     if (d.kind == Kind::Dmx) rebuildDmx(); // what it took of its universes is let go and taken again
     else if (patchesChanged) m_registry.forgetSent(d.id);
     emit changed();
@@ -565,6 +855,7 @@ void Devices::remove(quint64 id)
     if (!d || !d->manual) return;
     const bool dmx = d->kind == Kind::Dmx;
     for (auto it = m_values.begin(); it != m_values.end();) it = it->first.first == id ? m_values.erase(it) : std::next(it);
+    for (auto it = m_received.begin(); it != m_received.end();) it = it->first.first == id ? m_received.erase(it) : std::next(it);
     for (auto it = m_midiSent.begin(); it != m_midiSent.end();) it = it->first.first == id ? m_midiSent.erase(it) : std::next(it);
     m_registry.remove(id);
     if (dmx) rebuildDmx();
@@ -611,6 +902,10 @@ bool Devices::value(quint64 id, const QString &path, double *v) const
 {
     const Device *d = m_registry.findDevice(id);
     if (!d || !v) return false;
+    if (const auto it = m_received.find({id, path}); it != m_received.end()) {
+        *v = it->second;
+        return true;
+    }
     if (d->kind == Kind::OscQuery) {
         const Patch *outPatch = firstOut(*d);
         const Link *l = outPatch ? linkOf(outPatch->endpoint) : nullptr;
@@ -737,9 +1032,8 @@ bool Devices::send(quint64 id, const QString &path, double value, bool always)
         return true;
     }
     if (const auto last = m_registry.last(id, p); !always && d->kind != Kind::Midi && last && std::abs(*last - value) < 1e-9) return true; // the same: not again
-    if (!online(id)) return false;
     const Patch *out = firstOut(*d);
-    if (!out) return false;
+    if (!out || !endpointOnline(out->endpoint, Direction::Out)) return false;
     const Patch &patch = *out;
     const Endpoint *e = endpointAt(patch.endpoint);
     bool done = false;
@@ -757,7 +1051,13 @@ bool Devices::send(quint64 id, const QString &path, double value, bool always)
         const auto message = core::midiBytes(*address, value);
         auto &last = m_midiSent[{id, p}];
         if (!always && message == last) return true;
-        if (!message.empty()) m_midi.at(midiKey(*e))->send(message);
+        const auto &port = m_midi.at(midiKey(*e));
+        if (message.size() == 6) {
+            port->send({message.begin(), message.begin() + 3});
+            port->send({message.begin() + 3, message.end()});
+        } else if (!message.empty()) {
+            port->send(message);
+        }
         last = message;
         done = true;
     }
@@ -771,7 +1071,7 @@ bool Devices::send(quint64 id, const QString &path, double value, bool always)
 bool Devices::sendTo(quint64 endpoint, const QString &path, char type, double value)
 {
     const Endpoint *e = endpointAt(endpoint);
-    if (!e || e->kind != Kind::Osc || !endpointOnline(endpoint) || !std::isfinite(value)) return false;
+    if (!e || e->kind != Kind::Osc || !endpointOnline(endpoint, Direction::Out) || !std::isfinite(value)) return false;
     if (m_udp.writeDatagram(bytes(pxs::core::osc::encode(core::oscMessage(utf8(path), type, value))), linkOf(endpoint)->address, e->port) <= 0) return false;
     ++m_sent;
     return true;
@@ -828,8 +1128,9 @@ QJsonArray eventJson(const std::vector<pxs::core::Value> &args)
 bool Devices::sendEvent(quint64 id, const QString &path, const std::vector<pxs::core::Value> &args)
 {
     const Device *d = m_registry.findDevice(id);
-    if (!d || args.empty() || !online(id)) return false;
+    if (!d || args.empty()) return false;
     const Patch *out = firstOut(*d);
+    if (!out || !endpointOnline(out->endpoint, Direction::Out)) return false;
     if (!out) return false;
     if (d->kind == Kind::OscQuery) {
         const Link *l = linkOf(out->endpoint);
@@ -873,6 +1174,11 @@ bool Devices::fromJson(const QJsonObject &json)
     if (!m_registry.fromJson(QJsonDocument(json).toJson(QJsonDocument::Compact).toStdString())) return false;
     // The links follow the things: the ids of the ones found on the network may have changed
     m_links.clear();
+    m_midiReceivers.clear();
+    m_oscReceivers.clear();
+    m_dmxReceivers.clear();
+    m_dmxReceiverOf.clear();
+    m_received.clear();
     m_midi.clear();
     m_virtualIn.clear();
     m_values.clear();

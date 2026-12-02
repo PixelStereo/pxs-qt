@@ -7,7 +7,7 @@
 // ---------------------------------------------------------------------------
 // Names
 // ---------------------------------------------------------------------------
-static const char *const kSources[] = {"keyboard", "midi", "osc", "internal", "audio"};
+static const char *const kSources[] = {"keyboard", "midi", "osc", "internal", "audio", "device"};
 template <size_t N> static int keyIndex(const char *const (&keys)[N], const QString &k, int def)
 {
     for (size_t i = 0; i < N; ++i)
@@ -73,6 +73,7 @@ QString interactionSourceName(InteractionSource s)
     case InteractionSource::Osc: return QStringLiteral("OSC");
     case InteractionSource::Internal: return QStringLiteral("Internal");
     case InteractionSource::Audio: return QStringLiteral("Audio");
+    case InteractionSource::Device: return QStringLiteral("Device");
     }
     return QString();
 }
@@ -124,6 +125,7 @@ QString InteractionEvent::describe() const
     case InteractionSource::Osc: return QStringLiteral("OSC %1").arg(address) + (argument ? QStringLiteral(" [%1]").arg(argument) : QString());
     case InteractionSource::Internal: return QStringLiteral("Internal");
     case InteractionSource::Audio: return QStringLiteral("Audio");
+    case InteractionSource::Device: return QStringLiteral("Device %1 %2").arg(holder).arg(address);
     }
     return QString();
 }
@@ -142,6 +144,7 @@ bool Interaction::matches(const InteractionEvent &e) const
         if (e.message != midiMessage) return false;
         return midiMessage == MidiMessageKind::PitchBend || e.number == midiNumber;
     case InteractionSource::Osc: return !oscAddress.isEmpty() && e.address == oscAddress && e.argument == oscArgument;
+    case InteractionSource::Device: return sourceLayer && e.holder == sourceLayer && !sourceParam.isEmpty() && e.address == sourceParam;
     case InteractionSource::Audio:
     case InteractionSource::Internal: return false; // read from the show each frame, not sent
     }
@@ -159,6 +162,7 @@ QString Interaction::label() const
                  midiMessage == MidiMessageKind::PitchBend ? QString() : QStringLiteral(" %1").arg(midiNumber));
     case InteractionSource::Osc: return oscAddress.isEmpty() ? QStringLiteral("OSC") : QStringLiteral("OSC %1").arg(oscAddress);
     case InteractionSource::Internal: return QStringLiteral("Internal %1").arg(id);
+    case InteractionSource::Device: return sourceParam.isEmpty() ? QStringLiteral("Device") : QStringLiteral("Device %1").arg(sourceParam);
     case InteractionSource::Audio: {
         const QString what = audioFeature==AudioFeature::Band ? QStringLiteral("%1–%2 Hz").arg(audioLow,0,'f',0).arg(audioHigh,0,'f',0) : audioFeature==AudioFeature::Level ? QStringLiteral("level") : audioFeature==AudioFeature::Hit ? QStringLiteral("hits %1–%2 Hz").arg(audioLow,0,'f',0).arg(audioHigh,0,'f',0) : QStringLiteral("attacks");
         return (audioInput ? QStringLiteral("Audio in ") : QStringLiteral("Audio ")) + what;
@@ -169,7 +173,7 @@ QString Interaction::label() const
 
 static const char *const kNotState[] = {
     "id",           "name",           "source",          "key",         "port",         "channel",
-    "message",      "number",         "address",         "argument",    "source_layer", "source_param",
+    "message",      "number",         "address",         "argument",    "source_layer", "source_param", "source_device",
     "audio_low",    "audio_high",     "audio_feature",   "audio_input",
     "layer",       "param",        "mode",
     "conditions",   "conditions_all", "if_true",         "if_false"}; // an Action's: its definition
@@ -392,6 +396,10 @@ QJsonObject Interaction::toJson() const
         o["source_layer"] = QString::number(sourceLayer);
         o["source_param"] = sourceParam;
         break;
+    case InteractionSource::Device:
+        o["source_device"] = QString::number(sourceLayer);
+        o["source_param"] = sourceParam;
+        break;
     case InteractionSource::Audio:
         o["audio_low"] = audioLow;
         o["audio_high"] = audioHigh;
@@ -456,7 +464,7 @@ Interaction Interaction::fromJson(const QJsonObject &o)
     it.midiNumber = std::clamp(o.value("number").toInt(0), 0, 127);
     it.oscAddress = o.value("address").toString();
     it.oscArgument = std::max(0, o.value("argument").toInt(0));
-    it.sourceLayer = o.value("source_layer").toString().toULongLong();
+    it.sourceLayer = o.value(it.source == InteractionSource::Device ? "source_device" : "source_layer").toString().toULongLong();
     it.sourceParam = o.value("source_param").toString();
     auto bounded=[](double v,double fallback){return std::isfinite(v)?std::clamp(v,20.,20000.):fallback;};
     it.audioLow=bounded(o.value("audio_low").toDouble(20),20);
@@ -513,89 +521,4 @@ Interaction Interaction::fromJson(const QJsonObject &o)
     it.onTrue = list(o.value("if_true"));
     it.onFalse = list(o.value("if_false"));
     return it;
-}
-
-// ---------------------------------------------------------------------------
-// The chain
-// ---------------------------------------------------------------------------
-void InteractionProcessor::input(const Interaction &it, double raw)
-{
-    (void)it;
-    m_chain.input(raw);
-}
-
-std::optional<double> InteractionProcessor::step(const Interaction &it, double dt)
-{
-    m_views.resize(it.filters.size());
-    for (size_t i = 0; i < it.filters.size(); ++i) {
-        const InteractionStage &f = it.filters[i];
-        m_views[i] = {f.kind, f.enabled, f.a, f.b, f.c, f.d, f.op, &f.curve.keys};
-    }
-    const std::optional<double> y = m_chain.step(m_views, dt);
-    if (!y) return std::nullopt;
-    m_out = *y * std::clamp(it.master, 0.0, 1.0);
-    return m_out;
-}
-
-std::optional<double> InteractionTargetState::numberToWrite(const Interaction &it, double out, double current, double tolerance)
-{
-    const double v = out;
-    if (it.takeover == Takeover::Jump) {
-        caught = true;
-    } else {
-        // Moved by something else since it was written: let go until met again
-        if (caught && written && std::abs(current - *written) > tolerance) caught = false;
-        if (!caught) {
-            const bool met = std::abs(v - current) <= tolerance || (prevOut && (*prevOut - current) * (v - current) <= 0);
-            prevOut = v;
-            if (!met) return std::nullopt;
-            caught = true;
-        }
-    }
-    prevOut = v;
-    if (written && std::abs(*written - v) < 1e-12 && std::abs(current - v) < 1e-12) return std::nullopt; // already there
-    written = v;
-    return v;
-}
-
-std::optional<std::array<double, 4>> InteractionColorTargetState::toWrite(const Interaction &it, const std::array<double, 4> &v,
-                                                                          const std::array<double, 4> &current, int channels,
-                                                                          double tolerance)
-{
-    channels = std::clamp(channels, 1, 4);
-    auto farFrom = [&](const std::array<double, 4> &a, const std::array<double, 4> &b) {
-        for (int c = 0; c < channels; ++c)
-            if (std::abs(a[size_t(c)] - b[size_t(c)]) > tolerance) return true;
-        return false;
-    };
-    if (it.takeover == Takeover::Jump) {
-        caught = true;
-    } else {
-        // Moved by something else since it was written: let go, every channel has to meet it again
-        if (caught && written && farFrom(current, *written)) {
-            caught = false;
-            met = {{false, false, false, false}};
-        }
-        if (!caught) {
-            bool all = true;
-            for (int c = 0; c < channels; ++c) {
-                const size_t k = size_t(c);
-                const bool crossed = prevOut && ((*prevOut)[k] - current[k]) * (v[k] - current[k]) <= 0;
-                met[k] = met[k] || std::abs(v[k] - current[k]) <= tolerance || crossed;
-                all = all && met[k];
-            }
-            prevOut = v;
-            if (!all) return std::nullopt;
-            caught = true;
-        }
-    }
-    prevOut = v;
-    if (written && !farFrom(*written, v) && !farFrom(current, v)) {
-        bool same = true; // within a hair: nothing to write
-        for (int c = 0; c < channels; ++c) same = same && std::abs((*written)[size_t(c)] - v[size_t(c)]) < 1e-9 &&
-                                                 std::abs(current[size_t(c)] - v[size_t(c)]) < 1e-9;
-        if (same) return std::nullopt;
-    }
-    written = v;
-    return v;
 }

@@ -15,6 +15,7 @@
 
 #include "Control.h"
 #include <Interactions.h>
+#include <pxs/core/interaction/interaction.h>
 
 namespace pxs::controls {
 
@@ -42,8 +43,8 @@ public:
 
 private:
     struct Run {
-        Interaction chain; // only its filters are used
-        InteractionProcessor processor;
+        pxs::core::interaction::Interaction chain; // only its filters are used
+        pxs::core::interaction::Processor processor;
         QByteArray signature;
         double last = 0, quiet = 0, patience = 2;
         bool live = false;

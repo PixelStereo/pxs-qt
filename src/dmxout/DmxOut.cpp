@@ -170,6 +170,18 @@ OutputState Sender::state(quint64 output) const
     return it != m_states.end() ? it->second : OutputState{};
 }
 
+bool Sender::ownsFrame(const Frame &frame, const QHostAddress &from, quint16 port) const
+{
+    const bool local = from.isLoopback() || QNetworkInterface::allAddresses().contains(from);
+    std::lock_guard<std::mutex> lk(m_mutex);
+    if (frame.sacn) return frame.cid == m_cid.toRfc4122();
+    if (!local || !port) return false;
+    return std::any_of(m_states.begin(), m_states.end(), [&](const auto &entry) {
+        const auto &state = entry.second;
+        return state.sourcePort == port && (state.sourceAddress == QHostAddress::AnyIPv4 || state.sourceAddress == from);
+    });
+}
+
 void Sender::run()
 {
     using clock = std::chrono::steady_clock;
@@ -267,6 +279,10 @@ void Sender::run()
                 if (l == links.end()) continue; // off
                 s.level = l->second.error.isEmpty() ? OutputState::Ok : OutputState::Error;
                 s.text = l->second.error;
+                if (l->second.socket) {
+                    s.sourceAddress = l->second.socket->localAddress();
+                    s.sourcePort = l->second.socket->localPort();
+                }
             }
             continue;
         }

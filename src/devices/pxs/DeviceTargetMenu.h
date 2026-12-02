@@ -15,5 +15,8 @@ class Devices;
 void addDeviceTargets(QMenu *menu, const Devices &devices, QObject *context,
                       const std::function<void(quint64, const ParamInfo &)> &select,
                       quint64 selectedDevice = 0, const QString &selectedPath = {});
+void addDeviceSources(QMenu *menu, const Devices &devices, QObject *context,
+                      const std::function<void(quint64, const ParamInfo &)> &select,
+                      quint64 selectedDevice = 0, const QString &selectedPath = {});
 
 } // namespace pxs::devices

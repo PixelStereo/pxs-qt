@@ -7,6 +7,7 @@
 #include <pxs/DeviceManagerWindow.h>
 #include <pxs/Discovery.h>
 #include <pxs/MdnsResponder.h>
+#include <pxs/Midi.h>
 
 #include <OscCodec.h>
 
@@ -14,6 +15,7 @@
 #include <QComboBox>
 #include <QLabel>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QListWidget>
 #include <QMenu>
 #include <QPushButton>
@@ -375,7 +377,13 @@ static void discoveryLifecycle()
 static void directions()
 {
     Devices devices;
-    const quint64 input = devices.addEndpoint(*pxs::core::device::defaultEndpoint(Kind::Osc));
+    QUdpSocket sender;
+    QUdpSocket probe;
+    CHECK(probe.bind(QHostAddress::LocalHost, 0));
+    auto in = *pxs::core::device::defaultEndpoint(Kind::Osc);
+    in.port = probe.localPort();
+    probe.close();
+    const quint64 input = devices.addEndpoint(in);
     pxs::core::device::Endpoint out = *pxs::core::device::defaultEndpoint(Kind::Osc);
     out.port = 9100;
     const quint64 output = devices.addEndpoint(out);
@@ -390,8 +398,7 @@ static void directions()
     d.patches = {Patch{input, Direction::In, 1, 1, 1}, Patch{output, Direction::Out, 1, 1, 1}}; // the input comes first
     const quint64 id = devices.add(d);
     CHECK(id != 0 && devices.patchProblem(*devices.find(id)).isEmpty());
-    CHECK(devices.online(id)); // the output decides: online, though the input is not wired
-    CHECK(devices.status(id) != QStringLiteral("Receiving is not wired yet"));
+    CHECK(devices.online(id) && devices.endpointOnline(input, Direction::In));
 
     // A DMX fixture cannot be patched on an OSC endpoint, a MIDI device not on an OSC one
     Device fixture;
@@ -411,12 +418,27 @@ static void directions()
     CHECK(!devices.set(refused)); // an OSC device on a MIDI port
     CHECK(devices.find(id)->patches.size() == 2);
 
-    // Only the input: nothing goes out, and the status says why
+    // Both patches receive the same incoming address. An IN-only device cannot send.
     Device listening = d;
     listening.name = "Listener";
     listening.patches = {Patch{input, Direction::In, 1, 1, 1}};
     const quint64 only = devices.add(listening);
-    CHECK(only && !devices.online(only) && devices.status(only) == QStringLiteral("Receiving is not wired yet"));
+    CHECK(only && devices.online(only) && devices.status(only) == QStringLiteral("Receiving"));
+    CHECK(!devices.send(only, "/fader", .5));
+    int updates = 0;
+    QObject::connect(&devices, &Devices::received, &devices, [&](quint64 device, const QString &path, double value) {
+        CHECK((device == only || device == id) && path == "/fader" && value == .75);
+        ++updates;
+    });
+    const auto packet = osc::encode({QStringLiteral("/fader"), QStringLiteral("f"), {0.75f}});
+    CHECK(sender.writeDatagram(packet, QHostAddress::LocalHost, in.port) == packet.size());
+    pump([&] { return updates >= 2; });
+    double value = 0;
+    CHECK(updates == 2 && devices.value(only, "/fader", &value) && value == .75);
+    devices.setOwnOscPort(in.port);
+    CHECK(!devices.patchProblem(listening).isEmpty() && !devices.endpointOnline(input, Direction::In));
+    CHECK(!devices.online(only));
+    CHECK(probe.bind(QHostAddress::LocalHost, in.port));
 
     // A timecode is LTC on an audio endpoint, or MTC on a MIDI one; an audio device is not opened until the timecode sends on it
     const quint64 audio = devices.addEndpoint(*pxs::core::device::defaultEndpoint(Kind::Audio));
@@ -431,6 +453,115 @@ static void directions()
     Device bad = clock;
     bad.patches = {Patch{input, Direction::Out, 1, 1, 1}}; // a timecode is not an OSC device
     CHECK(!devices.patchProblem(bad).isEmpty());
+}
+
+static void midiReceive()
+{
+#ifdef Q_OS_LINUX
+    if (!QFile::exists(QStringLiteral("/dev/snd/seq"))) return;
+#endif
+    if (!pxs::midi::available() || !pxs::midi::virtualPorts()) return;
+    Devices devices;
+    const QString name = QStringLiteral("pxs-receive %1").arg(QCoreApplication::applicationPid());
+    auto endpoint = *pxs::core::device::defaultEndpoint(Kind::Midi);
+    endpoint.name = name.toStdString();
+    endpoint.midiPort = pxs::core::device::kVirtualMidiPort;
+    const quint64 port = devices.addEndpoint(endpoint);
+    Device d;
+    d.kind = Kind::Midi;
+    d.name = "Controller";
+    Address cc;
+    cc.path = "/fader";
+    cc.midiChannel = 2;
+    cc.number = 21;
+    Address fine = cc;
+    fine.path = "/fine";
+    fine.fine = true;
+    d.addresses = {cc, fine};
+    d.patches = {{port, Direction::In}};
+    const auto id = devices.add(d);
+    CHECK(id && devices.endpointOnline(port, Direction::In));
+    int updates = 0;
+    double fineValue = -1;
+    QObject::connect(&devices, &Devices::received, &devices, [&](quint64 device, const QString &path, double value) {
+        CHECK(device == id);
+        if (path == "/fine") fineValue = value;
+        else {
+            CHECK(path == "/fader" && value == 64);
+            ++updates;
+        }
+    });
+    pxs::midi::Output other;
+    QString error;
+    const bool opened = other.open(name + QStringLiteral(" In"), &error);
+    CHECK(opened);
+    if (!opened) return;
+    other.send(pxs::midi::controlChange(1, 21, .5));
+    other.send(pxs::midi::controlChange(2, 20, .5));
+    other.send(pxs::midi::controlChange(2, 21, 64.0 / 127));
+    other.send(pxs::midi::controlChange(2, 53, 17.0 / 127));
+    pump([&] { return updates > 0 && fineValue == 8209; });
+    double value = 0;
+    CHECK(updates == 1 && devices.value(id, "/fader", &value) && value == 64);
+    CHECK(fineValue == 8209 && devices.value(id, "/fine", &value) && value == 8209);
+    d.id = id;
+    d.patches.clear();
+    CHECK(devices.set(d) && !devices.endpointOnline(port, Direction::In));
+}
+
+static void dmxReceive(pxs::dmx::Protocol protocol)
+{
+    using namespace pxs::dmx;
+    const bool sacn = protocol == Protocol::Sacn;
+    QUdpSocket probe;
+    CHECK(probe.bind(QHostAddress::LocalHost, 0));
+    auto output = Output::defaults(protocol);
+    output.id = 1;
+    output.port = probe.localPort();
+    output.delivery = Delivery::Unicast;
+    output.interfaceAddress = QStringLiteral("127.0.0.1");
+    output.destinations = {QStringLiteral("127.0.0.1")};
+    probe.close();
+    Sender own;
+    Devices devices;
+    devices.setDmxSender(&own);
+    devices.setDmxOutputs({output});
+    Device d;
+    d.kind = Kind::Dmx;
+    d.name = "Fixture";
+    Address a;
+    a.path = "/position";
+    a.channel = 2;
+    a.fine = true;
+    d.addresses = {a};
+    d.patches = {{Devices::dmxEndpointOf(output.id), Direction::In, 3, 10}};
+    const auto id = devices.add(d);
+    CHECK(id && devices.online(id) && devices.patchOnline(d.patches.front()));
+    int updates = 0;
+    QObject::connect(&devices, &Devices::received, &devices, [&](quint64 device, const QString &path, double value) {
+        CHECK(device == id && path == "/position" && value == 0x1234);
+        ++updates;
+    });
+    const int universe = output.wireUniverse(3);
+    own.follow({output});
+    own.submit({{{output.id, universe}, QByteArray(channelCount, char(255))}});
+    pump([&] { return own.state(output.id).packets > 0; }, 2500);
+    CHECK(own.state(output.id).packets > 0);
+    Frame frame;
+    frame.sacn = sacn;
+    frame.universe = universe;
+    frame.cid = QUuid::createUuid().toRfc4122();
+    frame.name = QStringLiteral("External");
+    frame.sequence = 1;
+    frame.values = QByteArray(channelCount, '\0');
+    frame.values[10] = 0x12;
+    frame.values[11] = 0x34;
+    QUdpSocket external;
+    const auto packet = encode(frame);
+    CHECK(!packet.isEmpty() && external.writeDatagram(packet, QHostAddress::LocalHost, quint16(output.port)) == packet.size());
+    pump([&] { return updates > 0; });
+    double value = 0;
+    CHECK(updates == 1 && devices.value(id, "/position", &value) && value == 0x1234);
 }
 
 // The Device Manager window: one instance, the content is its own, showing it raises it
@@ -580,6 +711,9 @@ int main(int argc, char **argv)
     undoAndUnpatch();
     panel();
     directions();
+    midiReceive();
+    dmxReceive(pxs::dmx::Protocol::ArtNet);
+    dmxReceive(pxs::dmx::Protocol::Sacn);
     managerWindow();
     discoveryLifecycle();
     if (failures) std::fprintf(stderr, "devices: %d check(s) failed\n", failures);

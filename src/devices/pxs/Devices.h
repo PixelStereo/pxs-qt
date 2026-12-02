@@ -6,7 +6,7 @@
 //   Device    what is driven or read: an OSC namespace, a MIDI instrument, a DMX fixture (one circuit, or several), an OSCQuery namespace,
 //             a timecode. It is patched on endpoints, IN or OUT (the patch's direction).
 // The transport is opened here: OSCQuery clients and discovery, UDP, MIDI ports, and the DMX universes that the outputs send
-// (`dmxUniverses`). Receiving into a device is not wired yet: an IN patch is offline until its receiver is.
+// (`dmxUniverses`). MIDI, OSC and DMX inputs are opened when a device is patched on them.
 // A virtual MIDI endpoint (pxs-core's kVirtualMidiPort) is the application's own pair of ports, made here for others to see: its input
 // and its output are shared with whatever else uses ports of those names (the timecode's MTC), so that each exists once.
 #include <pxs/DmxOut.h>
@@ -28,6 +28,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <tuple>
 #include <vector>
 
 namespace pxs::oscquery {
@@ -40,6 +41,7 @@ namespace pxs::midi {
 class Output;
 class VirtualInput;
 }
+namespace pxs::dmx { class Monitor; }
 
 namespace pxs::devices {
 
@@ -59,6 +61,7 @@ public:
     ~Devices() override;
 
     void startDiscovery(); // the OSCQuery servers of the network come and go
+    void setOwnOscPort(quint16 port); // reserve the application's UDP port for its OSC server
 
     // The application's own MIDI: a virtual endpoint "<name> Midi" (its ports "<name> Midi In" and "<name> Midi Out") and a MIDI device
     // "<name>" patched IN and OUT on it. Made once for a show: a show that had them keeps them as they were left (unpatched, renamed,
@@ -71,8 +74,10 @@ public:
     std::vector<const Endpoint *> endpoints() const;
     const Endpoint *endpoint(quint64 id) const;
     // It carries values: an OSC out whose host is resolved, an OSCQuery server whose namespace is read, a MIDI port that is open, a
-    // DMX output. An IN endpoint is never online: nothing receives into devices yet
+    // DMX output. Use the directional overload to check a particular patch.
     bool endpointOnline(quint64 id) const;
+    bool endpointOnline(quint64 id, Direction direction) const;
+    bool patchOnline(const Patch &patch) const;
     QString endpointStatus(quint64 id) const;
     quint64 addEndpoint(Endpoint endpoint); // made by hand; its id
     bool setEndpoint(const Endpoint &endpoint); // edits one made by hand (its id): false: none, or not made by hand
@@ -92,6 +97,8 @@ public:
     // The state of an output as its sender reports it (the host's sender): shown by the page of the output
     using DmxStateSource = std::function<pxs::dmx::OutputState(quint64)>;
     void setDmxStateSource(DmxStateSource source) { m_dmxState = std::move(source); }
+    // The host's sender, used to identify looped-back DMX. The sender must outlive reception.
+    void setDmxSender(const pxs::dmx::Sender *sender) { m_dmxSender = sender; }
     pxs::dmx::OutputState dmxOutputState(quint64 output) const { return m_dmxState ? m_dmxState(output) : pxs::dmx::OutputState{}; }
     static constexpr quint64 kDmxEndpointBase = quint64(1) << 32;
     static quint64 dmxEndpointOf(quint64 output) { return kDmxEndpointBase + output; }
@@ -159,6 +166,7 @@ signals:
     void changed();    // a device or an endpoint came, went, was read or edited
     void dmxChanged();     // a universe changed: the outputs have something new to send
     void outputsChanged(); // the DMX outputs themselves changed (set, or read from a file)
+    void received(quint64 device, const QString &path, double value);
 
 private:
     struct Link;
@@ -174,9 +182,25 @@ private:
     const Endpoint *endpointAt(quint64 id) const; // any endpoint, the DMX outputs' too
     const Patch *firstOut(const Device &device) const; // the first patch on an output: what a value is sent on
     std::vector<const Endpoint *> endpointList() const;
+    struct MidiReceiver;
+    void syncReceivers();
+    void syncDmxReceivers();
+    using DmxReceiverKey = std::tuple<bool, quint16, int>; // sACN, UDP port, network interface
+    void receiveDmx(const DmxReceiverKey &key, int universe);
+    bool dmxPatchOnline(const Patch &patch) const;
+    void receiveMidi(quint64 endpoint, const pxs::core::midi::Message &message);
+    void receiveOsc(QUdpSocket &socket);
+    void storeReceived(quint64 id, const QString &path, double value);
+    std::map<quint64, std::unique_ptr<MidiReceiver>> m_midiReceivers;
+    std::map<quint16, std::unique_ptr<QUdpSocket>> m_oscReceivers;
+    std::map<DmxReceiverKey, std::unique_ptr<pxs::dmx::Monitor>> m_dmxReceivers;
+    std::map<quint64, DmxReceiverKey> m_dmxReceiverOf;
+    const pxs::dmx::Sender *m_dmxSender = nullptr;
+    std::map<std::pair<quint64, QString>, double> m_received;
 
     QString m_selfName;
     quint16 m_selfPort;
+    quint16 m_selfOscPort = 0;
     pxs::core::device::Registry m_registry;
     std::map<quint64, std::unique_ptr<Link>> m_links; // by endpoint
     std::map<QString, std::shared_ptr<pxs::midi::Output>> m_midi; // by port (midiKey)

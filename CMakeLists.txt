@@ -18,7 +18,7 @@ add_library(pxs_devices STATIC src/devices/Devices.cpp src/devices/pxs/Devices.h
 add_library(pxs::devices ALIAS pxs_devices)
 set_target_properties(pxs_devices PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_devices PUBLIC src/devices)
-target_link_libraries(pxs_devices PUBLIC pxs-core::device pxs::params pxs::dmxout Qt6::Core Qt6::Network PRIVATE pxs::oscclient pxs::midi pxs-core::osc pxs-core::dmx)
+target_link_libraries(pxs_devices PUBLIC pxs-core::device pxs::params pxs::dmxout Qt6::Core Qt6::Network PRIVATE pxs::oscclient pxs::midi pxs::dmxnet pxs-core::osc pxs-core::dmx)
 
 # SMPTE timecode values, LTC audio encoding and decoding, and MIDI timecode messages.
 add_library(pxs_timecode STATIC src/timecode/Timecode.cpp src/timecode/pxs/Timecode.h
@@ -284,7 +284,7 @@ if(PXS_BUILD_TESTS)
     target_link_libraries(pxs_midi_test PRIVATE pxs::midi)
     add_test(NAME midi COMMAND pxs_midi_test)
     add_executable(pxs_devices_test test/devices_test.cpp)
-    target_link_libraries(pxs_devices_test PRIVATE pxs::devicesview pxs::oscclient pxs::osc)
+    target_link_libraries(pxs_devices_test PRIVATE pxs::devicesview pxs::oscclient pxs::osc pxs::midi)
     add_test(NAME devices COMMAND pxs_devices_test)
     set_tests_properties(devices PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     add_executable(pxs_oscclient_test test/oscclient_test.cpp)

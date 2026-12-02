@@ -118,7 +118,6 @@ private:
     QHBoxLayout *m_deviceTabs;
     pxs::UniverseMap *m_deviceMap;
     QLabel *m_deviceCount;
-    QLabel *m_inputsNote;
     QWidget *m_inputsCard, *m_parametersCard;
     pxs::dmx::OutputsPanel *m_dmxEditor = nullptr;
     QWidget *m_dmxEditorCard = nullptr;

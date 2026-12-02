@@ -13,7 +13,8 @@ using pxs::convert::toUtf8;
 // The same numbers on both sides: a change on one side breaks the build here, never a file
 static_assert(int(InteractionSource::Keyboard) == int(core::Source::Keyboard) && int(InteractionSource::Midi) == int(core::Source::Midi) &&
               int(InteractionSource::Osc) == int(core::Source::Osc) && int(InteractionSource::Internal) == int(core::Source::Internal) &&
-              int(InteractionSource::Audio) == int(core::Source::Audio) && kInteractionSourceCount == core::kSourceCount);
+              int(InteractionSource::Audio) == int(core::Source::Audio) && int(InteractionSource::Device) == int(core::Source::Device) &&
+              kInteractionSourceCount == core::kSourceCount);
 static_assert(int(MidiMessageKind::ControlChange) == int(core::MidiKind::ControlChange) && int(MidiMessageKind::Note) == int(core::MidiKind::Note) &&
               int(MidiMessageKind::PitchBend) == int(core::MidiKind::PitchBend) &&
               int(MidiMessageKind::ProgramChange) == int(core::MidiKind::ProgramChange));
@@ -202,6 +203,7 @@ core::Event toCore(const InteractionEvent &e)
     c.value = e.value;
     c.color = e.color;
     c.colorComponents = e.colorComponents;
+    c.holder = e.holder;
     return c;
 }
 
@@ -218,6 +220,7 @@ InteractionEvent fromCore(const core::Event &c)
     e.value = c.value;
     e.color = c.color;
     e.colorComponents = c.colorComponents;
+    e.holder = c.holder;
     return e;
 }
 
@@ -313,3 +316,12 @@ QVariant toVariant(const pxs::core::Value &v)
 }
 
 } // namespace pxs::interaction
+
+bool InteractionGraph::compile(std::vector<size_t> *order, QString *error) const
+{
+    using namespace pxs::interaction;
+    std::string message;
+    const bool ok = toCore(*this).compile(order, error ? &message : nullptr);
+    if (error) *error = QString::fromStdString(message);
+    return ok;
+}

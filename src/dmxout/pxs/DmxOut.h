@@ -7,6 +7,7 @@
 // only in `Output::wireUniverse`. Qt Core and Network.
 #include <pxs/Dmx.h>
 
+#include <QHostAddress>
 #include <QJsonObject>
 #include <QString>
 #include <QStringList>
@@ -73,6 +74,8 @@ struct OutputState {
     Level level = Off;
     QString text;        // the error
     quint64 packets = 0; // sent since the output started
+    QHostAddress sourceAddress;
+    quint16 sourcePort = 0;
 };
 
 class Sender
@@ -95,6 +98,7 @@ public:
     // An sACN source's identity: random, or the application's own to keep it stable between runs
     QUuid cid() const;
     void setCid(const QUuid &cid);
+    bool ownsFrame(const Frame &frame, const QHostAddress &from, quint16 port) const;
 
 private:
     struct Link;

@@ -44,7 +44,25 @@ Inputs::Inputs(QObject *parent) : QObject(parent)
     connect(&m_scan, &QTimer::timeout, this, &Inputs::rescan);
 }
 
-Inputs::~Inputs() { m_inputs.clear(); }
+Inputs::~Inputs()
+{
+    setCallback({});
+    stopVirtualInputs();
+    m_inputs.clear();
+}
+
+void Inputs::setCallback(Callback callback)
+{
+    std::lock_guard<std::mutex> lock(m_listener->mutex);
+    m_listener->callback = std::move(callback);
+}
+
+void Inputs::stopVirtualInputs()
+{
+    for (const auto &[name, subscription] : m_virtualInputs)
+        if (auto input = subscription.first.lock()) input->stop(subscription.second);
+    m_virtualInputs.clear();
+}
 
 void Inputs::setWanted(bool on)
 {
@@ -52,6 +70,7 @@ void Inputs::setWanted(bool on)
     m_wanted = on;
     if (!on) {
         m_scan.stop();
+        stopVirtualInputs();
         m_inputs.clear();
         m_names.clear();
         m_tried.clear();
@@ -61,9 +80,42 @@ void Inputs::setWanted(bool on)
     rescan();
 }
 
+Input::Callback Inputs::listener(const QString &name)
+{
+    return [listener = m_listener, name](const uint8_t *m, size_t n) {
+        InteractionEvent e;
+        e.port = name;
+        if (!parse(m, n, e)) return;
+        std::lock_guard<std::mutex> lock(listener->mutex);
+        if (!listener->callback) return;
+        listener->callback(e);
+        if (e.message == MidiMessageKind::ProgramChange) {
+            e.value = 0.0;
+            listener->callback(e);
+        }
+    };
+}
+
+QStringList Inputs::open() const
+{
+    QStringList names = m_names;
+    for (const auto &[name, subscription] : m_virtualInputs)
+        if (!subscription.first.expired()) names << name;
+    return names;
+}
+
 void Inputs::rescan()
 {
     if (!m_wanted) return;
+    for (auto it = m_virtualInputs.begin(); it != m_virtualInputs.end();) {
+        if (it->second.first.expired()) it = m_virtualInputs.erase(it);
+        else ++it;
+    }
+    for (const auto &input : openVirtualInputs()) {
+        const auto name = input->name();
+        if (!m_virtualInputs.count(name))
+            m_virtualInputs.emplace(name, std::make_pair(input, input->listen(listener(name))));
+    }
     const QStringList names = inputNames();
     // A port that failed to open is not tried again every scan (that would close and reopen all the others, losing their
     // messages), only when the list of devices changes
@@ -73,16 +125,7 @@ void Inputs::rescan()
     for (const QString &name : names) {
         auto in = std::make_unique<Input>();
         QString err;
-        const bool ok = in->open(name, [this, name](const uint8_t *m, size_t n) {
-            InteractionEvent e;
-            e.port = name;
-            if (!parse(m, n, e) || !m_callback) return;
-            m_callback(e);
-            if (e.message == MidiMessageKind::ProgramChange) { // an action: up, then down
-                e.value = 0.0;
-                m_callback(e);
-            }
-        }, &err);
+        const bool ok = in->open(name, listener(name), &err);
         if (!ok) continue;
         m_inputs.push_back(std::move(in));
         m_names << name;

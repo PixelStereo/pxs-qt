@@ -12,6 +12,7 @@
 #include <QSet>
 #include <QUdpSocket>
 #include <array>
+#include <functional>
 
 namespace pxs::dmx {
 
@@ -69,17 +70,21 @@ public:
     void setTransmitter(const Transmitter *transmitter) { m_transmitter = transmitter; }
     // An application that sends sACN by itself: its CID marks its streams as its own (an sACN source's identity)
     void setOwnCid(const QByteArray &cid) { m_ownCid = cid; }
+    using OwnSource = std::function<bool(const Frame &, const QHostAddress &, quint16)>;
+    void setOwnSource(OwnSource source) { m_ownSource = std::move(source); }
     // The name an own stream goes by in the source list and the log ("DMXPulse output")
     void setOwnLabel(const QString &label) { m_ownLabel = label; }
 
     // Listens on that interface: Art-Net on its port (the loopback only on a loopback interface, plus the interface's own
     // address, so that local unicast is not lost to another application), sACN on its port. Several applications can share
     // the ports. False with the reason when a socket cannot be bound.
-    bool start(const QNetworkInterface &network, QString *error);
+    bool start(const QNetworkInterface &network, QString *error, bool artNet = true, bool sacn = true);
     void stop();
-    bool listening() const { return m_sacn.state() == QAbstractSocket::BoundState; }
+    bool listening() const { return m_sacn.state() == QAbstractSocket::BoundState || m_art.state() == QAbstractSocket::BoundState; }
     // The sACN universe to receive (its multicast group is joined, the one before is left; 0: none)
     bool listenTo(int sacnUniverse, QString *error);
+    bool listenToUniverses(const QSet<int> &universes, QString *error);
+    bool listensToUniverse(int universe) const { return m_groups.contains(universe); }
     QString artNetAddress() const { return m_art.localAddress().toString(); }
 
     const QMap<QString, Stream> &streams() const { return m_streams; }
@@ -107,6 +112,7 @@ public:
 signals:
     void logged(const QString &line); // one line for the application's log: "RX · Art-Net · U0 · 192… · seq 3 · 1=255"
     void problem(const QString &text); // something that does not stop it (a local unicast listener unavailable…)
+    void frameReceived(bool sacn, int universe); // an external stream was updated
 
 private:
     void drain(QUdpSocket *socket, bool sacn);
@@ -120,6 +126,7 @@ private:
     const Transmitter *m_transmitter = nullptr;
     QString m_ownLabel = QStringLiteral("output");
     QByteArray m_ownCid;
+    OwnSource m_ownSource;
     Stats m_stats;
     QSet<QUdpSocket *> m_draining;
 };

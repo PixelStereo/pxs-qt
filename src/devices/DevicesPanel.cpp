@@ -545,8 +545,7 @@ DevicesPanel::DevicesPanel(Devices *devices, const QString &hint, QWidget *paren
     inputButtons->addWidget(m_unpatchInput);
     inputButtons->addStretch(1);
     ib->addLayout(inputButtons);
-    m_inputsNote = pill(QStringLiteral("Receiving not wired yet"), QStringLiteral("warn"));
-    m_inputsCard = card(QStringLiteral("Inputs"), inputsBody, m_inputsNote);
+    m_inputsCard = card(QStringLiteral("Inputs"), inputsBody);
     dl->addWidget(m_inputsCard);
 
     auto *outputsBody = new QWidget;
@@ -1057,7 +1056,8 @@ void DevicesPanel::fillDeviceTables(quint64 id)
             switch (d->kind) {
             case Kind::Osc: addAddressRow({text(a.path), QString(QChar(a.type)), QString::number(a.min), QString::number(a.max)}); break;
             case Kind::Dmx: addAddressRow({text(a.path), QString::number(a.channel), a.fine ? QStringLiteral("16") : QStringLiteral("8")}); break;
-            case Kind::Midi: addAddressRow({text(a.path), QString::number(a.midiChannel), messageName(a.message), QString::number(a.number)}); break;
+            case Kind::Midi: addAddressRow({text(a.path), QString::number(a.midiChannel),
+                a.fine ? QStringLiteral("CC 14-bit") : messageName(a.message), QString::number(a.number)}); break;
             case Kind::OscQuery:
             case Kind::Timecode:
             case Kind::Audio: break;
@@ -1071,9 +1071,10 @@ void DevicesPanel::fillDeviceTables(quint64 id)
     const bool timecode = d->kind == Kind::Timecode;
     m_inputs->setRowCount(0);
     m_patches->setRowCount(0);
-    m_inputs->setColumnCount(timecode ? 3 : 2);
-    m_inputs->setHorizontalHeaderLabels(timecode ? QStringList{QStringLiteral("Input"), QStringLiteral("Channel"), QStringLiteral("State")}
-                                                 : QStringList{QStringLiteral("Input"), QStringLiteral("State")});
+    m_inputs->setColumnCount(dmx ? 4 : timecode ? 3 : 2);
+    m_inputs->setHorizontalHeaderLabels(dmx ? QStringList{QStringLiteral("Input"), QStringLiteral("Universe"), QStringLiteral("Start"), QStringLiteral("State")}
+                                        : timecode ? QStringList{QStringLiteral("Input"), QStringLiteral("Channel"), QStringLiteral("State")}
+                                                   : QStringList{QStringLiteral("Input"), QStringLiteral("State")});
     m_patches->setColumnCount(dmx ? 4 : timecode ? 3 : 2);
     m_patches->setHorizontalHeaderLabels(dmx ? QStringList{QStringLiteral("Output"), QStringLiteral("Universe"), QStringLiteral("Start"), QStringLiteral("State")}
                                          : timecode ? QStringList{QStringLiteral("Output"), QStringLiteral("Channel"), QStringLiteral("State")}
@@ -1108,7 +1109,7 @@ void DevicesPanel::addPatchRow(QTableWidget *t, quint64 endpoint, int universe, 
         box->insertItem(at, text(fresh->name), qulonglong(id));
         box->setCurrentIndex(at);
     });
-    if (d->kind == Kind::Dmx && dir == Direction::Out && t == m_patches) {
+    if (d->kind == Kind::Dmx) {
         auto *u = new QSpinBox;
         u->setRange(1, core::kMaxUniverse);
         u->setValue(universe);
@@ -1124,8 +1125,7 @@ void DevicesPanel::addPatchRow(QTableWidget *t, quint64 endpoint, int universe, 
         c->setEnabled(endpoint && m_d->endpoint(endpoint) && m_d->endpoint(endpoint)->kind == Kind::Audio);
         t->setCellWidget(row, 1, c);
     }
-    const Endpoint *held = m_d->endpoint(endpoint);
-    const bool up = held && m_d->endpointOnline(endpoint);
+    const bool up = m_d->patchOnline(Patch{endpoint, dir, universe, start, channel});
     t->setCellWidget(row, t->columnCount() - 1, cellOf(pill(up ? QStringLiteral("online") : QStringLiteral("offline"), up ? QStringLiteral("ok") : QString())));
 }
 
@@ -1227,6 +1227,7 @@ void DevicesPanel::applyDevice()
             break;
         case Kind::Midi:
             a.midiChannel = cell(1).toInt();
+            a.fine = cell(2).compare(QLatin1String("CC 14-bit"), Qt::CaseInsensitive) == 0;
             a.message = messageFrom(cell(2));
             a.number = cell(3).toInt();
             break;
@@ -1244,7 +1245,7 @@ void DevicesPanel::applyDevice()
             core::Patch p;
             p.endpoint = box->currentData().toULongLong();
             p.direction = dir;
-            if (d.kind == Kind::Dmx && dir == Direction::Out) {
+            if (d.kind == Kind::Dmx) {
                 if (auto *u = qobject_cast<QSpinBox *>(t->cellWidget(r, 1))) p.universe = u->value();
                 if (auto *s = qobject_cast<QSpinBox *>(t->cellWidget(r, 2))) p.start = s->value();
             }

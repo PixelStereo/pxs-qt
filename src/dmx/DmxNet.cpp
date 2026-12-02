@@ -82,7 +82,7 @@ Monitor::Monitor(QObject *parent) : QObject(parent)
     connect(&m_sacn, &QUdpSocket::readyRead, this, [this] { drain(&m_sacn, true); });
 }
 
-bool Monitor::start(const QNetworkInterface &network, QString *error)
+bool Monitor::start(const QNetworkInterface &network, QString *error, bool artNet, bool sacn)
 {
     if (!network.isValid() || !network.flags().testFlag(QNetworkInterface::IsUp)) {
         if (error) *error = QStringLiteral("The network interface is unavailable");
@@ -93,21 +93,21 @@ bool Monitor::start(const QNetworkInterface &network, QString *error)
     const bool loopback = network.flags().testFlag(QNetworkInterface::IsLoopBack);
     // A specific loopback listener avoids losing local unicast to a more specific listener owned by another lighting application
     const QHostAddress artAddress = loopback ? QHostAddress(QHostAddress::LocalHost) : QHostAddress(QHostAddress::AnyIPv4);
-    if (!m_art.bind(artAddress, m_artPort, flags) || !m_sacn.bind(QHostAddress::AnyIPv4, m_sacnPort, flags)) {
-        const QString reason = m_art.state() != QAbstractSocket::BoundState ? m_art.errorString() : m_sacn.errorString();
+    if ((artNet && !m_art.bind(artAddress, m_artPort, flags)) || (sacn && !m_sacn.bind(QHostAddress::AnyIPv4, m_sacnPort, flags))) {
+        const QString reason = artNet && m_art.state() != QAbstractSocket::BoundState ? m_art.errorString() : m_sacn.errorString();
         stop();
         if (error) *error = reason;
         return false;
     }
-    if (!loopback)
+    if (artNet && !loopback)
         for (const auto &entry : network.addressEntries())
             if (entry.ip().protocol() == QAbstractSocket::IPv4Protocol) {
                 if (!m_artUnicast.bind(entry.ip(), m_artPort, flags))
                     emit problem(QStringLiteral("Local unicast listener unavailable: ") + m_artUnicast.errorString());
                 break;
             }
-    m_art.setSocketOption(QAbstractSocket::ReceiveBufferSizeSocketOption, 1024 * 1024);
-    m_sacn.setSocketOption(QAbstractSocket::ReceiveBufferSizeSocketOption, 1024 * 1024);
+    if (artNet) m_art.setSocketOption(QAbstractSocket::ReceiveBufferSizeSocketOption, 1024 * 1024);
+    if (sacn) m_sacn.setSocketOption(QAbstractSocket::ReceiveBufferSizeSocketOption, 1024 * 1024);
     m_stats = {};
     m_streams.clear();
     return true;
@@ -123,16 +123,25 @@ void Monitor::stop()
 
 bool Monitor::listenTo(int universe, QString *error)
 {
+    return listenToUniverses(universe > 0 ? QSet<int>{universe} : QSet<int>{}, error);
+}
+
+bool Monitor::listenToUniverses(const QSet<int> &universes, QString *error)
+{
     if (m_sacn.state() != QAbstractSocket::BoundState) return true;
-    for (int old : std::as_const(m_groups)) m_sacn.leaveMulticastGroup(QHostAddress(sacnGroup(old)), m_network);
-    m_groups.clear();
-    if (universe < 1) return true;
-    if (m_sacn.joinMulticastGroup(QHostAddress(sacnGroup(universe)), m_network)) {
-        m_groups.insert(universe);
-        return true;
+    for (int old : m_groups - universes) {
+        m_sacn.leaveMulticastGroup(QHostAddress(sacnGroup(old)), m_network);
+        m_groups.remove(old);
     }
-    if (error) *error = QStringLiteral("Could not join multicast group: ") + m_sacn.errorString();
-    return false;
+    bool ok = true;
+    for (int universe : universes - m_groups) {
+        if (m_sacn.joinMulticastGroup(QHostAddress(sacnGroup(universe)), m_network)) m_groups.insert(universe);
+        else {
+            if (error) *error = QStringLiteral("Could not join multicast group: ") + m_sacn.errorString();
+            ok = false;
+        }
+    }
+    return ok;
 }
 
 void Monitor::prune()
@@ -226,6 +235,7 @@ bool Monitor::ingest(const QByteArray &data, const QHostAddress &from, quint16 p
                        : port == m_transmitter->localPort() && m_transmitter->localPort() != 0 && from == m_transmitter->localAddress();
     }
     if (!s.own && isSacn && !m_ownCid.isEmpty() && f.cid == m_ownCid) s.own = true;
+    if (!s.own && m_ownSource) s.own = m_ownSource(f, from, port);
     if (s.own) s.frame.name = m_ownLabel;
     emit logged(QStringLiteral("RX · %1 · U%2 · %3%4 · seq %5%6 · %7")
                    .arg(isSacn ? "sACN" : "Art-Net")
@@ -239,6 +249,7 @@ bool Monitor::ingest(const QByteArray &data, const QHostAddress &from, quint16 p
     s.seen = elapsed();
     ++s.packets;
     ++m_stats.received;
+    if (!s.own) emit frameReceived(isSacn, f.universe);
     return true;
 }
 

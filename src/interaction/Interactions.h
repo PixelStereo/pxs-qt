@@ -49,8 +49,8 @@
 #include <deque>
 #include <optional>
 
-enum class InteractionSource { Keyboard = 0, Midi, Osc, Internal, Audio };
-inline constexpr int kInteractionSourceCount = 5;
+enum class InteractionSource { Keyboard = 0, Midi, Osc, Internal, Audio, Device };
+inline constexpr int kInteractionSourceCount = 6;
 // The filters and their operations are pxs-core's (pxs/core/filter/filter.h): the chain is run there; this is their Qt face
 using InteractionFilter = pxs::core::filter::Kind;
 inline constexpr int kInteractionFilterCount = pxs::core::filter::kKindCount;
@@ -144,6 +144,7 @@ struct InteractionEvent {
     // 0: scalar event, 3: RGB with target alpha preserved, 4: RGBA.
     std::array<double, 4> color{{0, 0, 0, 1}};
     int colorComponents = 0;
+    quint64 holder = 0; // the device id for Device events
     QString describe() const; // "MIDI · ch 1 · CC 7", "Key Space", "OSC /fader/1"
 };
 
@@ -242,86 +243,4 @@ struct InteractionTelemetry {
     bool hasY = false;
     int met = -1; // an Action: its conditions held (1) or not (0) at the last value; -1: none yet, or a Mapping
     std::vector<double> stages, yStages; // the value after each filter (X's, Y's), in their order
-};
-
-// TO REMOVE SOON: InteractionProcessor, SharedFilterChain, InteractionTargetState, InteractionColorTargetState (below),
-// InteractionGraphProcessor (InteractionGraph.h) and OnsetDetector (OnsetAnalysis.h) are copies of what pxs-core runs
-// (pxs/core/interaction). They are kept only because NyxMap's engine still calls them each frame (the timelines no longer do: a
-// track's filters run on pxs-core's chain). Delete them once NyxMap runs on InteractionRunner (pxs/InteractionRunner.h).
-// The chain of one interaction, from its source's values to the value of its target. Pure: no engine, no clock.
-class InteractionProcessor
-{
-public:
-    // A value from the source (in the source's units)
-    void input(const Interaction &it, double raw);
-    // One frame of `dt` seconds: the filters move on. The result after the filters and the master, for the target as it
-    // is (none: nothing came in yet)
-    std::optional<double> step(const Interaction &it, double dt);
-    std::optional<double> level() const { return m_chain.level(); } // the source's last value (shown)
-    std::optional<double> output() const { return m_out; }          // the last result of step
-    std::optional<double> curveInput() const { return m_chain.curveInput(); } // what entered the first curve on
-    const std::vector<double> &stageOutputs() const { return m_chain.stageOutputs(); } // the value after each filter (shown)
-    void reset() { *this = InteractionProcessor(); }
-    // The value of a Hit source: the pulse of this interaction's own detector, from the flux of its audio input
-    double hit(const OnsetFlux &flux, const Interaction &it, double dt)
-    {
-        return m_hit.step(flux, it.audioLow, it.audioHigh, it.audioSensitivity, it.audioGap, dt);
-    }
-
-private:
-    OnsetDetector m_hit; // a Hit source: what it learned of the sound
-    pxs::core::filter::Chain m_chain;           // the filters, as pxs-core runs them
-    std::vector<pxs::core::filter::StageView> m_views; // the interaction's stages, handed over each frame
-    std::optional<double> m_out;                // after the master
-};
-
-// A shared filter chain feeds any number of independent destination chains.
-class SharedFilterChain {
-public:
-    std::optional<double> input(const Interaction &settings, double value)
-    {
-        processor.input(settings, value);
-        last = settings.filters.empty() ? std::optional<double>{value} : processor.step(settings, 0);
-        return last;
-    }
-    std::optional<double> advance(const Interaction &settings, double dt)
-    {
-        const auto previous = last;
-        last = processor.step(settings, dt);
-        return last != previous ? last : std::nullopt;
-    }
-    std::optional<double> sample(const Interaction &settings, double value, double dt)
-    {
-        processor.input(settings, value);
-        last = processor.step(settings, dt);
-        return last;
-    }
-    void reset() { processor.reset(); last.reset(); }
-    std::optional<double> output() const { return last; }
-    std::optional<double> level() const { return processor.level(); }
-    const auto &stageOutputs() const { return processor.stageOutputs(); }
-
-private:
-    InteractionProcessor processor;
-    std::optional<double> last;
-};
-
-// A color target's pick-up: every channel has to meet the target's before the interaction takes it over
-struct InteractionColorTargetState {
-    bool caught = false;
-    std::array<bool, 4> met{{false, false, false, false}};
-    std::optional<std::array<double, 4>> written, prevOut;
-    // `v`: the interaction's color (0..1 per channel); `current`: the target's now;
-    // `channels`: 3 or 4. The values to write, if any (none: held by pick-up, or already there)
-    std::optional<std::array<double, 4>> toWrite(const Interaction &it, const std::array<double, 4> &v,
-                                                  const std::array<double, 4> &current, int channels, double tolerance);
-};
-
-// Where a target stands for an interaction: what it wrote last, and whether it holds it (pick-up)
-struct InteractionTargetState {
-    bool caught = false;
-    std::optional<double> written, prevOut;
-    bool above = false; // trigger: the last output was above the middle
-    // A result (the target's value to be) and the target's value now: the value to write, if any (number targets)
-    std::optional<double> numberToWrite(const Interaction &it, double out, double current, double tolerance);
 };
