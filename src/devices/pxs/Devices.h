@@ -196,6 +196,7 @@ private:
     std::map<quint16, std::unique_ptr<QUdpSocket>> m_oscReceivers;
     std::map<DmxReceiverKey, std::unique_ptr<pxs::dmx::Monitor>> m_dmxReceivers;
     std::map<quint64, DmxReceiverKey> m_dmxReceiverOf;
+    std::set<quint64> m_dmxMulticastInputs;
     const pxs::dmx::Sender *m_dmxSender = nullptr;
     std::map<std::pair<quint64, QString>, double> m_received;
 

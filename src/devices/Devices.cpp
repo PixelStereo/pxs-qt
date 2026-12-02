@@ -189,6 +189,7 @@ void Devices::syncDmxReceivers()
 {
     std::map<DmxReceiverKey, QSet<int>> desired;
     m_dmxReceiverOf.clear();
+    m_dmxMulticastInputs.clear();
     for (const auto &output : m_outputs) {
         const quint64 endpoint = dmxEndpointOf(output.id);
         const bool sacn = output.protocol == pxs::dmx::Protocol::Sacn;
@@ -203,7 +204,11 @@ void Devices::syncDmxReceivers()
         const auto network = dmxInterface(output.interfaceAddress);
         if (!network.isValid()) continue;
         const DmxReceiverKey key{sacn, quint16(output.effectivePort()), network.index()};
-        desired[key].unite(universes);
+        auto &groups = desired[key];
+        if (sacn && output.delivery == pxs::dmx::Delivery::Group) {
+            groups.unite(universes);
+            m_dmxMulticastInputs.insert(endpoint);
+        }
         m_dmxReceiverOf.emplace(endpoint, key);
     }
     for (auto it = m_dmxReceivers.begin(); it != m_dmxReceivers.end();)
@@ -234,7 +239,8 @@ bool Devices::dmxPatchOnline(const Patch &patch) const
     if (source == m_dmxReceiverOf.end()) return false;
     const auto monitor = m_dmxReceivers.find(source->second);
     if (monitor == m_dmxReceivers.end() || !monitor->second->listening() || patch.universe < 1) return false;
-    return std::get<0>(source->second) ? monitor->second->listensToUniverse(patch.universe) : patch.universe <= 32768;
+    if (!std::get<0>(source->second)) return patch.universe <= 32768;
+    return patch.universe <= 63999 && (!m_dmxMulticastInputs.count(patch.endpoint) || monitor->second->listensToUniverse(patch.universe));
 }
 
 void Devices::receiveDmx(const DmxReceiverKey &key, int universe)
@@ -1201,6 +1207,7 @@ bool Devices::fromJson(const QJsonObject &json)
     m_oscReceivers.clear();
     m_dmxReceivers.clear();
     m_dmxReceiverOf.clear();
+    m_dmxMulticastInputs.clear();
     m_received.clear();
     m_midi.clear();
     m_virtualIn.clear();

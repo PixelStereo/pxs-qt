@@ -172,14 +172,19 @@ OutputState Sender::state(quint64 output) const
 
 bool Sender::ownsFrame(const Frame &frame, const QHostAddress &from, quint16 port) const
 {
-    const bool local = from.isLoopback() || QNetworkInterface::allAddresses().contains(from);
-    std::lock_guard<std::mutex> lk(m_mutex);
-    if (frame.sacn) return frame.cid == m_cid.toRfc4122();
-    if (!local || !port) return false;
-    return std::any_of(m_states.begin(), m_states.end(), [&](const auto &entry) {
-        const auto &state = entry.second;
-        return state.sourcePort == port && (state.sourceAddress == QHostAddress::AnyIPv4 || state.sourceAddress == from);
-    });
+    bool wildcard = false;
+    {
+        std::lock_guard<std::mutex> lk(m_mutex);
+        if (frame.sacn) return frame.cid == m_cid.toRfc4122();
+        if (!port) return false;
+        for (const auto &entry : m_states) {
+            const auto &state = entry.second;
+            if (state.sourcePort != port) continue;
+            if (state.sourceAddress == from) return true;
+            wildcard |= state.sourceAddress == QHostAddress::AnyIPv4;
+        }
+    }
+    return wildcard && (from.isLoopback() || QNetworkInterface::allAddresses().contains(from));
 }
 
 void Sender::run()
