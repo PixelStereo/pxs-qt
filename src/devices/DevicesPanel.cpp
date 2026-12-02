@@ -288,10 +288,10 @@ void rebuildTabs(QHBoxLayout *row, const std::vector<std::pair<QString, int>> &t
         button->setChecked(value == selected);
         setRole(button, QStringLiteral("tab"));
         row->addWidget(button);
-        QObject::connect(button, &QPushButton::clicked, owner, [owner, button, value, pick] {
+        QObject::connect(button, &QPushButton::clicked, owner, [owner, button, tabValue = value, pick] {
             for (auto *other : owner->findChildren<QPushButton *>(QString(), Qt::FindDirectChildrenOnly))
                 if (other->property("role").toString() == QLatin1String("tab")) other->setChecked(other == button);
-            pick(value);
+            pick(tabValue);
         });
     }
     row->addStretch(1);
@@ -1043,6 +1043,8 @@ void DevicesPanel::fillDeviceTables(quint64 id)
     case Kind::Dmx: columns = {QStringLiteral("Circuit"), QStringLiteral("Channel"), QStringLiteral("Bits")}; break;
     case Kind::Midi: columns = {QStringLiteral("Path"), QStringLiteral("Channel"), QStringLiteral("Message"), QStringLiteral("Number")}; break;
     case Kind::OscQuery: columns = {QStringLiteral("Path")}; break;
+    case Kind::Timecode:
+    case Kind::Audio: break;
     }
     m_addresses->setRowCount(0);
     m_addresses->setColumnCount(columns.size());
@@ -1056,7 +1058,9 @@ void DevicesPanel::fillDeviceTables(quint64 id)
             case Kind::Osc: addAddressRow({text(a.path), QString(QChar(a.type)), QString::number(a.min), QString::number(a.max)}); break;
             case Kind::Dmx: addAddressRow({text(a.path), QString::number(a.channel), a.fine ? QStringLiteral("16") : QStringLiteral("8")}); break;
             case Kind::Midi: addAddressRow({text(a.path), QString::number(a.midiChannel), messageName(a.message), QString::number(a.number)}); break;
-            case Kind::OscQuery: break;
+            case Kind::OscQuery:
+            case Kind::Timecode:
+            case Kind::Audio: break;
             }
         }
     }
@@ -1226,7 +1230,9 @@ void DevicesPanel::applyDevice()
             a.message = messageFrom(cell(2));
             a.number = cell(3).toInt();
             break;
-        case Kind::OscQuery: break;
+        case Kind::OscQuery:
+        case Kind::Timecode:
+        case Kind::Audio: break;
         }
         d.addresses.push_back(a);
     }
