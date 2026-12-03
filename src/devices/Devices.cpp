@@ -878,6 +878,24 @@ bool Devices::set(const Device &device)
     return true;
 }
 
+bool Devices::addAddress(quint64 id, const Address &address, QString *why)
+{
+    const auto refuse = [why](const QString &reason) {
+        if (why) *why = reason;
+        return false;
+    };
+    const Device *d = m_registry.findDevice(id);
+    if (!d || !d->manual) return refuse(QStringLiteral("No such device, or it was not made by hand."));
+    if (d->kind == Kind::OscQuery || d->kind == Kind::Timecode || d->kind == Kind::Audio)
+        return refuse(QStringLiteral("The addresses of this kind of device are not kept with it."));
+    if (d->address(address.path)) return refuse(QStringLiteral("The device already has this address."));
+    Device edited = *d;
+    edited.addresses.push_back(address);
+    if (const std::string problem = edited.validate(); !problem.empty()) return refuse(text(problem));
+    if (!set(edited)) return refuse(QStringLiteral("The device cannot take this address."));
+    return true;
+}
+
 void Devices::remove(quint64 id)
 {
     const Device *d = m_registry.findDevice(id);

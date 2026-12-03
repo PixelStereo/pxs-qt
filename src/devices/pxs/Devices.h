@@ -119,6 +119,11 @@ public:
     quint64 addOscQuery(const QString &host, quint16 httpPort);
     // Edits a device made by hand (by its id): what it is, its addresses, its patches. False: no such device, or not made by hand
     bool set(const Device &device);
+    // One more address on a device made by hand, declared where it is used (the menus of targets and sources) instead of in the manager
+    // first. An OSC device takes a path, a tag and a range; a MIDI device a message. False, with `why`: no such device, one not made by
+    // hand, an OSCQuery or timecode device (their values are read from the server or are the time: nothing is kept), a path the device
+    // already has, or an address that does not hold (its path, its channel or its number out of range)
+    bool addAddress(quint64 device, const Address &address, QString *why = nullptr);
     void remove(quint64 id); // only devices made by hand
     void refresh(quint64 id);
 
