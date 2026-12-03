@@ -11,6 +11,8 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QSpinBox>
+#include <QUndoCommand>
+#include <QUndoStack>
 #include <algorithm>
 #include <optional>
 
@@ -139,6 +141,22 @@ std::optional<Address> askAddress(const Device &device, QWidget *parent)
     return result;
 }
 
+// What the devices were before and after an address was declared, to undo it
+class DeclareEdit : public QUndoCommand
+{
+public:
+    DeclareEdit(Devices *devices, Devices::State before, Devices::State after)
+        : QUndoCommand(QStringLiteral("New Address")), m_d(devices), m_before(std::move(before)), m_after(std::move(after))
+    {
+    }
+    void undo() override { m_d->restore(m_before); }
+    void redo() override { m_d->restore(m_after); } // pushed once the edit is done: the same state, nothing changes
+
+private:
+    Devices *m_d;
+    Devices::State m_before, m_after;
+};
+
 void addDeviceParameters(QMenu *menu, const Devices &devices, QObject *context,
                       const std::function<void(quint64, const ParamInfo &)> &select,
                       quint64 selectedDevice, const QString &selectedPath, bool input, const DeclareAddress &declare)
@@ -210,6 +228,16 @@ void addDeviceParameters(QMenu *menu, const Devices &devices, QObject *context,
 }
 
 } // namespace
+
+DeclareAddress declareOnDevices(Devices *devices, QUndoStack *undo)
+{
+    return [devices, undo](quint64 id, const Address &address) {
+        Devices::State before = devices->state();
+        if (!devices->addAddress(id, address)) return false;
+        if (undo) undo->push(new DeclareEdit(devices, std::move(before), devices->state()));
+        return true;
+    };
+}
 
 void addDeviceTargets(QMenu *menu, const Devices &devices, QObject *context,
                       const std::function<void(quint64, const ParamInfo &)> &select,

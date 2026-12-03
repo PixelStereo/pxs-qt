@@ -169,6 +169,19 @@ static void declareAddress()
     CHECK(entries == 2); // the OSC device and the MIDI one; the timecode has none
     CHECK(titles.contains("New address…") && titles.contains("New message…"));
     CHECK(declared == 0); // asking opens a dialog: nothing is declared by listing
+
+    // The usual callback: one undo step, back to the device as it was and forward again
+    QUndoStack undo;
+    const auto declare = declareOnDevices(&devices, &undo);
+    Address mute;
+    mute.path = "/mute";
+    mute.type = 'T';
+    CHECK(declare(oscId, mute) && devices.find(oscId)->addresses.size() == 2 && undo.count() == 1);
+    undo.undo();
+    CHECK(devices.find(oscId)->addresses.size() == 1);
+    undo.redo();
+    CHECK(devices.find(oscId)->addresses.size() == 2);
+    CHECK(!declare(oscId, mute) && undo.count() == 1); // refused: no step
 }
 
 static void oscDevices()
