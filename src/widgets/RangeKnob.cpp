@@ -120,14 +120,16 @@ void RangeKnob::setSpreadEnabled(bool on)
 void RangeKnob::setValue(double v)
 {
     m_value = std::clamp(v, m_min, m_max);
-    m_field->setValue(m_value);
+    if (!m_field->isEditing())
+        m_field->setValue(m_value);
     update();
 }
 
 void RangeKnob::setSpread(double fraction)
 {
     m_spread = std::clamp(fraction, 0., 1.);
-    m_spreadField->setValue(m_spread * 100.);
+    if (!m_spreadField->isEditing())
+        m_spreadField->setValue(m_spread * 100.);
     update();
 }
 
