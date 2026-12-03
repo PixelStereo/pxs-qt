@@ -1,25 +1,34 @@
 #include "ColorPicker.h"
 #include "Fields.h"
 
-#include <QGridLayout>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QEvent>
+#include <QGridLayout>
 #include <QHBoxLayout>
+#include <QHelpEvent>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLinearGradient>
+#include <QConicalGradient>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
 #include <QSettings>
-#include <QScrollArea>
-#include <QToolButton>
+#include <QStackedLayout>
+#include <QToolTip>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <vector>
 
 namespace {
 constexpr double kPi = 3.14159265358979323846;
 constexpr auto kDefaultViewKey = "ui/colorPickerDefaultView";
+constexpr int kHeaderHeight = 24;
+constexpr int kWheelSize = 84;
+constexpr int kLabelWidth = 14;
 
 ColorPickerPreferences &preferences()
 {
@@ -41,28 +50,229 @@ QGradientStops hueGradient()
         stops.append({i / 6.0, QColor::fromHsv(i == 6 ? 0 : i * 60, 255, 255)});
     return stops;
 }
+
+QColor withAlpha(QColor c, double alpha)
+{
+    c.setAlphaF(std::clamp(alpha, 0.0, 1.0));
+    return c;
+}
+
+// The grey squares that show through a translucent color.
+void paintChecker(QPainter &p, const QRectF &rect)
+{
+    p.save();
+    p.setClipRect(rect);
+    p.fillRect(rect, QColor(255, 255, 255));
+    const double cell = 5;
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(200, 200, 200));
+    for (double y = rect.top(); y < rect.bottom(); y += cell)
+        for (double x = rect.left(); x < rect.right(); x += cell)
+            if ((int(std::floor((x - rect.left()) / cell)) + int(std::floor((y - rect.top()) / cell))) % 2)
+                p.drawRect(QRectF(x, y, cell, cell));
+    p.restore();
+}
 } // namespace
 
-// Painted in Qt, without platform color dialogs or graphics backends.
+// The color shown flat, over a checkerboard when it is translucent.
+class ColorSwatch final : public QWidget
+{
+public:
+    explicit ColorSwatch(QWidget *parent = nullptr) : QWidget(parent) { setFixedSize(38, kHeaderHeight); }
+    void setColor(const QColor &c) { m_color = c; update(); }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+        QPainterPath shape;
+        shape.addRoundedRect(r, 4, 4);
+        p.save();
+        p.setClipPath(shape);
+        if (m_color.alpha() < 255) paintChecker(p, r);
+        p.fillRect(r, m_color);
+        p.restore();
+        p.setPen(QPen(palette().color(QPalette::Mid), 1));
+        p.setBrush(Qt::NoBrush);
+        p.drawPath(shape);
+    }
+
+private:
+    QColor m_color = Qt::white;
+};
+
+// The five views as one segmented control: same width segments, the chosen one filled.
+class ViewBar final : public QWidget
+{
+public:
+    struct Item { ColorPicker::View view; QString text, tip; };
+
+    explicit ViewBar(const std::vector<Item> &items, QWidget *parent = nullptr) : QWidget(parent), m_items(items)
+    {
+        setFixedHeight(kHeaderHeight);
+        setMouseTracking(true);
+        setFocusPolicy(Qt::TabFocus);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        setAttribute(Qt::WA_Hover);
+    }
+
+    std::function<void(ColorPicker::View)> onPicked;
+
+    void setCurrent(ColorPicker::View view)
+    {
+        m_current = view;
+        update();
+    }
+
+    QSize sizeHint() const override { return QSize(int(m_items.size()) * 34, kHeaderHeight); }
+    QSize minimumSizeHint() const override { return QSize(int(m_items.size()) * 28, kHeaderHeight); }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QRectF frame = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+        p.setPen(QPen(palette().color(QPalette::Mid), 1));
+        p.setBrush(palette().color(QPalette::Base));
+        p.drawRoundedRect(frame, 5, 5);
+
+        for (int i = 0; i < int(m_items.size()); ++i) {
+            const QRectF cell = segment(i);
+            const bool on = m_items[i].view == m_current;
+            const bool hover = i == m_hover;
+            if (on || hover) {
+                p.setPen(Qt::NoPen);
+                p.setBrush(on ? palette().color(QPalette::Highlight) : palette().color(QPalette::AlternateBase));
+                p.drawRoundedRect(cell, 4, 4);
+            }
+            const QColor ink = on ? palette().color(QPalette::Text)
+                                  : withAlpha(palette().color(QPalette::Text), hover ? 0.95 : 0.62);
+            paintItem(p, cell, m_items[i], ink);
+        }
+        if (hasFocus()) {
+            p.setBrush(Qt::NoBrush);
+            p.setPen(QPen(palette().color(QPalette::Link), 1));
+            p.drawRoundedRect(frame, 5, 5);
+        }
+    }
+
+    void mouseMoveEvent(QMouseEvent *e) override { setHover(indexAt(e->position())); }
+    void leaveEvent(QEvent *) override { setHover(-1); }
+
+    void mousePressEvent(QMouseEvent *e) override
+    {
+        if (e->button() != Qt::LeftButton) return;
+        const int i = indexAt(e->position());
+        if (i >= 0 && onPicked) onPicked(m_items[i].view);
+        e->accept();
+    }
+
+    void keyPressEvent(QKeyEvent *e) override
+    {
+        int step = e->key() == Qt::Key_Right ? 1 : e->key() == Qt::Key_Left ? -1 : 0;
+        if (!step) return QWidget::keyPressEvent(e);
+        int at = 0;
+        for (int i = 0; i < int(m_items.size()); ++i)
+            if (m_items[i].view == m_current) at = i;
+        at = std::clamp(at + step, 0, int(m_items.size()) - 1);
+        if (onPicked) onPicked(m_items[at].view);
+    }
+
+    bool event(QEvent *e) override
+    {
+        if (e->type() == QEvent::ToolTip) {
+            const auto *help = static_cast<QHelpEvent *>(e);
+            const int i = indexAt(help->pos());
+            if (i >= 0) QToolTip::showText(help->globalPos(), m_items[i].tip, this);
+            else QToolTip::hideText();
+            return true;
+        }
+        return QWidget::event(e);
+    }
+
+private:
+    QRectF segment(int i) const
+    {
+        const double w = (width() - 4.0) / double(m_items.size());
+        return QRectF(2 + w * i, 2, w, height() - 4);
+    }
+
+    int indexAt(const QPointF &pos) const
+    {
+        for (int i = 0; i < int(m_items.size()); ++i)
+            if (segment(i).contains(pos)) return i;
+        return -1;
+    }
+
+    void setHover(int i)
+    {
+        if (i == m_hover) return;
+        m_hover = i;
+        update();
+    }
+
+    static void paintItem(QPainter &p, const QRectF &cell, const Item &item, const QColor &ink)
+    {
+        const QPointF c = cell.center();
+        if (item.view == ColorPicker::Wheel) {
+            QConicalGradient ring(c, 0);
+            for (int i = 0; i <= 6; ++i) ring.setColorAt(i / 6.0, QColor::fromHsv((360 - 60 * i) % 360, 200, 255));
+            QPainterPath path;
+            path.addEllipse(c, 6.5, 6.5);
+            path.addEllipse(c, 3.2, 3.2);
+            p.setPen(Qt::NoPen);
+            p.setBrush(ring);
+            p.drawPath(path);
+        } else if (item.view == ColorPicker::Palette) {
+            p.setPen(Qt::NoPen);
+            p.setBrush(ink);
+            for (int row = 0; row < 2; ++row)
+                for (int col = 0; col < 2; ++col)
+                    p.drawRoundedRect(QRectF(c.x() - 5.5 + col * 6, c.y() - 5.5 + row * 6, 5, 5), 1.2, 1.2);
+        } else {
+            p.setPen(ink);
+            p.drawText(cell, Qt::AlignCenter, item.text);
+        }
+    }
+
+    std::vector<Item> m_items;
+    ColorPicker::View m_current = ColorPicker::HSL;
+    int m_hover = -1;
+};
+
+// Hue ring and saturation/value square, painted in Qt, without platform color dialogs or graphics backends.
 class HueWheelWidget final : public QWidget
 {
 public:
     explicit HueWheelWidget(QWidget *parent = nullptr) : QWidget(parent)
     {
-        setFixedSize(84, 84);
+        setFixedSize(kWheelSize, kWheelSize);
         setCursor(Qt::CrossCursor);
     }
 
     std::function<void(const QColor &)> onEdited;
     int hue() const { return m_hue; }
-    void setHue(int hue) { m_hue = (hue % 360 + 360) % 360; update(); }
 
-    void setColor(const QColor &c)
+    // Saturation and value are given, not read back from a color: black and white have none of their own.
+    void setHsv(int hue, double saturation, double value, int alpha)
     {
-        if (!c.isValid()) return;
-        m_color = c;
-        if (c.hsvSaturation() > 0 && c.hsvHue() >= 0) m_hue = c.hsvHue();
+        m_hue = (hue % 360 + 360) % 360;
+        m_s = std::clamp(saturation, 0.0, 1.0);
+        m_v = std::clamp(value, 0.0, 1.0);
+        m_alpha = alpha;
         update();
+    }
+
+    QColor color() const { return QColor::fromHsvF(m_hue / 360.0, m_s, m_v, m_alpha / 255.0); }
+
+    // Where a hue is drawn on the ring, for tests and hit-testing alike (clockwise from 3 o'clock).
+    QPointF ringPoint(int hue) const
+    {
+        const double a = hue * kPi / 180.0;
+        return center() + QPointF(std::cos(a), std::sin(a)) * ((inner() + outer()) / 2.0);
     }
 
 protected:
@@ -70,54 +280,49 @@ protected:
     {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        const QPointF origin(width() / 2.0, height() / 2.0);
-        const double outer = radius(), inner = outer - ringThickness();
-        // Each ring stroke is independently colored: clockwise HSV hues.
-        for (int h = 0; h < 360; ++h) {
-            const double a = double(h) * kPi / 180.0;
-            const QPointF direction(std::cos(a), std::sin(a));
-            p.setPen(QPen(QColor::fromHsv(h, 255, 255), 2.8 * scale()));
-            p.drawLine(origin + direction * inner, origin + direction * outer);
-        }
+        const QPointF origin = center();
+        const double out = outer(), in = inner();
+
+        // QConicalGradient runs counter-clockwise; the hue grows clockwise on screen.
+        QConicalGradient ring(origin, 0);
+        for (int i = 0; i <= 6; ++i) ring.setColorAt(i / 6.0, QColor::fromHsv((360 - 60 * i) % 360, 255, 255));
+        QPainterPath band;
+        band.setFillRule(Qt::OddEvenFill);
+        band.addEllipse(origin, out, out);
+        band.addEllipse(origin, in, in);
+        p.setPen(Qt::NoPen);
+        p.setBrush(ring);
+        p.drawPath(band);
 
         const QRectF square = svRect();
-        const QColor hueColor = QColor::fromHsv(m_hue, 255, 255);
+        QPainterPath clip;
+        clip.addRoundedRect(square, 3, 3);
+        p.save();
+        p.setClipPath(clip);
         QLinearGradient saturation(square.topLeft(), square.topRight());
         saturation.setColorAt(0, Qt::white);
-        saturation.setColorAt(1, hueColor);
+        saturation.setColorAt(1, QColor::fromHsv(m_hue, 255, 255));
         p.fillRect(square, saturation);
         QLinearGradient brightness(square.topLeft(), square.bottomLeft());
         brightness.setColorAt(0, QColor(0, 0, 0, 0));
         brightness.setColorAt(1, Qt::black);
         p.fillRect(square, brightness);
-        p.setPen(QPen(QColor(30, 30, 30), 1));
+        p.restore();
+        p.setPen(QPen(withAlpha(Qt::black, 0.55), 1));
         p.setBrush(Qt::NoBrush);
-        p.drawRect(square);
+        p.drawRoundedRect(square.adjusted(-0.5, -0.5, 0.5, 0.5), 3, 3);
 
-        const double angle = double(m_hue) * kPi / 180.0;
-        const QPointF huePoint = origin + QPointF(std::cos(angle), std::sin(angle)) * ((inner + outer) / 2.0);
-        p.setPen(QPen(Qt::white, 2.2 * scale()));
-        p.setBrush(Qt::NoBrush);
-        p.drawEllipse(huePoint, 6.5 * scale(), 6.5 * scale());
-        p.setPen(QPen(Qt::black, std::max(0.75, scale())));
-        p.drawEllipse(huePoint, 8 * scale(), 8 * scale());
-
-        const QPointF svPoint(square.left() + square.width() * m_color.hsvSaturationF(),
-                              square.top() + square.height() * (1.0 - m_color.valueF()));
-        p.setPen(QPen(Qt::black, 2.5 * scale()));
-        p.drawEllipse(svPoint, 8 * scale(), 8 * scale());
-        p.setPen(QPen(Qt::white, std::max(0.75, 1.2 * scale())));
-        p.drawEllipse(svPoint, 6.5 * scale(), 6.5 * scale());
+        handle(p, ringPoint(m_hue), QColor::fromHsv(m_hue, 255, 255), (out - in) / 2.0 - 0.5);
+        handle(p, QPointF(square.left() + square.width() * m_s, square.top() + square.height() * (1.0 - m_v)),
+               color().rgb(), 4.5);
     }
 
     void mousePressEvent(QMouseEvent *event) override
     {
         if (event->button() != Qt::LeftButton) return;
-        const QPointF d = event->position() - QPointF(width() / 2.0, height() / 2.0);
+        const QPointF d = event->position() - center();
         const double r = std::hypot(d.x(), d.y());
-        // Hit regions follow the rendered ring and square after resizing.
-        m_drag = r >= radius() - ringThickness() - 2 * scale() && r <= radius() + 5 * scale()
-                     ? 1 : svRect().contains(event->position()) ? 2 : 0;
+        m_drag = r >= inner() - 2 && r <= outer() + 3 ? 1 : svRect().adjusted(-2, -2, 2, 2).contains(event->position()) ? 2 : 0;
         if (!m_drag) return;
         updateFromPoint(event->position());
         event->accept();
@@ -137,155 +342,243 @@ protected:
     }
 
 private:
-    // Preserve the original geometry proportions at one-third the previous size.
-    double scale() const { return std::min(width(), height()) / 232.0; }
-    double radius() const { return std::min(width(), height()) / 2.0 - 6 * scale(); }
-    double ringThickness() const { return 23.0 * scale(); }
+    QPointF center() const { return QPointF(width() / 2.0, height() / 2.0); }
+    double outer() const { return std::min(width(), height()) / 2.0 - 1.0; }
+    double inner() const { return outer() - std::max(8.0, std::min(width(), height()) * 0.115); }
     QRectF svRect() const
     {
-        const double side = (radius() - ringThickness()) * 1.36;
-        return QRectF((width() - side) / 2.0, (height() - side) / 2.0, side, side);
+        const double side = inner() * std::sqrt(2.0) - 5.0; // inscribed in the ring, with a margin
+        return QRectF(center().x() - side / 2.0, center().y() - side / 2.0, side, side);
+    }
+
+    static void handle(QPainter &p, const QPointF &at, const QColor &fill, double radius)
+    {
+        p.setBrush(fill);
+        p.setPen(QPen(withAlpha(Qt::black, 0.7), 3.0));
+        p.drawEllipse(at, radius, radius);
+        p.setPen(QPen(Qt::white, 1.6));
+        p.drawEllipse(at, radius, radius);
     }
 
     void updateFromPoint(QPointF pos)
     {
-        int saturation = m_color.hsvSaturation(), value = m_color.value();
         if (m_drag == 1) {
-            const QPointF d = pos - QPointF(width() / 2.0, height() / 2.0);
-            double angle = std::atan2(d.y(), d.x());
+            const QPointF d = pos - center();
+            double angle = std::atan2(d.y(), d.x()); // y runs down: clockwise on screen, as painted
             if (angle < 0) angle += 2 * kPi;
             m_hue = int(std::lround(angle * 180.0 / kPi)) % 360;
         } else if (m_drag == 2) {
             const QRectF square = svRect();
-            saturation = int(std::lround(255.0 * std::clamp((pos.x() - square.left()) / square.width(), 0.0, 1.0)));
-            value = int(std::lround(255.0 * (1.0 - std::clamp((pos.y() - square.top()) / square.height(), 0.0, 1.0))));
+            m_s = std::clamp((pos.x() - square.left()) / square.width(), 0.0, 1.0);
+            m_v = 1.0 - std::clamp((pos.y() - square.top()) / square.height(), 0.0, 1.0);
         }
-        m_color = QColor::fromHsv(m_hue, saturation, value, m_color.alpha());
         update();
-        if (onEdited) onEdited(m_color);
+        if (onEdited) onEdited(color());
     }
 
-    QColor m_color = Qt::white;
-    int m_hue = 0, m_drag = 0;
+    int m_hue = 0, m_drag = 0, m_alpha = 255;
+    double m_s = 0, m_v = 1;
 };
+
+// Twenty swatches that fill the width, in rows: neutrals, then the colors.
+class PaletteGrid final : public QWidget
+{
+public:
+    static constexpr int kColumns = 5;
+
+    explicit PaletteGrid(QWidget *parent = nullptr) : QWidget(parent)
+    {
+        const char *hex[] = {
+            "#ffffff", "#c0c0c0", "#808080", "#404040", "#000000",
+            "#ff0000", "#ff8000", "#ffff00", "#00ff00", "#00ffff",
+            "#0000ff", "#8000ff", "#ff00ff", "#ff0080", "#00a080",
+            "#4080ff", "#80ff80", "#ffc0cb", "#e0b080", "#804020"};
+        for (const char *h : hex) m_colors.push_back(QColor(QString::fromLatin1(h)));
+        setMouseTracking(true);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+        setCursor(Qt::PointingHandCursor);
+        setAttribute(Qt::WA_Hover);
+    }
+
+    std::function<void(const QColor &)> onPicked;
+
+    void setCurrent(const QColor &c)
+    {
+        const QColor rgb = QColor(c.red(), c.green(), c.blue());
+        if (rgb == m_current) return;
+        m_current = rgb;
+        update();
+    }
+
+    QSize sizeHint() const override { return QSize(200, 96); }
+    QSize minimumSizeHint() const override { return QSize(100, 64); }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        for (int i = 0; i < int(m_colors.size()); ++i) {
+            const QRectF cell = cellRect(i);
+            p.setPen(QPen(withAlpha(Qt::black, 0.35), 1));
+            p.setBrush(m_colors[i]);
+            p.drawRoundedRect(cell.adjusted(0.5, 0.5, -0.5, -0.5), 3, 3);
+            const bool on = QColor(m_colors[i].red(), m_colors[i].green(), m_colors[i].blue()) == m_current;
+            if (on || i == m_hover) {
+                p.setBrush(Qt::NoBrush);
+                p.setPen(QPen(on ? palette().color(QPalette::Link) : withAlpha(Qt::white, 0.7), on ? 2 : 1));
+                p.drawRoundedRect(cell.adjusted(1.5, 1.5, -1.5, -1.5), 2.5, 2.5);
+            }
+        }
+    }
+
+    void mouseMoveEvent(QMouseEvent *e) override { setHover(indexAt(e->position())); }
+    void leaveEvent(QEvent *) override { setHover(-1); }
+
+    void mousePressEvent(QMouseEvent *e) override
+    {
+        if (e->button() != Qt::LeftButton) return;
+        const int i = indexAt(e->position());
+        if (i >= 0 && onPicked) onPicked(m_colors[i]);
+        e->accept();
+    }
+
+    bool event(QEvent *e) override
+    {
+        if (e->type() == QEvent::ToolTip) {
+            const auto *help = static_cast<QHelpEvent *>(e);
+            const int i = indexAt(help->pos());
+            if (i >= 0) QToolTip::showText(help->globalPos(), m_colors[i].name().toUpper(), this);
+            else QToolTip::hideText();
+            return true;
+        }
+        return QWidget::event(e);
+    }
+
+private:
+    int rows() const { return (int(m_colors.size()) + kColumns - 1) / kColumns; }
+
+    QRectF cellRect(int i) const
+    {
+        const double gap = 3;
+        const double w = (width() - gap * (kColumns - 1)) / kColumns;
+        const double h = (height() - gap * (rows() - 1)) / rows();
+        return QRectF((i % kColumns) * (w + gap), (i / kColumns) * (h + gap), w, h);
+    }
+
+    int indexAt(const QPointF &pos) const
+    {
+        for (int i = 0; i < int(m_colors.size()); ++i)
+            if (cellRect(i).adjusted(-1.5, -1.5, 1.5, 1.5).contains(pos)) return i;
+        return -1;
+    }
+
+    void setHover(int i)
+    {
+        if (i == m_hover) return;
+        m_hover = i;
+        update();
+    }
+
+    std::vector<QColor> m_colors;
+    QColor m_current;
+    int m_hover = -1;
+};
+
+namespace {
+SliderField *makeChannelField()
+{
+    auto *field = new SliderField;
+    field->setCompact(true);
+    field->setDecimals(0);
+    field->setSingleStep(1);
+    return field;
+}
+
+QLabel *makeChannelLabel()
+{
+    auto *label = new QLabel;
+    label->setFixedWidth(kLabelWidth);
+    label->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    return label;
+}
+} // namespace
 
 ColorPicker::ColorPicker(bool withAlpha, QWidget *parent) : QWidget(parent), m_withAlpha(withAlpha)
 {
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(4);
+    layout->setSpacing(7);
 
     auto *head = new QHBoxLayout;
-    head->setSpacing(3);
-    m_swatch = new QLabel;
-    m_swatch->setFixedSize(66, 22);
+    head->setSpacing(6);
+    m_swatch = new ColorSwatch;
     head->addWidget(m_swatch);
-    head->addStretch(1);
-    const QStringList names = {QStringLiteral("RGB"), QStringLiteral("HSV"), QStringLiteral("◉"), QStringLiteral("▦"), QStringLiteral("HSL")};
-    const QStringList tips = {QStringLiteral("RGB channels"), QStringLiteral("HSV channels"),
-                              QStringLiteral("Hue wheel and saturation/value square"), QStringLiteral("Color palette"),
-                              QStringLiteral("Hue, saturation and lightness")};
-    for (View view : {RGB, HSL, HSV, Wheel, Palette}) {
-        const int i = int(view);
-        auto *button = new QToolButton;
-        button->setText(names[i]);
-        button->setToolTip(tips[i]);
-        button->setCheckable(true);
-        button->setAutoRaise(true);
-        button->setFixedHeight(25);
-        button->setProperty("allowLocked", true);
-        head->addWidget(button);
-        m_buttons[i] = button;
-        connect(button, &QToolButton::clicked, this, [this, i] { setView(static_cast<View>(i)); });
-    }
+    m_bar = new ViewBar({
+        {RGB, QStringLiteral("RGB"), QStringLiteral("Red, green and blue channels")},
+        {HSL, QStringLiteral("HSL"), QStringLiteral("Hue, saturation and lightness")},
+        {HSV, QStringLiteral("HSV"), QStringLiteral("Hue, saturation and value")},
+        {Wheel, QString(), QStringLiteral("Hue wheel and saturation/value square")},
+        {Palette, QString(), QStringLiteral("Color palette")}});
+    m_bar->onPicked = [this](View view) { setView(view); };
+    head->addWidget(m_bar, 1);
     layout->addLayout(head);
 
+    // The pages share one stack, so the height does not change with the view.
+    auto *stack = new QStackedLayout;
+    layout->addLayout(stack);
+
+    const int channelCount = m_withAlpha ? 4 : 3;
     m_channelPage = new QWidget;
     auto *channels = new QGridLayout(m_channelPage);
     channels->setContentsMargins(0, 0, 0, 0);
-    channels->setHorizontalSpacing(5);
+    channels->setHorizontalSpacing(6);
     channels->setVerticalSpacing(3);
-    for (int i = 0; i < (m_withAlpha ? 4 : 3); ++i) {
-        m_labels[i] = new QLabel;
-        m_labels[i]->setFixedWidth(15);
-        m_fields[i] = new SliderField;
-        m_fields[i]->setCompact(true);
-        m_fields[i]->setRange(0, 255);
-        m_fields[i]->setDecimals(0);
-        m_fields[i]->setSingleStep(1);
-        channels->addWidget(m_labels[i], i, 0);
-        channels->addWidget(m_fields[i], i, 1);
+    for (int i = 0; i < channelCount; ++i) {
+        m_labels[i] = makeChannelLabel();
+        m_fields[i] = makeChannelField();
+        channels->addWidget(m_labels[i], i, 0, Qt::AlignVCenter);
+        channels->addWidget(m_fields[i], i, 1, Qt::AlignVCenter);
+        channels->setRowStretch(i, 1);
         connect(m_fields[i], &SliderField::valueEdited, this,
                 [this, i](double v) { if (!m_syncing) editChannel(i, v); });
     }
     channels->setColumnStretch(1, 1);
-    layout->addWidget(m_channelPage);
+    stack->addWidget(m_channelPage);
 
     m_wheelPage = new QWidget;
     auto *wheelLayout = new QVBoxLayout(m_wheelPage);
     wheelLayout->setContentsMargins(0, 0, 0, 0);
-    wheelLayout->setSpacing(5);
+    wheelLayout->setSpacing(6);
     m_wheel = new HueWheelWidget;
-    wheelLayout->addWidget(m_wheel, 0, Qt::AlignHCenter);
     m_wheel->onEdited = [this](const QColor &c) {
         m_hue = m_wheel->hue();
         editColor(c);
     };
+    wheelLayout->addWidget(m_wheel, 0, Qt::AlignHCenter);
     if (m_withAlpha) {
         auto *alphaRow = new QHBoxLayout;
-        auto *name = new QLabel(QStringLiteral("A"));
-        name->setFixedWidth(15);
-        m_wheelAlpha = new SliderField;
-        m_wheelAlpha->setCompact(true);
-        m_wheelAlpha->setRange(0, 255);
-        m_wheelAlpha->setDecimals(0);
-        m_wheelAlpha->setSingleStep(1);
+        alphaRow->setSpacing(6);
+        auto *name = makeChannelLabel();
+        name->setText(QStringLiteral("A"));
+        m_wheelAlpha = makeChannelField();
         alphaRow->addWidget(name);
         alphaRow->addWidget(m_wheelAlpha, 1);
         wheelLayout->addLayout(alphaRow);
         connect(m_wheelAlpha, &SliderField::valueEdited, this,
                 [this](double v) { if (!m_syncing) editChannel(3, v); });
     }
-    layout->addWidget(m_wheelPage);
+    wheelLayout->addStretch(1);
+    stack->addWidget(m_wheelPage);
 
-    m_palettePage = new QWidget;
-    auto *paletteLayout = new QVBoxLayout(m_palettePage);
-    paletteLayout->setContentsMargins(0, 0, 0, 0);
-    paletteLayout->setSpacing(0);
-    // One continuous row, never wrapping. Narrow inspectors can scroll
-    // horizontally without squeezing the color buttons below a usable size.
-    auto *paletteScroll = new QScrollArea;
-    paletteScroll->setFrameShape(QFrame::NoFrame);
-    paletteScroll->setWidgetResizable(false);
-    paletteScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    paletteScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-    paletteScroll->setFixedHeight(39);
-    auto *paletteContents = new QWidget;
-    auto *palette = new QHBoxLayout(paletteContents);
-    palette->setContentsMargins(0, 0, 0, 0);
-    palette->setSpacing(1);
-    const QStringList defaults = {
-        "#ffffff", "#808080", "#000000", "#ffff00", "#ff00ff", "#00ffff",
-        "#ff0000", "#00ff00", "#0000ff", "#ff8000", "#8000ff", "#00a080",
-        "#e0b080", "#404040", "#804020", "#ffc0cb", "#4080ff", "#80ff80",
-        "#c0c0c0", "#101010"
+    m_palettePage = new PaletteGrid;
+    m_palettePage->onPicked = [this](const QColor &color) {
+        QColor c = color;
+        c.setAlpha(m_color.alpha());
+        editColor(c);
     };
-    for (const QString &hex : defaults) {
-        auto *pick = new QToolButton;
-        pick->setFixedSize(16, 22);
-        pick->setStyleSheet(QStringLiteral("background:%1; border:1px solid #555;").arg(hex));
-        pick->setToolTip(hex);
-        palette->addWidget(pick);
-        connect(pick, &QToolButton::clicked, this, [this, color = QColor(hex)] {
-            QColor c = color;
-            c.setAlpha(m_color.alpha());
-            editColor(c);
-        });
-    }
-    paletteContents->adjustSize();
-    paletteScroll->setWidget(paletteContents);
-    paletteLayout->addWidget(paletteScroll);
-    layout->addWidget(m_palettePage);
+    stack->addWidget(m_palettePage);
+    m_stack = stack;
 
     updateControls();
     applyView(defaultView());
@@ -300,7 +593,6 @@ ColorPicker::View ColorPicker::defaultView()
     bool ok = false;
     const int value = settings.value(kDefaultViewKey).toInt(&ok);
     if (ok && validView(value)) return View(value);
-    // Preserve the old global preference when it represented an available view.
     return HSL;
 }
 
@@ -334,12 +626,9 @@ void ColorPicker::setView(View view)
 
 void ColorPicker::applyView(View view)
 {
-    const int index = int(view);
-    m_view = static_cast<View>(index);
-    for (int i = 0; i < 5; ++i) m_buttons[i]->setChecked(i == index);
-    m_channelPage->setVisible(m_view == RGB || m_view == HSV || m_view == HSL);
-    m_wheelPage->setVisible(m_view == Wheel);
-    m_palettePage->setVisible(m_view == Palette);
+    m_view = view;
+    m_bar->setCurrent(view);
+    m_stack->setCurrentWidget(view == Wheel ? m_wheelPage : view == Palette ? m_palettePage : m_channelPage);
     updateControls();
 }
 
@@ -369,6 +658,7 @@ void ColorPicker::setColor(const QColor &color)
     if (c == m_color) return;
     m_color = c;
     m_hslSaturation = c.hslSaturationF();
+    m_hsvSaturation = c.hsvSaturationF();
     if (c.hsvSaturation() > 0 && c.hsvHue() >= 0) m_hue = c.hsvHue();
     updateControls();
 }
@@ -378,7 +668,9 @@ void ColorPicker::editColor(const QColor &color)
     if (!color.isValid()) return;
     QColor c = color.toRgb();
     if (!m_withAlpha) c.setAlpha(255);
+    // Saturation is undefined in black and white: keep the one that was chosen
     if (m_view != HSL || (c.lightnessF() > 0 && c.lightnessF() < 1)) m_hslSaturation = c.hslSaturationF();
+    if (m_view != HSV || c.valueF() > 0) m_hsvSaturation = c.hsvSaturationF();
     if (m_color == c) { updateControls(); return; }
     m_color = c;
     if (c.hsvSaturation() > 0 && c.hsvHue() >= 0) m_hue = c.hsvHue();
@@ -386,28 +678,27 @@ void ColorPicker::editColor(const QColor &color)
     emit colorEdited(m_color);
 }
 
+// Channel values as shown: RGB 0-255, hue in degrees, saturation, lightness, value and alpha in percent.
 void ColorPicker::editChannel(int channel, double value)
 {
-    const int v = std::clamp(int(std::lround(value)), 0, channel == 0 && m_view == HSV ? 359 : 255);
     QColor c = m_color;
-    if (m_view == HSL && channel < 3) {
+    if (channel == 3) {
+        c.setAlphaF(std::clamp(value / 100.0, 0.0, 1.0));
+    } else if (m_view == HSL) {
         double saturation = m_hslSaturation, lightness = c.lightnessF();
         if (channel == 0) m_hue = std::clamp(int(std::lround(value)), 0, 359);
         if (channel == 1) m_hslSaturation = saturation = std::clamp(value / 100.0, 0.0, 1.0);
         if (channel == 2) lightness = std::clamp(value / 100.0, 0.0, 1.0);
         c.setHslF(m_hue / 360.0, saturation, lightness, c.alphaF());
-    } else if (m_view == HSV && channel < 3) {
-        int h = m_hue, s = c.hsvSaturation(), brightness = c.value();
-        if (channel == 0) h = v;
-        if (channel == 1) s = v;
-        if (channel == 2) brightness = v;
-        m_hue = h;
-        c.setHsv(h, s, brightness, c.alpha());
-    } else if (channel == 3) {
-        c.setAlpha(v);
+    } else if (m_view == HSV) {
+        double saturation = m_hsvSaturation, brightness = c.valueF();
+        if (channel == 0) m_hue = std::clamp(int(std::lround(value)), 0, 359);
+        if (channel == 1) m_hsvSaturation = saturation = std::clamp(value / 100.0, 0.0, 1.0);
+        if (channel == 2) brightness = std::clamp(value / 100.0, 0.0, 1.0);
+        c.setHsvF(m_hue / 360.0, saturation, brightness, c.alphaF());
     } else {
         int rgb[3] = {c.red(), c.green(), c.blue()};
-        rgb[channel] = v;
+        rgb[channel] = std::clamp(int(std::lround(value)), 0, 255);
         c.setRgb(rgb[0], rgb[1], rgb[2], c.alpha());
     }
     editColor(c);
@@ -416,24 +707,27 @@ void ColorPicker::editChannel(int channel, double value)
 void ColorPicker::updateControls()
 {
     m_syncing = true;
-    m_swatch->setStyleSheet(QStringLiteral("background:%1; border:1px solid #777;").arg(m_color.name(QColor::HexArgb)));
+    m_swatch->setColor(m_color);
     m_swatch->setToolTip(m_color.name(m_withAlpha ? QColor::HexArgb : QColor::HexRgb).toUpper());
+    const bool hsv = m_view == HSV;
+    const bool hsl = m_view == HSL;
     for (int i = 0; i < (m_withAlpha ? 4 : 3); ++i) {
-        const bool hsv = m_view == HSV;
-        const bool hsl = m_view == HSL;
+        const bool percent = i == 3 || ((hsv || hsl) && i > 0);
         m_labels[i]->setText(QString::fromLatin1(hsl ? "HSLA" : hsv ? "HSVA" : "RGBA").mid(i, 1));
-        m_fields[i]->setRange(0, (hsv || hsl) && i == 0 ? 359 : hsl && i < 3 ? 100 : 255);
-        m_fields[i]->setDecimals(hsl && (i == 1 || i == 2) ? 1 : 0);
-        m_fields[i]->setSuffix(hsl && i < 3 ? (i == 0 ? QStringLiteral("°") : QStringLiteral(" %")) : QString());
-        m_fields[i]->setSingleStep(hsl && (i == 1 || i == 2) ? 0.1 : 1);
-        m_fields[i]->setValue(i == 3 ? m_color.alpha()
+        m_fields[i]->setRange(0, i == 3 ? 100 : percent ? 100 : (hsv || hsl) ? 359 : 255);
+        m_fields[i]->setSuffix(i == 0 && (hsv || hsl) ? QStringLiteral("°") : percent ? QStringLiteral(" %") : QString());
+        m_fields[i]->setValue(i == 3 ? m_color.alphaF() * 100.0
                                       : hsl ? (i == 0 ? m_hue : 100.0 * (i == 1 ? m_hslSaturation : m_color.lightnessF()))
-                                      : hsv ? (i == 0 ? m_hue : i == 1 ? m_color.hsvSaturation() : m_color.value())
+                                      : hsv ? (i == 0 ? m_hue : 100.0 * (i == 1 ? m_hsvSaturation : m_color.valueF()))
                                             : (i == 0 ? m_color.red() : i == 1 ? m_color.green() : m_color.blue()));
     }
-    m_wheel->setColor(m_color);
-    m_wheel->setHue(m_hue); // Keep a chosen hue when editing a neutral/black color.
-    if (m_wheelAlpha) m_wheelAlpha->setValue(m_color.alpha());
+    m_wheel->setHsv(m_hue, m_hsvSaturation, m_color.valueF(), m_color.alpha());
+    if (m_wheelAlpha) {
+        m_wheelAlpha->setRange(0, 100);
+        m_wheelAlpha->setSuffix(QStringLiteral(" %"));
+        m_wheelAlpha->setValue(m_color.alphaF() * 100.0);
+    }
+    m_palettePage->setCurrent(m_color);
     updateGradients();
     m_syncing = false;
 }
@@ -453,10 +747,10 @@ void ColorPicker::updateGradients()
             else if (i == 1) stops = channelGradient(QColor::fromHslF(h, 0, l), QColor::fromHslF(h, 1, l));
             else stops = {{0, Qt::black}, {0.5, QColor::fromHslF(h, s, 0.5)}, {1, Qt::white}};
         } else if (m_view == HSV) {
-            const int h = m_hue, s = m_color.hsvSaturation(), v = m_color.value();
+            const double h = m_hue / 360.0, s = m_hsvSaturation, v = m_color.valueF();
             if (i == 0) stops = hueGradient();
-            else if (i == 1) stops = channelGradient(QColor::fromHsv(h, 0, v), QColor::fromHsv(h, 255, v));
-            else stops = channelGradient(Qt::black, QColor::fromHsv(h, s, 255));
+            else if (i == 1) stops = channelGradient(QColor::fromHsvF(h, 0, v), QColor::fromHsvF(h, 1, v));
+            else stops = channelGradient(Qt::black, QColor::fromHsvF(h, s, 1));
         } else {
             QColor lo = m_color, hi = m_color;
             int low[3] = {lo.red(), lo.green(), lo.blue()};

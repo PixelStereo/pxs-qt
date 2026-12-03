@@ -8,9 +8,12 @@
 #include <array>
 
 class QLabel;
-class QToolButton;
+class QStackedLayout;
 class SliderField;
 class HueWheelWidget;
+class ColorSwatch;
+class ViewBar;
+class PaletteGrid;
 
 class ColorPickerPreferences : public QObject
 {
@@ -55,17 +58,19 @@ private:
     bool m_syncing = false;
     int m_hue = 0; // preserved when saturation becomes zero
     double m_hslSaturation = 0; // HSL saturation is undefined in RGB black/white
+    double m_hsvSaturation = 0; // HSV saturation is undefined in black
     QColor m_color = Qt::white;
     View m_view = HSL;
     bool m_hasLocalView = false;
     QString m_settingsKey;
-    QLabel *m_swatch = nullptr;
-    std::array<QToolButton *, 5> m_buttons{};
+    ColorSwatch *m_swatch = nullptr;
+    ViewBar *m_bar = nullptr;
+    QStackedLayout *m_stack = nullptr;
     std::array<QLabel *, 4> m_labels{};
     std::array<SliderField *, 4> m_fields{};
     SliderField *m_wheelAlpha = nullptr;
     HueWheelWidget *m_wheel = nullptr;
     QWidget *m_channelPage = nullptr;
     QWidget *m_wheelPage = nullptr;
-    QWidget *m_palettePage = nullptr;
+    PaletteGrid *m_palettePage = nullptr;
 };
