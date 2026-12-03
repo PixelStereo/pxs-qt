@@ -1,6 +1,7 @@
 #include "ColorPicker.h"
 #include "Fields.h"
 #include "pxs/FoldBox.h"
+#include "pxs/RangeKnob.h"
 
 #include <QApplication>
 #include <QLabel>
@@ -89,6 +90,38 @@ int main(int argc, char **argv)
         pxs::FoldBox again(title, false);
         CHECK(again.folded());
         QSettings().remove(QStringLiteral("fold/") + title);
+    }
+    // A RangeKnob: a drag up raises the value, Alt + drag moves the spread, a double-click goes back to the default
+    {
+        pxs::RangeKnob knob(QStringLiteral("Position"));
+        knob.setRange(0, 1);
+        knob.setDefault(0.5);
+        knob.setSpreadEnabled(true);
+        knob.setValue(0.5);
+        knob.resize(knob.sizeHint());
+        knob.show();
+        app.processEvents();
+        double value = -1, spread = -1;
+        QObject::connect(&knob, &pxs::RangeKnob::valueEdited, [&](double v) { value = v; });
+        QObject::connect(&knob, &pxs::RangeKnob::spreadEdited, [&](double v) { spread = v; });
+        const QPointF on(knob.width() / 2., knob.height() / 2. - 4);
+        const auto send = [&](QEvent::Type type, QPointF at, Qt::KeyboardModifiers mods) {
+            QMouseEvent ev(type, at, knob.mapToGlobal(at), Qt::LeftButton, type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, mods);
+            QApplication::sendEvent(&knob, &ev);
+        };
+        send(QEvent::MouseButtonPress, on, Qt::NoModifier);
+        send(QEvent::MouseMove, on - QPointF(0, 30), Qt::NoModifier);
+        send(QEvent::MouseButtonRelease, on - QPointF(0, 30), Qt::NoModifier);
+        CHECK(value > 0.6 && qAbs(knob.value() - value) < 1e-9);
+        send(QEvent::MouseButtonPress, on, Qt::AltModifier);
+        send(QEvent::MouseMove, on - QPointF(0, 15), Qt::AltModifier);
+        send(QEvent::MouseButtonRelease, on - QPointF(0, 15), Qt::AltModifier);
+        CHECK(spread > 0.05 && qAbs(knob.spread() - spread) < 1e-9);
+        QMouseEvent dbl(QEvent::MouseButtonDblClick, on, knob.mapToGlobal(on), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(&knob, &dbl);
+        CHECK(qAbs(knob.value() - 0.5) < 1e-9);
+        knob.setValue(7); // clamped, and silent
+        CHECK(knob.value() == 1.);
     }
     ColorPicker picker(true);
     picker.setColor(QColor(10, 20, 30, 200));

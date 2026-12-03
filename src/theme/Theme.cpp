@@ -83,6 +83,17 @@ QLabel[role="notice"][state="bad"] { border-color:@bad; }
 QPushButton[role="tab"] { background:transparent; color:@muted; border:1px solid @border; border-radius:6px; padding:3px 9px; font-weight:600; }
 QPushButton[role="tab"]:checked { color:@text; border-color:@focus; background:@midlight; }
 QPushButton[role="tab"]:hover:!checked { color:@text; }
+QPushButton[role="chip"] { background:@button; color:@muted; border:1px solid transparent; border-radius:12px; padding:4px 12px; }
+QPushButton[role="chip"]:hover { color:@text; border-color:@border; }
+QPushButton[role="chip"]:checked { background:@focus; color:@base; font-weight:600; }
+QFrame[role="drawer"] { background:@base; border:none; border-radius:10px; }
+QScrollBar:vertical { background:transparent; width:10px; margin:0; }
+QScrollBar:horizontal { background:transparent; height:10px; margin:0; }
+QScrollBar::handle:vertical, QScrollBar::handle:horizontal { background:@light; border-radius:4px; min-height:24px; min-width:24px; margin:2px; }
+QScrollBar::handle:hover { background:@border; }
+QScrollBar::add-line, QScrollBar::sub-line { width:0; height:0; }
+QScrollBar::add-page, QScrollBar::sub-page { background:transparent; }
+QToolTip { background:@base; color:@text; border:1px solid @border; border-radius:4px; padding:4px 6px; }
 QTableView[role="table"] { background:transparent; border:none; gridline-color:transparent; alternate-background-color:@alternate; selection-background-color:@midlight; }
 QTableView[role="table"] QHeaderView::section { background:transparent; color:@muted; border:none; border-bottom:1px solid @border; padding:6px 8px; font-size:10px; font-weight:600; }
 QTableView[role="table"] QTableCornerButton::section { background:transparent; border:none; }
