@@ -100,6 +100,90 @@ static void parameterMenu()
     CHECK(selected == id && path == "/color/red");
 }
 
+// An address is declared where it is chosen: the menu of a device made by hand ends with "New address…" (OSC) or "New message…" (MIDI),
+// and the device takes it (a path twice, or one that does not hold, is refused with its reason)
+static void declareAddress()
+{
+    Devices devices;
+    pxs::core::device::Endpoint out = *pxs::core::device::defaultEndpoint(Kind::Osc);
+    out.host = "127.0.0.1";
+    out.port = 9001;
+    const quint64 endpoint = devices.addEndpoint(out);
+    Device osc;
+    osc.kind = Kind::Osc;
+    osc.name = "Console";
+    osc.patches = {pxs::core::device::Patch{endpoint, Direction::Out, 1, 1, 1}};
+    const quint64 oscId = devices.add(osc);
+    Device midi = *pxs::core::device::defaultDevice(Kind::Midi);
+    midi.name = "Keys";
+    const quint64 midiId = devices.add(midi);
+
+    Address fader;
+    fader.path = "/fader";
+    fader.max = 10;
+    QString why;
+    CHECK(devices.addAddress(oscId, fader, &why) && why.isEmpty());
+    CHECK(devices.find(oscId)->addresses.size() == 1);
+    CHECK(!devices.addAddress(oscId, fader, &why) && !why.isEmpty()); // a path twice
+    Address noSlash;
+    noSlash.path = "fader2";
+    CHECK(!devices.addAddress(oscId, noSlash, &why) && !why.isEmpty()); // the path starts with '/'
+    CHECK(devices.find(oscId)->addresses.size() == 1);
+    const auto params = devices.params(oscId);
+    CHECK(params.size() == 1 && params.front().path == "/fader" && params.front().hi == 10);
+
+    Address cc;
+    cc.path = "/ch2/cc7";
+    cc.midiChannel = 2;
+    cc.number = 7;
+    CHECK(devices.addAddress(midiId, cc));
+    Address tooHigh = cc;
+    tooHigh.path = "/ch2/cc200";
+    tooHigh.number = 200;
+    CHECK(!devices.addAddress(midiId, tooHigh, &why) && !why.isEmpty());
+    CHECK(!devices.addAddress(999999, fader)); // none
+    const quint64 timecode = devices.add(*pxs::core::device::defaultDevice(Kind::Timecode));
+    CHECK(!devices.addAddress(timecode, fader)); // no addresses are kept for it
+
+    // The menu offers the entry only when the host can declare, and only on an OSC or a MIDI device
+    QMenu plain;
+    addDeviceTargets(&plain, devices, &plain, [](quint64, const ParamInfo &) {});
+    for (const QAction *device : plain.actions())
+        if (device->menu())
+            for (const QAction *entry : device->menu()->actions()) CHECK(entry->objectName() != "newAddress");
+
+    QMenu menu;
+    int declared = 0;
+    addDeviceTargets(&menu, devices, &menu, [](quint64, const ParamInfo &) {}, 0, {},
+                     [&](quint64 id, const Address &a) { ++declared; return devices.addAddress(id, a); });
+    int entries = 0;
+    QStringList titles;
+    for (const QAction *device : menu.actions()) {
+        if (!device->menu()) continue;
+        for (const QAction *entry : device->menu()->actions())
+            if (entry->objectName() == "newAddress") {
+                ++entries;
+                titles << entry->text();
+            }
+    }
+    CHECK(entries == 2); // the OSC device and the MIDI one; the timecode has none
+    CHECK(titles.contains("New address…") && titles.contains("New message…"));
+    CHECK(declared == 0); // asking opens a dialog: nothing is declared by listing
+
+    // The usual callback: one undo step, back to the device as it was and forward again
+    QUndoStack undo;
+    const auto declare = declareOnDevices(&devices, &undo);
+    Address mute;
+    mute.path = "/mute";
+    mute.type = 'T';
+    CHECK(declare(oscId, mute) && devices.find(oscId)->addresses.size() == 2 && undo.count() == 1);
+    undo.undo();
+    CHECK(devices.find(oscId)->addresses.size() == 1);
+    undo.redo();
+    CHECK(devices.find(oscId)->addresses.size() == 2);
+    CHECK(!declare(oscId, mute) && undo.count() == 1); // refused: no step
+}
+
 static void oscDevices()
 {
     QUdpSocket receiver;
@@ -704,6 +788,7 @@ int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
     parameterMenu();
+    declareAddress();
     oscDevices();
     dmxDevices();
     saved();

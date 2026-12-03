@@ -1,16 +1,165 @@
 #include <pxs/DeviceTargetMenu.h>
 #include <pxs/Devices.h>
 
+#include <QApplication>
+#include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QDoubleSpinBox>
+#include <QFormLayout>
+#include <QLabel>
+#include <QLineEdit>
 #include <QMenu>
+#include <QSpinBox>
+#include <QUndoCommand>
+#include <QUndoStack>
 #include <algorithm>
+#include <optional>
 
 namespace pxs::devices {
 
 namespace {
 
+using MidiKind = core::midi::Kind;
+using Kind = pxs::devices::Kind;
+
+QString text(const std::string &s) { return QString::fromUtf8(s.data(), qsizetype(s.size())); }
+
+// The name a MIDI message takes when none is typed: "/ch1/cc7", "/ch10/note36"
+std::string midiName(const Address &a)
+{
+    const std::string channel = "/ch" + std::to_string(a.midiChannel);
+    switch (a.message) {
+    case MidiKind::ControlChange: return channel + (a.fine ? "/cc14bit" : "/cc") + std::to_string(a.number);
+    case MidiKind::Note: return channel + "/note" + std::to_string(a.number);
+    case MidiKind::PitchBend: return channel + "/pitch";
+    case MidiKind::ProgramChange: return channel + "/program" + std::to_string(a.number);
+    }
+    return channel;
+}
+
+// Asks for one address of an OSC or a MIDI device: a path, a tag and a range; or a message. Nothing when cancelled. The dialog does not
+// close on an address the device would refuse: it says why
+std::optional<Address> askAddress(const Device &device, QWidget *parent)
+{
+    const bool osc = device.kind == Kind::Osc;
+    QDialog dialog(parent);
+    dialog.setWindowTitle(osc ? QStringLiteral("New address – %1").arg(text(device.name))
+                              : QStringLiteral("New message – %1").arg(text(device.name)));
+    auto *form = new QFormLayout(&dialog);
+
+    auto *path = new QLineEdit;
+    auto *type = new QComboBox;
+    auto *low = new QDoubleSpinBox;
+    auto *high = new QDoubleSpinBox;
+    auto *channel = new QSpinBox;
+    auto *message = new QComboBox;
+    auto *number = new QSpinBox;
+    if (osc) {
+        path->setPlaceholderText(QStringLiteral("/layer1/opacity"));
+        path->setText(QStringLiteral("/"));
+        type->addItem(QStringLiteral("Float"), 'f');
+        type->addItem(QStringLiteral("Double"), 'd');
+        type->addItem(QStringLiteral("Integer"), 'i');
+        type->addItem(QStringLiteral("Integer 64-bit"), 'h');
+        type->addItem(QStringLiteral("On / off"), 'T');
+        for (auto *spin : {low, high}) {
+            spin->setRange(-1e9, 1e9);
+            spin->setDecimals(3);
+        }
+        low->setValue(0);
+        high->setValue(1);
+        form->addRow(QStringLiteral("Address"), path);
+        form->addRow(QStringLiteral("Type"), type);
+        form->addRow(QStringLiteral("From"), low);
+        form->addRow(QStringLiteral("To"), high);
+    } else {
+        path->setPlaceholderText(QStringLiteral("a name, or empty: /ch1/cc7"));
+        channel->setRange(1, 16);
+        message->addItem(QStringLiteral("Control change"), int(MidiKind::ControlChange));
+        message->addItem(QStringLiteral("Control change, 14 bits"), -1);
+        message->addItem(QStringLiteral("Note"), int(MidiKind::Note));
+        message->addItem(QStringLiteral("Pitch bend"), int(MidiKind::PitchBend));
+        message->addItem(QStringLiteral("Program change"), int(MidiKind::ProgramChange));
+        number->setRange(0, 127);
+        form->addRow(QStringLiteral("Name"), path);
+        form->addRow(QStringLiteral("Channel"), channel);
+        form->addRow(QStringLiteral("Message"), message);
+        form->addRow(QStringLiteral("Number"), number);
+        // A pitch bend has no number; a 14-bit controller is the first of the pair, 0..31
+        const auto sync = [message, number] {
+            const int kind = message->currentData().toInt();
+            number->setEnabled(kind != int(MidiKind::PitchBend));
+            number->setMaximum(kind == -1 ? 31 : 127);
+        };
+        QObject::connect(message, QOverload<int>::of(&QComboBox::currentIndexChanged), &dialog, sync);
+        sync();
+    }
+    auto *error = new QLabel;
+    error->setWordWrap(true);
+    error->setObjectName(QStringLiteral("newAddressError"));
+    form->addRow(error);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    form->addRow(buttons);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+
+    Address result;
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
+        Address a;
+        if (osc) {
+            a.path = path->text().trimmed().toStdString();
+            a.type = char(type->currentData().toInt());
+            a.min = low->value();
+            a.max = high->value();
+        } else {
+            const int kind = message->currentData().toInt();
+            a.midiChannel = channel->value();
+            a.fine = kind == -1;
+            a.message = kind == -1 ? MidiKind::ControlChange : MidiKind(kind);
+            a.number = a.message == MidiKind::PitchBend ? 0 : number->value();
+            a.path = path->text().trimmed().toStdString();
+            if (a.path.empty()) a.path = midiName(a);
+            else if (a.path.front() != '/') a.path.insert(a.path.begin(), '/');
+        }
+        Device edited = device;
+        edited.addresses.push_back(a);
+        if (device.address(a.path)) {
+            error->setText(QStringLiteral("The device already has this address."));
+            return;
+        }
+        if (const std::string problem = edited.validate(); !problem.empty()) {
+            error->setText(text(problem));
+            return;
+        }
+        result = a;
+        dialog.accept();
+    });
+    dialog.setMinimumWidth(360);
+    path->setFocus();
+    path->selectAll();
+    if (dialog.exec() != QDialog::Accepted) return std::nullopt;
+    return result;
+}
+
+// What the devices were before and after an address was declared, to undo it
+class DeclareEdit : public QUndoCommand
+{
+public:
+    DeclareEdit(Devices *devices, Devices::State before, Devices::State after)
+        : QUndoCommand(QStringLiteral("New Address")), m_d(devices), m_before(std::move(before)), m_after(std::move(after))
+    {
+    }
+    void undo() override { m_d->restore(m_before); }
+    void redo() override { m_d->restore(m_after); } // pushed once the edit is done: the same state, nothing changes
+
+private:
+    Devices *m_d;
+    Devices::State m_before, m_after;
+};
+
 void addDeviceParameters(QMenu *menu, const Devices &devices, QObject *context,
                       const std::function<void(quint64, const ParamInfo &)> &select,
-                      quint64 selectedDevice, const QString &selectedPath, bool input)
+                      quint64 selectedDevice, const QString &selectedPath, bool input, const DeclareAddress &declare)
 {
     using namespace pxs::core::device;
     for (const auto *device : devices.all()) {
@@ -22,9 +171,32 @@ void addDeviceParameters(QMenu *menu, const Devices &devices, QObject *context,
         const bool online = !input ? devices.online(id) :
             std::any_of(device->patches.begin(), device->patches.end(), [&](const Patch &p) { return receives(p) && devices.patchOnline(p); });
         if (!online) sub->setTitle(sub->title() + QStringLiteral(" (offline)"));
+        // An OSC or a MIDI device made by hand takes its addresses where they are chosen
+        const bool declarable = declare && device->manual && (device->kind == Kind::Osc || device->kind == Kind::Midi);
+        const auto addNew = [&] {
+            if (!declarable) return;
+            if (!sub->isEmpty()) sub->addSeparator();
+            const QString title = device->kind == Kind::Osc ? QStringLiteral("New address…") : QStringLiteral("New message…");
+            const Devices *registry = &devices;
+            auto *action = sub->addAction(title, context, [registry, id, select, declare] {
+                const Device *current = registry->find(id);
+                if (!current) return;
+                const auto address = askAddress(*current, QApplication::activeWindow());
+                if (!address || !declare(id, *address)) return;
+                const QString path = text(address->path);
+                for (const ParamInfo &p : registry->params(id))
+                    if (p.path == path) {
+                        select(id, p);
+                        return;
+                    }
+            });
+            action->setObjectName(QStringLiteral("newAddress"));
+        };
         const auto params = devices.params(id);
         if (params.empty()) {
-            sub->addAction(input ? QStringLiteral("No declared addresses") : QStringLiteral("No writable parameters"))->setEnabled(false);
+            if (!declarable)
+                sub->addAction(input ? QStringLiteral("No declared addresses") : QStringLiteral("No writable parameters"))->setEnabled(false);
+            addNew();
             continue;
         }
 
@@ -49,6 +221,7 @@ void addDeviceParameters(QMenu *menu, const Devices &devices, QObject *context,
             }
         };
         addBranch(addBranch, sub, parameterTree(paths));
+        addNew();
     }
     if (menu->isEmpty())
         menu->addAction(input ? QStringLiteral("Patch a device on an input") : QStringLiteral("Add a device in Devices"))->setEnabled(false);
@@ -56,18 +229,28 @@ void addDeviceParameters(QMenu *menu, const Devices &devices, QObject *context,
 
 } // namespace
 
+DeclareAddress declareOnDevices(Devices *devices, QUndoStack *undo)
+{
+    return [devices, undo](quint64 id, const Address &address) {
+        Devices::State before = devices->state();
+        if (!devices->addAddress(id, address)) return false;
+        if (undo) undo->push(new DeclareEdit(devices, std::move(before), devices->state()));
+        return true;
+    };
+}
+
 void addDeviceTargets(QMenu *menu, const Devices &devices, QObject *context,
                       const std::function<void(quint64, const ParamInfo &)> &select,
-                      quint64 selectedDevice, const QString &selectedPath)
+                      quint64 selectedDevice, const QString &selectedPath, const DeclareAddress &declare)
 {
-    addDeviceParameters(menu, devices, context, select, selectedDevice, selectedPath, false);
+    addDeviceParameters(menu, devices, context, select, selectedDevice, selectedPath, false, declare);
 }
 
 void addDeviceSources(QMenu *menu, const Devices &devices, QObject *context,
                       const std::function<void(quint64, const ParamInfo &)> &select,
-                      quint64 selectedDevice, const QString &selectedPath)
+                      quint64 selectedDevice, const QString &selectedPath, const DeclareAddress &declare)
 {
-    addDeviceParameters(menu, devices, context, select, selectedDevice, selectedPath, true);
+    addDeviceParameters(menu, devices, context, select, selectedDevice, selectedPath, true, declare);
 }
 
 } // namespace pxs::devices
