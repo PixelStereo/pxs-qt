@@ -263,9 +263,14 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, QUndoStack *undo, PresetHost
     rightLayout->addWidget(m_paramsTree, 1);
 
     auto *bottomRight = new QHBoxLayout;
-    m_editBtn = new QPushButton(QStringLiteral("Edit"));
-    m_editBtn->setObjectName(QStringLiteral("editPreset"));
-    m_editBtn->setCheckable(true);
+    m_lockBtn = new QPushButton(QStringLiteral("Lock"));
+    m_lockBtn->setObjectName(QStringLiteral("lockPreset"));
+    m_lockBtn->setCheckable(true);
+    m_lockBtn->setToolTip(QStringLiteral("Lock this preset: it can be recalled, not edited"));
+    m_lockAllBtn = new QPushButton(QStringLiteral("Lock all"));
+    m_lockAllBtn->setObjectName(QStringLiteral("lockAllPresets"));
+    m_lockAllBtn->setCheckable(true);
+    m_lockAllBtn->setToolTip(QStringLiteral("Lock every preset: none can be edited, whatever its own lock says"));
     m_addParameter = new QPushButton(QStringLiteral("Add Parameter"));
     m_addParameter->setObjectName(QStringLiteral("addPresetParameter"));
     m_removeParameter = new QPushButton(QStringLiteral("Remove Parameter"));
@@ -273,11 +278,12 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, QUndoStack *undo, PresetHost
     m_statusLabel = new QLabel;
     m_statusLabel->setObjectName(QStringLiteral("caption"));
 
-    bottomRight->addWidget(m_editBtn);
     bottomRight->addWidget(m_addParameter);
     bottomRight->addWidget(m_removeParameter);
     bottomRight->addSpacing(10);
     bottomRight->addWidget(m_statusLabel, 1);
+    bottomRight->addWidget(m_lockBtn);
+    bottomRight->addWidget(m_lockAllBtn);
     rightLayout->addLayout(bottomRight);
 
     splitter->addWidget(rightWidget);
@@ -303,11 +309,8 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, QUndoStack *undo, PresetHost
             selectPreset(row + 1);
             emit presetsChanged();
         });
-        menu.addAction(QStringLiteral("Delete"), this, [this, row] {
-            m_presets.erase(m_presets.begin() + row);
-            refreshPresetsList();
-            emit presetsChanged();
-        });
+        auto *del = menu.addAction(QStringLiteral("Delete"), this, [this, row] { removePreset(row); });
+        del->setEnabled(!isLocked(row));
         menu.exec(m_presetList->viewport()->mapToGlobal(pos));
     });
 
@@ -320,7 +323,6 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, QUndoStack *undo, PresetHost
         pxs::core::tree::Preset preset;
         preset.scope = m_scopeCombo->currentData().toString().toStdString();
         createPreset(std::move(preset));
-        m_editBtn->setChecked(true);
     });
     connect(m_duplicateBtn, &QPushButton::clicked, this, [this] {
         const int row = m_presetList->currentRow();
@@ -336,18 +338,10 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, QUndoStack *undo, PresetHost
     });
     connect(m_deleteBtn, &QPushButton::clicked, this, [this] {
         const int row = m_presetList->currentRow();
-        if (row >= 0 && row < int(m_presets.size())) {
-            m_presets.erase(m_presets.begin() + row);
-            refreshPresetsList();
-            emit presetsChanged();
-        }
+        if (row >= 0 && row < int(m_presets.size()) && !isLocked(row)) removePreset(row);
     });
 
-    connect(m_presetList, &QListWidget::currentRowChanged, this, [this](int row) {
-        const QSignalBlocker block(m_editBtn);
-        m_editBtn->setChecked(false);
-        showPresetDetails(row);
-    });
+    connect(m_presetList, &QListWidget::currentRowChanged, this, [this](int row) { showPresetDetails(row); });
     connect(m_presetList, &QListWidget::itemClicked, this, [this] { emit presetSelected(); });
     connect(m_presetList, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem *) {
         recallPreset(m_presetList->currentRow());
@@ -365,14 +359,12 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, QUndoStack *undo, PresetHost
     connect(m_updateBtn, &QPushButton::clicked, this, &PresetView::updateActivePresetFromLive);
     connect(m_recallBtn, &QPushButton::clicked, this, [this] { recallPreset(m_presetList->currentRow()); });
 
-    connect(m_editBtn, &QPushButton::toggled, this, [this](bool edit) {
-        m_editBtn->setText(edit ? QStringLiteral("Done") : QStringLiteral("Edit"));
-        showPresetDetails(currentPresetIndex());
-    });
+    connect(m_lockBtn, &QPushButton::clicked, this, [this](bool on) { setLocked(currentPresetIndex(), on); });
+    connect(m_lockAllBtn, &QPushButton::clicked, this, [this](bool on) { setAllLocked(on); });
     connect(m_addParameter, &QPushButton::clicked, this, &PresetView::chooseParameter);
     connect(m_removeParameter, &QPushButton::clicked, this, &PresetView::removeSelectedParameter);
     connect(m_paramsTree, &QTreeWidget::currentItemChanged, this, [this](const QTreeWidgetItem *item) {
-        m_removeParameter->setEnabled(item && item->data(0, Qt::UserRole).isValid());
+        m_removeParameter->setEnabled(item && item->data(0, Qt::UserRole).isValid() && !isLocked(currentPresetIndex()));
     });
     showPresetDetails(-1);
 }
@@ -429,6 +421,47 @@ void PresetView::refreshPresetsList()
     if (current >= 0 && current < m_presetList->count()) m_presetList->setCurrentRow(current);
     else if (m_presetList->count() > 0) m_presetList->setCurrentRow(0);
     else showPresetDetails(-1);
+}
+
+bool PresetView::isLocked(int index) const
+{
+    if (index < 0 || index >= int(m_presets.size())) return false;
+    return m_allLocked || m_locked.count(m_presets[size_t(index)].id) > 0;
+}
+
+void PresetView::setLocked(int index, bool locked)
+{
+    if (index < 0 || index >= int(m_presets.size())) return;
+    const auto &id = m_presets[size_t(index)].id;
+    if ((m_locked.count(id) > 0) == locked) return;
+    if (locked) m_locked.insert(id);
+    else m_locked.erase(id);
+    showPresetDetails(currentPresetIndex());
+    emit lockChanged();
+}
+
+void PresetView::setAllLocked(bool locked)
+{
+    if (m_allLocked == locked) return;
+    m_allLocked = locked;
+    showPresetDetails(currentPresetIndex());
+    emit lockChanged();
+}
+
+void PresetView::setLockedIds(const std::vector<std::string> &ids)
+{
+    m_locked = {ids.begin(), ids.end()};
+    showPresetDetails(currentPresetIndex());
+    emit lockChanged();
+}
+
+void PresetView::removePreset(int row)
+{
+    if (row < 0 || row >= int(m_presets.size())) return;
+    m_locked.erase(m_presets[size_t(row)].id);
+    m_presets.erase(m_presets.begin() + row);
+    refreshPresetsList();
+    emit presetsChanged();
 }
 
 void PresetView::captureCurrent(const QString &customName)
@@ -492,15 +525,26 @@ void PresetView::showPresetDetails(int index)
 {
     m_paramsTree->clear();
     const bool selected = index >= 0 && index < int(m_presets.size());
-    const bool editing = selected && m_editBtn->isChecked();
+    const bool locked = selected && isLocked(index);
+    const bool editing = selected && !locked;
     m_nameEdit->setEnabled(selected);
-    m_fade->setEnabled(selected);
-    m_updateBtn->setEnabled(selected);
+    m_nameEdit->setReadOnly(locked);
+    m_fade->setEnabled(editing);
+    m_updateBtn->setEnabled(editing);
     m_recallBtn->setEnabled(selected);
-    m_editBtn->setEnabled(selected);
-    m_editBtn->setText(editing ? QStringLiteral("Done") : QStringLiteral("Edit"));
-    m_addParameter->setVisible(editing);
-    m_removeParameter->setVisible(editing);
+    m_deleteBtn->setEnabled(editing);
+    {
+        const QSignalBlocker block(m_lockBtn);
+        m_lockBtn->setChecked(locked);
+        m_lockBtn->setEnabled(selected && !m_allLocked); // all locked: the lock of one says nothing more
+        m_lockBtn->setText(locked ? QStringLiteral("Locked") : QStringLiteral("Lock"));
+    }
+    {
+        const QSignalBlocker block(m_lockAllBtn);
+        m_lockAllBtn->setChecked(m_allLocked);
+        m_lockAllBtn->setText(m_allLocked ? QStringLiteral("All locked") : QStringLiteral("Lock all"));
+    }
+    m_addParameter->setEnabled(false);
     m_removeParameter->setEnabled(false);
     if (!selected) {
         m_nameEdit->clear();
@@ -512,7 +556,7 @@ void PresetView::showPresetDetails(int index)
     m_nameEdit->setText(QString::fromStdString(preset.name));
     const int scope = m_scopeCombo->findData(QString::fromStdString(preset.scope));
     m_scopeSummary->setText(scope >= 0 ? m_scopeCombo->itemText(scope) : QString::fromStdString(preset.scope));
-    m_addParameter->setEnabled(scope >= 0);
+    m_addParameter->setEnabled(editing && scope >= 0);
 
     std::map<std::string, QTreeWidgetItem *> groups;
     for (const auto &[path, value] : preset.values) {
@@ -544,7 +588,7 @@ void PresetView::showPresetDetails(int index)
 void PresetView::updateActivePresetFromLive()
 {
     const int row = currentPresetIndex();
-    if (row < 0 || row >= int(m_presets.size())) return;
+    if (row < 0 || row >= int(m_presets.size()) || isLocked(row)) return;
     auto &preset = m_presets[size_t(row)];
     std::vector<std::string> paths;
     for (const auto &entry : preset.values) paths.push_back(entry.first);
@@ -563,7 +607,7 @@ void PresetView::updateActivePresetFromLive()
 void PresetView::chooseParameter()
 {
     const int row = currentPresetIndex();
-    if (row < 0 || !m_editBtn->isChecked()) return;
+    if (row < 0 || row >= int(m_presets.size()) || isLocked(row)) return;
     const auto &preset = m_presets[size_t(row)];
     QMenu menu(this);
     std::map<std::string, QMenu *> groups;
@@ -596,7 +640,7 @@ void PresetView::removeSelectedParameter()
 {
     const int row = currentPresetIndex();
     const auto *item = m_paramsTree->currentItem();
-    if (row < 0 || !m_editBtn->isChecked() || !item) return;
+    if (row < 0 || row >= int(m_presets.size()) || isLocked(row) || !item) return;
     const auto path = item->data(0, Qt::UserRole).toString().toStdString();
     if (path.empty()) return;
     m_presets[size_t(row)].removeParameter(path);
