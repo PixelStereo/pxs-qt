@@ -10,6 +10,7 @@
 #include <QElapsedTimer>
 
 #include <functional>
+#include <QStringList>
 #include <memory>
 #include <set>
 #include <string>
@@ -30,6 +31,11 @@ class QUndoStack;
 
 namespace pxs::presetview {
 
+struct CustomScope {
+    QString id, name;
+    QStringList paths;
+};
+
 class PresetHost
 {
 public:
@@ -43,7 +49,8 @@ public:
 
 void addParameterEditors(QTreeWidget &tree, QTreeWidgetItem &item, const std::string &path,
                          const pxs::core::tree::Preset &base, pxs::core::tree::Preset &edits,
-                         double fadeOverride, bool step, const std::function<void()> &changed);
+                         double fadeOverride, bool step, const std::function<void()> &changed,
+                         const pxs::core::tree::Parameter *parameter = nullptr);
 
 class PresetView : public QWidget
 {
@@ -55,6 +62,9 @@ public:
     const std::vector<pxs::core::tree::Preset> &presets() const { return m_presets; }
     void setRecaller(std::function<bool(int)> recall) { m_recall = std::move(recall); }
     void rebuildScopes();
+    void setDefaultFade(double seconds) { m_defaultFade = seconds; }
+    void setCustomScopes(std::vector<CustomScope> scopes);
+    const std::vector<CustomScope> &customScopes() const { return m_customScopes; }
     QWidget *inspector() const { return m_inspector; }
     void setPresets(const std::vector<pxs::core::tree::Preset> &presets);
 
@@ -77,6 +87,7 @@ public:
 
 signals:
     void presetsChanged();
+    void customScopesChanged();
     void presetSelected();
     void presetRecalled(int index, const QString &name);
     void lockChanged(); // a preset was locked or unlocked, or all of them
@@ -88,12 +99,19 @@ private:
     void updateActivePresetFromLive();
     void createPreset(pxs::core::tree::Preset preset, const QString &name = {});
     void chooseParameter();
+    void showScopeMenu(QWidget *anchor);
+    void editScope(int index);
+    void updateScopeSummary();
+    bool confirmUnlink(const pxs::core::tree::Preset &preset);
+    std::vector<std::string> pathsInScope(const std::string &scope) const;
     void removeSelectedParameter();
 
     pxs::core::tree::Tree &m_tree;
     QUndoStack *m_undo;
     PresetHost *m_host;
     std::vector<pxs::core::tree::Preset> m_presets;
+    std::vector<CustomScope> m_customScopes;
+    double m_defaultFade = 0.;
 
     std::function<bool(int)> m_recall;
     pxs::core::tree::PresetPlayback m_playback;
