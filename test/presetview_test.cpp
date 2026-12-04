@@ -84,11 +84,12 @@ int main(int argc, char **argv)
     pxs::presetview::PresetView timelines(tree, nullptr, &host);
     auto *scope = timelines.findChild<QComboBox *>("presetScope");
     auto *update = timelines.findChild<QPushButton *>("updatePreset");
-    auto *edit = timelines.inspector()->findChild<QPushButton *>("editPreset");
+    auto *lock = timelines.inspector()->findChild<QPushButton *>("lockPreset");
+    auto *lockAll = timelines.inspector()->findChild<QPushButton *>("lockAllPresets");
     auto *remove = timelines.inspector()->findChild<QPushButton *>("removePresetParameter");
     auto *details = timelines.inspector()->findChild<QTreeWidget *>();
-    check(scope && update && edit && remove && details && scope->count() == 2, "only timeline scopes offered");
-    if (scope && update && edit && remove && details) {
+    check(scope && update && lock && lockAll && remove && details && scope->count() == 2, "only timeline scopes offered");
+    if (scope && update && lock && lockAll && remove && details) {
         const std::string path = "/timelines/lighting/tracks/opacity/level";
         scope->setCurrentIndex(scope->findData("/timelines/lighting"));
         timelines.captureCurrent(QStringLiteral("Lighting"));
@@ -98,7 +99,7 @@ int main(int argc, char **argv)
             auto saved = timelines.presets().front();
             saved.delays[path] = 1;
             timelines.setPresets({saved});
-            edit->click();
+            check(!timelines.isLocked(0) && !lock->isChecked(), "a preset is editable without asking for it");
             const auto rows = details->findItems("Level", Qt::MatchExactly | Qt::MatchRecursive);
             check(!rows.empty(), "parameter tree uses the short label");
             if (!rows.empty()) {
@@ -115,6 +116,30 @@ int main(int argc, char **argv)
             duration.value = Value(0.4);
             check(timelines.recallPreset(0) && duration.value.number() == 0.8 && level.value.number() == 0.6,
                   "recall changes only the remaining row");
+
+            // A locked preset can be recalled, not edited: neither its rows nor its update
+            lock->click();
+            check(timelines.isLocked(0) && lock->isChecked() && !timelines.allLocked(), "the lock button locks the preset");
+            check(!update->isEnabled() && !remove->isEnabled(), "a locked preset cannot be updated or lose a row");
+            duration.value = Value(0.1);
+            update->click();
+            check(timelines.presets().front().values.size() == 1, "update does nothing on a locked preset");
+            check(timelines.recallPreset(0) && duration.value.number() == 0.8, "a locked preset is recalled all the same");
+            lock->click();
+            check(!timelines.isLocked(0) && update->isEnabled(), "unlocking gives the editing back");
+
+            // All of them: whatever each preset says
+            lockAll->click();
+            check(timelines.allLocked() && timelines.isLocked(0) && !lock->isEnabled() && !update->isEnabled(), "lock all locks every preset");
+            lockAll->click();
+            check(!timelines.allLocked() && !timelines.isLocked(0), "and lets go of them");
+
+            // The application keeps the locks with its presets
+            timelines.setLocked(0, true);
+            const auto ids = timelines.lockedIds();
+            check(ids.size() == 1 && ids.front() == id, "the locked ids are the preset ids");
+            timelines.setLockedIds({});
+            check(!timelines.isLocked(0), "setLockedIds replaces them");
         }
     }
 

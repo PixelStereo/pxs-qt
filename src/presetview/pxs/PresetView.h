@@ -1,7 +1,8 @@
 #pragma once
 // PresetView: manage and recall presets on a pxs::core::Tree (and optional scopes).
 // Left pane: library of presets (create, delete, duplicate, recall/GO).
-// Right pane: captured parameter rows, with an edit mode for values, timing and membership.
+// Right pane: captured parameter rows, always editable (values, timing, membership) unless locked: a preset can be locked, or all of
+// them. The view is the same locked or not; a lock only takes the editing away (name, fade, update, rows, delete).
 #include <pxs/core/tree/preset.h>
 #include <pxs/core/tree/tree.h>
 
@@ -10,6 +11,7 @@
 
 #include <functional>
 #include <memory>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -64,13 +66,24 @@ public:
     // Recall a preset by index
     bool recallPreset(int index);
 
+    // Locks: a locked preset cannot be edited (its name, fade, rows, update, deletion); recalling it is not editing. `setAllLocked` locks
+    // them all whatever each one says. The application keeps them with its presets: the ids of the locked ones, and the lock of all.
+    bool isLocked(int index) const;
+    void setLocked(int index, bool locked);
+    bool allLocked() const { return m_allLocked; }
+    void setAllLocked(bool locked);
+    std::vector<std::string> lockedIds() const { return {m_locked.begin(), m_locked.end()}; }
+    void setLockedIds(const std::vector<std::string> &ids);
+
 signals:
     void presetsChanged();
     void presetSelected();
     void presetRecalled(int index, const QString &name);
+    void lockChanged(); // a preset was locked or unlocked, or all of them
 
 private:
     void refreshPresetsList();
+    void removePreset(int row);
     void showPresetDetails(int index);
     void updateActivePresetFromLive();
     void createPreset(pxs::core::tree::Preset preset, const QString &name = {});
@@ -100,7 +113,10 @@ private:
     QLabel *m_statusLabel;
     QLabel *m_scopeSummary;
     QTreeWidget *m_paramsTree;
-    QPushButton *m_editBtn;
+    QPushButton *m_lockBtn;    // locks the preset that is shown
+    QPushButton *m_lockAllBtn; // locks all of them
+    std::set<std::string> m_locked; // ids of the locked presets
+    bool m_allLocked = false;
     QPushButton *m_addParameter;
     QPushButton *m_removeParameter;
 };
