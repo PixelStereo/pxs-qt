@@ -105,6 +105,13 @@ set_target_properties(pxs_widgets PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_COD
 target_include_directories(pxs_widgets PUBLIC src/widgets)
 target_link_libraries(pxs_widgets PUBLIC Qt6::Widgets pxs::theme)
 
+# Audio effects chain, shared numeric fields and interactive filter response. DSP stays in the host.
+add_library(pxs_effectsview STATIC src/effectsview/EffectsView.cpp src/effectsview/pxs/EffectsView.h)
+add_library(pxs::effectsview ALIAS pxs_effectsview)
+set_target_properties(pxs_effectsview PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(pxs_effectsview PUBLIC src/effectsview)
+target_link_libraries(pxs_effectsview PUBLIC pxs::widgets pxs::theme Qt6::Widgets)
+
 # Interactions: a value driven from outside (a key, a MIDI controller, an OSC message, a signal) through a chain of
 # filters (remap, average, attack-release, curve, threshold, toggle, envelope…), with pick-up and an Action mode; the
 # graph of them. From NyxMap, where it is the Interaction panel's model. Qt Core only.
