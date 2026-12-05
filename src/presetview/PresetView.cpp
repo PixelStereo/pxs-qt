@@ -116,11 +116,11 @@ bool filterScopeTree(QTreeWidgetItem *item, const QString &filter, bool ancestor
 void addParameterEditors(QTreeWidget &tree, QTreeWidgetItem &item, const std::string &path,
                          const pxs::core::tree::Preset &base, pxs::core::tree::Preset &edits,
                          double fadeOverride, bool step, const std::function<void()> &changed,
-                         const pxs::core::tree::Parameter *parameter)
+                         const pxs::core::tree::Parameter *parameter, bool editValue)
 {
     const bool group = !base.values.count(path);
     const auto storedValue = edits.values.find(path);
-    if (!group && !step && storedValue != edits.values.end()) {
+    if (editValue && !group && !step && storedValue != edits.values.end()) {
         const auto args = QJsonDocument::fromJson(QByteArray::fromStdString(storedValue->second)).array();
         const auto current = args.size() == 1 ? args.at(0) : QJsonValue{};
         const auto info = parameter ? parameter->info() : pxs::core::tree::ParamInfo{};
@@ -173,7 +173,7 @@ void addParameterEditors(QTreeWidget &tree, QTreeWidgetItem &item, const std::st
             }
         }
     }
-    for (int column = group || tree.itemWidget(&item, 1) ? 2 : 1; column <= 3; ++column) {
+    for (int column = !editValue || group || tree.itemWidget(&item, 1) ? 2 : 1; column <= 3; ++column) {
         auto *edit = new QLineEdit;
         auto &numbers = column == 2 ? edits.times : edits.delays;
         const double inherited = column == 2 ? base.timeAt(path, fadeOverride) : base.delayAt(path);
@@ -800,13 +800,14 @@ void PresetView::showPresetDetails(int index)
             }
             parent = branch;
         }
-        auto *leaf = new QTreeWidgetItem(parent, {labelFor(m_tree, path), formatJsonValue(value)});
+        const auto label = m_host ? m_host->presetValueLabel(path, value) : QString{};
+        auto *leaf = new QTreeWidgetItem(parent, {labelFor(m_tree, path), label.isNull() ? formatJsonValue(value) : label});
         leaf->setData(0, Qt::UserRole, QString::fromStdString(path));
         leaf->setToolTip(0, QString::fromStdString(path));
         if (editing) {
             const auto *node = m_tree.find(path);
             addParameterEditors(*m_paramsTree, *leaf, path, preset, preset, -1, false,
-                                [this] { emit presetsChanged(); }, node ? node->parameter() : nullptr);
+                                [this] { emit presetsChanged(); }, node ? node->parameter() : nullptr, label.isNull());
         } else {
             leaf->setText(2, QString::number(preset.timeAt(path)));
             leaf->setText(3, QString::number(preset.delayAt(path)));

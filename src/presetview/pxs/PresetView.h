@@ -45,12 +45,15 @@ public:
     {
         return {{QStringLiteral("/"), QStringLiteral("All parameters")}};
     }
+    // A readable label for a stored value whose payload is managed by the host.
+    // A null string leaves the standard value editor in place.
+    virtual QString presetValueLabel(const std::string &, const std::string &) const { return {}; }
 };
 
 void addParameterEditors(QTreeWidget &tree, QTreeWidgetItem &item, const std::string &path,
                          const pxs::core::tree::Preset &base, pxs::core::tree::Preset &edits,
                          double fadeOverride, bool step, const std::function<void()> &changed,
-                         const pxs::core::tree::Parameter *parameter = nullptr);
+                         const pxs::core::tree::Parameter *parameter = nullptr, bool editValue = true);
 
 class PresetView : public QWidget
 {

@@ -51,6 +51,11 @@ public:
         return {{QStringLiteral("/timelines"), QStringLiteral("All timelines")},
                 {QStringLiteral("/timelines/lighting"), QStringLiteral("Lighting")}};
     }
+
+    QString presetValueLabel(const std::string &path, const std::string &) const override
+    {
+        return path == "/effects/chain" ? QStringLiteral("1 effect") : QString{};
+    }
 };
 
 void answerUnlink(QMessageBox::StandardButton answer)
@@ -247,6 +252,15 @@ int main(int argc, char **argv)
         emit scope->activated(editScopes);
         check(timelines.customScopes().size() == 2 && timelines.customScopes().back().paths.size() == 2
                   && scope->currentText() == "Timelines", "saving a group scope stores its two parameters");
+
+        Preset snapshot;
+        snapshot.values["/effects/chain"] = R"(["{\"enabled\":true}"])";
+        timelines.setPresets({snapshot});
+        const auto chains = details->findItems("Chain", Qt::MatchExactly | Qt::MatchRecursive);
+        auto *chain = chains.isEmpty() ? nullptr : chains.front();
+        check(chain && chain->text(1) == "1 effect" && !details->itemWidget(chain, 1)
+                  && details->itemWidget(chain, 2), "host-managed payloads show a label and keep editable timing");
+        check(timelines.presets().front().values == snapshot.values, "display labels leave the stored payload intact");
     }
 
     if (failures) std::fprintf(stderr, "presetview: %d failure(s)\n", failures);
