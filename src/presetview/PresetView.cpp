@@ -321,28 +321,27 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, QUndoStack *undo, PresetHost
     m_recallBtn->setToolTip(QStringLiteral("Recall this preset onto the tree"));
     m_recallBtn->setEnabled(false);
 
-    rightHeader->addWidget(m_nameEdit, 1);
-    rightHeader->addWidget(m_updateBtn);
-    rightLayout->addLayout(rightHeader);
-    auto *timingHeader = new QHBoxLayout;
     m_fade = new QDoubleSpinBox;
     m_fade->setRange(0, 3600);
     m_fade->setDecimals(3);
     m_fade->setSuffix(QStringLiteral(" s"));
-    timingHeader->addWidget(new QLabel(QStringLiteral("Fade")));
-    timingHeader->addWidget(m_fade);
+    m_fade->setAccessibleName(QStringLiteral("Fade time"));
     m_scopeSummary = new QLabel;
     m_scopeSummary->setObjectName(QStringLiteral("presetScopeSummary"));
-    m_scopeSummary->setWordWrap(true);
-    timingHeader->addWidget(m_scopeSummary, 1);
+    m_scopeSummary->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    rightHeader->addWidget(m_nameEdit, 2);
+    rightHeader->addWidget(m_scopeSummary, 1);
+    rightHeader->addWidget(m_recallBtn);
+    rightHeader->addWidget(m_updateBtn);
+    rightHeader->addWidget(new QLabel(QStringLiteral("Fade")));
+    rightHeader->addWidget(m_fade);
+    rightLayout->addLayout(rightHeader);
     connect(m_fade, &QDoubleSpinBox::editingFinished, this, [this] {
         const int row = currentPresetIndex();
         if (row < 0 || row >= int(m_presets.size()) || m_presets[row].fade == m_fade->value()) return;
         m_presets[row].fade = m_fade->value();
         emit presetsChanged();
     });
-    timingHeader->addWidget(m_recallBtn);
-    rightLayout->addLayout(timingHeader);
 
     m_paramsTree = new QTreeWidget;
     m_paramsTree->setHeaderLabels({QStringLiteral("Parameter"), QStringLiteral("Value"), QStringLiteral("Time (s)"), QStringLiteral("Delay (s)"), QStringLiteral("Curve")});
@@ -496,6 +495,7 @@ void PresetView::updateScopeSummary()
     const auto label = scope.isEmpty() ? QStringLiteral("None")
         : index >= 0 ? m_scopeCombo->itemText(index) : scope;
     m_scopeSummary->setText(QStringLiteral("Scope: %1").arg(label));
+    m_scopeSummary->setToolTip(m_scopeSummary->text());
 }
 
 bool PresetView::confirmUnlink(const pxs::core::tree::Preset &preset)
@@ -776,6 +776,7 @@ void PresetView::showPresetDetails(int index)
     if (!selected) {
         m_nameEdit->clear();
         m_scopeSummary->clear();
+        m_scopeSummary->setToolTip({});
         return;
     }
     auto &preset = m_presets[size_t(index)];
