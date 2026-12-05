@@ -18,6 +18,7 @@ Palette graphite()
     p.window = "#262628"; p.base = "#1e1e20"; p.alternate = "#323235"; p.button = "#313134";
     p.border = "#7b7b82"; p.light = "#4c4c52"; p.midlight = "#3b3b40"; p.dark = "#141416"; p.shadow = "#0c0c0d";
     p.fill = p.link = defaultAccentHex;
+    p.secondaryAccent = defaultSecondaryAccentHex;
     p.text = "#f2f2f3"; p.muted = "#bdbdc2"; p.placeholder = "#bdbdc2";
     p.in = p.link; p.out = p.link.darker(125); p.ok = signalColor(p.link); p.warn = "#f6c15b"; p.bad = "#fc8181";
     return p;
@@ -29,6 +30,7 @@ Palette nyxmap()
     p.window = QColor(40, 40, 44); p.base = QColor(30, 30, 33); p.alternate = QColor(40, 40, 44); p.button = QColor(52, 52, 57);
     p.border = "#62626e"; p.light = "#4c4c59"; p.midlight = "#383841"; p.dark = "#25252b"; p.shadow = QColor(18, 18, 20);
     p.fill = p.link = graphite().link;
+    p.secondaryAccent = defaultSecondaryAccentHex;
     p.text = QColor(225, 225, 228); p.muted = QColor(150, 150, 158); p.placeholder = QColor(130, 130, 135);
     p.in = p.link; p.out = p.link.darker(125); p.ok = signalColor(p.link); p.warn = "#f6c15b"; p.bad = "#fc8181";
     return p;
@@ -53,6 +55,7 @@ QString resolve(QString s, const Palette &p)
         .replace("@text", p.text.name()).replace("@muted", p.muted.name()).replace("@fill", p.fill.name())
         .replace("@button", p.button.name()).replace("@base", p.base.name())
         .replace("@border", p.border.name()).replace("@focus", p.link.name())
+        .replace("@secondaryAccent", p.secondaryAccent.name())
         .replace("@onFill", textOnFill(p).name())
         .replace("@meterFill", signalColor(p.link).darker(140).name()).replace("@signal", signalColor(p.link).name())
         .replace("@selection", selection.name())

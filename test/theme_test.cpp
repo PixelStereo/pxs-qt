@@ -26,6 +26,8 @@ int main(int argc, char **argv)
         // Always dark: the window is darker than the text, and every token is set
         CHECK(palette.window.lightness() < palette.text.lightness());
         CHECK(palette.base.isValid() && palette.fill.isValid() && palette.link.isValid() && palette.border.isValid());
+        CHECK(palette.secondaryAccent == graphite.secondaryAccent && palette.secondaryAccent != palette.link);
+        CHECK(pxs::resolve("@secondaryAccent", palette) == palette.secondaryAccent.name());
         const QString sheet = pxs::resolve("QLabel { color:@text; background:@base; border:1px solid @border; } QLabel:focus { color:@focus; }", palette);
         CHECK(!sheet.contains('@'));
         CHECK(sheet.contains(palette.text.name()));
