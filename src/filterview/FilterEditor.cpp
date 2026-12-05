@@ -86,7 +86,7 @@ protected:
         const int y = dropRow >= count() ? (count() ? visualItemRect(item(count() - 1)).bottom() + 2 : 0) : visualItemRect(item(dropRow)).top() - 2;
         QPainter painter(viewport());
         painter.setPen(Qt::NoPen);
-        painter.setBrush(QColor(0xe0, 0xb2, 0x5c));
+        painter.setBrush(palette().color(QPalette::Link));
         painter.drawRoundedRect(QRect(2, y - 1, viewport()->width() - 4, 3), 1.5, 1.5);
     }
 
@@ -683,6 +683,7 @@ void FilterEditor::addCard(int index)
         const bool remap = stage.kind == InteractionFilter::Remap;
         const double from = remap ? (k < 2 ? srcLo : tgtLo) : setting.min, to = remap ? (k < 2 ? srcHi : tgtHi) : setting.max;
         auto *field = new SliderField;
+        field->setMutedFill(true);
         field->setDecimals(stage.kind == InteractionFilter::Steps ? 0 : 3);
         field->setRange(std::min(from, to), std::max(from, to));
         field->setTypedRange(-1e6, 1e6); // any value can be typed: a filter's setting has no limit of its own

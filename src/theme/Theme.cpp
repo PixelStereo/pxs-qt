@@ -16,9 +16,9 @@ Palette graphite()
     Palette p;
     p.window = "#262628"; p.base = "#1e1e20"; p.alternate = "#323235"; p.button = "#313134";
     p.border = "#7b7b82"; p.light = "#4c4c52"; p.midlight = "#3b3b40"; p.dark = "#141416"; p.shadow = "#0c0c0d";
-    p.fill = "#55555c"; p.link = "#d4d4d8";
+    p.fill = p.link = "#29c7e0";
     p.text = "#f2f2f3"; p.muted = "#bdbdc2"; p.placeholder = "#bdbdc2";
-    p.in = "#4fd1c5"; p.out = "#f6ad55"; p.ok = "#68d391"; p.warn = "#f6c15b"; p.bad = "#fc8181";
+    p.in = p.link; p.out = p.link.darker(125); p.ok = "#68d391"; p.warn = "#f6c15b"; p.bad = "#fc8181";
     return p;
 }
 
@@ -33,6 +33,16 @@ Palette nyxmap()
     return p;
 }
 
+QColor signalColor(const QColor &accent)
+{
+    const QColor hsv = accent.toHsv();
+    return QColor::fromHsvF(hsv.hsvHueF(), hsv.hsvSaturationF() * 0.62, hsv.valueF() * 0.82, hsv.alphaF());
+}
+
+namespace {
+QColor onFill(const Palette &p) { return qGray(p.fill.rgb()) >= 128 ? p.dark : p.text; }
+}
+
 QString resolve(QString s, const Palette &p)
 {
     return s.replace("@midlight", p.midlight.name()).replace("@alternate", p.alternate.name())
@@ -41,6 +51,7 @@ QString resolve(QString s, const Palette &p)
         .replace("@text", p.text.name()).replace("@muted", p.muted.name()).replace("@fill", p.fill.name())
         .replace("@button", p.button.name()).replace("@base", p.base.name())
         .replace("@border", p.border.name()).replace("@focus", p.link.name())
+        .replace("@onFill", onFill(p).name()).replace("@signal", signalColor(p.link).name())
         .replace("@in", p.in.name()).replace("@out", p.out.name()).replace("@ok", p.ok.name()).replace("@warn", p.warn.name())
         .replace("@bad", p.bad.name());
 }
@@ -53,8 +64,9 @@ QGroupBox#section::title { color:@text; subcontrol-origin:margin; left:11px; pad
 QLabel#caption { color:@muted; }
 QPushButton#toggle { background:@button; color:@text; border:1px solid @border; border-radius:6px; padding:5px 9px; }
 QPushButton#toggle:hover, QPushButton#toggle:focus { border-color:@focus; }
-QPushButton#toggle:checked { background:@fill; color:@text; border-color:@focus; font-weight:600; }
+QPushButton#toggle:checked { background:@fill; color:@onFill; border-color:@focus; font-weight:600; }
 QPushButton#toggle:disabled { color:@muted; }
+QProgressBar#signalValue::chunk { background:@signal; }
 QTabWidget::pane { border:1px solid @border; }
 QTabBar::tab { background:@base; color:@muted; padding:5px 9px; margin-right:3px; font-weight:600;
     border:1px solid @border; border-bottom:3px solid @midlight; border-top-left-radius:4px; border-top-right-radius:4px; }
@@ -205,10 +217,12 @@ void apply(QApplication &app, const Palette &p, const QString &applicationStyleS
     palette.setColor(QPalette::ToolTipBase, p.base);
     palette.setColor(QPalette::ToolTipText, p.text);
     palette.setColor(QPalette::PlaceholderText, p.placeholder);
-    for (const auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText, QPalette::HighlightedText}) {
+    for (const auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText}) {
         palette.setColor(role, p.text);
         palette.setColor(QPalette::Disabled, role, p.muted);
     }
+    palette.setColor(QPalette::HighlightedText, onFill(p));
+    palette.setColor(QPalette::Disabled, QPalette::HighlightedText, p.muted);
     palette.setColor(QPalette::Disabled, QPalette::Highlight, p.alternate);
     app.setPalette(palette);
     app.setStyleSheet(baseStyleSheet(p) + resolve(applicationStyleSheet, p));

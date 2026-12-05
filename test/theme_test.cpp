@@ -17,6 +17,11 @@ int main(int argc, char **argv)
 {
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QApplication app(argc, argv);
+    const auto graphite = pxs::graphite();
+    const auto signal = pxs::signalColor(graphite.link);
+    CHECK(graphite.fill == QColor("#29c7e0") && graphite.link == graphite.fill);
+    CHECK(signal.hue() == graphite.link.hue() && signal.saturation() < graphite.link.saturation());
+    CHECK(pxs::resolve("@signal @onFill", graphite) == signal.name() + " " + graphite.dark.name());
     for (const auto &palette : {pxs::graphite(), pxs::nyxmap()}) {
         // Always dark: the window is darker than the text, and every token is set
         CHECK(palette.window.lightness() < palette.text.lightness());

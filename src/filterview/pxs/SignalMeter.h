@@ -1,5 +1,6 @@
 #pragma once
 
+#include <pxs/Theme.h>
 #include <QApplication>
 #include <QPainter>
 #include <QProgressBar>
@@ -9,7 +10,7 @@
 
 namespace pxs::filterview {
 
-// A signal's bar. The fill is the signal as it comes in; once it has filters, the signal as they leave it is a second level in amber
+// A signal's bar. The fill is the signal as it comes in; once it has filters, the signal as they leave it is a second lighter level
 // along the bottom, with a cap at its end. Where the two differ, the filters are at work; no caption is needed.
 class SignalMeter : public QProgressBar {
 public:
@@ -52,7 +53,7 @@ protected:
     }
     if (showFiltered) {
       // The filtered signal: a bar along the bottom, in the accent, with a cap at its end: it reads as a second level under the first
-      QColor accent(0xe0, 0xb2, 0x5c);
+      QColor accent = pxs::signalColor(palette().color(QPalette::Link)).lighter(125);
       if (!isEnabled()) accent.setAlphaF(0.8);
       const int x = xOf(filteredLevel);
       painter.setBrush(accent);
