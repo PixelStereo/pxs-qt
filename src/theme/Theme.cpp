@@ -1,4 +1,5 @@
 #include <pxs/Theme.h>
+#include <pxs/ThemeColors.h>
 
 #include <QApplication>
 #include <QPainter>
@@ -16,9 +17,9 @@ Palette graphite()
     Palette p;
     p.window = "#262628"; p.base = "#1e1e20"; p.alternate = "#323235"; p.button = "#313134";
     p.border = "#7b7b82"; p.light = "#4c4c52"; p.midlight = "#3b3b40"; p.dark = "#141416"; p.shadow = "#0c0c0d";
-    p.fill = p.link = "#29c7e0";
+    p.fill = p.link = defaultAccentHex;
     p.text = "#f2f2f3"; p.muted = "#bdbdc2"; p.placeholder = "#bdbdc2";
-    p.in = p.link; p.out = p.link.darker(125); p.ok = "#68d391"; p.warn = "#f6c15b"; p.bad = "#fc8181";
+    p.in = p.link; p.out = p.link.darker(125); p.ok = signalColor(p.link); p.warn = "#f6c15b"; p.bad = "#fc8181";
     return p;
 }
 
@@ -27,9 +28,9 @@ Palette nyxmap()
     Palette p;
     p.window = QColor(40, 40, 44); p.base = QColor(30, 30, 33); p.alternate = QColor(40, 40, 44); p.button = QColor(52, 52, 57);
     p.border = "#62626e"; p.light = "#4c4c59"; p.midlight = "#383841"; p.dark = "#25252b"; p.shadow = QColor(18, 18, 20);
-    p.fill = "#4c4c59"; p.link = QColor(214, 214, 219);
+    p.fill = p.link = graphite().link;
     p.text = QColor(225, 225, 228); p.muted = QColor(150, 150, 158); p.placeholder = QColor(130, 130, 135);
-    p.in = "#4fd1c5"; p.out = "#f6ad55"; p.ok = "#68d391"; p.warn = "#f6c15b"; p.bad = "#fc8181";
+    p.in = p.link; p.out = p.link.darker(125); p.ok = signalColor(p.link); p.warn = "#f6c15b"; p.bad = "#fc8181";
     return p;
 }
 
@@ -39,19 +40,21 @@ QColor signalColor(const QColor &accent)
     return QColor::fromHsvF(hsv.hsvHueF(), hsv.hsvSaturationF() * 0.62, hsv.valueF() * 0.82, hsv.alphaF());
 }
 
-namespace {
-QColor onFill(const Palette &p) { return qGray(p.fill.rgb()) >= 128 ? p.dark : p.text; }
-}
+QColor textOnFill(const Palette &p) { return qGray(p.fill.rgb()) >= 128 ? p.dark : p.text; }
 
 QString resolve(QString s, const Palette &p)
 {
+    const QColor selection = QColor::fromRgbF(p.base.redF() * 0.7 + p.link.redF() * 0.3,
+                                               p.base.greenF() * 0.7 + p.link.greenF() * 0.3,
+                                               p.base.blueF() * 0.7 + p.link.blueF() * 0.3);
     return s.replace("@midlight", p.midlight.name()).replace("@alternate", p.alternate.name())
         .replace("@shadow", p.shadow.name()).replace("@dark", p.dark.name())
         .replace("@window", p.window.name()).replace("@light", p.light.name())
         .replace("@text", p.text.name()).replace("@muted", p.muted.name()).replace("@fill", p.fill.name())
         .replace("@button", p.button.name()).replace("@base", p.base.name())
         .replace("@border", p.border.name()).replace("@focus", p.link.name())
-        .replace("@onFill", onFill(p).name()).replace("@signal", signalColor(p.link).name())
+        .replace("@onFill", textOnFill(p).name()).replace("@signal", signalColor(p.link).name())
+        .replace("@selection", selection.name())
         .replace("@in", p.in.name()).replace("@out", p.out.name()).replace("@ok", p.ok.name()).replace("@warn", p.warn.name())
         .replace("@bad", p.bad.name());
 }
@@ -59,14 +62,65 @@ QString resolve(QString s, const Palette &p)
 QString baseStyleSheet(const Palette &p)
 {
     return resolve(QStringLiteral(R"(
+QMenuBar { background:@window; color:@muted; }
+QMenuBar::item { padding:3px 9px; background:transparent; border-radius:4px; }
+QMenuBar::item:selected { background:@midlight; color:@text; }
+QMenu { background:@base; color:@text; border:1px solid @light; padding:3px; }
+QMenu::item { padding:4px 20px; border-radius:4px; }
+QMenu::item:selected { background:@midlight; }
+QMenu::separator { height:1px; background:@light; margin:3px 6px; }
+QStatusBar { background:@dark; color:@muted; border-top:1px solid @light; }
+QStatusBar::item { border:none; }
+QStatusBar QLabel { padding:1px 6px; }
+
+QFrame#topbar { background:@base; border:1px solid @light; border-radius:10px; }
+QFrame#footer { background:@base; border:1px solid @light; border-radius:10px; }
+QFrame#sep { background:@light; max-width:1px; min-width:1px; }
+
+QPushButton { background:@button; color:@text; border:1px solid @light; border-radius:6px; padding:3px 10px; min-height:18px; }
+QPushButton:hover { border-color:@focus; }
+QPushButton:pressed { background:@midlight; }
+QPushButton:disabled { color:@placeholder; }
+QPushButton:checked { border-color:@focus; color:@focus; }
+QPushButton#accent:enabled { background:@fill; color:@onFill; border-color:@fill; font-weight:600; }
+QPushButton#accent:pressed { background:@signal; }
+QPushButton#learn:checked { background:@bad; color:@text; border-color:@bad; }
+QPushButton#trigger { background:transparent; color:@fill; border:1.5px solid @fill; border-radius:8px; font-weight:600; letter-spacing:1px; }
+QPushButton#trigger:hover { background:@midlight; }
+QPushButton#trigger:pressed { background:@fill; color:@onFill; }
+QToolButton { background:@button; color:@text; border:1px solid @light; border-radius:6px; padding:3px 10px; }
+QToolButton:hover { border-color:@focus; }
+
+QComboBox { background:@dark; color:@text; border:1px solid @light; border-radius:6px; padding:2px 8px; min-height:18px; }
+QComboBox:hover, QComboBox:focus { border-color:@focus; }
+QComboBox:disabled { color:@placeholder; }
+QComboBox QAbstractItemView { background:@base; color:@text; border:1px solid @light; selection-background-color:@midlight; outline:none; }
+
+
+QListWidget { background:@dark; color:@text; border:1px solid @light; border-radius:6px; outline:none; }
+QListWidget::item { padding:3px 4px; }
+QListWidget::item:selected { background:@midlight; color:@text; }
+QWidget#drawer { background:@window; border:1px solid @light; }
+QDoubleSpinBox#spreadValue { font-size:10px; }
+QDoubleSpinBox#spreadValue:enabled { color:@muted; }
+QLineEdit#numedit { background:@dark; color:@text; border:none; border-radius:6px; font-weight:600; }
+
+QGroupBox { font-weight:600; border:1px solid @border; border-radius:4px; margin-top:10px; padding-top:8px; }
+QGroupBox::title { subcontrol-origin:margin; left:8px; padding:0 4px; color:@focus; }
 QGroupBox#section { border:1px solid @border; border-radius:8px; margin-top:9px; }
 QGroupBox#section::title { color:@text; subcontrol-origin:margin; left:11px; padding:0 5px; font-weight:600; }
-QLabel#caption { color:@muted; }
+QLabel#caption { color:@muted; font-size:10px; }
+QLabel#stat { color:@muted; font-size:10px; letter-spacing:1px; }
+QHeaderView::section { background:@midlight; color:@text; border:0; border-right:1px solid @light;
+    border-bottom:1px solid @border; padding:4px 6px; }
+QSplitter::handle:hover { background:@focus; }
+QToolButton:checked { background:@fill; color:@onFill; border-color:@fill; }
 QPushButton#toggle { background:@button; color:@text; border:1px solid @border; border-radius:6px; padding:5px 9px; }
 QPushButton#toggle:hover, QPushButton#toggle:focus { border-color:@focus; }
 QPushButton#toggle:checked { background:@fill; color:@onFill; border-color:@focus; font-weight:600; }
 QPushButton#toggle:disabled { color:@muted; }
 QProgressBar#signalValue::chunk { background:@signal; }
+QAbstractItemView { selection-background-color:@selection; selection-color:@text; }
 QTabWidget::pane { border:1px solid @border; }
 QTabBar::tab { background:@base; color:@muted; padding:5px 9px; margin-right:3px; font-weight:600;
     border:1px solid @border; border-bottom:3px solid @midlight; border-top-left-radius:4px; border-top-right-radius:4px; }
@@ -81,6 +135,9 @@ QFrame[role="card"][state="warn"] { border-color:@warn; }
 QFrame[role="card"][state="bad"] { border-color:@bad; }
 QLabel[role="kicker"] { color:@muted; font-size:10px; font-weight:600; }
 QLabel[role="title"] { color:@text; font-size:18px; font-weight:600; }
+QLabel[role="pageTitle"] { color:@text; font-size:26px; font-weight:600; }
+QLabel[role="address"] { font-family:Menlo,Consolas,monospace; padding:8px 0; }
+QLabel[role="secondary"] { color:@muted; }
 QLabel[role="chip"] { color:@muted; border:1px solid @border; border-radius:10px; padding:2px 8px; }
 QLabel[role="chip"] b { color:@text; }
 QLabel[role="pill"] { color:@muted; border:1px solid @border; border-radius:9px; padding:1px 8px; font-size:11px; font-weight:600; }
@@ -221,7 +278,7 @@ void apply(QApplication &app, const Palette &p, const QString &applicationStyleS
         palette.setColor(role, p.text);
         palette.setColor(QPalette::Disabled, role, p.muted);
     }
-    palette.setColor(QPalette::HighlightedText, onFill(p));
+    palette.setColor(QPalette::HighlightedText, textOnFill(p));
     palette.setColor(QPalette::Disabled, QPalette::HighlightedText, p.muted);
     palette.setColor(QPalette::Disabled, QPalette::Highlight, p.alternate);
     app.setPalette(palette);

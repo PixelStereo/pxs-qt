@@ -1,4 +1,5 @@
 #pragma once
+#include <pxs/ThemeColors.h>
 // The page an application serves for its controls (Server.h): a single file, no library, no external request. Its style and its script
 // are hashed into the Content-Security-Policy at start-up, so that nothing but this exact code can run in it.
 //
@@ -11,7 +12,7 @@
 
 namespace pxs::controls::page {
 inline constexpr char kStyleA[] = R"CSS(
-:root { color-scheme: dark; --bg:#121215; --panel:#1c1c21; --panel2:#25252b; --line:#31313a; --text:#ececf0; --dim:#8a8a94; --acc:#29c7e0; }
+:root { color-scheme: dark; --bg:#121215; --panel:#1c1c21; --panel2:#25252b; --line:#31313a; --text:#ececf0; --dim:#8a8a94; --acc:@accent; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display:none !important; }
 html, body { margin:0; background:var(--bg); color:var(--text); font:15px/1.3 -apple-system, system-ui, "Segoe UI", sans-serif; -webkit-user-select:none; user-select:none; }
@@ -676,7 +677,7 @@ inline constexpr char kScriptC2[] = R"JS(
 
 // D: the settings of a tile, then the start
 inline constexpr char kScriptD[] = R"JS(
-  const accents = ['', '#29c7e0', '#46c46a', '#e5c14a', '#f0883e', '#e5564a', '#d36bd9', '#7b8cff'];
+  const accents = ['', getComputedStyle(document.documentElement).getPropertyValue('--acc').trim(), '#46c46a', '#e5c14a', '#f0883e', '#e5564a', '#d36bd9', '#7b8cff'];
   let sheetTimer = 0, sheetProps = {}, sheetFor = 0;
   const flush = () => { clearTimeout(sheetTimer); if (sheetFor && Object.keys(sheetProps).length) send({ t: 'edit', id: sheetFor, props: sheetProps }); sheetProps = {}; };
   const push = props => { sheetFor = sheetId; sheetProps = Object.assign(sheetProps, props); clearTimeout(sheetTimer); sheetTimer = setTimeout(flush, 220); };
@@ -878,7 +879,7 @@ inline constexpr char kScriptE[] = R"JS(
 })();
 )JS";
 
-inline QByteArray style() { return QByteArray(kStyleA) + kStyleB; }
+inline QByteArray style() { return (QByteArray(kStyleA) + kStyleB).replace("@accent", pxs::defaultAccentHex); }
 // The filters of a tile: what it sends goes through them in their order (the interaction filters of pxs), each with its own settings
 inline constexpr char kScriptF[] = R"JS(
   // What a tile sends goes through its filters, in their order. The inspector shows them: settings, a curve or an envelope drawn, and what each

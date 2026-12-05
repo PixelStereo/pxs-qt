@@ -160,7 +160,7 @@ target_link_libraries(pxs_bind PUBLIC pxs::tree pxs::widgets)
 add_library(pxs_controls STATIC src/controls/Server.cpp src/controls/ControlList.cpp src/controls/Filters.cpp src/controls/pxs/Filters.h src/controls/pxs/ControlList.h src/controls/pxs/Server.h src/controls/pxs/Control.h src/controls/pxs/Physics.h src/controls/pxs/ControlsPage.h)
 add_library(pxs::controls ALIAS pxs_controls)
 set_target_properties(pxs_controls PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
-target_include_directories(pxs_controls PUBLIC src/controls)
+target_include_directories(pxs_controls PUBLIC src/controls src/theme)
 target_link_libraries(pxs_controls PUBLIC pxs::params pxs::osc pxs::interaction pxs-core::physics Qt6::Core Qt6::Network)
 
 # DMX over the network: the frames of Art-Net and sACN, encoded and decoded. Qt Core only.

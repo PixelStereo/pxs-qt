@@ -8,8 +8,7 @@ class QPainter;
 class QPalette;
 class QRectF;
 
-// The look of the Pixel Stereo applications as colour tokens. An application picks a palette (always dark) and gives its
-// own style sheet written with the tokens; nothing in a style sheet is a literal colour.
+// The shared look of the Pixel Stereo applications.
 namespace pxs {
 
 struct Palette {
@@ -29,6 +28,7 @@ Palette nyxmap();
 
 // A softer version of the accent for filled sliders and signal meters.
 QColor signalColor(const QColor &accent);
+QColor textOnFill(const Palette &palette);
 
 // Resolves palette tokens such as @fill, @onFill, @focus and @signal in a style sheet.
 QString resolve(QString styleSheet, const Palette &palette);
