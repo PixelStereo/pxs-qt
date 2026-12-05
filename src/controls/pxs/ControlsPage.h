@@ -879,7 +879,12 @@ inline constexpr char kScriptE[] = R"JS(
 })();
 )JS";
 
-inline QByteArray style() { return (QByteArray(kStyleA) + kStyleB).replace("@accent", pxs::defaultAccentHex); }
+inline QByteArray style()
+{
+    QByteArray css = QByteArray(kStyleA) + kStyleB;
+    css.replace("@accent", pxs::defaultAccentHex);
+    return css;
+}
 // The filters of a tile: what it sends goes through them in their order (the interaction filters of pxs), each with its own settings
 inline constexpr char kScriptF[] = R"JS(
   // What a tile sends goes through its filters, in their order. The inspector shows them: settings, a curve or an envelope drawn, and what each
