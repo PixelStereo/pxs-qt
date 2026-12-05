@@ -1,5 +1,7 @@
 #pragma once
 
+#include <pxs/core/tree/display_range.h>
+
 #include <QWidget>
 #include <functional>
 #include <utility>
@@ -14,6 +16,7 @@ struct EffectField
 {
     QString name, suffix;
     double minimum{}, maximum{}, value{}, step{};
+    core::tree::DisplayScale displayScale{core::tree::DisplayScale::Linear};
 };
 
 struct ResponseHandle

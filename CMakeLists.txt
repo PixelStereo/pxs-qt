@@ -104,7 +104,7 @@ add_library(pxs_widgets STATIC src/widgets/Fields.cpp src/widgets/Fields.h src/w
 add_library(pxs::widgets ALIAS pxs_widgets)
 set_target_properties(pxs_widgets PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_widgets PUBLIC src/widgets)
-target_link_libraries(pxs_widgets PUBLIC Qt6::Widgets pxs::theme)
+target_link_libraries(pxs_widgets PUBLIC Qt6::Widgets pxs::theme pxs-core::tree)
 
 # Audio effects chain, shared numeric fields and interactive filter response. DSP stays in the host.
 add_library(pxs_effectsview STATIC src/effectsview/EffectsView.cpp src/effectsview/pxs/EffectsView.h)

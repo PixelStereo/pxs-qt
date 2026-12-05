@@ -144,9 +144,10 @@ protected:
 
 private:
     QRectF plot() const { return QRectF(rect()).adjusted(29, 10, -12, -18); }
+    core::tree::DisplayRange frequencyAxis() const { return {20., m_editor.maximumHz, core::tree::DisplayScale::Logarithmic}; }
     double xAt(double hz) const
     {
-        return plot().left() + plot().width() * std::clamp(std::log(hz / 20.) / std::log(m_editor.maximumHz / 20.), 0., 1.);
+        return plot().left() + plot().width() * frequencyAxis().toFraction(hz);
     }
     double yAt(double db) const { return plot().bottom() - plot().height() * (db + 36.) / 60.; }
     QPointF pointFor(const ResponseHandle& handle) const
@@ -163,7 +164,7 @@ private:
         if(handle.frequencyField >= 0)
         {
             const double x = std::clamp((point.x() - area.left()) / area.width(), 0., 1.);
-            m_edit(*this, handle.frequencyField, 20. * std::pow(m_editor.maximumHz / 20., x));
+            m_edit(*this, handle.frequencyField, frequencyAxis().fromFraction(x));
         }
         const double db = 60. * std::clamp((area.bottom() - point.y()) / area.height(), 0., 1.) - 36.;
         m_edit(*this, handle.gainField, handle.logarithmicGain ? std::pow(10., db / 20.) : db);
@@ -310,6 +311,7 @@ void EffectsView::addCard(int row, const EffectEditor& editor)
         input->setMutedFill(true);
         input->setAccessibleName(control.name);
         input->setRange(control.minimum, control.maximum);
+        input->setDisplayScale(control.displayScale);
         input->setSuffix(control.suffix);
         const auto step = control.step > 0. ? control.step : .01;
         input->setDecimals(std::clamp(int(std::ceil(-std::log10(step) - 1e-5)), 0, 5));
