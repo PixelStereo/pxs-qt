@@ -1,4 +1,5 @@
 #include "pxs/CurveLane.h"
+#include <pxs/Theme.h>
 
 #include <QContextMenuEvent>
 #include <QCoreApplication>
@@ -16,11 +17,8 @@
 
 namespace pxs::curveview {
 
-static const QColor kCurve(86, 196, 255);
-static const QColor kWave(224, 180, 58);
 static const QColor kHandle(235, 235, 240);
 static const QColor kPlayhead(76, 217, 100);
-static const QColor kCurrentStart(246, 196, 83);
 
 QString animCurveName(int c)
 {
@@ -317,6 +315,7 @@ double CurveLane::playedAt(double time) const
 void CurveLane::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
+    const auto palette = pxs::current();
     p.setRenderHint(QPainter::Antialiasing);
     p.fillRect(rect(), QColor(26, 26, 30));
     // Beyond the animation (zoomed out past its ends): darker
@@ -365,7 +364,7 @@ void CurveLane::paintEvent(QPaintEvent *)
         p.restore();
     };
     for (const auto &overlay : m_overlays) drawCurve(overlay.track, overlay.color, 1.5);
-    if (any) drawCurve(drawn, m_track.oscillator ? kWave : kCurve, 1.8);
+    if (any) drawCurve(drawn, m_track.oscillator ? palette.secondaryAccent : palette.link, 1.8);
     else if (m_overlays.empty()) {
         p.setPen(QColor(110, 110, 118));
         p.drawText(rect(), Qt::AlignCenter, QStringLiteral("Click to add a key · drag to draw a pattern"));
@@ -393,13 +392,13 @@ void CurveLane::paintEvent(QPaintEvent *)
             const AnimKey &key = m_track.keys[k];
             const QPointF c(xOf(key.t), yOf(shownValue(k)));
             if (c.x() < -6 || c.x() > width() + 6) continue;
-            const QColor fill = isSelected(int(k)) ? QColor(Qt::white) : kCurve;
+            const QColor fill = isSelected(int(k)) ? QColor(Qt::white) : palette.link;
             if (k == 0 && key.isCurrentValue) {
-                p.setPen(QPen(kCurrentStart, 2.5));
+                p.setPen(QPen(palette.secondaryAccent, 2.5));
                 p.setBrush(QColor(26, 26, 30));
                 p.drawEllipse(c, 7, 7);
                 p.drawEllipse(c, 3, 3);
-                p.setPen(kCurrentStart);
+                p.setPen(palette.secondaryAccent);
                 QFont bold = p.font(); bold.setBold(true); p.setFont(bold);
                 p.drawText(QRectF(c.x() + 11, c.y() - 20, 90, 16), Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("CURRENT"));
                 continue;

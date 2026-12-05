@@ -2,6 +2,7 @@
 
 // An envelope to take in the hand: a curve whose points are dragged. An instrument's, one of Faust's envelopes, drawn with their
 // own equations (envelopes.lib), or an interaction's Envelope filter.
+#include <pxs/Theme.h>
 #include <QElapsedTimer>
 #include <QMouseEvent>
 #include <QPainter>
@@ -291,7 +292,8 @@ private:
             p.drawRect(s);
         }
         if (!m_liveOn || m_history.empty()) return;
-        const QColor in(76, 217, 100), out(255, 190, 80);
+        const auto palette = pxs::current();
+        const QColor in = palette.in, out = palette.out;
         const auto last = m_history.back();
         // across the shape: the level the envelope gives now
         p.setPen(QPen(out, 1, Qt::DashLine));

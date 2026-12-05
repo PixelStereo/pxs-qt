@@ -20,7 +20,7 @@ Palette graphite()
     p.fill = p.link = defaultAccentHex;
     p.secondaryAccent = defaultSecondaryAccentHex;
     p.text = "#f2f2f3"; p.muted = "#bdbdc2"; p.placeholder = "#bdbdc2";
-    p.in = p.link; p.out = p.link.darker(125); p.ok = signalColor(p.link); p.warn = "#f6c15b"; p.bad = "#fc8181";
+    p.in = p.link; p.out = p.secondaryAccent; p.ok = signalColor(p.link); p.warn = "#f6c15b"; p.bad = "#fc8181";
     return p;
 }
 
@@ -32,7 +32,7 @@ Palette nyxmap()
     p.fill = p.link = graphite().link;
     p.secondaryAccent = defaultSecondaryAccentHex;
     p.text = QColor(225, 225, 228); p.muted = QColor(150, 150, 158); p.placeholder = QColor(130, 130, 135);
-    p.in = p.link; p.out = p.link.darker(125); p.ok = signalColor(p.link); p.warn = "#f6c15b"; p.bad = "#fc8181";
+    p.in = p.link; p.out = p.secondaryAccent; p.ok = signalColor(p.link); p.warn = "#f6c15b"; p.bad = "#fc8181";
     return p;
 }
 

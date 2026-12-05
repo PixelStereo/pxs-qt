@@ -27,6 +27,7 @@ int main(int argc, char **argv)
         CHECK(palette.window.lightness() < palette.text.lightness());
         CHECK(palette.base.isValid() && palette.fill.isValid() && palette.link.isValid() && palette.border.isValid());
         CHECK(palette.secondaryAccent == graphite.secondaryAccent && palette.secondaryAccent != palette.link);
+        CHECK(palette.in == palette.link && palette.out == palette.secondaryAccent);
         CHECK(pxs::resolve("@secondaryAccent", palette) == palette.secondaryAccent.name());
         const QString sheet = pxs::resolve("QLabel { color:@text; background:@base; border:1px solid @border; } QLabel:focus { color:@focus; }", palette);
         CHECK(!sheet.contains('@'));
