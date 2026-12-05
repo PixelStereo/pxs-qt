@@ -98,6 +98,7 @@ target_link_libraries(pxs_oscquery PUBLIC pxs::tree Qt6::Network)
 # Widgets used by several applications: the slider field (drag, type, snap) and the color picker
 add_library(pxs_widgets STATIC src/widgets/Fields.cpp src/widgets/Fields.h src/widgets/SliderField.h
     src/widgets/ColorPicker.cpp src/widgets/ColorPicker.h src/widgets/Status.cpp src/widgets/pxs/Status.h
+    src/widgets/ChainCards.cpp src/widgets/pxs/ChainCards.h
     src/widgets/FoldBox.cpp src/widgets/pxs/FoldBox.h
     src/widgets/RangeKnob.cpp src/widgets/pxs/RangeKnob.h)
 add_library(pxs::widgets ALIAS pxs_widgets)
@@ -278,6 +279,10 @@ if(PXS_BUILD_TESTS)
     add_executable(pxs_filterview_test test/filterview_test.cpp)
     target_link_libraries(pxs_filterview_test PRIVATE pxs::filterview Qt6::Test)
     add_test(NAME filterview COMMAND pxs_filterview_test)
+    add_executable(pxs_effectsview_test test/effectsview_test.cpp)
+    set_target_properties(pxs_effectsview_test PROPERTIES AUTOMOC ON)
+    target_link_libraries(pxs_effectsview_test PRIVATE pxs::effectsview Qt6::Test)
+    add_test(NAME effectsview COMMAND pxs_effectsview_test)
     add_executable(pxs_dmxview_test test/dmxview_test.cpp)
     target_link_libraries(pxs_dmxview_test PRIVATE pxs::dmxview Qt6::Test)
     add_test(NAME dmxview COMMAND pxs_dmxview_test)

@@ -6,11 +6,10 @@
 #include <vector>
 
 class QCheckBox;
-class QScrollArea;
-class QVBoxLayout;
 
 namespace pxs
 {
+class ChainCardList;
 struct EffectField
 {
     QString name, suffix;
@@ -47,6 +46,7 @@ public:
     virtual std::vector<std::pair<QString, QString>> effectCatalog() const = 0;
     virtual bool addEffect(const QString& key) = 0;
     virtual void removeEffect(int row) = 0;
+    // Move to the final row, keeping the relative order of the other effects.
     virtual void moveEffect(int row, int target) = 0;
     virtual void setEffectEnabled(int row, bool enabled) = 0;
     virtual void setEffectValue(int row, int field, double value) = 0;
@@ -65,8 +65,7 @@ private:
     void updateMeters();
     EffectsHost& m_host;
     QCheckBox* m_enabled{};
-    QScrollArea* m_scroll{};
-    QVBoxLayout* m_cardsLayout{};
+    ChainCardList* m_list{};
     std::vector<Card*> m_cards;
     QString m_openId;
 };

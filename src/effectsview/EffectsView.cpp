@@ -1,4 +1,5 @@
 #include <pxs/EffectsView.h>
+#include <pxs/ChainCards.h>
 #include <pxs/Theme.h>
 #include <SliderField.h>
 
@@ -12,7 +13,6 @@
 #include <QPainterPath>
 #include <QPushButton>
 #include <QProgressBar>
-#include <QScrollArea>
 #include <QSignalBlocker>
 #include <QTimer>
 #include <QToolButton>
@@ -177,12 +177,14 @@ private:
 };
 }
 
-struct EffectsView::Card : QWidget
+struct EffectsView::Card : ChainCard
 {
+    using ChainCard::ChainCard;
+    using ChainCard::body;
+    using ChainCard::enabled;
+    using ChainCard::fold;
+    using ChainCard::remove;
     QString id;
-    QWidget* body{};
-    QToolButton* fold{};
-    QCheckBox* enabled{};
     QProgressBar* meter{};
     ResponseView* response{};
     std::vector<SliderField*> fields;
@@ -215,17 +217,12 @@ EffectsView::EffectsView(EffectsHost& host, QWidget* parent) : QWidget(parent), 
     header->addWidget(add);
     layout->addLayout(header);
 
-    m_scroll = new QScrollArea;
-    m_scroll->setWidgetResizable(true);
-    m_scroll->setFrameShape(QFrame::NoFrame);
-    m_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    auto* cards = new QWidget;
-    m_cardsLayout = new QVBoxLayout(cards);
-    m_cardsLayout->setContentsMargins(0, 0, 0, 0);
-    m_cardsLayout->setSpacing(4);
-    m_cardsLayout->addStretch();
-    m_scroll->setWidget(cards);
-    layout->addWidget(m_scroll, 1);
+    m_list = new ChainCardList;
+    layout->addWidget(m_list, 1);
+    m_list->moveCard = [this](int from, int to) {
+        m_host.moveEffect(from, to);
+        refresh();
+    };
 
     auto* meterTimer = new QTimer(this);
     connect(meterTimer, &QTimer::timeout, this, &EffectsView::updateMeters);
@@ -252,8 +249,7 @@ void EffectsView::refresh(int selected)
                   || bool(m_cards[row]->meter) != bool(editors[row].takeOutputPeak);
     if(rebuild)
     {
-        for(auto* card : m_cards)
-            delete card;
+        m_list->clear();
         m_cards.clear();
         for(size_t row = 0; row < editors.size(); ++row)
             addCard(int(row), editors[row]);
@@ -277,66 +273,25 @@ void EffectsView::refresh(int selected)
     if(selected >= 0 && selected < int(m_cards.size()))
     {
         auto* card = m_cards[size_t(selected)];
-        QTimer::singleShot(0, card, [this, card] { m_scroll->ensureWidgetVisible(card->fold); });
+        QTimer::singleShot(0, card, [this, card] { m_list->revealCard(card); });
     }
 }
 
 void EffectsView::addCard(int row, const EffectEditor& editor)
 {
-    auto* card = new Card;
+    auto* card = new Card(editor.name);
     card->id = effectId(editor, row);
     card->setObjectName("effectCard");
-    card->setStyleSheet("QWidget#effectCard { border:1px solid palette(mid); border-radius:5px; }");
-    card->setAttribute(Qt::WA_StyledBackground);
-    auto* column = new QVBoxLayout(card);
-    column->setContentsMargins(6, 4, 6, 4);
-    column->setSpacing(4);
-    auto* header = new QHBoxLayout;
-    const auto button = [header](const QString& name, Qt::ArrowType arrow) {
-        auto* tool = new QToolButton;
-        tool->setAutoRaise(true);
-        tool->setAccessibleName(name);
-        tool->setToolTip(name);
-        tool->setArrowType(arrow);
-        header->addWidget(tool);
-        return tool;
-    };
-    card->fold = button(tr("Show or hide %1 settings").arg(editor.name), Qt::RightArrow);
-    card->fold->setCheckable(true);
-    connect(card->fold, &QToolButton::clicked, this, [this, row] { showCard(row); });
-    card->enabled = new QCheckBox;
     card->enabled->setChecked(editor.enabled);
-    card->enabled->setAccessibleName(tr("Enable %1").arg(editor.name));
-    header->addWidget(card->enabled);
-    header->addWidget(new QLabel(editor.name), 1);
+    connect(card->fold, &QToolButton::clicked, this, [this, row] { showCard(row); });
     connect(card->enabled, &QCheckBox::toggled, this, [this, row](bool on) { m_host.setEffectEnabled(row, on); });
-    auto* up = button(tr("Move %1 up").arg(editor.name), Qt::UpArrow);
-    auto* down = button(tr("Move %1 down").arg(editor.name), Qt::DownArrow);
-    up->setEnabled(row > 0);
-    down->setEnabled(row + 1 < m_host.effectCount());
-    const auto move = [this, card, row](int target) {
-        QTimer::singleShot(0, card, [this, row, target] {
-            m_host.moveEffect(row, target);
-            refresh();
-        });
-    };
-    connect(up, &QToolButton::clicked, this, [move, row] { move(row - 1); });
-    connect(down, &QToolButton::clicked, this, [move, row] { move(row + 1); });
-    auto* remove = button(tr("Remove %1").arg(editor.name), Qt::NoArrow);
-    remove->setText(QStringLiteral("×"));
-    connect(remove, &QToolButton::clicked, this, [this, card, row] {
+    connect(card->remove, &QToolButton::clicked, this, [this, card, row] {
         QTimer::singleShot(0, card, [this, row] {
             m_host.removeEffect(row);
             refresh();
         });
     });
-    column->addLayout(header);
-
-    card->body = new QWidget;
-    auto* settings = new QVBoxLayout(card->body);
-    settings->setContentsMargins(24, 0, 0, 0);
-    settings->setSpacing(4);
-    column->addWidget(card->body);
+    auto* settings = static_cast<QVBoxLayout *>(card->body->layout());
     if(editor.response)
     {
         card->response = new ResponseView(editor, [this, card, row](ResponseView& view, int field, double value) {
@@ -361,13 +316,9 @@ void EffectsView::addCard(int row, const EffectEditor& editor)
         input->setSingleStep(step);
         input->setValue(control.value);
         card->fields.push_back(input);
-        auto* line = new QHBoxLayout;
         auto* caption = new QLabel(control.name);
         caption->setObjectName("caption");
-        caption->setMinimumWidth(64);
-        line->addWidget(caption);
-        line->addWidget(input, 1);
-        settings->addLayout(line);
+        card->addSettingRow(caption, input);
         connect(input, &SliderField::valueEdited, card, [this, card, row, i](double value) {
             m_host.setEffectValue(row, int(i), value);
             if(card->response)
@@ -378,20 +329,13 @@ void EffectsView::addCard(int row, const EffectEditor& editor)
     if(editor.takeOutputPeak)
     {
         card->takePeak = editor.takeOutputPeak;
-        card->meter = new QProgressBar;
-        card->meter->setProperty("role", "signalMeter");
-        card->meter->setFixedHeight(20);
-        card->meter->setRange(0, 1000);
-        card->meter->setAlignment(Qt::AlignCenter);
+        card->meter = card->addMeter(QStringLiteral("effectLevel"), tr("Peak level after this effect"));
         card->meter->setAccessibleName(tr("%1 output level").arg(editor.name));
-        card->meter->setToolTip(tr("Peak level after this effect"));
         card->meter->setValue(0);
         card->meter->setFormat(tr("−∞ dBFS"));
-        column->addWidget(card->meter);
     }
-    m_cardsLayout->insertWidget(row, card);
+    m_list->addCard(card);
     m_cards.push_back(card);
-    card->show();
 }
 
 void EffectsView::showCard(int row)
@@ -404,12 +348,11 @@ void EffectsView::showCard(int row)
     for(auto* card : m_cards)
     {
         const bool open = card->id == m_openId;
-        card->body->setVisible(open);
-        card->fold->setChecked(open);
-        card->fold->setArrowType(open ? Qt::DownArrow : Qt::RightArrow);
+        card->setExpanded(open);
         if(open && row >= 0)
-            m_scroll->ensureWidgetVisible(card->fold);
+            m_list->revealCard(card);
     }
+    m_list->fitCards();
 }
 
 void EffectsView::updateMeters()

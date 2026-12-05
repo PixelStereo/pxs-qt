@@ -104,7 +104,7 @@ QComboBox QAbstractItemView { background:@base; color:@text; border:1px solid @l
 QListWidget { background:@dark; color:@text; border:1px solid @light; border-radius:6px; outline:none; }
 QListWidget::item { padding:3px 4px; }
 QListWidget::item:selected { background:@midlight; color:@text; }
-QListWidget[role="filterCards"]::item { padding:0; }
+QListWidget[role="chainCards"]::item { padding:0; }
 QWidget#drawer { background:@window; border:1px solid @light; }
 QDoubleSpinBox#spreadValue { font-size:10px; }
 QDoubleSpinBox#spreadValue:enabled { color:@muted; }
