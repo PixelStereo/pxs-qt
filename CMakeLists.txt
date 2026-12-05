@@ -197,7 +197,7 @@ target_include_directories(pxs_curveview PUBLIC src/curveview)
 target_link_libraries(pxs_curveview PUBLIC pxs::interaction Qt6::Widgets)
 
 # The chain of filters of one signal on screen: cards to fold, move by drag and set, with the signal before and after. From MpOsc. Qt Widgets.
-add_library(pxs_filterview STATIC src/filterview/FilterEditor.cpp src/filterview/pxs/FilterEditor.h src/filterview/pxs/SignalMeter.h
+add_library(pxs_filterview STATIC src/filterview/FilterEditor.cpp src/filterview/pxs/FilterEditor.h
     src/filterview/TargetChooser.cpp src/filterview/pxs/TargetChooser.h)
 add_library(pxs::filterview ALIAS pxs_filterview)
 set_target_properties(pxs_filterview PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)

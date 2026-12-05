@@ -53,7 +53,8 @@ QString resolve(QString s, const Palette &p)
         .replace("@text", p.text.name()).replace("@muted", p.muted.name()).replace("@fill", p.fill.name())
         .replace("@button", p.button.name()).replace("@base", p.base.name())
         .replace("@border", p.border.name()).replace("@focus", p.link.name())
-        .replace("@onFill", textOnFill(p).name()).replace("@signal", signalColor(p.link).name())
+        .replace("@onFill", textOnFill(p).name())
+        .replace("@meterFill", signalColor(p.link).darker(140).name()).replace("@signal", signalColor(p.link).name())
         .replace("@selection", selection.name())
         .replace("@in", p.in.name()).replace("@out", p.out.name()).replace("@ok", p.ok.name()).replace("@warn", p.warn.name())
         .replace("@bad", p.bad.name());
@@ -100,6 +101,7 @@ QComboBox QAbstractItemView { background:@base; color:@text; border:1px solid @l
 QListWidget { background:@dark; color:@text; border:1px solid @light; border-radius:6px; outline:none; }
 QListWidget::item { padding:3px 4px; }
 QListWidget::item:selected { background:@midlight; color:@text; }
+QListWidget[role="filterCards"]::item { padding:0; }
 QWidget#drawer { background:@window; border:1px solid @light; }
 QDoubleSpinBox#spreadValue { font-size:10px; }
 QDoubleSpinBox#spreadValue:enabled { color:@muted; }
@@ -119,7 +121,9 @@ QPushButton#toggle { background:@button; color:@text; border:1px solid @border; 
 QPushButton#toggle:hover, QPushButton#toggle:focus { border-color:@focus; }
 QPushButton#toggle:checked { background:@fill; color:@onFill; border-color:@focus; font-weight:600; }
 QPushButton#toggle:disabled { color:@muted; }
-QProgressBar#signalValue::chunk { background:@signal; }
+QProgressBar[role="signalMeter"] { background:@dark; border:1px solid @light; border-radius:4px;
+    color:@text; text-align:center; font-size:11px; font-weight:600; }
+QProgressBar[role="signalMeter"]::chunk { background:@meterFill; border-radius:3px; }
 QAbstractItemView { selection-background-color:@selection; selection-color:@text; }
 QTabWidget::pane { border:1px solid @border; }
 QTabBar::tab { background:@base; color:@muted; padding:5px 9px; margin-right:3px; font-weight:600;
