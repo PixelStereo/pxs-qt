@@ -1,6 +1,6 @@
 #pragma once
 // PresetView: manage and recall presets on a pxs::core::Tree (and optional scopes).
-// Left pane: library of presets (create, delete, duplicate, recall/GO).
+// Left pane: library of presets (create, delete, duplicate, recall).
 // Right pane: captured parameter rows, always editable (values, timing, membership) unless locked: a preset can be locked, or all of
 // them. The view is the same locked or not; a lock only takes the editing away (name, fade, update, rows, delete).
 #include <pxs/core/tree/preset.h>
@@ -43,7 +43,7 @@ public:
     // Returns available capture scopes: pair of (prefix path, display label)
     virtual std::vector<std::pair<QString, QString>> scopes() const
     {
-        return {{QStringLiteral(""), QStringLiteral("All parameters")}};
+        return {{QStringLiteral("/"), QStringLiteral("All parameters")}};
     }
 };
 
@@ -112,6 +112,7 @@ private:
     std::vector<pxs::core::tree::Preset> m_presets;
     std::vector<CustomScope> m_customScopes;
     double m_defaultFade = 0.;
+    QString m_captureScope;
 
     std::function<bool(int)> m_recall;
     pxs::core::tree::PresetPlayback m_playback;
@@ -122,7 +123,6 @@ private:
     QComboBox *m_scopeCombo;
     QPushButton *m_captureBtn;
     QPushButton *m_deleteBtn;
-    QPushButton *m_duplicateBtn;
     QListWidget *m_presetList;
 
     QLineEdit *m_nameEdit;
