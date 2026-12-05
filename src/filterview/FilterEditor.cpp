@@ -1,29 +1,21 @@
 #include "pxs/FilterEditor.h"
 
 #include "Fields.h"
+#include "pxs/ChainCards.h"
 #include "pxs/CurveLane.h"
 #include "pxs/AdsrCurve.h"
 
-#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
-#include <QDrag>
-#include <QDragEnterEvent>
-#include <QDragMoveEvent>
-#include <QDropEvent>
 #include <QHBoxLayout>
 #include <QInputDialog>
 #include <QLineEdit>
 #include <QSignalBlocker>
 #include <QLabel>
-#include <QListWidget>
 #include <QMenu>
-#include <QMimeData>
 #include <QMouseEvent>
-#include <QPainter>
 #include <QProgressBar>
 #include <QPushButton>
-#include <QScrollBar>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -35,75 +27,6 @@
 namespace pxs::filterview {
 
 namespace {
-// The list of cards. A card dragged by its handle (or its name) is dropped between two others, where a line shows it: the list
-// does not move the cards itself, it tells where the dragged one was dropped and the chain is rebuilt in its new order.
-constexpr const char *kFilterMime = "application/x-pxs-filter";
-
-class FilterList : public QListWidget {
-public:
-    std::function<void(int from, int insertBefore)> moved;
-
-    FilterList()
-    {
-        setAcceptDrops(true);
-        viewport()->setAcceptDrops(true);
-        setDragEnabled(false);
-        setDropIndicatorShown(false); // the line is drawn here
-    }
-
-protected:
-    void dragEnterEvent(QDragEnterEvent *event) override { accept(event); }
-    void dragMoveEvent(QDragMoveEvent *event) override
-    {
-        if (!event->mimeData()->hasFormat(kFilterMime)) return;
-        const int y = int(event->position().y());
-        if (y < 24) verticalScrollBar()->setValue(verticalScrollBar()->value() - 12); // the list follows the drag at its edges
-        else if (y > viewport()->height() - 24) verticalScrollBar()->setValue(verticalScrollBar()->value() + 12);
-        dropRow = insertionRow(y);
-        viewport()->update();
-        event->acceptProposedAction();
-    }
-    void dragLeaveEvent(QDragLeaveEvent *) override
-    {
-        dropRow = -1;
-        viewport()->update();
-    }
-    void dropEvent(QDropEvent *event) override
-    {
-        if (!event->mimeData()->hasFormat(kFilterMime)) return;
-        const int from = event->mimeData()->data(kFilterMime).toInt();
-        const int before = insertionRow(int(event->position().y()));
-        dropRow = -1;
-        viewport()->update();
-        event->acceptProposedAction();
-        if (moved) moved(from, before);
-    }
-    void paintEvent(QPaintEvent *event) override
-    {
-        QListWidget::paintEvent(event);
-        if (dropRow < 0) return;
-        const int y = dropRow >= count() ? (count() ? visualItemRect(item(count() - 1)).bottom() + 2 : 0) : visualItemRect(item(dropRow)).top() - 2;
-        QPainter painter(viewport());
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(palette().color(QPalette::Link));
-        painter.drawRoundedRect(QRect(2, y - 1, viewport()->width() - 4, 3), 1.5, 1.5);
-    }
-
-private:
-    void accept(QDragEnterEvent *event)
-    {
-        if (event->mimeData()->hasFormat(kFilterMime)) event->acceptProposedAction();
-    }
-    // Between which cards the pointer is: the number of the card it would go before (the count: at the end)
-    int insertionRow(int y) const
-    {
-        for (int row = 0; row < count(); ++row)
-            if (y < visualItemRect(item(row)).center().y()) return row;
-        return count();
-    }
-    int dropRow = -1;
-};
-
 // A setting's name: a double click brings the setting back to its default
 class ResetLabel : public QLabel {
 public:
@@ -118,22 +41,6 @@ protected:
     }
 };
 
-constexpr int kCardMargin = 6;
-
-QProgressBar *signalBar(const QString &name, const QString &tooltip)
-{
-    auto *bar = new QProgressBar;
-    bar->setObjectName(name);
-    bar->setProperty("role", "signalMeter");
-    bar->setRange(0, 1000);
-    bar->setFixedHeight(20);
-    bar->setTextVisible(true);
-    bar->setAlignment(Qt::AlignCenter);
-    bar->setFormat(QStringLiteral("—"));
-    bar->setToolTip(tooltip);
-    return bar;
-}
-
 int signalLevel(double value, std::pair<double, double> span)
 {
     const auto [low, high] = span;
@@ -141,118 +48,51 @@ int signalLevel(double value, std::pair<double, double> span)
     return int(std::lround(1000 * std::clamp(position, 0., 1.)));
 }
 
-// What a card is made of: a fold button, its on / off box, its name, a remove button, then its settings
-class FilterCard : public QWidget {
+class FilterCard : public ChainCard {
 public:
-    QToolButton *fold, *remove;
-    QCheckBox *enabled;
-    QLabel *name;
-    QWidget *body;
-    QProgressBar *level; // at its foot: the signal after this filter
-    bool unfolded;
+    using ChainCard::body;
+    using ChainCard::enabled;
+    using ChainCard::fold;
+    using ChainCard::name;
+    using ChainCard::remove;
+    QProgressBar *level;
+    int rows = 0, extras = 0, extraHeight = 0;
+    std::function<void()> rename;
 
-    // The height it takes: added up by hand, the layouts of a card that is not shown yet answer too small
-    int rows = 0, extras = 0, extraHeight = 0; // setting rows (a line each), then the bigger things under them (a curve, an envelope)
-    std::function<void()> rename;               // a double click on its name
-    int height()
+    FilterCard(const InteractionStage &stage, bool open)
+        : ChainCard(stage.name.isEmpty() ? stage.displayName()
+                                        : QStringLiteral("%1 (%2)").arg(stage.name, interactionFilterName(stage.kind)))
     {
-        auto *outer = static_cast<QVBoxLayout *>(layout());
-        auto *inner = static_cast<QVBoxLayout *>(body->layout());
-        int total = outer->contentsMargins().top() + outer->contentsMargins().bottom() + outer->itemAt(0)->sizeHint().height()
-                  + outer->spacing() + level->height(); // the level bar is always there
-        const int items = rows + extras;
-        if (unfolded && items > 0) total += outer->spacing() + rows * 26 + extraHeight + (items - 1) * inner->spacing();
-        return total;
-    }
-
-    int index; // its place in the chain: what a drag carries
-
-    FilterCard(const InteractionStage &stage, bool open, int place) : unfolded(open), index(place)
-    {
-        auto *column = new QVBoxLayout(this);
-        column->setContentsMargins(kCardMargin, 4, kCardMargin, 4);
-        column->setSpacing(4);
-        auto *header = new QHBoxLayout;
-        auto *grip = new QLabel(QStringLiteral("⋮⋮"));
-        grip->setCursor(Qt::OpenHandCursor);
-        grip->setToolTip("Drag to put this filter in another place");
-        grip->setAttribute(Qt::WA_TransparentForMouseEvents); // the card takes the drag
-        setCursor(Qt::ArrowCursor);
-        fold = new QToolButton;
-        fold->setAutoRaise(true);
-        fold->setArrowType(unfolded ? Qt::DownArrow : Qt::RightArrow);
-        fold->setToolTip("Show or hide the settings");
-        enabled = new QCheckBox;
         enabled->setChecked(stage.enabled);
         enabled->setToolTip("This filter on or off");
         enabled->setAccessibleName("Filter on");
-        name = new QLabel(stage.name.isEmpty() ? stage.displayName() : QStringLiteral("%1 (%2)").arg(stage.name, interactionFilterName(stage.kind)));
         name->setToolTip("Double-click to rename");
-        name->setAttribute(Qt::WA_TransparentForMouseEvents); // a drag from the name moves the card
-        remove = new QToolButton;
-        remove->setText(QStringLiteral("×"));
-        remove->setAutoRaise(true);
         remove->setToolTip("Remove this filter");
         remove->setAccessibleName("Remove filter");
-        header->addWidget(grip);
-        header->addWidget(fold);
-        header->addWidget(enabled);
-        header->addWidget(name, 1);
-        header->addWidget(remove);
-        column->addLayout(header);
-        body = new QWidget;
-        new QVBoxLayout(body);
-        body->layout()->setContentsMargins(24, 0, 0, 0);
-        body->layout()->setSpacing(4);
-        column->addWidget(body);
-        body->setVisible(unfolded);
-        level = signalBar(QStringLiteral("filterLevel"), QStringLiteral("The signal after this filter"));
-        column->addWidget(level);
-        // What the filter does is said in the status bar, as the pointer goes over its card
+        level = addMeter(QStringLiteral("filterLevel"), QStringLiteral("The signal after this filter"));
+        setExpanded(open);
         const auto info = filterInfo(stage.kind);
         setToolTip(QStringLiteral("%1. %2").arg(info.summary, info.detail));
+    }
+
+    // The existing filter controls keep their sizing when embedded in a panel.
+    int chainHeight() const override
+    {
+        const auto *outer = static_cast<QVBoxLayout *>(layout());
+        const auto *inner = static_cast<QVBoxLayout *>(body->layout());
+        int total = outer->contentsMargins().top() + outer->contentsMargins().bottom()
+                    + outer->itemAt(0)->sizeHint().height() + outer->spacing() + level->height();
+        const int items = rows + extras;
+        if (expanded() && items > 0) total += outer->spacing() + rows * 26 + extraHeight + (items - 1) * inner->spacing();
+        return total;
     }
 
 protected:
     void mouseDoubleClickEvent(QMouseEvent *event) override
     {
         if (event->button() == Qt::LeftButton && name->geometry().contains(event->position().toPoint()) && rename) rename();
-        else QWidget::mouseDoubleClickEvent(event);
+        else ChainCard::mouseDoubleClickEvent(event);
     }
-    void mousePressEvent(QMouseEvent *event) override
-    {
-        if (event->button() == Qt::LeftButton) pressed = event->position().toPoint();
-        else pressed = QPoint(-1, -1);
-        QWidget::mousePressEvent(event);
-    }
-    void mouseMoveEvent(QMouseEvent *event) override
-    {
-        if (!(event->buttons() & Qt::LeftButton) || pressed.x() < 0 ||
-            (event->position().toPoint() - pressed).manhattanLength() < QApplication::startDragDistance()) {
-            QWidget::mouseMoveEvent(event);
-            return;
-        }
-        // The card follows the pointer as a picture; where it would be dropped is shown by a line in the list
-        auto *mime = new QMimeData;
-        mime->setData(kFilterMime, QByteArray::number(index));
-        auto *drag = new QDrag(this);
-        drag->setMimeData(mime);
-        QPixmap picture = grab();
-        QPixmap faded(picture.size());
-        faded.setDevicePixelRatio(picture.devicePixelRatio());
-        faded.fill(Qt::transparent);
-        QPainter painter(&faded);
-        painter.setOpacity(0.7);
-        painter.drawPixmap(0, 0, picture);
-        painter.end();
-        drag->setPixmap(faded);
-        drag->setHotSpot(pressed);
-        pressed = QPoint(-1, -1);
-        drag->exec(Qt::MoveAction);
-    }
-
-private:
-    QPoint pressed{-1, -1};
 };
 }
 
@@ -389,17 +229,11 @@ FilterEditor::FilterEditor(QWidget *parent) : QWidget(parent)
     tools->addStretch();
     tools->addWidget(search); // at the right: it narrows the cards by their names
     column->addLayout(tools);
-    input = signalBar(QStringLiteral("signalValue"), QStringLiteral("The signal as it comes in, before the filters"));
+    input = ChainCard::createMeter(QStringLiteral("signalValue"), QStringLiteral("The signal as it comes in, before the filters"));
     inputRow = new QHBoxLayout;
     inputRow->addWidget(input);
     column->addLayout(inputRow);
-    auto *cards = new FilterList;
-    list = cards;
-    list->setProperty("role", "filterCards");
-    list->setSelectionMode(QAbstractItemView::NoSelection);
-    list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
-    list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    list->setSpacing(3);
+    list = new ChainCardList;
     list->viewport()->installEventFilter(this);
     column->addWidget(list, 1);
     connect(clear, &QToolButton::clicked, this, [this] {
@@ -408,20 +242,15 @@ FilterEditor::FilterEditor(QWidget *parent) : QWidget(parent)
         rebuild();
         edited(true, "Clear Filters");
     });
-    // A card dropped between two others: the chain follows (rebuilt once the drag is over: the card dragged is one of the list's)
-    cards->moved = [this](int from, int before) {
-        QTimer::singleShot(0, this, [this, from, before] {
-            const int to = before > from ? before - 1 : before;
-            if (from < 0 || from >= int(filters.size()) || to < 0 || to >= int(filters.size()) || to == from) return;
-            const auto stage = filters[size_t(from)];
-            const bool unfolded = open[size_t(from)];
-            filters.erase(filters.begin() + from);
-            open.erase(open.begin() + from);
-            filters.insert(filters.begin() + to, stage);
-            open.insert(open.begin() + to, unfolded);
-            rebuild();
-            edited(true, "Move Filter");
-        });
+    list->moveCard = [this](int from, int to) {
+        const auto stage = filters[size_t(from)];
+        const bool unfolded = open[size_t(from)];
+        filters.erase(filters.begin() + from);
+        open.erase(open.begin() + from);
+        filters.insert(filters.begin() + to, stage);
+        open.insert(open.begin() + to, unfolded);
+        rebuild();
+        edited(true, "Move Filter");
     };
     clearSignal();
 }
@@ -497,7 +326,7 @@ void FilterEditor::setTrace(bool available, double value, const std::vector<doub
     for (int row = 0; row < list->count(); ++row) {
         auto *card = dynamic_cast<FilterCard *>(list->itemWidget(list->item(row)));
         if (!card) continue;
-        const size_t index = size_t(card->index);
+        const size_t index = size_t(row);
         span = filters[index].outputSpan(span);
         const double v = index < afterEach.size() ? afterEach[index] : value;
         const bool last = index + 1 == filters.size();
@@ -539,13 +368,7 @@ void FilterEditor::edited(bool final, const QString &text, const QString &merge)
 void FilterEditor::fitItems()
 {
     alignInputBar();
-    for (int row = 0; row < list->count(); ++row) {
-        auto *item = list->item(row);
-        auto *card = dynamic_cast<FilterCard *>(list->itemWidget(item));
-        if (!card) continue;
-        const int width = std::max(120, list->viewport()->width() - 2 * list->spacing());
-        item->setSizeHint(QSize(width, card->height()));
-    }
+    list->fitCards();
     if (fitContent) { // the list as high as its cards: the one that holds the editor scrolls
         int total = 2 * list->frameWidth() + list->spacing();
         for (int row = 0; row < list->count(); ++row) total += list->item(row)->sizeHint().height() + list->spacing();
@@ -557,7 +380,7 @@ void FilterEditor::fitItems()
 void FilterEditor::alignInputBar()
 {
     const auto viewport = list->viewport()->geometry();
-    const int inset = list->spacing() + kCardMargin;
+    const int inset = list->spacing() + ChainCard::sideMargin;
     inputRow->setContentsMargins(viewport.left() + inset, 0, list->width() - viewport.right() - 1 + inset, 0);
 }
 
@@ -614,23 +437,15 @@ void FilterEditor::rebuild()
 
 void FilterEditor::addCard(int index)
 {
-    auto *item = new QListWidgetItem(list);
-    item->setData(Qt::UserRole, index);
-    auto *card = new FilterCard(filters[size_t(index)], open[size_t(index)], index);
+    auto *card = new FilterCard(filters[size_t(index)], open[size_t(index)]);
     card->setObjectName("filterCard");
     card->name->setObjectName(QStringLiteral("filterName%1").arg(index));
     card->enabled->setObjectName(QStringLiteral("filterOn%1").arg(index));
     card->remove->setObjectName(QStringLiteral("removeFilter%1").arg(index));
-    card->setAttribute(Qt::WA_StyledBackground);
-    card->setStyleSheet("QWidget#filterCard { border:1px solid palette(mid); border-radius:5px; }");
-    list->setItemWidget(item, card);
-    connect(card->fold, &QToolButton::clicked, this, [this, card, index] {
-        const bool unfolded = !card->unfolded;
-        card->unfolded = unfolded;
+    list->addCard(card);
+    connect(card->fold, &QToolButton::clicked, this, [this, card, index](bool unfolded) {
         open[size_t(index)] = unfolded;
-        card->body->setVisible(unfolded);
-        card->fold->setArrowType(unfolded ? Qt::DownArrow : Qt::RightArrow);
-        card->layout()->activate();
+        card->setExpanded(unfolded);
         fitItems();
     });
     if (spec.decorate) spec.decorate(index, "enable", nullptr, card->enabled);
@@ -655,11 +470,7 @@ void FilterEditor::addCard(int index)
     const auto &stage = filters[size_t(index)];
     auto *body = static_cast<QVBoxLayout *>(card->body->layout());
     const auto addRow = [&](QWidget *label, QWidget *field) {
-        auto *row = new QHBoxLayout;
-        label->setMinimumWidth(64);
-        row->addWidget(label);
-        row->addWidget(field, 1);
-        body->addLayout(row);
+        card->addSettingRow(label, field);
         ++card->rows;
     };
     const auto addExtra = [&](QWidget *widget, int height) {

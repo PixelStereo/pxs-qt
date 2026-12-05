@@ -32,6 +32,7 @@ ParamInfo ParamInfo::fromCore(const Core &c)
     i.unbounded = c.unbounded;
     i.unit = fromUtf8(c.unit);
     i.extendedType = fromUtf8(c.extendedType);
+    i.displayScale = c.displayScale;
     return i;
 }
 
@@ -61,6 +62,7 @@ ParamInfo::Core ParamInfo::toCore() const
     c.unbounded = unbounded;
     c.unit = toUtf8(unit);
     c.extendedType = toUtf8(extendedType);
+    c.displayScale = displayScale;
     return c;
 }
 

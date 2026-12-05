@@ -11,12 +11,13 @@ class QLineEdit;
 #include <vector>
 
 class QLabel;
-class QListWidget;
 class QMenu;
 class QProgressBar;
 class QHBoxLayout;
 class QPushButton;
 class QToolButton;
+
+namespace pxs { class ChainCardList; }
 
 namespace pxs::curveview {
 class AdsrCurve;
@@ -115,7 +116,7 @@ private:
   QLineEdit *search;
   bool groupUnfolded = true;
   void applySearch();
-  QListWidget *list;
+  ChainCardList *list;
   bool rebuilding = false, fitContent = false;
   std::vector<std::pair<int, curveview::AdsrCurve *>> envelopeCurves; // an Envelope card's editor, with its place in the chain
   std::vector<std::pair<int, curveview::CurveLane *>> curveLanes; // a Curve card's editor, with its place in the chain
