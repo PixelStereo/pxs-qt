@@ -6,15 +6,16 @@
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QListWidget>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
+#include <QProgressBar>
 #include <QScrollArea>
 #include <QSignalBlocker>
 #include <QTimer>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -47,6 +48,20 @@ public:
         if(!m_timer.isActive())
             m_timer.start();
         update();
+    }
+
+    void refresh(const EffectEditor& editor)
+    {
+        bool changed = editor.maximumHz != m_editor.maximumHz;
+        for(size_t i = 0; i < editor.fields.size(); ++i)
+            changed |= editor.fields[i].value != m_editor.fields[i].value;
+        m_editor = editor;
+        if(changed)
+        {
+            if(!m_timer.isActive())
+                m_timer.start();
+            update();
+        }
     }
 
 protected:
@@ -162,25 +177,33 @@ private:
 };
 }
 
+struct EffectsView::Card : QWidget
+{
+    QString id;
+    QWidget* body{};
+    QToolButton* fold{};
+    QCheckBox* enabled{};
+    QProgressBar* meter{};
+    ResponseView* response{};
+    std::vector<SliderField*> fields;
+    std::function<float()> takePeak;
+    float peak{};
+};
+
+static QString effectId(const EffectEditor& editor, int row)
+{
+    return editor.id.isEmpty() ? QStringLiteral("%1:%2").arg(row).arg(editor.name) : editor.id;
+}
+
 EffectsView::EffectsView(EffectsHost& host, QWidget* parent) : QWidget(parent), m_host(host)
 {
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(8, 8, 8, 8);
+    auto* header = new QHBoxLayout;
     m_enabled = new QCheckBox(tr("Enable effects"));
     connect(m_enabled, &QCheckBox::toggled, this, [this](bool on) { m_host.setEffectsEnabled(on); });
-    layout->addWidget(m_enabled);
+    header->addWidget(m_enabled, 1);
 
-    m_list = new QListWidget;
-    m_list->setMaximumHeight(110);
-    connect(m_list, &QListWidget::currentRowChanged, this, [this] { showEditor(); });
-    connect(m_list, &QListWidget::itemChanged, this, [this](QListWidgetItem* item) {
-        const int row = m_list->row(item);
-        if(row >= 0 && row < m_host.effectCount())
-            m_host.setEffectEnabled(row, item->checkState() == Qt::Checked);
-    });
-    layout->addWidget(m_list);
-
-    auto* actions = new QHBoxLayout;
     auto* add = new QPushButton(tr("Add effect…"));
     auto* menu = new QMenu(add);
     for(const auto& item : m_host.effectCatalog())
@@ -189,115 +212,217 @@ EffectsView::EffectsView(EffectsHost& host, QWidget* parent) : QWidget(parent), 
                 refresh(m_host.effectCount() - 1);
         });
     add->setMenu(menu);
-    m_remove = new QPushButton(tr("Remove"));
-    connect(m_remove, &QPushButton::clicked, this, [this] {
-        const int row = m_list->currentRow();
-        if(row >= 0)
-        {
-            m_host.removeEffect(row);
-            refresh(std::min(row, m_host.effectCount() - 1));
-        }
-    });
-    m_up = new QPushButton(QStringLiteral("↑"));
-    m_up->setAccessibleName(tr("Move effect up"));
-    m_down = new QPushButton(QStringLiteral("↓"));
-    m_down->setAccessibleName(tr("Move effect down"));
-    connect(m_up, &QPushButton::clicked, this, [this] { move(-1); });
-    connect(m_down, &QPushButton::clicked, this, [this] { move(1); });
-    actions->addWidget(add, 1);
-    actions->addWidget(m_remove);
-    actions->addWidget(m_up);
-    actions->addWidget(m_down);
-    layout->addLayout(actions);
+    header->addWidget(add);
+    layout->addLayout(header);
+
     m_scroll = new QScrollArea;
     m_scroll->setWidgetResizable(true);
     m_scroll->setFrameShape(QFrame::NoFrame);
+    m_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    auto* cards = new QWidget;
+    m_cardsLayout = new QVBoxLayout(cards);
+    m_cardsLayout->setContentsMargins(0, 0, 0, 0);
+    m_cardsLayout->setSpacing(4);
+    m_cardsLayout->addStretch();
+    m_scroll->setWidget(cards);
     layout->addWidget(m_scroll, 1);
-    refresh();
-}
 
-void EffectsView::move(int delta)
-{
-    const int row = m_list->currentRow();
-    const int target = row + delta;
-    if(row >= 0 && target >= 0 && target < m_host.effectCount())
-    {
-        m_host.moveEffect(row, target);
-        refresh(target);
-    }
+    auto* meterTimer = new QTimer(this);
+    connect(meterTimer, &QTimer::timeout, this, &EffectsView::updateMeters);
+    meterTimer->start(33);
+    refresh();
 }
 
 void EffectsView::refresh(int selected)
 {
-    const QSignalBlocker listBlock(m_list), enabledBlock(m_enabled);
-    if(selected < 0)
-        selected = std::clamp(m_list->currentRow(), 0, std::max(0, m_host.effectCount() - 1));
+    const QSignalBlocker enabledBlock(m_enabled);
     m_enabled->setChecked(m_host.effectsEnabled());
-    m_list->clear();
+    std::vector<EffectEditor> editors;
+    editors.reserve(size_t(m_host.effectCount()));
     for(int row = 0; row < m_host.effectCount(); ++row)
+        editors.push_back(m_host.effect(row));
+    if(selected >= 0 && selected < int(editors.size()))
+        m_openId = effectId(editors[size_t(selected)], selected);
+
+    bool rebuild = editors.size() != m_cards.size();
+    for(size_t row = 0; row < editors.size() && !rebuild; ++row)
+        rebuild = m_cards[row]->id != effectId(editors[row], int(row))
+                  || m_cards[row]->fields.size() != editors[row].fields.size()
+                  || bool(m_cards[row]->response) != bool(editors[row].response)
+                  || bool(m_cards[row]->meter) != bool(editors[row].takeOutputPeak);
+    if(rebuild)
     {
-        const auto editor = m_host.effect(row);
-        auto* item = new QListWidgetItem(editor.name, m_list);
-        item->setCheckState(editor.enabled ? Qt::Checked : Qt::Unchecked);
+        for(auto* card : m_cards)
+            delete card;
+        m_cards.clear();
+        for(size_t row = 0; row < editors.size(); ++row)
+            addCard(int(row), editors[row]);
     }
-    m_list->setCurrentRow(selected);
-    showEditor();
+    else
+    {
+        for(size_t row = 0; row < editors.size(); ++row)
+        {
+            auto* card = m_cards[row];
+            const auto& editor = editors[row];
+            card->takePeak = editor.takeOutputPeak;
+            const QSignalBlocker blocker(card->enabled);
+            card->enabled->setChecked(editor.enabled);
+            for(size_t field = 0; field < editor.fields.size(); ++field)
+                card->fields[field]->setValue(editor.fields[field].value);
+            if(card->response)
+                card->response->refresh(editor);
+        }
+    }
+    showCard(-1);
+    if(selected >= 0 && selected < int(m_cards.size()))
+    {
+        auto* card = m_cards[size_t(selected)];
+        QTimer::singleShot(0, card, [this, card] { m_scroll->ensureWidgetVisible(card->fold); });
+    }
 }
 
-void EffectsView::showEditor()
+void EffectsView::addCard(int row, const EffectEditor& editor)
 {
-    const int row = m_list->currentRow();
-    const bool selected = row >= 0 && row < m_host.effectCount();
-    m_remove->setEnabled(selected);
-    m_up->setEnabled(selected && row > 0);
-    m_down->setEnabled(selected && row + 1 < m_host.effectCount());
-    auto* panel = new QWidget;
-    auto* layout = new QVBoxLayout(panel);
-    layout->setContentsMargins(4, 4, 4, 4);
-    if(selected)
+    auto* card = new Card;
+    card->id = effectId(editor, row);
+    card->setObjectName("effectCard");
+    card->setStyleSheet("QWidget#effectCard { border:1px solid palette(mid); border-radius:5px; }");
+    card->setAttribute(Qt::WA_StyledBackground);
+    auto* column = new QVBoxLayout(card);
+    column->setContentsMargins(6, 4, 6, 4);
+    column->setSpacing(4);
+    auto* header = new QHBoxLayout;
+    const auto button = [header](const QString& name, Qt::ArrowType arrow) {
+        auto* tool = new QToolButton;
+        tool->setAutoRaise(true);
+        tool->setAccessibleName(name);
+        tool->setToolTip(name);
+        tool->setArrowType(arrow);
+        header->addWidget(tool);
+        return tool;
+    };
+    card->fold = button(tr("Show or hide %1 settings").arg(editor.name), Qt::RightArrow);
+    card->fold->setCheckable(true);
+    connect(card->fold, &QToolButton::clicked, this, [this, row] { showCard(row); });
+    card->enabled = new QCheckBox;
+    card->enabled->setChecked(editor.enabled);
+    card->enabled->setAccessibleName(tr("Enable %1").arg(editor.name));
+    header->addWidget(card->enabled);
+    header->addWidget(new QLabel(editor.name), 1);
+    connect(card->enabled, &QCheckBox::toggled, this, [this, row](bool on) { m_host.setEffectEnabled(row, on); });
+    auto* up = button(tr("Move %1 up").arg(editor.name), Qt::UpArrow);
+    auto* down = button(tr("Move %1 down").arg(editor.name), Qt::DownArrow);
+    up->setEnabled(row > 0);
+    down->setEnabled(row + 1 < m_host.effectCount());
+    const auto move = [this, card, row](int target) {
+        QTimer::singleShot(0, card, [this, row, target] {
+            m_host.moveEffect(row, target);
+            refresh();
+        });
+    };
+    connect(up, &QToolButton::clicked, this, [move, row] { move(row - 1); });
+    connect(down, &QToolButton::clicked, this, [move, row] { move(row + 1); });
+    auto* remove = button(tr("Remove %1").arg(editor.name), Qt::NoArrow);
+    remove->setText(QStringLiteral("×"));
+    connect(remove, &QToolButton::clicked, this, [this, card, row] {
+        QTimer::singleShot(0, card, [this, row] {
+            m_host.removeEffect(row);
+            refresh();
+        });
+    });
+    column->addLayout(header);
+
+    card->body = new QWidget;
+    auto* settings = new QVBoxLayout(card->body);
+    settings->setContentsMargins(24, 0, 0, 0);
+    settings->setSpacing(4);
+    column->addWidget(card->body);
+    if(editor.response)
     {
-        const auto editor = m_host.effect(row);
-        std::vector<SliderField*> fields;
-        fields.reserve(editor.fields.size());
-        for(const auto& control : editor.fields)
-        {
-            auto* field = new SliderField;
-            field->setMutedFill(true);
-            field->setAccessibleName(control.name);
-            field->setRange(control.minimum, control.maximum);
-            field->setSuffix(control.suffix);
-            const auto step = control.step > 0. ? control.step : .01;
-            field->setDecimals(std::clamp(int(std::ceil(-std::log10(step) - 1e-5)), 0, 5));
-            field->setSingleStep(step);
-            field->setValue(control.value);
-            fields.push_back(field);
-        }
-        ResponseView* response = nullptr;
-        if(editor.response)
-        {
-            response = new ResponseView(editor, [this, fields, row](ResponseView& view, int field, double value) {
-                auto* widget = fields[size_t(field)];
-                value = std::clamp(value, widget->minimum(), widget->maximum());
-                m_host.setEffectValue(row, field, value);
-                widget->setValue(value);
-                view.setField(field, value);
-            }, panel);
-            layout->addWidget(response);
-        }
-        for(size_t i = 0; i < editor.fields.size(); ++i)
-        {
-            auto* caption = new QLabel(editor.fields[i].name);
-            caption->setObjectName("caption");
-            layout->addWidget(caption);
-            layout->addWidget(fields[i]);
-            connect(fields[i], &SliderField::valueEdited, panel, [this, response, row, i](double value) {
-                m_host.setEffectValue(row, int(i), value);
-                if(response)
-                    response->setField(int(i), value);
-            });
-        }
+        card->response = new ResponseView(editor, [this, card, row](ResponseView& view, int field, double value) {
+            auto* widget = card->fields[size_t(field)];
+            value = std::clamp(value, widget->minimum(), widget->maximum());
+            m_host.setEffectValue(row, field, value);
+            widget->setValue(value);
+            view.setField(field, value);
+        }, card->body);
+        settings->addWidget(card->response);
     }
-    layout->addStretch();
-    m_scroll->setWidget(panel);
+    for(size_t i = 0; i < editor.fields.size(); ++i)
+    {
+        const auto& control = editor.fields[i];
+        auto* input = new SliderField;
+        input->setMutedFill(true);
+        input->setAccessibleName(control.name);
+        input->setRange(control.minimum, control.maximum);
+        input->setSuffix(control.suffix);
+        const auto step = control.step > 0. ? control.step : .01;
+        input->setDecimals(std::clamp(int(std::ceil(-std::log10(step) - 1e-5)), 0, 5));
+        input->setSingleStep(step);
+        input->setValue(control.value);
+        card->fields.push_back(input);
+        auto* line = new QHBoxLayout;
+        auto* caption = new QLabel(control.name);
+        caption->setObjectName("caption");
+        caption->setMinimumWidth(64);
+        line->addWidget(caption);
+        line->addWidget(input, 1);
+        settings->addLayout(line);
+        connect(input, &SliderField::valueEdited, card, [this, card, row, i](double value) {
+            m_host.setEffectValue(row, int(i), value);
+            if(card->response)
+                card->response->setField(int(i), value);
+        });
+    }
+
+    if(editor.takeOutputPeak)
+    {
+        card->takePeak = editor.takeOutputPeak;
+        card->meter = new QProgressBar;
+        card->meter->setProperty("role", "signalMeter");
+        card->meter->setFixedHeight(20);
+        card->meter->setRange(0, 1000);
+        card->meter->setAlignment(Qt::AlignCenter);
+        card->meter->setAccessibleName(tr("%1 output level").arg(editor.name));
+        card->meter->setToolTip(tr("Peak level after this effect"));
+        card->meter->setValue(0);
+        card->meter->setFormat(tr("−∞ dBFS"));
+        column->addWidget(card->meter);
+    }
+    m_cardsLayout->insertWidget(row, card);
+    m_cards.push_back(card);
+    card->show();
+}
+
+void EffectsView::showCard(int row)
+{
+    if(row >= 0)
+    {
+        const auto& id = m_cards[size_t(row)]->id;
+        m_openId = m_openId == id ? QString{} : id;
+    }
+    for(auto* card : m_cards)
+    {
+        const bool open = card->id == m_openId;
+        card->body->setVisible(open);
+        card->fold->setChecked(open);
+        card->fold->setArrowType(open ? Qt::DownArrow : Qt::RightArrow);
+        if(open && row >= 0)
+            m_scroll->ensureWidgetVisible(card->fold);
+    }
+}
+
+void EffectsView::updateMeters()
+{
+    if(!isVisible())
+        return;
+    for(auto* card : m_cards)
+        if(card->meter)
+        {
+            card->peak = std::max(card->takePeak(), card->peak * 0.90f);
+            const double db = 20. * std::log10(std::max(double(card->peak), 0.001));
+            card->meter->setValue(int(std::lround(1000 * std::clamp((db + 60.) / 60., 0., 1.))));
+            card->meter->setFormat(card->peak <= 0.001f ? tr("−∞ dBFS") : tr("%1 dBFS").arg(db, 0, 'f', 1));
+        }
 }
 }

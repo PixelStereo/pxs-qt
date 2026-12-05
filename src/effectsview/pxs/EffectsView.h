@@ -6,9 +6,8 @@
 #include <vector>
 
 class QCheckBox;
-class QListWidget;
-class QPushButton;
 class QScrollArea;
+class QVBoxLayout;
 
 namespace pxs
 {
@@ -33,6 +32,8 @@ struct EffectEditor
     double maximumHz{};
     std::vector<ResponseHandle> handles;
     std::function<std::vector<double>()> response;
+    QString id;
+    std::function<float()> takeOutputPeak;
 };
 
 class EffectsHost
@@ -58,14 +59,15 @@ public:
     void refresh(int selected = -1);
 
 private:
-    void showEditor();
-    void move(int delta);
+    struct Card;
+    void addCard(int row, const EffectEditor& editor);
+    void showCard(int row);
+    void updateMeters();
     EffectsHost& m_host;
     QCheckBox* m_enabled{};
-    QListWidget* m_list{};
-    QPushButton* m_remove{};
-    QPushButton* m_up{};
-    QPushButton* m_down{};
     QScrollArea* m_scroll{};
+    QVBoxLayout* m_cardsLayout{};
+    std::vector<Card*> m_cards;
+    QString m_openId;
 };
 }
