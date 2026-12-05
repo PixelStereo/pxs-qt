@@ -262,6 +262,7 @@ void EffectsView::showEditor()
         for(const auto& control : editor.fields)
         {
             auto* field = new SliderField;
+            field->setMutedFill(true);
             field->setAccessibleName(control.name);
             field->setRange(control.minimum, control.maximum);
             field->setSuffix(control.suffix);

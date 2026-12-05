@@ -202,12 +202,10 @@ void RangeKnob::paintEvent(QPaintEvent *)
     p.drawArc(arc, startAngle, int(-sweep * 16));
 
     const double n = norm(m_value);
-    // The spread: a lighter band on a ring just outside the value's arc, centred on the value
+    // The spread: a second accent on the outer ring, centred on the value
     if (m_hasSpread && m_spread > 0) {
         const double lo = std::max(0., n - m_spread), hi = std::min(1., n + m_spread);
-        QColor band = pal.link;
-        band.setAlphaF(0.35f);
-        p.setPen(QPen(band, ring * 0.8, Qt::SolidLine, Qt::RoundCap));
+        p.setPen(QPen(pal.secondaryAccent, ring * 0.8, Qt::SolidLine, Qt::RoundCap));
         p.drawArc(d.adjusted(1.5, 1.5, -1.5, -1.5), int((225 - sweep * lo) * 16), int(-sweep * 16 * (hi - lo)));
     }
     // The value: from the middle of the dial for a range that goes below 0, from its start otherwise

@@ -17,10 +17,18 @@ int main(int argc, char **argv)
 {
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QApplication app(argc, argv);
+    const auto graphite = pxs::graphite();
+    const auto signal = pxs::signalColor(graphite.link);
+    CHECK(graphite.fill == QColor("#29c7e0") && graphite.link == graphite.fill);
+    CHECK(signal.hue() == graphite.link.hue() && signal.saturation() < graphite.link.saturation());
+    CHECK(pxs::resolve("@signal @onFill", graphite) == signal.name() + " " + graphite.dark.name());
     for (const auto &palette : {pxs::graphite(), pxs::nyxmap()}) {
         // Always dark: the window is darker than the text, and every token is set
         CHECK(palette.window.lightness() < palette.text.lightness());
         CHECK(palette.base.isValid() && palette.fill.isValid() && palette.link.isValid() && palette.border.isValid());
+        CHECK(palette.secondaryAccent == graphite.secondaryAccent && palette.secondaryAccent != palette.link);
+        CHECK(palette.in == palette.link && palette.out == palette.secondaryAccent);
+        CHECK(pxs::resolve("@secondaryAccent", palette) == palette.secondaryAccent.name());
         const QString sheet = pxs::resolve("QLabel { color:@text; background:@base; border:1px solid @border; } QLabel:focus { color:@focus; }", palette);
         CHECK(!sheet.contains('@'));
         CHECK(sheet.contains(palette.text.name()));

@@ -14,6 +14,7 @@ class QLabel;
 class QListWidget;
 class QMenu;
 class QProgressBar;
+class QHBoxLayout;
 class QPushButton;
 class QToolButton;
 
@@ -24,7 +25,6 @@ class CurveLane;
 
 namespace pxs::filterview {
 
-class SignalMeter;
 using FilterChain = std::vector<InteractionStage>;
 
 // The mini documentation of a filter, to choose one: its group (Smooth, Time, Trigger, Shape), what it does in a line, and when to use it
@@ -58,8 +58,8 @@ struct Signal {
   FilterChain invert;                             // what "Invert" adds, for this signal (empty: no Invert in the menu)
 };
 
-// The chain of filters of one signal. A bar over the first filter shows the signal as it comes in and one under the last shows it
-// as it goes out, with the incoming one marked on it. "Add filter" puts one at the end, a filter is folded to its name, its settings
+// The chain of filters of one signal. A fixed bar above the list shows its input. Each card shows its own output.
+// "Add filter" puts one at the end, a filter is folded to its name, its settings
 // follow, and a card dragged by its handle goes to another place. Every change is told to whoever holds the chain.
 class FilterEditor : public QWidget {
   Q_OBJECT
@@ -91,17 +91,17 @@ signals:
 
 protected:
   void resizeEvent(QResizeEvent *event) override;
+  bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
   void rebuild();
   void addCard(int index);
   void edited(bool final, const QString &text = QStringLiteral("Edit Filters"), const QString &merge = {});
-  void updateSpan();
   std::pair<double, double> spanBefore(int index) const;
   void fitItems();
+  void alignInputBar();
   void addFilter(InteractionFilter kind);
-  int levelOf(double value, bool afterFilters = false) const;
-  void showValue(QProgressBar *bar, bool available, double value, bool afterFilters = false);
+  void showInput(bool available, double value);
 
   Signal spec;
   bool active = false;
@@ -109,7 +109,7 @@ private:
   std::vector<bool> open; // which cards are unfolded, in the order of the chain
   QLabel *title;
   QProgressBar *input;
-  SignalMeter *output; // after the last filter: what is sent, with the incoming signal marked on it
+  QHBoxLayout *inputRow;
   QPushButton *add;
   QToolButton *clear, *groupFold;
   QLineEdit *search;
@@ -117,7 +117,6 @@ private:
   void applySearch();
   QListWidget *list;
   bool rebuilding = false, fitContent = false;
-  double outLo = 0, outHi = 1; // the range of the bar after the filters
   std::vector<std::pair<int, curveview::AdsrCurve *>> envelopeCurves; // an Envelope card's editor, with its place in the chain
   std::vector<std::pair<int, curveview::CurveLane *>> curveLanes; // a Curve card's editor, with its place in the chain
 };

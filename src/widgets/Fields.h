@@ -38,6 +38,7 @@ public:
     void setSnaps(const std::vector<double> &v); // values the cursor catches while dragging (0, 100 %…)
     // Paints the bar with this gradient instead of a fill: the value is then shown as a marker on it
     void setGradient(const QGradientStops &stops);
+    void setMutedFill(bool on);
     void setOrigin(double v);          // where the fill starts (0 by default; 0 in the middle for a ± range)
     void setValue(double v);           // no signal
     void setCompact(bool on);          // a lower bar (the channels of a color)
@@ -74,7 +75,7 @@ private:
     class QDoubleSpinBox *m_spin;
     double m_value = 0, m_min = 0, m_max = 1, m_origin = 0;
     int m_ticks = 0;
-    bool m_drag = false, m_numberOnly = false;
+    bool m_drag = false, m_numberOnly = false, m_mutedFill = false;
     double m_pressX = 0, m_pressValue = 0;
     std::vector<double> m_snaps;
     QGradientStops m_gradient;

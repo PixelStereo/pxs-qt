@@ -1,7 +1,6 @@
 #include "pxs/FilterEditor.h"
 
 #include "Fields.h"
-#include "pxs/SignalMeter.h"
 #include "pxs/CurveLane.h"
 #include "pxs/AdsrCurve.h"
 
@@ -86,7 +85,7 @@ protected:
         const int y = dropRow >= count() ? (count() ? visualItemRect(item(count() - 1)).bottom() + 2 : 0) : visualItemRect(item(dropRow)).top() - 2;
         QPainter painter(viewport());
         painter.setPen(Qt::NoPen);
-        painter.setBrush(QColor(0xe0, 0xb2, 0x5c));
+        painter.setBrush(palette().color(QPalette::Link));
         painter.drawRoundedRect(QRect(2, y - 1, viewport()->width() - 4, 3), 1.5, 1.5);
     }
 
@@ -119,6 +118,29 @@ protected:
     }
 };
 
+constexpr int kCardMargin = 6;
+
+QProgressBar *signalBar(const QString &name, const QString &tooltip)
+{
+    auto *bar = new QProgressBar;
+    bar->setObjectName(name);
+    bar->setProperty("role", "signalMeter");
+    bar->setRange(0, 1000);
+    bar->setFixedHeight(20);
+    bar->setTextVisible(true);
+    bar->setAlignment(Qt::AlignCenter);
+    bar->setFormat(QStringLiteral("—"));
+    bar->setToolTip(tooltip);
+    return bar;
+}
+
+int signalLevel(double value, std::pair<double, double> span)
+{
+    const auto [low, high] = span;
+    const double position = high > low ? (value - low) / (high - low) : 0.;
+    return int(std::lround(1000 * std::clamp(position, 0., 1.)));
+}
+
 // What a card is made of: a fold button, its on / off box, its name, a remove button, then its settings
 class FilterCard : public QWidget {
 public:
@@ -148,7 +170,7 @@ public:
     FilterCard(const InteractionStage &stage, bool open, int place) : unfolded(open), index(place)
     {
         auto *column = new QVBoxLayout(this);
-        column->setContentsMargins(6, 4, 6, 4);
+        column->setContentsMargins(kCardMargin, 4, kCardMargin, 4);
         column->setSpacing(4);
         auto *header = new QHBoxLayout;
         auto *grip = new QLabel(QStringLiteral("⋮⋮"));
@@ -184,13 +206,7 @@ public:
         body->layout()->setSpacing(4);
         column->addWidget(body);
         body->setVisible(unfolded);
-        level = new QProgressBar;
-        level->setObjectName(QStringLiteral("filterLevel"));
-        level->setRange(0, 1000);
-        level->setFixedHeight(12);
-        level->setTextVisible(true);
-        level->setFormat(QStringLiteral("—"));
-        level->setToolTip("The signal after this filter");
+        level = signalBar(QStringLiteral("filterLevel"), QStringLiteral("The signal after this filter"));
         column->addWidget(level);
         // What the filter does is said in the status bar, as the pointer goes over its card
         const auto info = filterInfo(stage.kind);
@@ -373,25 +389,19 @@ FilterEditor::FilterEditor(QWidget *parent) : QWidget(parent)
     tools->addStretch();
     tools->addWidget(search); // at the right: it narrows the cards by their names
     column->addLayout(tools);
-    input = new QProgressBar;
-    input->setObjectName("signalValue");
-    input->setFixedHeight(16);
-    input->setRange(0, 1000);
-    input->setToolTip("The signal as it comes in, before the filters");
-    column->addWidget(input);
+    input = signalBar(QStringLiteral("signalValue"), QStringLiteral("The signal as it comes in, before the filters"));
+    inputRow = new QHBoxLayout;
+    inputRow->addWidget(input);
+    column->addLayout(inputRow);
     auto *cards = new FilterList;
     list = cards;
+    list->setProperty("role", "filterCards");
     list->setSelectionMode(QAbstractItemView::NoSelection);
     list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     list->setSpacing(3);
+    list->viewport()->installEventFilter(this);
     column->addWidget(list, 1);
-    output = new SignalMeter;
-    output->setObjectName("signalValue");
-    output->setFixedHeight(16);
-    output->setRange(0, 1000);
-    output->setToolTip("The signal after the filters: what is sent");
-    column->addWidget(output);
     connect(clear, &QToolButton::clicked, this, [this] {
         filters.clear();
         open.clear();
@@ -441,10 +451,9 @@ void FilterEditor::setSignal(const Signal &signal, const FilterChain &chain)
     title->setToolTip(spec.tooltip);
     add->setEnabled(true);
     clear->setEnabled(true);
-    list->setVisible(true);
+    list->setVisible(groupUnfolded);
     input->setVisible(true);
-    showValue(input, false, 0);
-    showValue(output, false, 0, true);
+    showInput(false, 0);
     auto *menu = new QMenu(add);
     if (!spec.invert.empty()) {
         auto *invert = menu->addAction("Invert", this, [this] {
@@ -468,41 +477,35 @@ void FilterEditor::setSignal(const Signal &signal, const FilterChain &chain)
     rebuild();
 }
 
-int FilterEditor::levelOf(double value, bool afterFilters) const
-{
-    const double sent = spec.sent ? spec.sent(value) : value;
-    const double lo = afterFilters ? outLo : spec.lo, hi = afterFilters ? outHi : spec.hi;
-    const double at = hi > lo ? (sent - lo) / (hi - lo) : 0.0;
-    return int(std::lround(1000 * std::clamp(at, 0.0, 1.0)));
-}
-
-void FilterEditor::showValue(QProgressBar *bar, bool available, double value, bool afterFilters)
+void FilterEditor::showInput(bool available, double value)
 {
     if (!available) {
-        bar->setFormat(QStringLiteral("—"));
-        bar->setValue(bar->minimum());
+        input->setFormat(QStringLiteral("—"));
+        input->setValue(input->minimum());
         return;
     }
     const double sent = spec.sent ? spec.sent(value) : value;
-    bar->setFormat(spec.text ? spec.text(sent) : QString::number(sent, 'f', 3));
-    bar->setValue(levelOf(value, afterFilters));
+    input->setFormat(spec.text ? spec.text(sent) : QString::number(sent, 'f', 3));
+    input->setValue(signalLevel(sent, {spec.lo, spec.hi}));
 }
 
 void FilterEditor::setTrace(bool available, double value, const std::vector<double> &afterEach)
 {
-    showValue(input, available, value);
-    showValue(output, available, afterEach.empty() ? value : afterEach.back(), true);
+    showInput(available, value);
     // Each card's own bar: the signal after its filter
+    std::pair<double, double> span{spec.lo, spec.hi};
     for (int row = 0; row < list->count(); ++row) {
         auto *card = dynamic_cast<FilterCard *>(list->itemWidget(list->item(row)));
         if (!card) continue;
         const size_t index = size_t(card->index);
+        span = filters[index].outputSpan(span);
         const double v = index < afterEach.size() ? afterEach[index] : value;
-        card->level->setFormat(available ? QString::number(v, 'f', 3) : QStringLiteral("—"));
-        card->level->setValue(available ? levelOf(v, true) : 0);
+        const bool last = index + 1 == filters.size();
+        const double sent = last && spec.sent ? spec.sent(v) : v;
+        const auto text = last && spec.text ? spec.text(sent) : QString::number(sent, 'f', 3);
+        card->level->setFormat(available ? text : QStringLiteral("—"));
+        card->level->setValue(available ? signalLevel(sent, span) : 0);
     }
-    // The signal as it came in, marked on the bar after the filters: how far they have taken it
-    output->setReference(available, levelOf(value, true));
     // A curve's own square shows where the signal that goes into it stands
     for (const auto &[index, lane] : curveLanes) {
         const double in = index == 0 ? value : index - 1 < int(afterEach.size()) ? afterEach[size_t(index - 1)] : value;
@@ -529,19 +532,13 @@ void FilterEditor::addFilter(InteractionFilter kind)
 
 void FilterEditor::edited(bool final, const QString &text, const QString &merge)
 {
-    updateSpan();
     emit chainEdited(filters, text, merge);
     emit chainChanged(filters, final);
 }
 
-void FilterEditor::updateSpan()
-{
-    std::tie(outLo, outHi) = spanAfter(filters, spec.lo, spec.hi, filters.size());
-    if (output) output->setRange(0, 1000);
-}
-
 void FilterEditor::fitItems()
 {
+    alignInputBar();
     for (int row = 0; row < list->count(); ++row) {
         auto *item = list->item(row);
         auto *card = dynamic_cast<FilterCard *>(list->itemWidget(item));
@@ -557,12 +554,24 @@ void FilterEditor::fitItems()
     }
 }
 
+void FilterEditor::alignInputBar()
+{
+    const auto viewport = list->viewport()->geometry();
+    const int inset = list->spacing() + kCardMargin;
+    inputRow->setContentsMargins(viewport.left() + inset, 0, list->width() - viewport.right() - 1 + inset, 0);
+}
+
+bool FilterEditor::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == list->viewport() && event->type() == QEvent::Resize) fitItems();
+    return QWidget::eventFilter(watched, event);
+}
+
 void FilterEditor::setGroupFolded(bool unfolded)
 {
     groupUnfolded = unfolded;
     groupFold->setArrowType(unfolded ? Qt::DownArrow : Qt::RightArrow);
-    list->setVisible(unfolded);
-    output->setVisible(unfolded && active && !filters.empty());
+    list->setVisible(unfolded && active);
 }
 
 // The cards whose name holds the search text stay; the others are hidden (not removed: their settings and order stay)
@@ -597,10 +606,8 @@ void FilterEditor::rebuild()
     list->clear();
     curveLanes.clear();
     envelopeCurves.clear();
-    updateSpan();
     for (size_t i = 0; i < filters.size(); ++i) addCard(int(i));
     fitItems();
-    output->setVisible(groupUnfolded && active && !filters.empty());
     applySearch();
     rebuilding = false;
 }
@@ -683,6 +690,7 @@ void FilterEditor::addCard(int index)
         const bool remap = stage.kind == InteractionFilter::Remap;
         const double from = remap ? (k < 2 ? srcLo : tgtLo) : setting.min, to = remap ? (k < 2 ? srcHi : tgtHi) : setting.max;
         auto *field = new SliderField;
+        field->setMutedFill(true);
         field->setDecimals(stage.kind == InteractionFilter::Steps ? 0 : 3);
         field->setRange(std::min(from, to), std::max(from, to));
         field->setTypedRange(-1e6, 1e6); // any value can be typed: a filter's setting has no limit of its own

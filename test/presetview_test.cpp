@@ -4,7 +4,14 @@
 
 #include <QApplication>
 #include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMenu>
+#include <QMessageBox>
 #include <QPushButton>
+#include <QTimer>
 #include <QTreeWidget>
 #include <cstdio>
 #include <memory>
@@ -44,7 +51,21 @@ public:
         return {{QStringLiteral("/timelines"), QStringLiteral("All timelines")},
                 {QStringLiteral("/timelines/lighting"), QStringLiteral("Lighting")}};
     }
+
+    QString presetValueLabel(const std::string &path, const std::string &) const override
+    {
+        return path == "/effects/chain" ? QStringLiteral("1 effect") : QString{};
+    }
 };
+
+void answerUnlink(QMessageBox::StandardButton answer)
+{
+    QTimer::singleShot(0, [answer] {
+        auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+        check(box && box->button(answer), "unlinking asks for confirmation");
+        if (box && box->button(answer)) box->button(answer)->click();
+    });
+}
 
 } // namespace
 
@@ -88,7 +109,8 @@ int main(int argc, char **argv)
     auto *lockAll = timelines.inspector()->findChild<QPushButton *>("lockAllPresets");
     auto *remove = timelines.inspector()->findChild<QPushButton *>("removePresetParameter");
     auto *details = timelines.inspector()->findChild<QTreeWidget *>();
-    check(scope && update && lock && lockAll && remove && details && scope->count() == 2, "only timeline scopes offered");
+    check(scope && update && lock && lockAll && remove && details && scope->count() == 5,
+          "timeline scopes, empty preset and scope management are offered");
     if (scope && update && lock && lockAll && remove && details) {
         const std::string path = "/timelines/lighting/tracks/opacity/level";
         scope->setCurrentIndex(scope->findData("/timelines/lighting"));
@@ -104,10 +126,17 @@ int main(int argc, char **argv)
             check(!rows.empty(), "parameter tree uses the short label");
             if (!rows.empty()) {
                 details->setCurrentItem(rows.front());
+                answerUnlink(QMessageBox::Cancel);
+                remove->click();
+                check(timelines.presets().front().scope == "/timelines/lighting"
+                          && timelines.presets().front().values.count(path) == 1,
+                      "cancel keeps the scope and parameter");
+                answerUnlink(QMessageBox::Yes);
                 remove->click();
             }
-            check(timelines.presets().front().values.count(path) == 0 && timelines.presets().front().delays.count(path) == 0,
-                  "removing a row clears its value and timing");
+            check(timelines.presets().front().scope.empty() && timelines.presets().front().values.count(path) == 0
+                      && timelines.presets().front().delays.count(path) == 0,
+                  "removing a row unlinks the preset and clears the value and timing");
             duration.value = Value(0.8);
             level.value = Value(0.6);
             update->click();
@@ -141,6 +170,97 @@ int main(int argc, char **argv)
             timelines.setLockedIds({});
             check(!timelines.isLocked(0), "setLockedIds replaces them");
         }
+
+        Cell mode{Value("loop")};
+        auto modeParameter = makeParam(mode, "Mode", Type::Choice);
+        modeParameter->choices({"loop", "once"});
+        tree.add("/generator/mode", std::move(modeParameter));
+        timelines.setDefaultFade(1.25);
+        timelines.setCustomScopes({{"/@scope/performance", "Performance",
+            {"/generator/mode", "/devices/millumin/opacity", "/missing"}}});
+        scope->setCurrentIndex(scope->findData("/@scope/performance"));
+        timelines.captureCurrent("Performance setup");
+        const auto &preset = timelines.presets().back();
+        check(preset.scope == "/@scope/performance" && preset.fade == 1.25
+                  && preset.values.size() == 2 && preset.values.count("/generator/mode") == 1
+                  && preset.values.count("/devices/millumin/opacity") == 1,
+              "custom capture uses available paths across groups and the configured fade");
+        const auto modes = details->findItems("Mode", Qt::MatchExactly | Qt::MatchRecursive);
+        auto *modeEditor = modes.empty() ? nullptr : qobject_cast<QComboBox *>(details->itemWidget(modes.front(), 1));
+        check(modeEditor && modeEditor->currentText() == "loop", "choice editor displays the captured choice");
+        if (modeEditor) {
+            modeEditor->setCurrentIndex(modeEditor->findData("once"));
+            emit modeEditor->activated(modeEditor->currentIndex());
+            check(preset.values.at("/generator/mode") == "[\"once\"]", "choice editor stores the selected value");
+        }
+        auto *summary = timelines.inspector()->findChild<QLabel *>("presetScopeSummary");
+        check(summary && summary->text() == "Scope: Performance", "inspector shows the preset's custom scope");
+        check(!scope->itemIcon(scope->currentIndex()).isNull(), "custom scopes have an icon");
+
+        scope->setCurrentIndex(scope->findData(QStringLiteral("")));
+        check(!scope->itemIcon(scope->currentIndex()).isNull(), "empty scope has an icon");
+        timelines.captureCurrent("Built by hand");
+        check(timelines.presets().back().isEmpty() && timelines.presets().back().scope.empty()
+                  && summary && summary->text() == "Scope: None",
+              "empty scope creates an unlinked preset and the inspector reflects it");
+
+        const int editScopes = scope->count() - 1;
+        check(scope->itemText(editScopes) == QStringLiteral("Edit scopes…")
+                  && scope->itemText(editScopes - 1).isEmpty(), "scope management follows a separator");
+        QTimer::singleShot(0, [&] {
+            auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            check(menu && !menu->actions().isEmpty(), "scope selector opens the management menu");
+            if (!menu || menu->actions().isEmpty()) return;
+            check(scope->currentText() == "Empty", "management preserves the capture selection");
+            auto *create = menu->actions().front();
+            menu->close();
+            QTimer::singleShot(0, [&] {
+                auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                check(dialog != nullptr, "new scope opens the editor");
+                if (!dialog) return;
+                auto *parameters = dialog->findChild<QTreeWidget *>();
+                auto *name = dialog->findChild<QLineEdit *>();
+                auto *buttons = dialog->findChild<QDialogButtonBox *>();
+                if (!parameters || !name || !buttons) {
+                    check(false, "scope editor exposes its name and parameter tree");
+                    dialog->reject();
+                    return;
+                }
+                const auto branches = parameters->findItems("/timelines", Qt::MatchExactly | Qt::MatchRecursive, 1);
+                const auto leaves = parameters->findItems("/timelines/lighting/tracks/opacity/level",
+                                                           Qt::MatchExactly | Qt::MatchRecursive, 1);
+                if (branches.isEmpty() || leaves.isEmpty()) {
+                    check(false, "scope editor exposes groups and nested parameters");
+                    dialog->reject();
+                    return;
+                }
+                auto *branch = branches.front();
+                auto *leaf = leaves.front();
+                branch->setCheckState(0, Qt::Checked);
+                check(leaf->checkState(0) == Qt::Checked, "checking a node selects nested parameters");
+                leaf->setCheckState(0, Qt::Unchecked);
+                check(branch->checkState(0) == Qt::PartiallyChecked, "a partial selection updates ancestors");
+                branch->setCheckState(0, Qt::Unchecked);
+                check(leaf->checkState(0) == Qt::Unchecked, "unchecking a node clears nested parameters");
+                branch->setCheckState(0, Qt::Checked);
+                name->setText("Timelines");
+                buttons->button(QDialogButtonBox::Save)->click();
+            });
+            create->trigger();
+        });
+        scope->setCurrentIndex(editScopes);
+        emit scope->activated(editScopes);
+        check(timelines.customScopes().size() == 2 && timelines.customScopes().back().paths.size() == 2
+                  && scope->currentText() == "Timelines", "saving a group scope stores its two parameters");
+
+        Preset snapshot;
+        snapshot.values["/effects/chain"] = R"(["{\"enabled\":true}"])";
+        timelines.setPresets({snapshot});
+        const auto chains = details->findItems("Chain", Qt::MatchExactly | Qt::MatchRecursive);
+        auto *chain = chains.isEmpty() ? nullptr : chains.front();
+        check(chain && chain->text(1) == "1 effect" && !details->itemWidget(chain, 1)
+                  && details->itemWidget(chain, 2), "host-managed payloads show a label and keep editable timing");
+        check(timelines.presets().front().values == snapshot.values, "display labels leave the stored payload intact");
     }
 
     if (failures) std::fprintf(stderr, "presetview: %d failure(s)\n", failures);

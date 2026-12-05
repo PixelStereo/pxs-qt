@@ -1,4 +1,5 @@
 #include "Fields.h"
+#include <pxs/Theme.h>
 
 #include <QAbstractSlider>
 #include <QApplication>
@@ -167,7 +168,6 @@ QSize IntBox::sizeHint() const
 namespace {
 constexpr int kFieldHeight = 20;
 const QColor kTrack(28, 28, 31);
-QColor fillColor(bool on) { QColor c = accentColor(); c.setAlpha(on ? 210 : 80); return c; }
 const QColor kTick(255, 255, 255, 38), kBorder(0, 0, 0, 90);
 
 // Flat field at the end of a bar: the value, typed, with its unit and no spin buttons.
@@ -228,6 +228,7 @@ void SliderField::setSingleStep(double s) { m_spin->setSingleStep(s); }
 void SliderField::setTicks(int n) { m_ticks = n; update(); }
 void SliderField::setSnaps(const std::vector<double> &v) { m_snaps = v; }
 void SliderField::setGradient(const QGradientStops &stops) { m_gradient = stops; update(); }
+void SliderField::setMutedFill(bool on) { m_mutedFill = on; update(); }
 void SliderField::setOrigin(double v) { m_origin = std::clamp(v, m_min, m_max); update(); }
 
 void SliderField::setValue(double v)
@@ -321,7 +322,9 @@ void SliderField::paintEvent(QPaintEvent *)
         p.drawRoundedRect(r, 3, 3);
         p.setOpacity(1.0);
     } else {
-        p.setBrush(fillColor(isEnabled()));
+        auto fill = m_mutedFill ? pxs::signalColor(accentColor()) : accentColor();
+        fill.setAlpha(isEnabled() ? 210 : 80);
+        p.setBrush(fill);
         p.drawRoundedRect(QRectF(QPointF(std::min(x0, xv), r.top()), QPointF(std::max(x0, xv), r.bottom())), 3, 3);
     }
     if (m_ticks > 1) {

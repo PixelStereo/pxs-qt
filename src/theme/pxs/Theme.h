@@ -8,8 +8,7 @@ class QPainter;
 class QPalette;
 class QRectF;
 
-// The look of the Pixel Stereo applications as colour tokens. An application picks a palette (always dark) and gives its
-// own style sheet written with the tokens; nothing in a style sheet is a literal colour.
+// The shared look of the Pixel Stereo applications.
 namespace pxs {
 
 struct Palette {
@@ -17,18 +16,22 @@ struct Palette {
     QColor border, light, midlight, dark, shadow; // lines and bevels, from the brightest to the darkest
     QColor fill;                               // what shows an active control (a checked button, a meter)
     QColor link;                               // focus rings, links, the accent that must stand out
+    QColor secondaryAccent;                    // a second accent for controls that show two values at once
     QColor text, muted, placeholder;           // text, secondary text and disabled controls, hints
     QColor in, out;                            // signal directions: what comes in, what goes out (IN, OUT badges)
     QColor ok, warn, bad;                      // states: working, attention needed, failing
 };
 
-// Neutral graphite greys: soft rounded controls with light borders, no colour cast.
+// Neutral graphite greys with the shared blue accent.
 Palette graphite();
 // NyxMap's greys: the same steps, a little cooler, with a light accent.
 Palette nyxmap();
 
-// Replaces @text @muted @fill @button @base @alternate @border @focus @window @light @midlight @dark @shadow @in @out @ok @warn
-// @bad in a style sheet.
+// A softer version of the accent for filled sliders and signal meters.
+QColor signalColor(const QColor &accent);
+QColor textOnFill(const Palette &palette);
+
+// Resolves palette tokens such as @fill, @onFill, @focus, @secondaryAccent and @signal in a style sheet.
 QString resolve(QString styleSheet, const Palette &palette);
 
 // The style sheet every application shares: group boxes named "section", checkable buttons named "toggle", labels named

@@ -1,7 +1,7 @@
 #include "pxs/FilterEditor.h"
-#include "pxs/SignalMeter.h"
 #include "pxs/CurveLane.h"
 #include "pxs/AdsrCurve.h"
+#include "pxs/Theme.h"
 
 #include <QApplication>
 #include <QLineEdit>
@@ -15,6 +15,7 @@
 #include <QListWidget>
 #include <QMimeData>
 #include <QProgressBar>
+#include <QScrollBar>
 #include <QtTest/QTest>
 #include <QMouseEvent>
 #include <QKeyEvent>
@@ -49,16 +50,40 @@ static void barsAndTrace()
     editor.show();
     CHECK(!editor.hasSignal() && bars(editor).empty());
     editor.setSignal(measure(), {});
-    CHECK(bars(editor).size() == 1); // the signal alone: no filter yet, no bar after it
+    CHECK(bars(editor).size() == 1);
+    auto *input = editor.findChild<QProgressBar *>("signalValue");
+    auto *list = editor.findChild<QListWidget *>();
+    CHECK(input && list && !list->isAncestorOf(input));
+    if (!input || !list) return;
+    QApplication::processEvents();
+    const int inputTop = input->mapTo(&editor, QPoint()).y();
     FilterChain chain{InteractionStage::made(InteractionFilter::Average), InteractionStage::made(InteractionFilter::Hold)};
     editor.setSignal(measure(), chain);
-    CHECK(bars(editor).size() == 2); // the signal in, the signal out
+    QApplication::processEvents();
+    CHECK(bars(editor).size() == 1 && input->mapTo(&editor, QPoint()).y() == inputTop);
+    CHECK(editor.findChildren<QProgressBar *>().size() == 3);
+    auto *first = list->itemWidget(list->item(0))->findChild<QProgressBar *>("filterLevel");
+    auto *last = list->itemWidget(list->item(1))->findChild<QProgressBar *>("filterLevel");
+    CHECK(first && last);
+    if (!first || !last) return;
+    CHECK(first->size() == input->size() && first->mapTo(&editor, QPoint()).x() == input->mapTo(&editor, QPoint()).x());
+    CHECK(first->property("role") == input->property("role"));
     editor.setTrace(true, 1.0, {0.25, 0.5});
-    const auto b = bars(editor);
-    CHECK(b.front()->format() == "1.000" && b.front()->value() == 1000);
-    CHECK(b.back()->format() == "0.500" && b.back()->value() == 500); // the last stage is what goes out
+    CHECK(input->format() == "1.000" && input->value() == 1000);
+    CHECK(first->format() == "0.250" && first->value() == 250);
+    CHECK(last->format() == "0.500" && last->value() == 500);
     editor.setTrace(false, 0, {});
-    CHECK(b.front()->format() == QString::fromUtf8("—"));
+    CHECK(input->format() == QString::fromUtf8("—"));
+
+    editor.setSignal(measure(), FilterChain(16, chain.front()));
+    QApplication::processEvents();
+    auto *scroll = list->verticalScrollBar();
+    CHECK(scroll->maximum() > 0);
+    scroll->setValue(scroll->maximum());
+    QApplication::processEvents();
+    const auto *bottom = list->itemWidget(list->item(list->count() - 1))->findChild<QProgressBar *>("filterLevel");
+    CHECK(bottom && bottom->size() == input->size() && bottom->mapTo(&editor, QPoint()).x() == input->mapTo(&editor, QPoint()).x());
+    CHECK(input->mapTo(&editor, QPoint()).y() == inputTop);
 }
 
 static void sentValue()
@@ -70,8 +95,9 @@ static void sentValue()
     editor.show();
     editor.setSignal(s, {InteractionStage::made(InteractionFilter::Hold)});
     editor.setTrace(true, 0.7, {0.2});
-    const auto b = bars(editor);
-    CHECK(b.front()->format() == "on" && b.back()->format() == "off" && b.back()->value() == 0);
+    const auto *input = editor.findChild<QProgressBar *>("signalValue");
+    const auto *last = editor.findChild<QProgressBar *>("filterLevel");
+    CHECK(input && last && input->format() == "on" && last->format() == "off" && last->value() == 0);
 }
 
 static void editsAreTold()
@@ -166,7 +192,9 @@ static void richFilters()
     // The bar after the filters follows: a signal at the top of a clamp's range is full
     editor.setSignal(measure(), clamped);
     editor.setTrace(true, 0.6, {0.6});
-    CHECK(bars(editor).back()->value() == 1000);
+    const auto *list = editor.findChild<QListWidget *>();
+    const auto *last = list->itemWidget(list->item(0))->findChild<QProgressBar *>("filterLevel");
+    CHECK(last && last->value() == 1000);
 }
 
 static void infos()
@@ -322,6 +350,7 @@ int main(int argc, char **argv)
 {
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QApplication app(argc, argv);
+    pxs::apply(app, pxs::graphite());
     barsAndTrace();
     groupAndSearch();
     sentValue();
