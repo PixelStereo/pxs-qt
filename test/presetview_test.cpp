@@ -4,7 +4,9 @@
 
 #include <QApplication>
 #include <QComboBox>
+#include <QMessageBox>
 #include <QPushButton>
+#include <QTimer>
 #include <QTreeWidget>
 #include <cstdio>
 #include <memory>
@@ -45,6 +47,15 @@ public:
                 {QStringLiteral("/timelines/lighting"), QStringLiteral("Lighting")}};
     }
 };
+
+void answerUnlink(QMessageBox::StandardButton answer)
+{
+    QTimer::singleShot(0, [answer] {
+        auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+        check(box && box->button(answer), "unlinking asks for confirmation");
+        if (box && box->button(answer)) box->button(answer)->click();
+    });
+}
 
 } // namespace
 
@@ -104,10 +115,17 @@ int main(int argc, char **argv)
             check(!rows.empty(), "parameter tree uses the short label");
             if (!rows.empty()) {
                 details->setCurrentItem(rows.front());
+                answerUnlink(QMessageBox::Cancel);
+                remove->click();
+                check(timelines.presets().front().scope == "/timelines/lighting"
+                          && timelines.presets().front().values.count(path) == 1,
+                      "cancel keeps the scope and parameter");
+                answerUnlink(QMessageBox::Yes);
                 remove->click();
             }
-            check(timelines.presets().front().values.count(path) == 0 && timelines.presets().front().delays.count(path) == 0,
-                  "removing a row clears its value and timing");
+            check(timelines.presets().front().scope.empty() && timelines.presets().front().values.count(path) == 0
+                      && timelines.presets().front().delays.count(path) == 0,
+                  "removing a row unlinks the preset and clears the value and timing");
             duration.value = Value(0.8);
             level.value = Value(0.6);
             update->click();
@@ -140,6 +158,29 @@ int main(int argc, char **argv)
             check(ids.size() == 1 && ids.front() == id, "the locked ids are the preset ids");
             timelines.setLockedIds({});
             check(!timelines.isLocked(0), "setLockedIds replaces them");
+        }
+
+        Cell mode{Value("loop")};
+        auto modeParameter = makeParam(mode, "Mode", Type::Choice);
+        modeParameter->choices({"loop", "once"});
+        tree.add("/generator/mode", std::move(modeParameter));
+        timelines.setDefaultFade(1.25);
+        timelines.setCustomScopes({{"/@scope/performance", "Performance",
+            {"/generator/mode", "/devices/millumin/opacity", "/missing"}}});
+        scope->setCurrentIndex(scope->findData("/@scope/performance"));
+        timelines.captureCurrent("Performance setup");
+        const auto &preset = timelines.presets().back();
+        check(preset.scope == "/@scope/performance" && preset.fade == 1.25
+                  && preset.values.size() == 2 && preset.values.count("/generator/mode") == 1
+                  && preset.values.count("/devices/millumin/opacity") == 1,
+              "custom capture uses available paths across groups and the configured fade");
+        const auto modes = details->findItems("Mode", Qt::MatchExactly | Qt::MatchRecursive);
+        auto *modeEditor = modes.empty() ? nullptr : qobject_cast<QComboBox *>(details->itemWidget(modes.front(), 1));
+        check(modeEditor && modeEditor->currentText() == "loop", "choice editor displays the captured choice");
+        if (modeEditor) {
+            modeEditor->setCurrentIndex(modeEditor->findData("once"));
+            emit modeEditor->activated(modeEditor->currentIndex());
+            check(preset.values.at("/generator/mode") == "[\"once\"]", "choice editor stores the selected value");
         }
     }
 

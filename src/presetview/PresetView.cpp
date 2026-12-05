@@ -90,8 +90,9 @@ void addParameterEditors(QTreeWidget &tree, QTreeWidgetItem &item, const std::st
                          const pxs::core::tree::Parameter *parameter)
 {
     const bool group = !base.values.count(path);
-    if (!group && !step) {
-        const auto args = QJsonDocument::fromJson(QByteArray::fromStdString(edits.values.at(path))).array();
+    const auto storedValue = edits.values.find(path);
+    if (!group && !step && storedValue != edits.values.end()) {
+        const auto args = QJsonDocument::fromJson(QByteArray::fromStdString(storedValue->second)).array();
         const auto current = args.size() == 1 ? args.at(0) : QJsonValue{};
         const auto info = parameter ? parameter->info() : pxs::core::tree::ParamInfo{};
         using Type = pxs::core::tree::ParamInfo::Type;
@@ -99,17 +100,18 @@ void addParameterEditors(QTreeWidget &tree, QTreeWidgetItem &item, const std::st
             edits.values[path] = QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact).toStdString();
             changed();
         };
-        if (info.type == Type::Choice || current.isBool() || !info.values.empty()) {
+        if ((info.type == Type::Choice && current.isString()) || current.isBool()
+            || (current.isDouble() && !info.values.empty())) {
             auto *choice = new QComboBox;
-            if (info.type == Type::Choice)
+            if (current.isBool()) {
+                choice->addItem(QStringLiteral("Off"), false);
+                choice->addItem(QStringLiteral("On"), true);
+            } else if (info.type == Type::Choice)
                 for (const auto &key : info.choices) {
                     const auto text = QString::fromStdString(key);
                     choice->addItem(text, text);
                 }
-            else if (current.isBool()) {
-                choice->addItem(QStringLiteral("Off"), false);
-                choice->addItem(QStringLiteral("On"), true);
-            } else
+            else
                 for (const int value : info.values) choice->addItem(QString::number(value), value);
             const auto stored = current.toVariant();
             if (choice->findData(stored) == -1) choice->addItem(current.toVariant().toString(), stored);
@@ -381,12 +383,7 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, QUndoStack *undo, PresetHost
     rebuildScopes();
 
     connect(m_captureBtn, &QPushButton::clicked, this, [this] { captureCurrent(); });
-    connect(empty, &QPushButton::clicked, this, [this] {
-        if (m_scopeCombo->currentIndex() < 0) return;
-        pxs::core::tree::Preset preset;
-        preset.scope = m_scopeCombo->currentData().toString().toStdString();
-        createPreset(std::move(preset));
-    });
+    connect(empty, &QPushButton::clicked, this, [this] { createPreset({}, QStringLiteral("Preset %1").arg(m_presets.size() + 1)); });
     connect(m_duplicateBtn, &QPushButton::clicked, this, [this] {
         const int row = m_presetList->currentRow();
         if (row >= 0 && row < int(m_presets.size())) {
@@ -438,7 +435,7 @@ void PresetView::rebuildScopes()
 {
     const auto previous = m_scopeCombo->currentData();
     m_scopeCombo->clear();
-    const auto scopes = m_host ? m_host->scopes() : std::vector<std::pair<QString, QString>>{{{}, QStringLiteral("All parameters")}};
+    const auto scopes = m_host ? m_host->scopes() : std::vector<std::pair<QString, QString>>{{QStringLiteral("/"), QStringLiteral("All parameters")}};
     for (const auto &[prefix, label] : scopes) m_scopeCombo->addItem(label, prefix);
     for (const auto &scope : m_customScopes) m_scopeCombo->addItem(scope.name, scope.id);
     const int index = m_scopeCombo->findData(previous);
@@ -801,7 +798,7 @@ void PresetView::chooseParameter()
         auto *action = parent->addAction(labelFor(m_tree, path));
         action->setData(QString::fromStdString(path));
     }
-    if (menu.isEmpty()) menu.addAction(QStringLiteral("No more parameters in this scope"))->setEnabled(false);
+    if (menu.isEmpty()) menu.addAction(QStringLiteral("No more parameters to add"))->setEnabled(false);
     const auto *chosen = menu.exec(m_addParameter->mapToGlobal(QPoint(0, m_addParameter->height())));
     if (!chosen || row != currentPresetIndex()) return;
     const auto path = chosen->data().toString().toStdString();
