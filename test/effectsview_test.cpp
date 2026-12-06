@@ -2,6 +2,7 @@
 #include <pxs/ChainCards.h>
 #include <SliderField.h>
 
+#include <QDoubleSpinBox>
 #include <QLabel>
 #include <QProgressBar>
 #include <QStringList>
@@ -21,7 +22,10 @@ public:
         pxs::EffectEditor editor;
         editor.id = editor.name = names.at(row);
         editor.enabled = true;
-        editor.fields.push_back({QStringLiteral("Wet"), {}, 0., 1., 0.5, 0.1});
+        editor.fields.push_back({QStringLiteral("Wet"), QStringLiteral(" %"), 0., 100., 50., 1.});
+        editor.fields.push_back({QStringLiteral("Cutoff"), QStringLiteral(" Hz"), 20., 20000., 2000., 1.,
+                                 pxs::core::tree::DisplayScale::Logarithmic});
+        editor.fields.push_back({QStringLiteral("Filter resonance"), {}, 0.1, 10., 0.707, 0.001});
         editor.takeOutputPeak = [peak = editor.id == "Third" ? 0.5f : 0.25f] { return peak; };
         return editor;
     }
@@ -44,6 +48,35 @@ Widget *named(QWidget *card, const QString &name)
 class EffectsViewTest : public QObject {
     Q_OBJECT
 private slots:
+    void alignSliderTracks()
+    {
+        TestHost host;
+        pxs::EffectsView view(host);
+        view.resize(380, 420);
+        view.show();
+        auto *list = view.findChild<QListWidget *>();
+        QVERIFY(list);
+        auto *card = list->itemWidget(list->item(0));
+        auto *fold = named<QToolButton>(card, "Show or hide First settings");
+        QVERIFY(fold);
+        QTest::mouseClick(fold, Qt::LeftButton);
+        const auto fields = card->findChildren<SliderField *>();
+        QCOMPARE(fields.size(), 3);
+        QTRY_VERIFY(fields.front()->isVisible());
+        const auto *firstReadout = fields.front()->findChild<QDoubleSpinBox *>();
+        QVERIFY(firstReadout);
+        const int left = fields.front()->mapTo(card, QPoint{}).x();
+        const int right = firstReadout->mapTo(card, QPoint{}).x();
+        QVERIFY(right > left);
+        for (auto *field : fields) {
+            const auto *readout = field->findChild<QDoubleSpinBox *>();
+            QVERIFY(readout);
+            QCOMPARE(field->mapTo(card, QPoint{}).x(), left);
+            QCOMPARE(readout->mapTo(card, QPoint{}).x(), right);
+            QCOMPARE(readout->width(), firstReadout->width());
+        }
+    }
+
     void reorderAndFold()
     {
         TestHost host;
