@@ -46,6 +46,18 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
 
+      - name: Show Windows effects view test details
+        if: failure() && runner.os == 'Windows'
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP 'effectsview-test.log'
+          $test = Join-Path $PWD 'build/Release/pxs_effectsview_test.exe'
+          if (Test-Path $test) {
+            Start-Process -FilePath $test -ArgumentList "-o `"${log},txt`"" -Wait
+            if (Test-Path $log) { Get-Content $log }
+          }
+
   # The oldest Qt the applications build with: Debian bookworm's packages (6.4)
   oldest-qt:
     runs-on: ubuntu-latest
