@@ -88,6 +88,10 @@ Every module is its own target: link only what the application needs. The Qt mod
 git clone --recurse-submodules https://github.com/PixelStereo/pxs-qt.git
 ```
 
+## Example
+
+`example/main.cpp` is **Lookoutix**, one file: the OSCQuery devices of the network with their live values (drive a parameter, or bind a MIDI controller to it with MIDI learn), every MIDI message, and the Art-Net / sACN streams as a 512-channel grid. Build it with `-DPXS_BUILD_EXAMPLES=ON`.
+
 ## Read on
 
 | | |
