@@ -2,6 +2,7 @@
 #include "Fields.h"
 #include "pxs/FoldBox.h"
 #include "pxs/RangeKnob.h"
+#include "pxs/ResetLabel.h"
 
 #include <QApplication>
 #include <QDoubleSpinBox>
@@ -148,5 +149,20 @@ int main(int argc, char **argv)
     CHECK(picker.color() == QColor(10, 20, 30, 200)); // programmatic updates are exact and silent
     picker.show();
     app.processEvents();
+    // A parameter's name: a click puts its default back; with no reset it is a plain label
+    {
+        int resets = 0;
+        pxs::ResetLabel name(QStringLiteral("Gain"), [&] { ++resets; });
+        const QPointF at(2, 2);
+        QMouseEvent click(QEvent::MouseButtonPress, at, name.mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(&name, &click);
+        CHECK(resets == 1);
+        QMouseEvent right(QEvent::MouseButtonPress, at, name.mapToGlobal(at), Qt::RightButton, Qt::RightButton, Qt::NoModifier);
+        QApplication::sendEvent(&name, &right);
+        CHECK(resets == 1);
+        pxs::ResetLabel plain(QStringLiteral("Gain"));
+        QApplication::sendEvent(&plain, &click);
+        CHECK(plain.toolTip().isEmpty());
+    }
     return failures ? 1 : 0;
 }

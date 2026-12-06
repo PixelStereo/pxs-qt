@@ -1,5 +1,6 @@
 #include <pxs/EffectsView.h>
 #include <pxs/ChainCards.h>
+#include <pxs/ResetLabel.h>
 #include <pxs/Theme.h>
 #include <SliderField.h>
 
@@ -193,26 +194,6 @@ struct EffectsView::Card : ChainCard
     float peak{};
 };
 
-namespace
-{
-// A setting's name: a double click brings the setting back to its default
-class ResetCaption : public QLabel
-{
-public:
-    std::function<void()> reset;
-    using QLabel::QLabel;
-
-protected:
-    void mouseDoubleClickEvent(QMouseEvent* event) override
-    {
-        if(event->button() == Qt::LeftButton && reset)
-            reset();
-        else
-            QLabel::mouseDoubleClickEvent(event);
-    }
-};
-}
-
 static QString effectId(const EffectEditor& editor, int row)
 {
     return editor.id.isEmpty() ? QStringLiteral("%1:%2").arg(row).arg(editor.name) : editor.id;
@@ -362,17 +343,16 @@ void EffectsView::addCard(int row, const EffectEditor& editor)
         input->setSingleStep(step);
         input->setValue(control.value);
         card->fields.push_back(input);
-        auto* caption = new ResetCaption(control.name);
+        auto* caption = new ResetLabel(control.name);
         caption->setObjectName("caption");
         if(control.initial)
         {
-            caption->setToolTip(tr("Double-click to reset \"%1\" to its default value").arg(control.name));
-            caption->reset = [this, card, row, i, input, value = *control.initial] {
+            caption->setReset([this, card, row, i, input, value = *control.initial] {
                 input->setValue(value);
                 m_host.setEffectValue(row, int(i), value);
                 if(card->response)
                     card->response->setField(int(i), value);
-            };
+            });
         }
         card->addSettingRow(caption, input);
         if(m_binder && !control.path.isEmpty())

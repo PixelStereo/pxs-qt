@@ -100,6 +100,7 @@ add_library(pxs_widgets STATIC src/widgets/Fields.cpp src/widgets/Fields.h src/w
     src/widgets/ColorPicker.cpp src/widgets/ColorPicker.h src/widgets/Status.cpp src/widgets/pxs/Status.h
     src/widgets/ChainCards.cpp src/widgets/pxs/ChainCards.h
     src/widgets/FoldBox.cpp src/widgets/pxs/FoldBox.h
+    src/widgets/ResetLabel.cpp src/widgets/pxs/ResetLabel.h
     src/widgets/RangeKnob.cpp src/widgets/pxs/RangeKnob.h src/widgets/pxs/FieldBinder.h)
 add_library(pxs::widgets ALIAS pxs_widgets)
 set_target_properties(pxs_widgets PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
