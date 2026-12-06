@@ -28,10 +28,9 @@ Still here because their interfaces expose Qt types, so that moving them is a re
 transport (sockets, WebSocket server, mDNS), the HTTP and WebSocket handling of OSCQuery, the OSCQuery client, the MIDI ports and
 `InteractionEvent`. A module moves to pxs-core only once its public types are portable.
 
-**Versions.** pxs-core is pinned by release tag (`scripts/check-core-pin.sh`, run by CI, refuses anything else), so a
-commit that is not on pxs-core's `main` can never be pinned and become unreachable. Clone with
-`git clone --recurse-submodules`; `git submodule update --init --recursive` fetches both levels (`submodules: recursive` in a
-workflow). To move to a new pxs-core: see its `RELEASING.md`.
+**Versions.** The pxs-core gitlink locks a commit from upstream `main`. Renovate opens a PR for updates. CI verifies
+that a changed gitlink points into upstream `main` and that the exact commit passed its push CI before validating
+the consumer build.
 
 This document fixes what every Pixel Stereo application has in common to expose and drive its settings. It serves as a
 contract: an application, a parameter list, a menu or a mapping behaves the same way everywhere. Points marked **to be
