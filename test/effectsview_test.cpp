@@ -4,6 +4,7 @@
 
 #include <QDoubleSpinBox>
 #include <QLabel>
+#include <QLayout>
 #include <QProgressBar>
 #include <QStringList>
 #include <QToolButton>
@@ -49,30 +50,33 @@ private slots:
     void alignSliderTracks()
     {
         TestHost host;
+        host.names = QStringList{QStringLiteral("First")};
         host.fields.push_back({QStringLiteral("Cutoff"), QStringLiteral(" Hz"), 20., 20000., 2000., 1.,
                                pxs::core::tree::DisplayScale::Logarithmic});
         host.fields.push_back({QStringLiteral("Filter resonance"), {}, 0.1, 10., 0.707, 0.001});
         pxs::EffectsView view(host);
-        view.resize(380, 420);
+        view.resize(640, 420);
         view.show();
         auto *list = view.findChild<QListWidget *>();
         QVERIFY(list);
-        auto *card = list->itemWidget(list->item(0));
-        auto *fold = named<QToolButton>(card, "Show or hide First settings");
-        QVERIFY(fold);
-        QTest::mouseClick(fold, Qt::LeftButton);
+        auto *card = dynamic_cast<pxs::ChainCard *>(list->itemWidget(list->item(0)));
+        QVERIFY(card);
+        card->setExpanded(true);
+        // Give the card a deterministic width even on headless Qt platform plugins.
+        card->resize(560, card->chainHeight());
+        card->layout()->activate();
+
         const auto fields = card->findChildren<SliderField *>();
         QCOMPARE(fields.size(), 3);
-        QTRY_VERIFY(fields.front()->isVisible());
         const auto *firstReadout = fields.front()->findChild<QDoubleSpinBox *>();
         QVERIFY(firstReadout);
-        const auto xInCard = [card](const QWidget *widget) { return widget->mapTo(card, QPoint{}).x(); };
-        QTRY_VERIFY(xInCard(firstReadout) > xInCard(fields.front()));
+        QVERIFY(firstReadout->x() > 0);
         for (auto *field : fields) {
             const auto *readout = field->findChild<QDoubleSpinBox *>();
             QVERIFY(readout);
-            QTRY_COMPARE(xInCard(field), xInCard(fields.front()));
-            QTRY_COMPARE(xInCard(readout), xInCard(firstReadout));
+            QCOMPARE(field->parentWidget(), fields.front()->parentWidget());
+            QCOMPARE(field->x(), fields.front()->x());
+            QCOMPARE(readout->x(), firstReadout->x());
             QCOMPARE(readout->width(), firstReadout->width());
         }
     }
