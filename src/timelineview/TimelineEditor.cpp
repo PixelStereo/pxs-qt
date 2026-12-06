@@ -37,6 +37,7 @@
 
 #include <memory>
 #include <QWheelEvent>
+#include <pxs/ResetLabel.h>
 #include <algorithm>
 #include <cmath>
 
@@ -44,49 +45,7 @@ namespace pxs::timelineview {
 
 namespace {
 
-// A setting's name that puts its default back when it is clicked (underlined, in the accent, under the pointer)
-class ResetLabel : public QLabel
-{
-public:
-    ResetLabel(const QString &text, std::function<void()> reset, QWidget *parent = nullptr) : QLabel(text, parent), m_reset(std::move(reset))
-    {
-        setCursor(Qt::PointingHandCursor);
-        setToolTip(QStringLiteral("Click to reset \"%1\" to its default value").arg(text));
-        setProperty("resetLabel", true);
-    }
-
-protected:
-    void mousePressEvent(QMouseEvent *e) override
-    {
-        if (e->button() == Qt::LeftButton && isEnabled() && m_reset) {
-            m_reset();
-            e->accept();
-            return;
-        }
-        QLabel::mousePressEvent(e);
-    }
-    void enterEvent(QEnterEvent *e) override
-    {
-        if (isEnabled()) {
-            QFont f = font();
-            f.setUnderline(true);
-            setFont(f);
-            setForegroundRole(QPalette::Link);
-        }
-        QLabel::enterEvent(e);
-    }
-    void leaveEvent(QEvent *e) override
-    {
-        QFont f = font();
-        f.setUnderline(false);
-        setFont(f);
-        setForegroundRole(QPalette::WindowText);
-        QLabel::leaveEvent(e);
-    }
-
-private:
-    std::function<void()> m_reset;
-};
+using pxs::ResetLabel;
 
 } // namespace
 

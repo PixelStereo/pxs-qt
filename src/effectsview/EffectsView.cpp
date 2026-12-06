@@ -1,5 +1,6 @@
 #include <pxs/EffectsView.h>
 #include <pxs/ChainCards.h>
+#include <pxs/ResetLabel.h>
 #include <pxs/Theme.h>
 #include <SliderField.h>
 
@@ -231,6 +232,22 @@ EffectsView::EffectsView(EffectsHost& host, QWidget* parent) : QWidget(parent), 
     refresh();
 }
 
+void EffectsView::setFieldBinder(FieldBinder* binder)
+{
+    m_binder = binder;
+    const auto chain = m_host.effectsEnabledPath();
+    if(m_binder && !chain.isEmpty())
+        m_binder->attach(m_enabled, m_enabled, chain);
+    m_list->clear(); // the cards are made again, so that the fields already there are handed over too
+    m_cards.clear();
+    refresh();
+}
+
+void EffectsView::setChainSwitchVisible(bool visible)
+{
+    m_enabled->setVisible(visible);
+}
+
 void EffectsView::refresh(int selected)
 {
     const QSignalBlocker enabledBlock(m_enabled);
@@ -265,7 +282,11 @@ void EffectsView::refresh(int selected)
             const QSignalBlocker blocker(card->enabled);
             card->enabled->setChecked(editor.enabled);
             for(size_t field = 0; field < editor.fields.size(); ++field)
-                card->fields[field]->setValue(editor.fields[field].value);
+            {
+                auto* input = card->fields[field];
+                if(!input->isDragging() && !input->hasFocus()) // what the hand holds is not taken back
+                    input->setValue(editor.fields[field].value);
+            }
             if(card->response)
                 card->response->refresh(editor);
         }
@@ -322,9 +343,20 @@ void EffectsView::addCard(int row, const EffectEditor& editor)
         input->setSingleStep(step);
         input->setValue(control.value);
         card->fields.push_back(input);
-        auto* caption = new QLabel(control.name);
+        auto* caption = new ResetLabel(control.name);
         caption->setObjectName("caption");
+        if(control.initial)
+        {
+            caption->setReset([this, card, row, i, input, value = *control.initial] {
+                input->setValue(value);
+                m_host.setEffectValue(row, int(i), value);
+                if(card->response)
+                    card->response->setField(int(i), value);
+            });
+        }
         card->addSettingRow(caption, input);
+        if(m_binder && !control.path.isEmpty())
+            m_binder->attach(caption, input, control.path);
         captions.push_back(caption);
         captionWidth = std::max({captionWidth, caption->minimumWidth(), caption->sizeHint().width()});
         readoutWidth = std::max(readoutWidth, input->preferredReadoutWidth());

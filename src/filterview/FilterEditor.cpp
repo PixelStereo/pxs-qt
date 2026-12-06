@@ -22,24 +22,13 @@
 #include <QWidgetAction>
 #include <algorithm>
 #include <cmath>
+#include <pxs/ResetLabel.h>
 #include <tuple>
 
 namespace pxs::filterview {
 
 namespace {
-// A setting's name: a double click brings the setting back to its default
-class ResetLabel : public QLabel {
-public:
-    std::function<void()> reset;
-    using QLabel::QLabel;
-
-protected:
-    void mouseDoubleClickEvent(QMouseEvent *event) override
-    {
-        if (event->button() == Qt::LeftButton && reset) reset();
-        else QLabel::mouseDoubleClickEvent(event);
-    }
-};
+using pxs::ResetLabel;
 
 int signalLevel(double value, std::pair<double, double> span)
 {
@@ -511,11 +500,10 @@ void FilterEditor::addCard(int index)
         field->setObjectName(QStringLiteral("filter%1%2").arg(index).arg(QChar('a' + k)));
         const double def = !remap ? setting.def : k == 0 ? srcLo : k == 1 ? srcHi : k == 2 ? tgtLo : tgtHi;
         auto *label = new ResetLabel(setting.name);
-        label->setToolTip("Double-click: back to its default");
-        label->reset = [this, index, k, def, field] {
+        label->setReset([this, index, k, def, field] {
             field->setValue(def);
             editStage(index, [k, def](InteractionStage &s) { s.setting(k) = def; }, "Reset Filter", {}, true);
-        };
+        });
         addRow(label, field);
         if (spec.decorate) spec.decorate(index, QString(QChar('a' + k)), label, field);
         connect(field, &SliderField::valueEdited, this, [this, index, k](double v) {
