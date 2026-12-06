@@ -1,5 +1,4 @@
 build/
 build-dev/
-build-example/
 /graphify-out
 .graphifyignore
