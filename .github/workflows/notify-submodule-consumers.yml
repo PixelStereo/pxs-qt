@@ -1,0 +1,35 @@
+name: Notify submodule consumers
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  notify:
+    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        repository: [AtemRemoteOSC, NyxMap, DMXPulse, Cold-Flame, ISFLab, MpOsc, Kadran, OSCQlock, OSCQbench, Krumb]
+    steps:
+      - name: Create a dispatch token
+        id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: '6087098'
+          private-key: ${{ secrets.PXS_DEPENDENCY_APP_PRIVATE_KEY }}
+          owner: PixelStereo
+          repositories: ${{ matrix.repository }}
+          permission-actions: write
+      - name: Trigger the consumer update workflow
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          CONSUMER: PixelStereo/${{ matrix.repository }}
+        shell: bash
+        run: |
+          gh workflow run track-pixelstereo-submodules.yml --repo "$CONSUMER" --ref main \
+            --raw-field dependency=pxs-qt
