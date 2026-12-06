@@ -273,7 +273,11 @@ void EffectsView::refresh(int selected)
             const QSignalBlocker blocker(card->enabled);
             card->enabled->setChecked(editor.enabled);
             for(size_t field = 0; field < editor.fields.size(); ++field)
-                card->fields[field]->setValue(editor.fields[field].value);
+            {
+                auto* input = card->fields[field];
+                if(!input->isDragging() && !input->hasFocus()) // what the hand holds is not taken back
+                    input->setValue(editor.fields[field].value);
+            }
             if(card->response)
                 card->response->refresh(editor);
         }
