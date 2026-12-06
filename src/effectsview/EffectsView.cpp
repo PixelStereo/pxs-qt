@@ -193,6 +193,26 @@ struct EffectsView::Card : ChainCard
     float peak{};
 };
 
+namespace
+{
+// A setting's name: a double click brings the setting back to its default
+class ResetCaption : public QLabel
+{
+public:
+    std::function<void()> reset;
+    using QLabel::QLabel;
+
+protected:
+    void mouseDoubleClickEvent(QMouseEvent* event) override
+    {
+        if(event->button() == Qt::LeftButton && reset)
+            reset();
+        else
+            QLabel::mouseDoubleClickEvent(event);
+    }
+};
+}
+
 static QString effectId(const EffectEditor& editor, int row)
 {
     return editor.id.isEmpty() ? QStringLiteral("%1:%2").arg(row).arg(editor.name) : editor.id;
@@ -234,9 +254,17 @@ EffectsView::EffectsView(EffectsHost& host, QWidget* parent) : QWidget(parent), 
 void EffectsView::setFieldBinder(FieldBinder* binder)
 {
     m_binder = binder;
+    const auto chain = m_host.effectsEnabledPath();
+    if(m_binder && !chain.isEmpty())
+        m_binder->attach(m_enabled, m_enabled, chain);
     m_list->clear(); // the cards are made again, so that the fields already there are handed over too
     m_cards.clear();
     refresh();
+}
+
+void EffectsView::setChainSwitchVisible(bool visible)
+{
+    m_enabled->setVisible(visible);
 }
 
 void EffectsView::refresh(int selected)
@@ -334,8 +362,18 @@ void EffectsView::addCard(int row, const EffectEditor& editor)
         input->setSingleStep(step);
         input->setValue(control.value);
         card->fields.push_back(input);
-        auto* caption = new QLabel(control.name);
+        auto* caption = new ResetCaption(control.name);
         caption->setObjectName("caption");
+        if(control.initial)
+        {
+            caption->setToolTip(tr("Double-click to reset \"%1\" to its default value").arg(control.name));
+            caption->reset = [this, card, row, i, input, value = *control.initial] {
+                input->setValue(value);
+                m_host.setEffectValue(row, int(i), value);
+                if(card->response)
+                    card->response->setField(int(i), value);
+            };
+        }
         card->addSettingRow(caption, input);
         if(m_binder && !control.path.isEmpty())
             m_binder->attach(caption, input, control.path);
