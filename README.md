@@ -67,7 +67,7 @@ play. See `docs/architecture.md` for the reasoning, the vocabulary and what come
 
 ## Using it
 
-Lock a commit from `main` that passed CI. For a Git submodule, Renovate can follow `main` and propose a PR updating the recorded SHA. The checkout uses that SHA.
+Lock a commit from `main` that passed CI. After a successful CI run on `main`, the upstream PixelStereo repository triggers a workflow that proposes a PR updating the recorded SHA. The checkout uses that SHA.
 
 ```cmake
 include(FetchContent)
