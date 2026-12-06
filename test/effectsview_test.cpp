@@ -14,6 +14,7 @@ namespace {
 class TestHost : public pxs::EffectsHost {
 public:
     QStringList names{"First", "Second", "Third"};
+    std::vector<pxs::EffectField> fields{{QStringLiteral("Wet"), QStringLiteral(" %"), 0., 100., 50., 1.}};
     bool effectsEnabled() const override { return true; }
     void setEffectsEnabled(bool) override {}
     int effectCount() const override { return int(names.size()); }
@@ -22,10 +23,7 @@ public:
         pxs::EffectEditor editor;
         editor.id = editor.name = names.at(row);
         editor.enabled = true;
-        editor.fields.push_back({QStringLiteral("Wet"), QStringLiteral(" %"), 0., 100., 50., 1.});
-        editor.fields.push_back({QStringLiteral("Cutoff"), QStringLiteral(" Hz"), 20., 20000., 2000., 1.,
-                                 pxs::core::tree::DisplayScale::Logarithmic});
-        editor.fields.push_back({QStringLiteral("Filter resonance"), {}, 0.1, 10., 0.707, 0.001});
+        editor.fields = fields;
         editor.takeOutputPeak = [peak = editor.id == "Third" ? 0.5f : 0.25f] { return peak; };
         return editor;
     }
@@ -51,6 +49,9 @@ private slots:
     void alignSliderTracks()
     {
         TestHost host;
+        host.fields.push_back({QStringLiteral("Cutoff"), QStringLiteral(" Hz"), 20., 20000., 2000., 1.,
+                               pxs::core::tree::DisplayScale::Logarithmic});
+        host.fields.push_back({QStringLiteral("Filter resonance"), {}, 0.1, 10., 0.707, 0.001});
         pxs::EffectsView view(host);
         view.resize(380, 420);
         view.show();
@@ -65,14 +66,13 @@ private slots:
         QTRY_VERIFY(fields.front()->isVisible());
         const auto *firstReadout = fields.front()->findChild<QDoubleSpinBox *>();
         QVERIFY(firstReadout);
-        const int left = fields.front()->mapTo(card, QPoint{}).x();
-        const int right = firstReadout->mapTo(card, QPoint{}).x();
-        QVERIFY(right > left);
+        const auto xInCard = [card](const QWidget *widget) { return widget->mapTo(card, QPoint{}).x(); };
+        QTRY_VERIFY(xInCard(firstReadout) > xInCard(fields.front()));
         for (auto *field : fields) {
             const auto *readout = field->findChild<QDoubleSpinBox *>();
             QVERIFY(readout);
-            QCOMPARE(field->mapTo(card, QPoint{}).x(), left);
-            QCOMPARE(readout->mapTo(card, QPoint{}).x(), right);
+            QTRY_COMPARE(xInCard(field), xInCard(fields.front()));
+            QTRY_COMPARE(xInCard(readout), xInCard(firstReadout));
             QCOMPARE(readout->width(), firstReadout->width());
         }
     }

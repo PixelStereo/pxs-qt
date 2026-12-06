@@ -326,7 +326,7 @@ void EffectsView::addCard(int row, const EffectEditor& editor)
         caption->setObjectName("caption");
         card->addSettingRow(caption, input);
         captions.push_back(caption);
-        captionWidth = std::max(captionWidth, caption->sizeHint().width());
+        captionWidth = std::max({captionWidth, caption->minimumWidth(), caption->sizeHint().width()});
         readoutWidth = std::max(readoutWidth, input->preferredReadoutWidth());
         connect(input, &SliderField::valueEdited, card, [this, card, row, i](double value) {
             m_host.setEffectValue(row, int(i), value);
@@ -339,8 +339,8 @@ void EffectsView::addCard(int row, const EffectEditor& editor)
     for(size_t i = 0; i < card->fields.size(); ++i)
     {
         auto* caption = captions[i];
-        caption->setMinimumWidth(std::max(caption->minimumWidth(), captionWidth));
-        card->fields[i]->setMinimumReadoutWidth(readoutWidth);
+        caption->setFixedWidth(captionWidth);
+        card->fields[i]->setReadoutWidth(readoutWidth);
     }
 
     if(editor.takeOutputPeak)

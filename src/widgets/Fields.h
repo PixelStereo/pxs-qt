@@ -37,7 +37,7 @@ public:
     void setDecimals(int d);
     void setSuffix(const QString &s);  // " %", " s", " ×"
     int preferredReadoutWidth() const;
-    void setMinimumReadoutWidth(int width);
+    void setReadoutWidth(int width);
     void setSingleStep(double s);
     void setTicks(int n);              // tick marks drawn on the bar (0: none)
     void setSnaps(const std::vector<double> &v); // values the cursor catches while dragging (0, 100 %…)
@@ -82,7 +82,7 @@ private:
     double m_value = 0, m_min = 0, m_max = 1, m_origin = 0;
     pxs::core::tree::DisplayScale m_displayScale = pxs::core::tree::DisplayScale::Linear;
     int m_ticks = 0;
-    int m_minReadoutWidth = 0;
+    int m_readoutWidth = 0;
     bool m_drag = false, m_numberOnly = false, m_mutedFill = false;
     double m_pressX = 0, m_pressValue = 0;
     std::vector<double> m_snaps;

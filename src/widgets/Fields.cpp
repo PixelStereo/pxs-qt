@@ -241,17 +241,23 @@ void SliderField::setValue(double v)
     update();
 }
 
-int SliderField::preferredReadoutWidth() const { return fieldWidth(m_spin); }
-
-void SliderField::setMinimumReadoutWidth(int width)
+int SliderField::preferredReadoutWidth() const
 {
-    m_minReadoutWidth = std::max(0, width);
+    m_spin->ensurePolished();
+    return fieldWidth(m_spin);
+}
+
+void SliderField::setReadoutWidth(int width)
+{
+    m_readoutWidth = std::max(0, width);
     resizeEvent(nullptr);
 }
 
 void SliderField::resizeEvent(QResizeEvent *)
 {
-    const int w = m_numberOnly ? width() : std::max(m_minReadoutWidth, preferredReadoutWidth());
+    int w = m_readoutWidth > 0 ? m_readoutWidth : preferredReadoutWidth();
+    if (m_numberOnly)
+        w = width();
     m_spin->setFixedHeight(height() - 2);
     m_spin->setGeometry(width() - w, 1, w, height() - 2);
     update();
