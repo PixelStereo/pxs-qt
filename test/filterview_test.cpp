@@ -9,11 +9,7 @@
 #include <QPushButton>
 #include <QLabel>
 #include <QToolButton>
-#include <QDragEnterEvent>
-#include <QDragMoveEvent>
-#include <QDropEvent>
 #include <QListWidget>
-#include <QMimeData>
 #include <QProgressBar>
 #include <QScrollBar>
 #include <QtTest/QTest>
@@ -134,17 +130,14 @@ static void reorder()
     QObject::connect(&editor, &FilterEditor::chainChanged, [&](const FilterChain &c, bool) { last = c; });
     editor.setSignal(measure(), chain);
     auto *list = editor.findChild<QListWidget *>();
-    // The first card dropped below the last one
-    QMimeData mime;
-    mime.setData("application/x-pxs-filter", "0");
-    const QPoint where(list->viewport()->width() / 2, list->viewport()->height() - 2);
-    QDragEnterEvent enter(where, Qt::MoveAction, &mime, Qt::LeftButton, Qt::NoModifier);
-    QApplication::sendEvent(list->viewport(), &enter);
-    QDragMoveEvent move(where, Qt::MoveAction, &mime, Qt::LeftButton, Qt::NoModifier);
-    QApplication::sendEvent(list->viewport(), &move);
-    QDropEvent drop(where, Qt::MoveAction, &mime, Qt::LeftButton, Qt::NoModifier);
-    QApplication::sendEvent(list->viewport(), &drop);
-    QTest::qWait(100);
+    // Both mouse and keyboard move the stage through the shared handle.
+    for (int row = 0; row < 2; ++row) {
+        auto *grip = list->itemWidget(list->item(row))->findChild<QLabel *>("chainGrip");
+        CHECK(grip);
+        if (!grip) return;
+        QTest::keyClick(grip, Qt::Key_Down);
+        QTest::qWait(20);
+    }
     CHECK(last.size() == 3 && last[2].kind == InteractionFilter::Average && last[0].kind == InteractionFilter::Hold);
 }
 

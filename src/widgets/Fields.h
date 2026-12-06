@@ -1,5 +1,7 @@
 #pragma once
 
+#include <pxs/core/tree/display_range.h>
+
 // The number fields of the Pixel Stereo applications (from NyxMap, where they were worked on the most):
 //   SliderField  one number, one control: a bar dragged, the value typed at its right end
 //   RangeField   two numbers on one bar (the in and out points)
@@ -29,6 +31,7 @@ class SliderField : public QWidget
 public:
     explicit SliderField(QWidget *parent = nullptr);
     void setRange(double min, double max);
+    void setDisplayScale(pxs::core::tree::DisplayScale scale) { m_displayScale = scale; update(); }
     // Widens what the field accepts beyond the bar: the bar covers the useful range, extreme values are typed
     void setTypedRange(double min, double max);
     void setDecimals(int d);
@@ -70,10 +73,12 @@ protected:
 
 private:
     QRectF bar() const;
+    pxs::core::tree::DisplayRange displayRange() const { return {m_min, m_max, m_displayScale}; }
     double valueAt(double x) const;
     void apply(double v, bool finished);
     class QDoubleSpinBox *m_spin;
     double m_value = 0, m_min = 0, m_max = 1, m_origin = 0;
+    pxs::core::tree::DisplayScale m_displayScale = pxs::core::tree::DisplayScale::Linear;
     int m_ticks = 0;
     bool m_drag = false, m_numberOnly = false, m_mutedFill = false;
     double m_pressX = 0, m_pressValue = 0;

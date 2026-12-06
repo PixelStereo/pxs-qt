@@ -282,7 +282,7 @@ void SliderField::setCompact(bool on) { setFixedHeight(on ? kFieldHeight - 4 : k
 double SliderField::valueAt(double x) const
 {
     const QRectF r = bar();
-    return m_min + std::clamp((x - r.left()) / std::max(1.0, r.width()), 0.0, 1.0) * (m_max - m_min);
+    return displayRange().fromFraction((x - r.left()) / std::max(1.0, r.width()));
 }
 
 void SliderField::apply(double v, bool finished)
@@ -309,9 +309,8 @@ void SliderField::paintEvent(QPaintEvent *)
     p.setPen(Qt::NoPen);
     p.setBrush(kTrack);
     p.drawRoundedRect(r, 3, 3);
-    auto xOf = [&](double v) {
-        return r.left() + (std::clamp(v, m_min, m_max) - m_min) / (m_max - m_min) * r.width();
-    };
+    const auto range = displayRange();
+    auto xOf = [&](double v) { return r.left() + range.toFraction(v) * r.width(); };
     const double x0 = xOf(m_origin), xv = xOf(m_value);
     if (!m_gradient.isEmpty()) {
         // Color bar: the whole track shows the scale, and the value is a marker on it
@@ -371,19 +370,26 @@ void SliderField::mousePressEvent(QMouseEvent *e)
 void SliderField::mouseMoveEvent(QMouseEvent *e)
 {
     if (!m_drag) return;
+    const auto range = displayRange();
     if (m_numberOnly) { // the whole range over 160 px (ten times finer with Shift)
-        const double per = (m_max - m_min) / 160.0 * (e->modifiers() & Qt::ShiftModifier ? 0.1 : 1.0);
-        return apply(m_pressValue + (e->position().x() - m_pressX) * per, false);
+        const double per = (e->modifiers() & Qt::ShiftModifier ? 0.1 : 1.0) / 160.0;
+        const double delta = (e->position().x() - m_pressX) * per;
+        return apply(range.logarithmic() ? range.fromFraction(range.toFraction(m_pressValue) + delta)
+                                         : m_pressValue + delta * (m_max - m_min), false);
     }
     const double v = valueAt(e->position().x());
+    const double position = range.toFraction(v);
     // Shift: ten times finer, from where the value is
-    if (e->modifiers() & Qt::ShiftModifier) return apply(m_value + (v - m_value) * 0.1, false);
+    if (e->modifiers() & Qt::ShiftModifier) {
+        const double current = range.toFraction(m_value);
+        return apply(range.logarithmic() ? range.fromFraction(current + (position - current) * 0.1)
+                                         : m_value + (v - m_value) * 0.1, false);
+    }
     // Otherwise the notable values catch the cursor (magnetism), so they can be hit on a wide range
-    const double tol = (m_max - m_min) * 0.012;
     double best = v;
     if (g_snapping)
         for (double snap : m_snaps)
-            if (snap >= m_min && snap <= m_max && std::abs(v - snap) < tol) best = snap;
+            if (snap >= m_min && snap <= m_max && std::abs(position - range.toFraction(snap)) < 0.012) best = snap;
     apply(best, false);
 }
 void SliderField::mouseReleaseEvent(QMouseEvent *e)

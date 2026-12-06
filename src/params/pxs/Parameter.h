@@ -50,6 +50,7 @@ struct ParamInfo {
     bool unbounded = false;   // no range to tell (OSCQuery omits RANGE): the value is not limited to what is shown
     QString unit{};         // what it measures, as OSCQuery names it ("distance.m", "angle.degree"); empty: none said
     QString extendedType{}; // what it is, as OSCQuery names it ("color.rgb.r", "filepath"); empty: said by its components
+    pxs::core::tree::DisplayScale displayScale = pxs::core::tree::DisplayScale::Linear;
 
     bool isNumber() const { return type == Type::Float || type == Type::Int; }
     QString name() const; // its own name, without the category ("Rotation (°)")
@@ -74,6 +75,7 @@ public:
     Parameter &writeOnly() { m_core.writeOnly(); return *this; }
     Parameter &unbounded() { m_core.unbounded(); return *this; } // no declared range, whatever the defaults
     Parameter &unit(const QString &name) { m_core.unit(pxs::convert::toUtf8(name)); return *this; }                  // OSCQuery UNIT
+    Parameter &displayScale(pxs::core::tree::DisplayScale scale) { m_core.displayScale(scale); return *this; }
     Parameter &extendedType(const QString &name) { m_core.extendedType(pxs::convert::toUtf8(name)); return *this; } // OSCQuery EXTENDED_TYPE
     Parameter &transient() { m_core.transient(); return *this; } // read and written, never saved (a state of the show, not of a cue: on / off, solo)
     Parameter &animatable(bool on = true) { m_core.animatable(on); return *this; }

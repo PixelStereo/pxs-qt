@@ -4,6 +4,7 @@
 #include "pxs/RangeKnob.h"
 
 #include <QApplication>
+#include <QDoubleSpinBox>
 #include <QLabel>
 #include <QMouseEvent>
 #include <QSettings>
@@ -42,6 +43,25 @@ int main(int argc, char **argv)
         QMouseEvent release(QEvent::MouseButtonRelease, middle, bar.mapToGlobal(middle), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
         QApplication::sendEvent(&bar, &release);
         CHECK(!bar.isEditing());
+    }
+    {
+        SliderField cutoff;
+        cutoff.setRange(20., 20000.);
+        cutoff.setDisplayScale(pxs::core::tree::DisplayScale::Logarithmic);
+        cutoff.setSuffix(QStringLiteral(" Hz"));
+        cutoff.setDecimals(0);
+        cutoff.resize(320, 20);
+        cutoff.show();
+        auto *number = cutoff.findChild<QDoubleSpinBox *>();
+        CHECK(number);
+        const double trackWidth = cutoff.width() - number->width() - 4.;
+        const QPointF midpoint(trackWidth * 0.5, 10.);
+        QMouseEvent press(QEvent::MouseButtonPress, midpoint, cutoff.mapToGlobal(midpoint),
+                          Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(&cutoff, &press);
+        CHECK(cutoff.value() == 632.);
+        number->setValue(1000.);
+        CHECK(cutoff.value() == 1000.);
     }
     // The number fields keep a value within their range and say how wide they want to be
     {
