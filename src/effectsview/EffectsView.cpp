@@ -304,6 +304,10 @@ void EffectsView::addCard(int row, const EffectEditor& editor)
         }, card->body);
         settings->addWidget(card->response);
     }
+    std::vector<QLabel*> captions;
+    captions.reserve(editor.fields.size());
+    int readoutWidth = 0;
+    int captionWidth = 0;
     for(size_t i = 0; i < editor.fields.size(); ++i)
     {
         const auto& control = editor.fields[i];
@@ -321,11 +325,22 @@ void EffectsView::addCard(int row, const EffectEditor& editor)
         auto* caption = new QLabel(control.name);
         caption->setObjectName("caption");
         card->addSettingRow(caption, input);
+        captions.push_back(caption);
+        captionWidth = std::max({captionWidth, caption->minimumWidth(), caption->sizeHint().width()});
+        readoutWidth = std::max(readoutWidth, input->preferredReadoutWidth());
         connect(input, &SliderField::valueEdited, card, [this, card, row, i](double value) {
             m_host.setEffectValue(row, int(i), value);
             if(card->response)
                 card->response->setField(int(i), value);
         });
+    }
+
+    // Share both columns so the slider tracks start and end at the same positions.
+    for(size_t i = 0; i < card->fields.size(); ++i)
+    {
+        auto* caption = captions[i];
+        caption->setFixedWidth(captionWidth);
+        card->fields[i]->setReadoutWidth(readoutWidth);
     }
 
     if(editor.takeOutputPeak)

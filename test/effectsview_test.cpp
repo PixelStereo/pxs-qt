@@ -2,7 +2,9 @@
 #include <pxs/ChainCards.h>
 #include <SliderField.h>
 
+#include <QDoubleSpinBox>
 #include <QLabel>
+#include <QLayout>
 #include <QProgressBar>
 #include <QStringList>
 #include <QToolButton>
@@ -13,6 +15,7 @@ namespace {
 class TestHost : public pxs::EffectsHost {
 public:
     QStringList names{"First", "Second", "Third"};
+    std::vector<pxs::EffectField> fields{{QStringLiteral("Wet"), QStringLiteral(" %"), 0., 100., 50., 1.}};
     bool effectsEnabled() const override { return true; }
     void setEffectsEnabled(bool) override {}
     int effectCount() const override { return int(names.size()); }
@@ -21,7 +24,7 @@ public:
         pxs::EffectEditor editor;
         editor.id = editor.name = names.at(row);
         editor.enabled = true;
-        editor.fields.push_back({QStringLiteral("Wet"), {}, 0., 1., 0.5, 0.1});
+        editor.fields = fields;
         editor.takeOutputPeak = [peak = editor.id == "Third" ? 0.5f : 0.25f] { return peak; };
         return editor;
     }
@@ -44,6 +47,40 @@ Widget *named(QWidget *card, const QString &name)
 class EffectsViewTest : public QObject {
     Q_OBJECT
 private slots:
+    void alignSliderTracks()
+    {
+        TestHost host;
+        host.names = QStringList{QStringLiteral("First")};
+        host.fields.push_back({QStringLiteral("Cutoff"), QStringLiteral(" Hz"), 20., 20000., 2000., 1.,
+                               pxs::core::tree::DisplayScale::Logarithmic});
+        host.fields.push_back({QStringLiteral("Filter resonance"), {}, 0.1, 10., 0.707, 0.001});
+        pxs::EffectsView view(host);
+        view.resize(640, 420);
+        view.show();
+        auto *list = view.findChild<QListWidget *>();
+        QVERIFY(list);
+        auto *card = dynamic_cast<pxs::ChainCard *>(list->itemWidget(list->item(0)));
+        QVERIFY(card);
+        card->setExpanded(true);
+        // Give the card a deterministic width even on headless Qt platform plugins.
+        card->resize(560, card->chainHeight());
+        card->layout()->activate();
+
+        const auto fields = card->findChildren<SliderField *>();
+        QCOMPARE(fields.size(), 3);
+        const auto *firstReadout = fields.front()->findChild<QDoubleSpinBox *>();
+        QVERIFY(firstReadout);
+        QVERIFY(firstReadout->x() > 0);
+        for (auto *field : fields) {
+            const auto *readout = field->findChild<QDoubleSpinBox *>();
+            QVERIFY(readout);
+            QCOMPARE(field->parentWidget(), fields.front()->parentWidget());
+            QCOMPARE(field->x(), fields.front()->x());
+            QCOMPARE(readout->x(), firstReadout->x());
+            QCOMPARE(readout->width(), firstReadout->width());
+        }
+    }
+
     void reorderAndFold()
     {
         TestHost host;
