@@ -1,5 +1,6 @@
 #pragma once
 
+#include <pxs/FieldBinder.h>
 #include <pxs/core/tree/display_range.h>
 
 #include <QWidget>
@@ -17,6 +18,7 @@ struct EffectField
     QString name, suffix;
     double minimum{}, maximum{}, value{}, step{};
     core::tree::DisplayScale displayScale{core::tree::DisplayScale::Linear};
+    QString path; // the address of the number, for a FieldBinder (an animation…); empty: none
 };
 
 struct ResponseHandle
@@ -60,6 +62,8 @@ class EffectsView : public QWidget
 public:
     explicit EffectsView(EffectsHost& host, QWidget* parent = nullptr);
     void refresh(int selected = -1);
+    // Optional: each field that has an address is handed over when it is made (the cards are made again when the chain changes)
+    void setFieldBinder(FieldBinder* binder);
 
 private:
     struct Card;
@@ -67,6 +71,7 @@ private:
     void showCard(int row);
     void updateMeters();
     EffectsHost& m_host;
+    FieldBinder* m_binder{};
     QCheckBox* m_enabled{};
     ChainCardList* m_list{};
     std::vector<Card*> m_cards;

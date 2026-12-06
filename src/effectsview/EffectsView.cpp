@@ -231,6 +231,14 @@ EffectsView::EffectsView(EffectsHost& host, QWidget* parent) : QWidget(parent), 
     refresh();
 }
 
+void EffectsView::setFieldBinder(FieldBinder* binder)
+{
+    m_binder = binder;
+    m_list->clear(); // the cards are made again, so that the fields already there are handed over too
+    m_cards.clear();
+    refresh();
+}
+
 void EffectsView::refresh(int selected)
 {
     const QSignalBlocker enabledBlock(m_enabled);
@@ -325,6 +333,8 @@ void EffectsView::addCard(int row, const EffectEditor& editor)
         auto* caption = new QLabel(control.name);
         caption->setObjectName("caption");
         card->addSettingRow(caption, input);
+        if(m_binder && !control.path.isEmpty())
+            m_binder->attach(caption, input, control.path);
         captions.push_back(caption);
         captionWidth = std::max({captionWidth, caption->minimumWidth(), caption->sizeHint().width()});
         readoutWidth = std::max(readoutWidth, input->preferredReadoutWidth());

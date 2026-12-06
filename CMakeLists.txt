@@ -100,7 +100,7 @@ add_library(pxs_widgets STATIC src/widgets/Fields.cpp src/widgets/Fields.h src/w
     src/widgets/ColorPicker.cpp src/widgets/ColorPicker.h src/widgets/Status.cpp src/widgets/pxs/Status.h
     src/widgets/ChainCards.cpp src/widgets/pxs/ChainCards.h
     src/widgets/FoldBox.cpp src/widgets/pxs/FoldBox.h
-    src/widgets/RangeKnob.cpp src/widgets/pxs/RangeKnob.h)
+    src/widgets/RangeKnob.cpp src/widgets/pxs/RangeKnob.h src/widgets/pxs/FieldBinder.h)
 add_library(pxs::widgets ALIAS pxs_widgets)
 set_target_properties(pxs_widgets PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_widgets PUBLIC src/widgets)
@@ -112,6 +112,14 @@ add_library(pxs::effectsview ALIAS pxs_effectsview)
 set_target_properties(pxs_effectsview PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_effectsview PUBLIC src/effectsview)
 target_link_libraries(pxs_effectsview PUBLIC pxs::widgets pxs::theme Qt6::Widgets)
+
+# Animation of any number: the right-click Animate menu on the fields an application hands over (the numbers of a view, with their
+# address), over pxs-core's animation registry. Optional: a view that is given no binder shows no animation.
+add_library(pxs_animview STATIC src/animview/AnimationBinder.cpp src/animview/pxs/AnimationBinder.h)
+add_library(pxs::animview ALIAS pxs_animview)
+set_target_properties(pxs_animview PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
+target_include_directories(pxs_animview PUBLIC src/animview)
+target_link_libraries(pxs_animview PUBLIC pxs::widgets pxs-core::animation pxs-core::tree Qt6::Widgets)
 
 # Interactions: a value driven from outside (a key, a MIDI controller, an OSC message, a signal) through a chain of
 # filters (remap, average, attack-release, curve, threshold, toggle, envelope…), with pick-up and an Action mode; the
@@ -283,6 +291,10 @@ if(PXS_BUILD_TESTS)
     set_target_properties(pxs_effectsview_test PROPERTIES AUTOMOC ON)
     target_link_libraries(pxs_effectsview_test PRIVATE pxs::effectsview Qt6::Test)
     add_test(NAME effectsview COMMAND pxs_effectsview_test)
+    add_executable(pxs_animview_test test/animview_test.cpp)
+    set_target_properties(pxs_animview_test PROPERTIES AUTOMOC ON)
+    target_link_libraries(pxs_animview_test PRIVATE pxs::animview pxs::effectsview Qt6::Test)
+    add_test(NAME animview COMMAND pxs_animview_test)
     add_executable(pxs_dmxview_test test/dmxview_test.cpp)
     target_link_libraries(pxs_dmxview_test PRIVATE pxs::dmxview Qt6::Test)
     add_test(NAME dmxview COMMAND pxs_dmxview_test)
