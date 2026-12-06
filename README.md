@@ -67,13 +67,13 @@ play. See `docs/architecture.md` for the reasoning, the vocabulary and what come
 
 ## Using it
 
-Pin a tag, never a branch:
+Lock a commit from `main` that passed CI. For a Git submodule, Renovate can follow `main` and propose a PR updating the recorded SHA. The checkout uses that SHA.
 
 ```cmake
 include(FetchContent)
 FetchContent_Declare(pxs
   GIT_REPOSITORY https://github.com/PixelStereo/pxs-qt.git
-  GIT_TAG v0.35.0
+  GIT_TAG e2fbe2492c1552e828b8f9f147c8cdb9c4382df6
   GIT_SUBMODULES_RECURSE TRUE
 )
 FetchContent_MakeAvailable(pxs)

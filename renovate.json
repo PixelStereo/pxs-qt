@@ -1,0 +1,34 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended"
+  ],
+  "enabledManagers": [
+    "git-submodules"
+  ],
+  "git-submodules": {
+    "enabled": true
+  },
+  "packageRules": [
+    {
+      "matchManagers": [
+        "git-submodules"
+      ],
+      "enabled": false
+    },
+    {
+      "matchManagers": [
+        "git-submodules"
+      ],
+      "matchDepNames": [
+        "third_party/pxs-core"
+      ],
+      "enabled": true,
+      "automerge": false,
+      "labels": [
+        "dependencies",
+        "submodule"
+      ]
+    }
+  ]
+}

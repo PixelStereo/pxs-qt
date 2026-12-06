@@ -199,7 +199,13 @@ int main(int argc, char **argv)
         pump([&] { return up && peer && pushed.pushes(); });
         CHECK(up && peer && pushed.pushes());
         QJsonArray got;
-        QObject::connect(&pushed, &Client::valueChanged, [&](const QString &path, const QJsonArray &v) { if (path == "/mix/level" && v.at(0).toDouble() > 5) got = v; });
+        QObject::connect(&pushed, &Client::valueChanged, [&](const QString &path, const QJsonArray &v) {
+            if (path != "/mix/level" || v.isEmpty() || v.at(0).toDouble() != 7.0) return;
+            // HTTP can complete in the same event-loop turn. Verify the cache at the push notification.
+            const RemoteNode *node = pushed.tree().find(path);
+            CHECK(node && node->value == v);
+            got = v;
+        });
         pushed.listen("/mix/level");
         pump([&] { return listened.contains("/mix/level"); });
         CHECK(listened.contains("/mix/level"));
@@ -210,7 +216,6 @@ int main(int argc, char **argv)
         peer->sendBinaryMessage(osc::encode(m));
         pump([&] { return !got.isEmpty(); });
         CHECK(!got.isEmpty() && got.at(0).toDouble() == 7.0);
-        CHECK(pushed.tree().find("/mix/level")->value.at(0).toDouble() == 7.0);
     }
 #endif
 
