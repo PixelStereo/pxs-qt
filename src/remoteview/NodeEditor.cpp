@@ -1,0 +1,149 @@
+#include "pxs/NodeEditor.h"
+
+#include "ArgumentsEditor.h"
+
+#include <ColorPicker.h>
+#include <Fields.h>
+#include <pxs/ValueFields.h>
+
+#include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QPushButton>
+#include <QSignalBlocker>
+
+namespace pxs::remoteview {
+
+namespace controls = pxs::controls;
+using Kind = controls::Control::Kind;
+
+NodeEditor::NodeEditor(controls::ParameterSource &source, const oscquery::RemoteNode &node, std::function<QJsonArray()> read,
+                       std::function<void(const QJsonArray &)> write, QWidget *parent)
+    : QWidget(parent), m_source(source)
+{
+    auto *h = new QHBoxLayout(this);
+    h->setContentsMargins(0, 0, 0, 0);
+    const auto made = ArgumentsEditor::wanted(node) ? std::nullopt : controls::forParameter(source, 0, node.path, 0);
+    if (!made) {
+        if (node.type.isEmpty()) return;
+        auto *arguments = new ArgumentsEditor(node, std::move(read), std::move(write));
+        h->addWidget(arguments);
+        m_show = [arguments] { arguments->refresh(); };
+        return;
+    }
+    m_control = *made;
+    controls::ParamInfo info;
+    source.info(0, m_control.boundParam, &info);
+    auto *name = new QLabel(m_control.name);
+    h->addWidget(name);
+
+    if (m_control.readOnly) {
+        auto *readout = new QLabel;
+        readout->setObjectName(QStringLiteral("readout"));
+        h->addWidget(readout, 1);
+        m_show = [this, readout] {
+            switch (m_control.kind) {
+            case Kind::Toggle: readout->setText(m_control.value >= 0.5 ? tr("On") : tr("Off")); break;
+            case Kind::Text: readout->setText(m_control.text); break;
+            case Kind::Choice: readout->setText(m_control.choices.value(int(m_control.value))); break;
+            case Kind::Button: readout->setText(tr("%1 received").arg(qulonglong(m_control.value))); break;
+            default: readout->setText(QString::number(m_control.value) + m_control.unit); break;
+            }
+        };
+    } else if (m_control.kind == Kind::Slider && !info.unbounded) {
+        auto *slider = new SliderField;
+        const bool whole = info.type == controls::ParamInfo::Type::Int;
+        slider->setRange(m_control.min, m_control.max);
+        slider->setDecimals(whole ? 0 : 3);
+        slider->setSingleStep(m_control.step);
+        slider->setSuffix(m_control.unit);
+        h->addWidget(slider, 1);
+        connect(slider, &SliderField::valueEdited, this, [this](double v) {
+            m_control.value = v;
+            controls::setBound(m_control, m_source, v);
+        });
+        m_show = [this, slider] { if (!slider->isEditing()) slider->setValue(m_control.value); };
+    } else if (m_control.kind == Kind::Slider) {
+        // No range announced: a number typed or dragged, not held within one
+        auto *box = new NumberBox;
+        box->setRange(-1e12, 1e12);
+        box->setDecimals(info.type == controls::ParamInfo::Type::Int ? 0 : 4);
+        box->setKeyboardTracking(false);
+        h->addWidget(box, 1);
+        connect(box, &QDoubleSpinBox::valueChanged, this, [this](double v) {
+            m_control.value = v;
+            m_source.setNumber(0, m_control.boundParam, v);
+        });
+        m_show = [this, box] {
+            if (box->hasFocus()) return;
+            const QSignalBlocker block(box);
+            box->setValue(m_source.value(0, m_control.boundParam).toDouble());
+        };
+    } else if (m_control.kind == Kind::Toggle) {
+        auto *check = new QCheckBox;
+        h->addWidget(check);
+        h->addStretch(1);
+        connect(check, &QCheckBox::toggled, this, [this](bool on) { controls::setBound(m_control, m_source, on ? 1 : 0); });
+        m_show = [this, check] {
+            const QSignalBlocker block(check);
+            check->setChecked(m_control.value >= 0.5);
+        };
+    } else if (m_control.kind == Kind::Choice) {
+        auto *combo = new QComboBox;
+        combo->addItems(m_control.choices);
+        h->addWidget(combo, 1);
+        connect(combo, &QComboBox::activated, this, [this](int i) { controls::setBound(m_control, m_source, i); });
+        m_show = [this, combo] {
+            const QSignalBlocker block(combo);
+            combo->setCurrentIndex(int(m_control.value));
+        };
+    } else if (m_control.kind == Kind::Button) {
+        auto *button = new QPushButton(tr("Send"));
+        h->addWidget(button);
+        h->addStretch(1);
+        connect(button, &QPushButton::clicked, this, [this] { controls::setBound(m_control, m_source, 1); });
+    } else if (m_control.kind == Kind::Color) {
+        name->setText(node.path.section(QLatin1Char('/'), -2, -2)); // the colour's own name, not its channel's
+        name->setText(name->text().left(1).toUpper() + name->text().mid(1));
+        auto *picker = new ColorPicker(false);
+        picker->setObjectName(QStringLiteral("color"));
+        h->addWidget(picker, 1);
+        connect(picker, &ColorPicker::colorEdited, this, [this](const QColor &c) {
+            m_control.rgb = {double(c.redF()), double(c.greenF()), double(c.blueF())};
+            controls::setBoundColor(m_control, m_source, m_control.rgb[0], m_control.rgb[1], m_control.rgb[2]);
+        });
+        m_show = [this, picker] {
+            if (picker->underMouse() && QApplication::mouseButtons() != Qt::NoButton) return; // not while it is dragged
+            picker->setColor(QColor::fromRgbF(float(m_control.rgb[0]), float(m_control.rgb[1]), float(m_control.rgb[2])));
+        };
+    } else if (m_control.kind == Kind::Text) {
+        auto *field = new pxs::widgets::TextField;
+        h->addWidget(field, 1);
+        connect(field, &pxs::widgets::TextField::committed, this, [this](const QString &s) { controls::setBoundText(m_control, m_source, s); });
+        m_show = [this, field] { field->setValue(m_control.text); };
+    }
+
+    // What the server says a reset puts back
+    if (!m_control.readOnly && m_control.kind == Kind::Slider && !info.defaultValue.isNil()) {
+        auto *reset = new QPushButton(tr("Reset"));
+        h->addWidget(reset);
+        const double def = m_control.def;
+        connect(reset, &QPushButton::clicked, this, [this, def] {
+            m_control.value = def;
+            controls::setBound(m_control, m_source, def);
+            if (m_show) m_show();
+        });
+    }
+    if (m_show) m_show();
+}
+
+void NodeEditor::refresh()
+{
+    if (!m_show) return;
+    if (!m_control.boundParam.isEmpty()) controls::fillBound(m_control, m_source);
+    m_show();
+}
+
+} // namespace pxs::remoteview

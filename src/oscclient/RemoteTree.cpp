@@ -26,6 +26,15 @@ QJsonObject rangeObject(const core::tree::ArgRange &r)
     return o;
 }
 
+// An array's range is the ranges of its items, as the device wrote it
+QJsonValue rangeValue(const core::tree::ArgRange &r)
+{
+    if (r.items.empty()) return rangeObject(r);
+    QJsonArray items;
+    for (const core::tree::ArgRange &item : r.items) items.append(rangeValue(item));
+    return items;
+}
+
 QStringList strings(const std::vector<std::string> &in)
 {
     QStringList out;
@@ -41,7 +50,7 @@ void fill(const core::tree::RemoteNode &c, RemoteNode *out)
     out->description = convert::fromUtf8(c.description);
     out->kind = convert::fromUtf8(c.kind);
     out->access = c.access;
-    for (const core::tree::ArgRange &r : c.range) out->range.append(rangeObject(r));
+    for (const core::tree::ArgRange &r : c.range) out->range.append(rangeValue(r));
     for (const core::Value &v : c.value) out->value.append(convert::toJson(v));
     for (const core::Value &v : c.defaultValue) out->defaultValue.append(convert::toJson(v));
     out->extendedType = strings(c.extendedType);
@@ -155,7 +164,14 @@ bool RemoteNode::toParamInfo(core::tree::ParamInfo *out) const
     for (const QJsonValue &v : defaultValue) c.defaultValue.push_back(convert::fromJson(v));
     c.unit = utf8(unit);
     c.extendedType = utf8(extendedType);
-    return c.toParamInfo(out);
+    if (!c.toParamInfo(out)) return false;
+    // A channel of a colour published one node each ("…/r" said "color.rgb.r"): a view of it is then a view of the whole colour
+    const QString kind = extendedType.value(0);
+    for (int k = 0; k < 3; ++k) {
+        const QLatin1Char letter("rgb"[k]);
+        if (out->isNumber() && kind == QStringLiteral("color.rgb.") + letter && path.endsWith(QStringLiteral("/") + letter)) out->colorComponent = k;
+    }
+    return true;
 }
 
 } // namespace pxs::oscquery
