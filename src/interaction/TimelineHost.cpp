@@ -18,3 +18,11 @@ bool TimelineHost::parameterInfo(quint64 holder, const QString &path, ParamInfo 
         }
     return false;
 }
+
+TrackModes TimelineHost::trackModes(quint64 holder, const QString &path) const
+{
+    ParamInfo info;
+    if (path.isEmpty() || !parameterInfo(holder, path, &info)) return {};
+    if (info.type == ParamInfo::Type::Trigger) return {false, false};
+    return {info.type != ParamInfo::Type::Bool && info.type != ParamInfo::Type::Choice, true};
+}

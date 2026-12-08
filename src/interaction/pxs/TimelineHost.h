@@ -27,6 +27,11 @@ struct AnimationPlayback {
     std::vector<std::array<double, 2>> capturedXy;
 };
 
+// The ways a target can be driven by keys: interpolated, held in steps. Neither: flags only
+struct TrackModes {
+    bool interpolate = true, hold = true;
+};
+
 class TimelineHost
 {
 public:
@@ -42,7 +47,9 @@ public:
     virtual bool animColorValue(quint64, const QString &, std::array<double, 3> *) const { return false; }
     // Where a wave goes around this number: its center and amplitude (by default, the middle of its range and half of it)
     virtual void waveAround(quint64 holder, const QString &path, double *center, double *amplitude) const;
-    // The declaration of what is at that address (an event track's target: an action, a switch, a choice, a number)
+    // By default, from its declaration: an action takes flags only, a switch or a choice is not interpolated
+    virtual TrackModes trackModes(quint64 holder, const QString &path) const;
+    // The declaration of what is at that address (the target of flags: an action, a switch, a choice, a number)
     virtual bool parameterInfo(quint64 holder, const QString &path, ParamInfo *info) const;
     // A track's filtered value, as last computed: what came in, then the value after each filter. The holder, the timeline (a holder's
     // own animation: 0) and the track's key (AnimPlayer::filterKey: its index, and a point's axis). false: none

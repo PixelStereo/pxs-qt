@@ -58,12 +58,12 @@ void AnimPlayer::capture(Animation &a, AnimSink &sink)
 {
     for (AnimTrack &t : a.tracks) {
         double v = 0;
-        const bool cur = !t.oscillator && !t.keys.empty() && t.keys.front().isCurrentValue;
+        const bool cur = !t.oscillator && !t.flags() && !t.keys.empty() && t.keys.front().isCurrentValue;
         t.captured = cur && !t.color && sink.currentNumber(t.layer, t.param, &v) ? v : kNoValueD;
         t.capturedRgb = AnimTrack().capturedRgb;
         if (cur && t.color) sink.currentColor(t.layer, t.param, &t.capturedRgb);
         if (t.isPoint()) for (auto &axis : t.axes) {
-            const bool current = !axis.oscillator && !axis.keys.empty() && axis.keys.front().isCurrentValue;
+            const bool current = !axis.oscillator && !axis.flags() && !axis.keys.empty() && axis.keys.front().isCurrentValue;
             axis.captured = current && sink.currentNumber(t.layer, axis.param, &v) ? v : kNoValueD;
         }
     }
@@ -75,18 +75,18 @@ void AnimPlayer::apply(const Animation &a, double dt, AnimSink &sink, std::vecto
     if (values) values->assign(a.tracks.size(), kNoValueD);
     for (size_t index = 0; index < a.tracks.size(); ++index) {
         const AnimTrack &t = a.tracks[index];
-        if (!t.enabled || t.event) continue;
+        if (!t.enabled || t.flags()) continue;
         // Its value is computed whether or not it has a destination: it is also at its own address, where interactions read it
         const bool destination = !t.param.isEmpty();
         if (t.isPoint()) {
             std::array<double, 2> v{kNoValueD, kNoValueD};
             for (int c = 0; c < 2; ++c) {
                 const AnimTrack &axis = t.axes[size_t(c)];
-                if (axis.enabled)
+                if (axis.enabled && !axis.flags())
                     v[size_t(c)] = filter(t.layer, a.id, filterKey(index, c ? QStringLiteral("y") : QStringLiteral("x")), axis.filters,
                                           axis.valueAt(pos, played), dt, played);
             }
-            if (destination) sink.setPoint(t.layer, t.param, v[0], v[1]);
+            if (destination && !(t.axes[0].flags() && t.axes[1].flags())) sink.setPoint(t.layer, t.param, v[0], v[1]);
             continue;
         }
         if (t.color) {
@@ -109,11 +109,10 @@ void AnimPlayer::fireEvents(const Animation &a, double from, double to, bool fro
     // The passes the clock goes through (the last one of a finite count ends at length(): no pass after it)
     const double passes = a.loop == AnimLoop::Once ? 1 : a.repeat > 0 ? a.repeat : std::numeric_limits<double>::infinity();
     const double first = std::min(std::floor(from / d), passes - 1), last = std::min(std::floor(end / d), passes - 1);
-    for (const AnimTrack &t : a.tracks) {
-        // An event track fires whatever its target is: the sink takes the event where it goes (no target: nowhere, and that is fine)
-        if (!t.event || !t.enabled || t.keys.empty()) continue;
+    // The keys of a track of flags reached in this step, in the order of the clock
+    const auto reached = [&](const AnimTrack &t) {
         std::vector<double> fired(t.keys.size(), -1); // a ping-pong's turn: the same key ends one pass and starts the next
-        std::vector<std::pair<double, size_t>> due;   // the flags reached in this step, in the order of the clock
+        std::vector<std::pair<double, size_t>> due;
         for (double pass = first; pass <= last && pass - first < 1000; ++pass) {
             const bool back = a.backwardsAt(pass * d + d / 2);
             for (size_t k = 0; k < t.keys.size(); ++k) {
@@ -125,8 +124,26 @@ void AnimPlayer::fireEvents(const Animation &a, double from, double to, bool fro
             }
         }
         std::stable_sort(due.begin(), due.end(), [](const auto &x, const auto &y) { return x.first < y.first; });
-        for (const auto &[c, k] : due) {
-            sink.setEvent(t.layer, t.param, t.keys[k]);
+        return due;
+    };
+    for (const AnimTrack &t : a.tracks) {
+        if (!t.enabled) continue;
+        if (t.isPoint()) { // each axis has its own flags: the other one is left alone
+            for (int c = 0; c < 2; ++c) {
+                const AnimTrack &axis = t.axes[size_t(c)];
+                if (!axis.enabled || !axis.flags() || t.param.isEmpty()) continue;
+                for (const auto &[time, k] : reached(axis)) {
+                    sink.setPoint(t.layer, t.param, c ? kNoValueD : axis.keys[k].v, c ? axis.keys[k].v : kNoValueD);
+                    sink.eventFired(a.id, t.layer, axis.param);
+                }
+            }
+            continue;
+        }
+        // Flags fire whatever their target is: the sink takes the event where it goes (no target: nowhere, and that is fine)
+        if (!t.flags()) continue;
+        for (const auto &[time, k] : reached(t)) {
+            if (!t.color) sink.setEvent(t.layer, t.param, t.keys[k]);
+            else if (!t.param.isEmpty()) sink.setColor(t.layer, t.param, t.keys[k].rgb);
             sink.eventFired(a.id, t.layer, t.param);
         }
     }

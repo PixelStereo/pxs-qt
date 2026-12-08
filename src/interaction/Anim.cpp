@@ -109,29 +109,10 @@ void animTrackToJson(const AnimTrack &t, QJsonObject &o)
         o["axes"] = axes;
         return;
     }
-    if (t.event) {
-        o["type"] = QStringLiteral("event");
-        if (!t.enabled) o["enable"] = false;
-        QJsonArray times, values;
-        bool valued = false;
-        for (const AnimKey &k : t.keys) {
-            times.append(k.t);
-            values.append(k.v);
-            valued = valued || k.v != 0;
-        }
-        o["keys"] = times;
-        if (valued) o["values"] = values; // what each flag sets (a switch, a choice, a number); none: an action
-        QJsonArray flagArgs;
-        bool typed = false;
-        for (const AnimKey &k : t.keys) {
-            flagArgs.append(argsToJson(k.args));
-            typed = typed || !k.args.empty();
-        }
-        if (typed) o["args"] = flagArgs; // what each flag sends when it fires, typed (none: its number)
-        return;
-    }
     if (t.color) o["type"] = QStringLiteral("color");
     if (!t.enabled) o["enable"] = false;
+    if (!t.interpolate) o["interpolate"] = false;
+    if (!t.hold) o["hold"] = false;
     if (t.oscillator) {
         o["oscillator"] = QJsonObject{{"wave", QString::fromLatin1(kWaveKeys[std::clamp(int(t.wave), 0, kAnimWaveCount - 1)])},
                                       {"period", t.period},
@@ -180,24 +161,10 @@ void animTrackFromJson(AnimTrack &t, const QJsonObject &o, double duration)
         sortAnimKeys(t);
         return;
     }
-    t.event = o.value("type").toString() == QLatin1String("event");
-    if (t.event) {
-        t.color = t.oscillator = false;
-        t.enabled = o.value("enable").toBool(true);
-        t.keys.clear();
-        const QJsonArray times = o.value("keys").toArray(), values = o.value("values").toArray(), flagArgs = o.value("args").toArray();
-        for (int k = 0; k < times.size(); ++k)
-            if (times[k].isDouble()) {
-                const double v = values.at(k).toDouble();
-                AnimKey key{std::clamp(times[k].toDouble(), 0.0, duration), std::isfinite(v) ? v : 0.0, 0};
-                if (k < flagArgs.size()) key.args = argsFromJson(flagArgs.at(k).toArray());
-                t.keys.push_back(key);
-            }
-        sortAnimKeys(t);
-        return;
-    }
     t.color = o.value("type").toString() == QLatin1String("color");
     t.enabled = o.value("enable").toBool(true);
+    t.interpolate = o.value("interpolate").toBool(true);
+    t.hold = o.value("hold").toBool(true);
     if (o.contains("oscillator")) {
         const QJsonObject w = o.value("oscillator").toObject();
         t.oscillator = true;

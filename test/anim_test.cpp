@@ -128,11 +128,30 @@ int main()
     animTrackFromJson(cb, saved(c), 2);
     CHECK(cb.color && cb.keys.size() == 2 && near(cb.keys[0].rgb[1], 0.5) && near(cb.keys[1].rgb[0], 1));
     AnimTrack e;
-    e.event = true;
+    e.interpolate = e.hold = false;
     e.keys = {AnimKey{0.5, 1, 0}, AnimKey{1.5, 0, 0}};
     AnimTrack eb;
     animTrackFromJson(eb, saved(e), 2);
-    CHECK(eb.event && eb.keys.size() == 2 && near(eb.keys[1].t, 1.5) && near(eb.keys[0].v, 1));
+    CHECK(eb.flags() && eb.keys.size() == 2 && near(eb.keys[1].t, 1.5) && near(eb.keys[0].v, 1));
+    // Steps: the value of the last key reached, numbers and colours alike, and saved as such
+    AnimTrack st;
+    st.interpolate = false;
+    st.keys = {AnimKey{0, 0, 0}, AnimKey{1, 10, 0}};
+    CHECK(!st.flags() && near(st.valueAt(0.5, 0), 0) && near(st.valueAt(1, 0), 10) && near(st.valueAt(1.5, 0), 10));
+    AnimTrack sc = c;
+    sc.interpolate = false;
+    CHECK(near(sc.colorAt(0.9)[2], 1) && near(sc.colorAt(1)[0], 1));
+    AnimTrack scb;
+    animTrackFromJson(scb, saved(sc), 2);
+    CHECK(scb.color && !scb.interpolate && scb.hold);
+    AnimTrack xy;
+    xy.param = "position";
+    xy.axes.resize(2);
+    xy.axes[1].interpolate = xy.axes[1].hold = false;
+    AnimTrack xyb;
+    xyb.param = "position";
+    animTrackFromJson(xyb, saved(xy), 2);
+    CHECK(xyb.isPoint() && !xyb.axes[0].flags() && xyb.axes[1].flags());
     AnimTrack p;
     p.param = "position";
     p.axes.resize(2);
@@ -182,12 +201,41 @@ int main()
         };
         auto eventTrack = [](std::vector<AnimKey> keys, const QString &param) {
             AnimTrack t;
-            t.event = true;
+            t.interpolate = t.hold = false;
             t.layer = 3;
             t.param = param;
             t.keys = std::move(keys);
             return t;
         };
+        // Colour and point flags are sent once, where they go; seeking past them sends nothing, steps follow the playhead
+        {
+            Animation a;
+            a.duration = 4;
+            a.loop = AnimLoop::Once;
+            AnimTrack color = eventTrack({AnimKey{1, 0, 0}}, "tint");
+            color.color = true;
+            color.keys[0].rgb = {1, 0.5, 0};
+            AnimTrack point;
+            point.param = "position";
+            point.axes.resize(2);
+            point.axes[0].interpolate = point.axes[0].hold = false;
+            point.axes[0].keys = {AnimKey{1, 7, 0}};
+            point.axes[1].interpolate = point.axes[1].hold = false;
+            AnimTrack steps = eventTrack({AnimKey{0, 3, 0}, AnimKey{1, 5, 0}}, "level");
+            steps.hold = true;
+            a.tracks = {color, point, steps};
+            Recorder sink;
+            AnimPlayer player;
+            player.control(a, AnimAction::Seek, 2, AnimLoop::Once, 0, sink);
+            CHECK(sink.colors.empty() && sink.points.empty() && sink.events.empty());
+            CHECK(!sink.numbers.empty() && near(sink.numbers.back().second, 5));
+            player.control(a, AnimAction::Stop, 0, AnimLoop::Once, 0, sink);
+            player.control(a, AnimAction::Play, 0, AnimLoop::Once, 0, sink);
+            for (int i = 0; i < 30; ++i) player.advance(a, 0.1, sink);
+            CHECK(sink.colors.size() == 1 && near(sink.colors[0][1], 0.5));
+            CHECK(sink.points.size() == 1 && near(sink.points[0][0], 7) && std::isnan(sink.points[0][1]));
+            CHECK(sink.events.empty());
+        }
         // Loop: the key at 0 starts the play (its start event), the one at 1 fires as the clock reaches it, then the next pass
         {
             Animation a;

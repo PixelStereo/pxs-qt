@@ -234,7 +234,7 @@ std::pair<double, double> CurveLane::signalSpan(std::pair<double, double> fallba
     if (m_track.oscillator) include(m_track.center);
     else for (size_t i = 0; i < m_track.keys.size(); ++i) {
         include(shownValue(i));
-        if (i + 1 >= m_track.keys.size() || m_track.keys[i].curve != kAnimBezier) continue;
+        if (!m_track.interpolate || i + 1 >= m_track.keys.size() || m_track.keys[i].curve != kAnimBezier) continue;
         double t1, v1, t2, v2;
         pxs::core::timeline::bezierHandles(m_track.keys, i, m_live, &t1, &v1, &t2, &v2);
         include(v1);
@@ -283,7 +283,7 @@ int CurveLane::keyAt(QPointF p) const
 
 bool CurveLane::handleAt(QPointF p, int *key, bool *out) const
 {
-    if (m_track.oscillator) return false;
+    if (m_track.oscillator || !m_track.interpolate) return false; // steps have no curves
     const AnimTrack t = shown();
     double bestD = 7;
     bool found = false;
@@ -372,7 +372,7 @@ void CurveLane::paintEvent(QPaintEvent *)
     if (!m_track.oscillator) {
         // Bézier handles: a line from the key, a small ring at its end
         for (size_t k = 0; k + 1 < drawn.keys.size(); ++k) {
-            if (drawn.keys[k].curve != kAnimBezier) continue;
+            if (!drawn.interpolate || drawn.keys[k].curve != kAnimBezier) continue;
             double t1, v1, t2, v2;
             drawn.bezierHandles(k, &t1, &v1, &t2, &v2);
             const QPointF a(xOf(drawn.keys[k].t), yOf(shownValue(k))), b(xOf(drawn.keys[k + 1].t), yOf(shownValue(k + 1)));
@@ -405,7 +405,7 @@ void CurveLane::paintEvent(QPaintEvent *)
             }
             p.setPen(QPen(QColor(20, 20, 24), 1));
             p.setBrush(fill);
-            if (key.curve == kAnimHold) p.drawRect(QRectF(c.x() - 3.5, c.y() - 3.5, 7, 7));
+            if (!m_track.interpolate || key.curve == kAnimHold) p.drawRect(QRectF(c.x() - 3.5, c.y() - 3.5, 7, 7));
             else if (key.curve == kAnimBezier) p.drawPolygon(QPolygonF({c + QPointF(0, -5), c + QPointF(5, 0), c + QPointF(0, 5), c + QPointF(-5, 0)}));
             else p.drawEllipse(c, 4, 4);
         }
@@ -673,7 +673,7 @@ void CurveLane::mouseMoveEvent(QMouseEvent *e)
         const QString v = k == 0 && key.isCurrentValue ? QStringLiteral("current value") : num(key.v);
         setToolTip(QStringLiteral("%1 s → %2 · %3\nDrag: move (the selection too) · Shift+drag: along one axis · Ctrl/⌘+click: select · "
                                   "double-click: delete")
-                       .arg(key.t, 0, 'f', 2).arg(v, animCurveName(key.curve)));
+                       .arg(key.t, 0, 'f', 2).arg(v, animCurveName(m_track.interpolate ? key.curve : kAnimHold)));
     } else {
         setToolTip(m_track.oscillator ? QStringLiteral("A wave: its settings are with the track")
                                       : QStringLiteral("Click: a key · drag a key: move it · drag elsewhere: draw · "
@@ -779,6 +779,7 @@ void CurveLane::contextMenuEvent(QContextMenuEvent *e)
         }
         QMenu *curve = menu->addMenu(count > 1 ? QStringLiteral("Curve to the next key (%1 keys)").arg(count)
                                                : QStringLiteral("Curve to the next key"));
+        curve->menuAction()->setVisible(m_track.interpolate);
         for (int c : {0, 1, 2, 3, 4, 5, int(kAnimBezier), int(kAnimHold)}) {
             QAction *a = curve->addAction(animCurveName(c), this, [onEach, sel, c] {
                 onEach(sel, [c](AnimKey &key) { key.curve = c; });
@@ -789,7 +790,7 @@ void CurveLane::contextMenuEvent(QContextMenuEvent *e)
         const bool handles = std::any_of(sel.begin(), sel.end(), [this](int j) {
             return m_track.keys[size_t(j)].hasIn() || m_track.keys[size_t(j)].hasOut();
         });
-        if (handles) {
+        if (handles && m_track.interpolate) {
             menu->addAction(QStringLiteral("Automatic handles"), this, [onEach, sel] {
                 onEach(sel, [](AnimKey &x) { x.inDt = x.inDv = x.outDt = x.outDv = 0; });
             });
@@ -843,6 +844,7 @@ void CurveLane::contextMenuEvent(QContextMenuEvent *e)
             emitEdited();
         });
         smooth->setEnabled(m_track.keys.size() >= 2);
+        smooth->setVisible(m_track.interpolate);
         QAction *clear = menu->addAction(QStringLiteral("Clear the keys"), this, [this] {
             m_track.keys.clear();
             m_selection.clear();

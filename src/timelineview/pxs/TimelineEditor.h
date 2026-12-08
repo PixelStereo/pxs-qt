@@ -118,7 +118,7 @@ private:
     std::function<std::array<double, 3>()> m_current;
 };
 
-// One event track: a flag at each key's time, where its action fires. A click adds a flag, a flag is dragged in time;
+// A track of flags: one at each key's time, where it is sent. A click adds a flag, a flag is dragged in time;
 // double-click or Delete removes it, right-click: its time, delete.
 class EventLane : public QWidget
 {
@@ -257,6 +257,7 @@ private:
     pxs::curveview::CurveLane *m_lane = nullptr;
     ColorLane *m_colorLane = nullptr;
     EventLane *m_eventLane = nullptr;
+    QCheckBox *m_interpolate = nullptr, *m_hold = nullptr;
 };
 
 class AnimEditor : public QWidget
