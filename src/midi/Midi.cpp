@@ -376,34 +376,45 @@ std::map<QString, std::weak_ptr<pxs::midi::SharedInput>> &virtualInputPool()
     static std::map<QString, std::weak_ptr<pxs::midi::SharedInput>> pool;
     return pool;
 }
+
+// The pool's port of that name, else a new one `open` opens. The lock is never held while a port opens: on macOS RtMidi turns
+// the main run loop then, where a queued call or a timer may ask for a port again (or another thread may). Who comes second
+// takes the port already pooled, and its own is closed.
+template <class Port, class Open>
+std::shared_ptr<Port> pooled(std::map<QString, std::weak_ptr<Port>> &pool, const QString &name, QString *err, Open open)
+{
+    {
+        std::lock_guard<std::mutex> lock(poolMutex());
+        const auto it = pool.find(name);
+        if (it != pool.end())
+            if (auto held = it->second.lock()) return held;
+    }
+    auto port = std::make_shared<Port>(); // before the lock: a port not kept is closed once it is released
+    QString failure;
+    const bool opened = open(*port, &failure);
+    std::lock_guard<std::mutex> lock(poolMutex());
+    auto &entry = pool[name];
+    if (auto held = entry.lock()) return held; // even when ours was refused (a port that opens only once)
+    if (!opened) {
+        pool.erase(name);
+        if (err) *err = failure;
+        return {};
+    }
+    entry = port;
+    return port;
+}
 } // namespace
 
 std::shared_ptr<pxs::midi::Output> pxs::midi::virtualOutput(const QString &name, QString *err)
 {
     static std::map<QString, std::weak_ptr<Output>> pool;
-    std::lock_guard<std::mutex> lock(poolMutex());
-    if (auto held = pool[name].lock()) return held;
-    auto out = std::make_shared<Output>();
-    if (!out->openVirtual(name, err)) {
-        pool.erase(name);
-        return nullptr;
-    }
-    pool[name] = out;
-    return out;
+    return pooled(pool, name, err, [&](Output &out, QString *failure) { return out.openVirtual(name, failure); });
 }
 
 std::shared_ptr<pxs::midi::SharedInput> pxs::midi::virtualInput(const QString &name, QString *err)
 {
-    std::lock_guard<std::mutex> lock(poolMutex());
-    auto &pool = virtualInputPool();
-    if (auto held = pool[name].lock()) return held;
-    auto in = std::make_shared<SharedInput>();
-    if (!in->open(name, true, err)) {
-        pool.erase(name);
-        return nullptr;
-    }
-    pool[name] = in;
-    return in;
+    return pooled(virtualInputPool(), name, err,
+                  [&](SharedInput &in, QString *failure) { return in.open(name, true, failure); });
 }
 
 std::shared_ptr<pxs::midi::SharedInput> pxs::midi::openInput(const QString &name, QString *err)
@@ -414,15 +425,8 @@ std::shared_ptr<pxs::midi::SharedInput> pxs::midi::openInput(const QString &name
         return {};
     }
     static std::map<QString, std::weak_ptr<SharedInput>> pool;
-    std::lock_guard<std::mutex> lock(poolMutex());
-    if (auto held = pool[portName].lock()) return held;
-    auto in = std::make_shared<SharedInput>();
-    if (!in->open(portName, false, err)) {
-        pool.erase(portName);
-        return {};
-    }
-    pool[portName] = in;
-    return in;
+    return pooled(pool, portName, err,
+                  [&](SharedInput &in, QString *failure) { return in.open(portName, false, failure); });
 }
 
 std::vector<std::shared_ptr<pxs::midi::SharedInput>> pxs::midi::openVirtualInputs()
