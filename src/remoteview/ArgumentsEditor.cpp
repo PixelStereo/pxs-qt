@@ -1,0 +1,294 @@
+#include "ArgumentsEditor.h"
+
+#include <ColorPicker.h>
+#include <Fields.h>
+#include <pxs/ValueFields.h>
+
+#include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QFormLayout>
+#include <QJsonObject>
+#include <QLabel>
+#include <QPushButton>
+#include <QSignalBlocker>
+#include <QVBoxLayout>
+#include <algorithm>
+#include <array>
+#include <cmath>
+
+namespace pxs::remoteview {
+
+namespace {
+bool number(QChar tag) { return QStringLiteral("ifhd").contains(tag); }
+bool whole(QChar tag) { return tag == QLatin1Char('i') || tag == QLatin1Char('h'); }
+bool text(QChar tag) { return tag == QLatin1Char('s') || tag == QLatin1Char('S'); }
+QString tagsOf(QString type) { return type.remove(QLatin1Char('[')).remove(QLatin1Char(']')); }
+
+// "#RRGGBBAA" as a server writes it, or the 32 bits as they travel
+quint32 rgba(const QJsonValue &v)
+{
+    if (!v.isString()) return quint32(qint64(v.toDouble()));
+    QString hex = v.toString().remove(QLatin1Char('#'));
+    if (hex.size() == 6) hex += QStringLiteral("FF");
+    return hex.toUInt(nullptr, 16);
+}
+
+bool held(const QWidget *w) { return w->underMouse() && QApplication::mouseButtons() != Qt::NoButton; }
+} // namespace
+
+bool ArgumentsEditor::wanted(const oscquery::RemoteNode &node)
+{
+    const QString tags = tagsOf(node.type);
+    if (tags.isEmpty()) return false;
+    if (tags.size() > 1 || tags.size() != node.type.size()) return true;
+    if (QStringLiteral("rmcbt").contains(tags[0])) return true;
+    return number(tags[0]) && !node.range.at(0).toObject().value("VALS").toArray().isEmpty();
+}
+
+ArgumentsEditor::ArgumentsEditor(const oscquery::RemoteNode &node, std::function<QJsonArray()> read,
+                                 std::function<void(const QJsonArray &)> write, QWidget *parent)
+    : QWidget(parent), m_tags(tagsOf(node.type)), m_node(node), m_read(std::move(read)), m_write(std::move(write))
+{
+    m_node.children.clear();
+    const int count = int(m_tags.size());
+    int argument = 0;
+    std::vector<std::pair<QJsonArray, int>> arrays; // the ranges of the items of each open array, and the next one
+    for (const QChar tag : node.type) {
+        if (tag == QLatin1Char(']')) {
+            if (!arrays.empty()) arrays.pop_back();
+            continue;
+        }
+        const bool inside = !arrays.empty();
+        const QJsonValue range = inside ? arrays.back().first.at(arrays.back().second++) : node.range.at(argument);
+        if (tag == QLatin1Char('[')) {
+            arrays.emplace_back(range.toArray(), 0);
+        } else {
+            m_ranges.push_back(range.toObject());
+            m_units << (inside ? QString() : node.unit.value(argument));
+            m_kinds << (inside ? QString() : node.extendedType.value(argument));
+        }
+        if (!inside) ++argument;
+    }
+    // What is not known yet (a node only written) starts at its default, else at the bottom of its range
+    for (int k = 0; k < count; ++k) {
+        QJsonValue v = k < node.defaultValue.size() ? node.defaultValue.at(k) : m_ranges[size_t(k)].value("MIN");
+        if (v.isUndefined() || v.isNull())
+            v = number(m_tags[k]) ? QJsonValue(0) : m_tags[k] == QLatin1Char('t') ? QJsonValue(pxs::widgets::TimeTagField::kImmediately) : QJsonValue(QString());
+        m_held.append(v);
+    }
+
+    auto *v = new QVBoxLayout(this);
+    v->setContentsMargins(0, 0, 0, 0);
+    v->addWidget(new QLabel(node.name.left(1).toUpper() + node.name.mid(1))); // as a plain parameter's is
+
+    bool numbers = true;
+    for (const QChar tag : m_tags) numbers = numbers && number(tag);
+    const bool color = numbers && (count == 3 || count == 4) && !m_kinds.filter(QStringLiteral("color.rgb")).isEmpty();
+    if (color) {
+        const double max = m_ranges.front().value("MAX").toDouble(1);
+        v->addWidget(colorEditor(count, max > 1 ? max : 1));
+    } else {
+        // Two bounded numbers are also a point
+        const QJsonObject rx = m_ranges.front(), ry = count > 1 ? m_ranges[1] : QJsonObject();
+        const auto bounded = [](const QJsonObject &r) {
+            return r.contains("MIN") && r.contains("MAX") && r.value("MAX").toDouble() > r.value("MIN").toDouble() && r.value("VALS").toArray().isEmpty();
+        };
+        const bool point = numbers && count == 2 && bounded(rx) && bounded(ry);
+        if (point) {
+            auto *pad = new pxs::widgets::XYPad;
+            pad->setFixedSize(pad->sizeHint());
+            pad->setEnabled(bool(m_write));
+            v->addWidget(pad);
+            const double x0 = rx.value("MIN").toDouble(), x1 = rx.value("MAX").toDouble(), y0 = ry.value("MIN").toDouble(), y1 = ry.value("MAX").toDouble();
+            connect(pad, &pxs::widgets::XYPad::moved, this, [this, x0, x1, y0, y1](double x, double y) {
+                const auto at = [this](int k, double v) { return whole(m_tags[k]) ? std::round(v) : v; };
+                m_held[0] = at(0, x0 + x * (x1 - x0));
+                m_held[1] = at(1, y0 + y * (y1 - y0));
+                send();
+                showAll();
+            });
+            m_show.push_back([this, pad, x0, x1, y0, y1] {
+                if (!pad->isDragging()) pad->setPosition((m_held.at(0).toDouble() - x0) / (x1 - x0), (m_held.at(1).toDouble() - y0) / (y1 - y0));
+            });
+        }
+        auto *form = new QFormLayout;
+        v->addLayout(form);
+        for (int k = 0; k < count; ++k) {
+            QString name = m_kinds.value(k).section(QLatin1Char('.'), -1);
+            if (name.isEmpty()) name = point ? (k == 0 ? QStringLiteral("x") : QStringLiteral("y")) : QString::number(k + 1);
+            if (count == 1) form->addRow(editor(k));
+            else form->addRow(name, editor(k));
+        }
+    }
+
+    if (m_write && node.defaultValue.size() >= count) {
+        auto *reset = new QPushButton(tr("Reset"));
+        v->addWidget(reset, 0, Qt::AlignLeft);
+        connect(reset, &QPushButton::clicked, this, [this] {
+            for (int k = 0; k < m_held.size(); ++k) m_held[k] = m_node.defaultValue.at(k);
+            send();
+            showAll();
+        });
+    }
+    refresh();
+}
+
+void ArgumentsEditor::showAll()
+{
+    for (const auto &show : m_show) show();
+}
+
+void ArgumentsEditor::refresh()
+{
+    const QJsonArray now = m_read ? m_read() : QJsonArray();
+    for (int k = 0; k < now.size() && k < m_held.size(); ++k)
+        if (!now.at(k).isNull()) m_held[k] = now.at(k);
+    showAll();
+}
+
+void ArgumentsEditor::send()
+{
+    if (m_write) m_write(m_held);
+}
+
+QWidget *ArgumentsEditor::colorEditor(int count, double full)
+{
+    auto *picker = new ColorPicker(count == 4);
+    picker->setObjectName(QStringLiteral("color"));
+    picker->setEnabled(bool(m_write));
+    connect(picker, &ColorPicker::colorEdited, this, [this, count, full](const QColor &c) {
+        const std::array<double, 4> channels{c.redF(), c.greenF(), c.blueF(), c.alphaF()};
+        for (int k = 0; k < count; ++k) m_held[k] = whole(m_tags[k]) ? std::round(channels[size_t(k)] * full) : channels[size_t(k)] * full;
+        send();
+    });
+    m_show.push_back([this, picker, count, full] {
+        if (held(picker)) return;
+        const auto at = [&](int k) { return float(std::clamp(m_held.at(k).toDouble() / full, 0.0, 1.0)); };
+        picker->setColor(QColor::fromRgbF(at(0), at(1), at(2), count == 4 ? at(3) : 1.f));
+    });
+    return picker;
+}
+
+QWidget *ArgumentsEditor::editor(int index)
+{
+    const QChar tag = m_tags[index];
+    const QJsonObject range = m_ranges[size_t(index)];
+    const QJsonArray values = range.value("VALS").toArray();
+    const QString unit = m_units.value(index).isEmpty() ? QString() : QLatin1Char(' ') + m_units.value(index).section(QLatin1Char('.'), -1);
+    const bool writable = bool(m_write);
+    const auto set = [this, index](const QJsonValue &v) {
+        m_held[index] = v;
+        send();
+    };
+
+    if (tag == QLatin1Char('r')) {
+        auto *picker = new ColorPicker(true);
+        picker->setObjectName(QStringLiteral("color"));
+        picker->setEnabled(writable);
+        connect(picker, &ColorPicker::colorEdited, this, [set](const QColor &c) {
+            set(double((quint32(c.red()) << 24) | (quint32(c.green()) << 16) | (quint32(c.blue()) << 8) | quint32(c.alpha())));
+        });
+        m_show.push_back([this, picker, index] {
+            if (held(picker)) return;
+            const quint32 v = rgba(m_held.at(index));
+            picker->setColor(QColor(int(v >> 24), int((v >> 16) & 255), int((v >> 8) & 255), int(v & 255)));
+        });
+        return picker;
+    }
+    if (!values.isEmpty() && (number(tag) || text(tag))) {
+        auto *combo = new QComboBox;
+        combo->setEnabled(writable);
+        for (const QJsonValue &v : values) combo->addItem(v.toString() + unit, v.toString());
+        connect(combo, &QComboBox::activated, this, [combo, tag, set](int i) {
+            const QString chosen = combo->itemData(i).toString();
+            set(number(tag) ? QJsonValue(chosen.toDouble()) : QJsonValue(chosen));
+        });
+        m_show.push_back([this, combo, index, tag] {
+            int at = -1;
+            for (int i = 0; i < combo->count(); ++i) {
+                const QString item = combo->itemData(i).toString();
+                if (number(tag) ? item.toDouble() == m_held.at(index).toDouble() : item == m_held.at(index).toString()) at = i;
+            }
+            combo->setCurrentIndex(at);
+        });
+        return combo;
+    }
+    if (number(tag) && range.contains("MIN") && range.contains("MAX") && range.value("MAX").toDouble() > range.value("MIN").toDouble()) {
+        auto *slider = new SliderField;
+        slider->setEnabled(writable);
+        slider->setRange(range.value("MIN").toDouble(), range.value("MAX").toDouble());
+        slider->setDecimals(whole(tag) ? 0 : 3);
+        slider->setSuffix(unit);
+        connect(slider, &SliderField::valueEdited, this, [this, set](double v) {
+            set(v);
+            showAll(); // a pad follows its sliders
+        });
+        m_show.push_back([this, slider, index] {
+            if (!slider->isEditing()) slider->setValue(m_held.at(index).toDouble());
+        });
+        return slider;
+    }
+    if (number(tag)) {
+        auto *box = new NumberBox;
+        box->setEnabled(writable);
+        box->setDecimals(whole(tag) ? 0 : 4);
+        const double most = tag == QLatin1Char('i') ? 2147483647.0 : 1e15;
+        box->setRange(range.value("MIN").toDouble(tag == QLatin1Char('i') ? -2147483648.0 : -most), range.value("MAX").toDouble(most));
+        box->setSuffix(unit);
+        box->setKeyboardTracking(false);
+        connect(box, &QDoubleSpinBox::valueChanged, this, [set](double v) { set(v); });
+        m_show.push_back([this, box, index] {
+            if (box->hasFocus()) return;
+            const QSignalBlocker block(box);
+            box->setValue(m_held.at(index).toDouble());
+        });
+        return box;
+    }
+    if (text(tag) || tag == QLatin1Char('c')) {
+        auto *field = new pxs::widgets::TextField(tag == QLatin1Char('c') ? 1 : 0);
+        field->setReadOnly(!writable);
+        connect(field, &pxs::widgets::TextField::committed, this, [set](const QString &s) { set(s); });
+        m_show.push_back([this, field, index] { field->setValue(m_held.at(index).toString()); });
+        return field;
+    }
+    if (tag == QLatin1Char('T') || tag == QLatin1Char('F')) {
+        auto *check = new QCheckBox;
+        check->setEnabled(writable);
+        connect(check, &QCheckBox::toggled, this, [set](bool on) { set(on); });
+        m_show.push_back([this, check, index] {
+            const QSignalBlocker block(check);
+            const QJsonValue v = m_held.at(index);
+            check->setChecked(v.isBool() ? v.toBool() : v.toDouble() != 0);
+        });
+        return check;
+    }
+    if (tag == QLatin1Char('m')) {
+        auto *field = new pxs::widgets::MidiMessageField;
+        field->setEnabled(writable);
+        connect(field, &pxs::widgets::MidiMessageField::edited, this, [set](quint32 v) { set(double(v)); });
+        m_show.push_back([this, field, index] { field->setValue(quint32(qint64(m_held.at(index).toDouble()))); });
+        return field;
+    }
+    if (tag == QLatin1Char('t')) {
+        auto *field = new pxs::widgets::TimeTagField;
+        field->setEnabled(writable);
+        connect(field, &pxs::widgets::TimeTagField::edited, this, [set](qint64 v) { set(v); });
+        m_show.push_back([this, field, index] { field->setValue(m_held.at(index).toInteger(qint64(m_held.at(index).toDouble()))); });
+        return field;
+    }
+    if (tag == QLatin1Char('b')) {
+        auto *field = new pxs::widgets::BlobField;
+        field->setEnabled(writable);
+        connect(field, &pxs::widgets::BlobField::edited, this, [set](const QByteArray &d) { set(QString::fromLatin1(d.toHex())); });
+        m_show.push_back([this, field, index] { field->setValue(QByteArray::fromHex(m_held.at(index).toString().toLatin1())); });
+        return field;
+    }
+    // An impulse ("N", "I"): the message is the value
+    auto *button = new QPushButton(tr("Send"));
+    button->setEnabled(writable);
+    connect(button, &QPushButton::clicked, this, [this] { send(); });
+    return button;
+}
+
+} // namespace pxs::remoteview

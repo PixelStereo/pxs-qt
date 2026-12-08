@@ -226,18 +226,19 @@ void Client::poll()
 
 QJsonArray Client::toJson(const osc::Message &m)
 {
+    // A message has one argument for each tag, with or without data; the brackets of an array are not values
     QJsonArray out;
-    int k = 0;
-    for (const QChar tag : m.types) {
+    for (int k = 0; k < m.types.size(); ++k) {
+        const QChar tag = m.types[k];
+        const QVariant v = m.args.value(k);
+        if (tag == QLatin1Char('[') || tag == QLatin1Char(']')) continue;
         if (tag == QLatin1Char('T')) out.append(true);
         else if (tag == QLatin1Char('F')) out.append(false);
         else if (tag == QLatin1Char('N') || tag == QLatin1Char('I')) out.append(QJsonValue::Null);
-        else if (k < m.args.size()) {
-            const QVariant &v = m.args[k++];
-            if (tag == QLatin1Char('s') || tag == QLatin1Char('S')) out.append(v.toString());
-            else if (tag == QLatin1Char('i') || tag == QLatin1Char('h')) out.append(v.toLongLong());
-            else out.append(v.toDouble());
-        }
+        else if (tag == QLatin1Char('s') || tag == QLatin1Char('S') || tag == QLatin1Char('c')) out.append(v.toString());
+        else if (tag == QLatin1Char('i') || tag == QLatin1Char('h') || tag == QLatin1Char('t')) out.append(v.toLongLong());
+        else if (tag == QLatin1Char('b')) out.append(QString::fromLatin1(v.toByteArray().toHex()));
+        else out.append(v.toDouble());
     }
     return out;
 }
@@ -251,16 +252,24 @@ osc::Message Client::toMessage(const RemoteNode &node, const QJsonArray &values)
     for (int k = 0; k < node.type.size(); ++k) {
         const QChar tag = node.type[k];
         const QJsonValue v = k < values.size() ? values[k] : QJsonValue();
-        if (tag == QLatin1Char('N') || tag == QLatin1Char('I')) { // no value of its own: the tag alone
-            continue;
+        if (tag == QLatin1Char('N') || tag == QLatin1Char('I') || tag == QLatin1Char('[') || tag == QLatin1Char(']')) {
+            m.args << QVariant(); // no data: the tag alone, but its place is kept
         } else if (tag == QLatin1Char('T') || tag == QLatin1Char('F')) {
             const bool on = v.isBool() ? v.toBool() : v.toDouble() != 0;
             m.types[k] = on ? QLatin1Char('T') : QLatin1Char('F');
             m.args << on;
-        } else if (tag == QLatin1Char('s') || tag == QLatin1Char('S')) {
+        } else if (tag == QLatin1Char('s') || tag == QLatin1Char('S') || tag == QLatin1Char('c')) {
             m.args << v.toString();
-        } else if (tag == QLatin1Char('i') || tag == QLatin1Char('h')) {
+        } else if (tag == QLatin1Char('i')) {
             m.args << int(std::lround(v.toDouble()));
+        } else if (tag == QLatin1Char('h') || tag == QLatin1Char('t')) {
+            m.args << qlonglong(v.toInteger(std::llround(v.toDouble())));
+        } else if (tag == QLatin1Char('b')) {
+            m.args << QByteArray::fromHex(v.toString().toLatin1()); // binary data is told in hexadecimal
+        } else if (tag == QLatin1Char('r') && v.isString()) {
+            QString hex = v.toString().remove(QLatin1Char('#'));
+            if (hex.size() == 6) hex += QStringLiteral("FF");
+            m.args << qlonglong(hex.toUInt(nullptr, 16));
         } else {
             m.args << v.toDouble();
         }
@@ -273,11 +282,29 @@ bool Client::write(const QString &path, const QJsonArray &values)
     const RemoteNode *n = m_tree.find(path);
     if (m_state != State::Ready || !n || (n->type.isEmpty() && !n->isMomentaryAction()) || !(n->access & 2) || !m_oscPort) return false;
     const bool action = n->isMomentaryAction();
-    if (!action && values.size() != n->type.size()) return false;
+    // One value for each tag; an array's brackets may be left out, or be given a place each
+    QString tags = n->type;
+    tags.remove(QLatin1Char('[')).remove(QLatin1Char(']'));
+    QJsonArray told, placed;
+    if (!action) {
+        if (values.size() != n->type.size() && values.size() != tags.size()) return false;
+        const bool withPlaces = values.size() == n->type.size();
+        for (int k = 0, at = 0; k < n->type.size(); ++k) {
+            const bool bracket = n->type[k] == QLatin1Char('[') || n->type[k] == QLatin1Char(']');
+            if (bracket) {
+                placed.append(QJsonValue());
+                at += withPlaces ? 1 : 0;
+            } else {
+                const QJsonValue v = values.at(at++);
+                placed.append(v);
+                told.append(v);
+            }
+        }
+    }
     if (m_udp.state() == QAbstractSocket::UnconnectedState) m_udp.bind(QHostAddress::AnyIPv4, 0);
-    const bool sent = m_udp.writeDatagram(osc::encode(toMessage(*n, values)), m_address, m_oscPort) >= 0;
+    const bool sent = m_udp.writeDatagram(osc::encode(toMessage(*n, placed)), m_address, m_oscPort) >= 0;
     if (sent && !action && (n->access & 1)) { // what it holds now, as far as this client knows (a device that pushes will confirm)
-        m_tree.setValue(path, values);
+        m_tree.setValue(path, told);
     }
     return sent;
 }

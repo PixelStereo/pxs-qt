@@ -101,7 +101,8 @@ add_library(pxs_widgets STATIC src/widgets/Fields.cpp src/widgets/Fields.h src/w
     src/widgets/ChainCards.cpp src/widgets/pxs/ChainCards.h
     src/widgets/FoldBox.cpp src/widgets/pxs/FoldBox.h
     src/widgets/ResetLabel.cpp src/widgets/pxs/ResetLabel.h
-    src/widgets/RangeKnob.cpp src/widgets/pxs/RangeKnob.h src/widgets/pxs/FieldBinder.h)
+    src/widgets/RangeKnob.cpp src/widgets/pxs/RangeKnob.h src/widgets/pxs/FieldBinder.h
+    src/widgets/ValueFields.cpp src/widgets/pxs/ValueFields.h)
 add_library(pxs::widgets ALIAS pxs_widgets)
 set_target_properties(pxs_widgets PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_widgets PUBLIC src/widgets)
@@ -265,6 +266,14 @@ if(Qt6WebSockets_FOUND)
     target_compile_definitions(pxs_oscclient PUBLIC PXS_HAS_WEBSOCKETS)
 endif()
 
+# The widgets of a node of an OSCQuery device, for every type it can announce
+add_library(pxs_remoteview STATIC src/remoteview/NodeEditor.cpp src/remoteview/ArgumentsEditor.cpp
+    src/remoteview/ArgumentsEditor.h src/remoteview/pxs/NodeEditor.h)
+add_library(pxs::remoteview ALIAS pxs_remoteview)
+set_target_properties(pxs_remoteview PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
+target_include_directories(pxs_remoteview PUBLIC src/remoteview)
+target_link_libraries(pxs_remoteview PUBLIC pxs::oscclient pxs::controls pxs::widgets Qt6::Widgets)
+
 if(PXS_BUILD_TESTS)
     enable_testing()
     add_executable(pxs_osc_test test/osc_test.cpp)
@@ -320,6 +329,10 @@ if(PXS_BUILD_TESTS)
     add_executable(pxs_oscclient_test test/oscclient_test.cpp)
     target_link_libraries(pxs_oscclient_test PRIVATE pxs::oscclient pxs::tree)
     add_test(NAME oscclient COMMAND pxs_oscclient_test)
+    add_executable(pxs_remoteview_test test/remoteview_test.cpp)
+    target_link_libraries(pxs_remoteview_test PRIVATE pxs::remoteview pxs::osc)
+    add_test(NAME remoteview COMMAND pxs_remoteview_test)
+    set_tests_properties(remoteview PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     add_executable(pxs_controls_server_test test/server_test.cpp)
     target_link_libraries(pxs_controls_server_test PRIVATE pxs::controls)
     add_test(NAME controls_server COMMAND pxs_controls_server_test)
