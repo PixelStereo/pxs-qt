@@ -7,8 +7,9 @@
 // An animation has a duration (one pass), a loop mode and a speed, and tracks, each driving one number: a curve
 // (keys over the duration, each eased towards the next one — the pattern repeats when it loops) or an oscillator
 // (a wave of its own period, on the time played so that it goes on without a jump across the loops). Values are
-// absolute. An event track drives no number: as the playhead reaches each of its keys, it fires an action (a Trigger
-// parameter: Source › Rewind, Show › GO…) or sets a switch, a choice or a number to the key's value.
+// absolute. Keys are interpolated (`interpolate`), or not: then they are steps (`hold`: the value of the last key reached is
+// written all along) or flags (each key is sent once, as the playhead reaches it: it fires an action, a Trigger parameter such
+// as Source › Rewind or Show › GO, or sets a value that is then let alone).
 
 #include <pxs/core/timeline/timeline.h>
 
@@ -59,10 +60,19 @@ struct AnimTrack {
     quint32 seed = 1;                                          // Random waves
     // Its oscillator, as pxs-core has it
     pxs::core::timeline::Oscillator oscillatorOf() const { return {wave, period, center, amplitude, phase, seed}; }
+    // The last key reached at `position` (the first one before it)
+    size_t stepAt(double position) const
+    {
+        size_t k = 0;
+        while (k + 1 < keys.size() && keys[k + 1].t <= position) ++k;
+        return k;
+    }
     // nan: no value (a curve without keys)
     double valueAt(double position, double played) const
     {
-        return oscillator ? oscillatorOf().valueAt(played) : pxs::core::timeline::curveAt(keys, position, captured);
+        if (oscillator) return oscillatorOf().valueAt(played);
+        if (!interpolate && !keys.empty()) return keyValue(stepAt(position));
+        return pxs::core::timeline::curveAt(keys, position, captured);
     }
     double keyValue(size_t k) const { return pxs::core::timeline::keyValue(keys, k, captured); } // the one captured for a "current value" key
     // The two handles of the segment from key k to key k + 1, as absolute points (time, value), the automatic ones
@@ -76,14 +86,20 @@ struct AnimTrack {
     std::array<double, 3> capturedRgb{std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN(),
                                       std::numeric_limits<double>::quiet_NaN()};
     bool color = false; // drives param/r, param/g, param/b together; alpha is left alone
-    bool event = false; // at each key's time: fires `param` (a Trigger), or sets it to the key's value (a switch: 0 / 1,
-                        // a choice: its index, a number); the keys' curves are unused
+    // Keys not interpolated keep their curves, unused. A point's axes each have their own two
+    bool interpolate = true; // from key to key, by each key's curve
+    bool hold = true;        // when not interpolated: the value is written until the next key (steps), or each key is sent once (flags)
+    bool flags() const { return !oscillator && !interpolate && !hold; }
     // A typed XY track owns two scalar curves/waves and one transport. Children
     // are always scalar, with canonical /x and /y targets; no nested groups.
     std::vector<AnimTrack> axes;
     bool isPoint() const { return axes.size() == 2; }
     std::array<double, 3> keyColor(size_t k) const { return pxs::core::timeline::keyColor(keys, k, capturedRgb); }
-    std::array<double, 3> colorAt(double position) const { return pxs::core::timeline::colorAt(keys, position, capturedRgb); }
+    std::array<double, 3> colorAt(double position) const
+    {
+        if (!interpolate && !keys.empty()) return keyColor(stepAt(position));
+        return pxs::core::timeline::colorAt(keys, position, capturedRgb);
+    }
     QStringList drivenParams() const
     {
         if (isPoint()) {

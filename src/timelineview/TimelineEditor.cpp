@@ -161,7 +161,7 @@ static bool sameKeys(const std::vector<AnimKey> &a, const std::vector<AnimKey> &
 static bool sameTrack(const AnimTrack &a, const AnimTrack &b)
 {
     if (a.name != b.name || a.slug != b.slug || a.layer != b.layer || a.param != b.param || a.enabled != b.enabled || a.oscillator != b.oscillator || a.unitCurve != b.unitCurve ||
-        a.color != b.color || a.event != b.event || a.wave != b.wave || a.period != b.period || a.center != b.center ||
+        a.color != b.color || a.interpolate != b.interpolate || a.hold != b.hold || a.wave != b.wave || a.period != b.period || a.center != b.center ||
         a.amplitude != b.amplitude || a.phase != b.phase || a.seed != b.seed || !sameKeys(a.keys, b.keys) ||
         a.axes.size() != b.axes.size() || a.filters != b.filters)
         return false;
@@ -548,7 +548,9 @@ void ColorLane::paintEvent(QPaintEvent *)
     p.fillRect(rect(), QColor(26, 26, 30));
     const QRect strip(CurveLane::kMargin, 38, std::max(1, width() - 2 * CurveLane::kMargin), std::max(20, height() - 60));
     p.setClipRect(strip);
-    if (!m_track.keys.empty()) {
+    if (m_track.flags()) {
+        p.fillRect(strip, QColor(36, 36, 41));
+    } else if (!m_track.keys.empty()) {
         // Sample the engine's RGB interpolation: hold and easing previews cannot diverge from playback.
         for (int x = strip.left(); x <= strip.right(); ++x) {
             p.setPen(rgbColor(drawn.colorAt(tOf(x))));
@@ -695,7 +697,7 @@ void ColorLane::contextMenuEvent(QContextMenuEvent *e)
     if (key < 0) menu->addAction(QStringLiteral("Add Color Key…"), this, [this, t = tOf(e->pos().x())] { editColor(-1, t); });
     else {
         m_selected = key; update();
-        if (key == 0) {
+        if (key == 0 && !m_track.flags()) {
             auto *current = menu->addAction(QStringLiteral("Start from the current value"), this, [this](bool on) {
                 m_track.keys.front().isCurrentValue = on;
                 if (on && m_current) m_live = m_track.keys.front().rgb = m_current();
@@ -721,6 +723,7 @@ void ColorLane::contextMenuEvent(QContextMenuEvent *e)
             update(); emit edited(m_track, 0);
         });
         auto *curve = menu->addMenu(QStringLiteral("Transition to the next key"));
+        curve->menuAction()->setVisible(m_track.interpolate);
         for (int c : {0, 1, 2, 3, 4, 5, int(kAnimHold)}) {
             auto *action = curve->addAction(animCurveName(c), this, [this, key, c] {
                 if (key < 0 || key >= int(m_track.keys.size())) return;
@@ -1234,10 +1237,15 @@ void TrackRow::build()
     m_kind = new QComboBox;
     m_kind->addItem(QStringLiteral("Keys"));
     m_kind->addItem(QStringLiteral("Wave"));
-    m_kind->addItem(QStringLiteral("Events"));
     m_kind->setToolTip(QStringLiteral("Keys: drawn over the duration (the pattern repeats when it loops; Bézier, easings, holds)\n"
-                                      "Wave: a waveform of its own period, going on without a jump across the loops\n"
-                                      "Events: sends a value (or fires an action) at each flag, once per flag; pick the target in the menu"));
+                                      "Wave: a waveform of its own period, going on without a jump across the loops"));
+    m_interpolate = new QCheckBox(QStringLiteral("Interpolate"));
+    m_interpolate->setObjectName(QStringLiteral("trackInterpolate"));
+    m_interpolate->setToolTip(QStringLiteral("From key to key, by each key's curve"));
+    m_hold = new QCheckBox(QStringLiteral("Hold"));
+    m_hold->setObjectName(QStringLiteral("trackHold"));
+    m_hold->setToolTip(QStringLiteral("Without interpolation. Checked: steps, the value stays until the next key.\n"
+                                      "Unchecked: flags, each key is sent once (or fires its action) as the playhead reaches it"));
     m_wave = new QComboBox;
     for (int w = 0; w < kAnimWaveCount; ++w) m_wave->addItem(animWaveName(AnimWave(w)));
     m_wave->setToolTip(QStringLiteral("Saw from -amplitude to +amplitude: on a rotation of 180°, the layer turns round and round.\n"
@@ -1286,12 +1294,17 @@ void TrackRow::build()
     kindRow->addWidget(m_wave, 2);
     kindRow->addWidget(m_reseed);
     g->addLayout(kindRow, r, 0, 1, 4);
-    g->addWidget(m_osc, r + 1, 0, 1, 4);
+    auto *modeRow = new QHBoxLayout;
+    modeRow->addWidget(m_interpolate);
+    modeRow->addWidget(m_hold);
+    modeRow->addStretch(1);
+    g->addLayout(modeRow, r + 1, 0, 1, 4);
+    g->addWidget(m_osc, r + 2, 0, 1, 4);
     m_startCurrent = new QPushButton;
     m_startCurrent->setObjectName(QStringLiteral("startFromCurrent"));
     m_startCurrent->setCheckable(true);
     m_startCurrent->setToolTip(QStringLiteral("Start from the current value: capture the parameter when playback starts, instead of using a fixed first key"));
-    g->addWidget(m_startCurrent, r + 2, 0, 1, 4);
+    g->addWidget(m_startCurrent, r + 3, 0, 1, 4);
     connect(m_startCurrent, &QPushButton::clicked, this, [this](bool on) {
         if (editedTrack().oscillator || editedTrack().keys.empty()) return;
         auto &key = editedTrack().keys.front();
@@ -1308,8 +1321,8 @@ void TrackRow::build()
     m_showPath->setCheckable(true);
     m_showPath->setToolTip(QStringLiteral("Show the XY trajectory and seek both axes along it"));
     m_pointPreview = new XyPathPreview;
-    g->addWidget(m_showPath, r + 3, 0, 1, 4);
-    g->addWidget(m_pointPreview, r + 4, 0, 1, 4);
+    g->addWidget(m_showPath, r + 4, 0, 1, 4);
+    g->addWidget(m_pointPreview, r + 5, 0, 1, 4);
     connect(m_showPath, &QPushButton::toggled, this, [this](bool on) {
         m_ed->laneView(m_i).xyPreview = on;
         m_pointPreview->setVisible(on && track().isPoint());
@@ -1321,7 +1334,7 @@ void TrackRow::build()
         m_ed->control(AnimAction::Seek, playbackClockAt(current, position));
         m_ed->poll();
     });
-    if (side) g->setRowStretch(r + 5, 1);
+    if (side) g->setRowStretch(r + 6, 1);
     g->setColumnStretch(1, 1);
     m_lane = new CurveLane;
     m_lane->setFixedHeight(kLaneHeight - kMeterHeight); // with the meter under it, every lane is kLaneHeight, however many tracks there are
@@ -1355,32 +1368,31 @@ void TrackRow::build()
     curveColumn->addWidget(m_eventLane);
     curveColumn->addStretch(1); // the spare height of the row goes under the lanes, not between them
     connect(m_eventLane, &EventLane::edited, this, [this](const AnimTrack &t, int gesture) {
-        track().keys = t.keys;
-        changed(false, gesture ? QStringLiteral("track%1/lane%2/events").arg(m_i).arg(gesture) : QString());
+        editedTrack().keys = t.keys;
+        changed(false, gesture ? QStringLiteral("track%1/lane%2/flags%3").arg(m_i).arg(gesture).arg(m_axisIndex) : QString());
     });
     connect(m_eventLane, &EventLane::zoomTime, m_ed, &AnimEditor::zoomTime);
     connect(m_eventLane, &EventLane::panTime, m_ed, &AnimEditor::panTime);
 
     connect(m_kind, qOverload<int>(&QComboBox::activated), this, [this](int k) {
-        AnimTrack &t = editedTrack();
-        if (k == 2) { // Events: a track that fires at each flag; where its events go is decided apart from the track
-            t.event = true;
-            t.oscillator = t.color = false;
-            t.axes.clear();
-            if (t.keys.empty()) t.keys = {AnimKey{0, 1, 0}}; // one flag at the start
-            fill();
-            changed();
-            return;
-        }
-        const bool wasEvent = t.event;
-        if (wasEvent) { // back to a number: the flags go, the target picker of the application gives a number again
-            t.event = false;
-            t.param.clear();
-            t.keys.clear();
-        }
         const bool osc = k == 1;
-        if (osc == t.oscillator && !wasEvent) { fill(); return; }
-        t.oscillator = osc;
+        if (osc == editedTrack().oscillator) return;
+        editedTrack().oscillator = osc;
+        fill();
+        changed();
+    });
+    // The two keep the target and the keys: only how they play changes
+    connect(m_interpolate, &QCheckBox::toggled, this, [this](bool on) {
+        if (m_filling) return;
+        AnimTrack &t = editedTrack();
+        t.interpolate = on;
+        if (!on && !m_host->trackModes(t.layer, t.param).hold) t.hold = false;
+        fill();
+        changed();
+    });
+    connect(m_hold, &QCheckBox::toggled, this, [this](bool on) {
+        if (m_filling) return;
+        editedTrack().hold = on;
         fill();
         changed();
     });
@@ -1452,7 +1464,7 @@ void TrackRow::rebuildFilters()
     auto *layout = new QVBoxLayout(m_filters);
     layout->setContentsMargins(4, 2, 4, 2);
     const int axis = track().isPoint() ? m_axisIndex : -1;
-    if (editedTrack().event) {
+    if (editedTrack().flags()) {
         m_filters->hide();
         m_filterEditor = nullptr;
         return;
@@ -1488,7 +1500,7 @@ void TrackRow::rebuildFilters()
 
 void TrackRow::showSignals()
 {
-    if (!isVisible() || track().color || track().event) return;
+    if (!isVisible() || track().color || editedTrack().flags()) return;
     const AnimTrack &t = editedTrack();
     double input = m_lane->sampleAtPlayhead();
     // The key the player keeps this track's filters under (a point's axis: its own)
@@ -1519,13 +1531,21 @@ void TrackRow::fill()
     m_showPath->setVisible(track().isPoint());
     m_showPath->setChecked(m_ed->laneView(m_i).xyPreview);
     m_pointPreview->setVisible(track().isPoint() && m_showPath->isChecked());
-    const bool number = !t.color && !t.event;
+    const bool number = !t.color && !t.flags();
     m_kind->setVisible(!t.color);
     m_lane->setVisible(number);
     m_rawMeter->setVisible(number);
-    m_colorLane->setVisible(t.color && !t.event);
-    m_eventLane->setVisible(t.event);
-    m_kind->setCurrentIndex(t.event ? 2 : t.oscillator ? 1 : 0);
+    m_colorLane->setVisible(t.color);
+    m_eventLane->setVisible(!t.color && t.flags());
+    m_kind->setCurrentIndex(t.oscillator ? 1 : 0);
+    // What its target allows; a track that does not comply can still be brought to what it does
+    const TrackModes modes = m_host->trackModes(t.layer, t.param);
+    m_interpolate->setVisible(!t.oscillator);
+    m_interpolate->setChecked(t.interpolate);
+    m_interpolate->setEnabled(modes.interpolate || t.interpolate);
+    m_hold->setVisible(!t.oscillator);
+    m_hold->setChecked(!t.interpolate && t.hold);
+    m_hold->setEnabled(!t.interpolate && (modes.hold || t.hold));
     m_wave->setCurrentIndex(int(t.wave));
     m_wave->setVisible(number && t.oscillator);
     m_reseed->setVisible(number && t.oscillator && (t.wave == AnimWave::Random || t.wave == AnimWave::SmoothRandom));
@@ -1548,7 +1568,7 @@ void TrackRow::fill()
 void TrackRow::updateStartMode()
 {
     const bool current = startsFromCurrent(editedTrack());
-    m_startCurrent->setVisible(!editedTrack().oscillator && !editedTrack().event && !editedTrack().keys.empty());
+    m_startCurrent->setVisible(!editedTrack().oscillator && !editedTrack().flags() && !editedTrack().keys.empty());
     m_startCurrent->setChecked(current);
     m_startCurrent->setText(current ? QStringLiteral("↗ CURRENT VALUE") : QStringLiteral("Start: first key"));
     m_startCurrent->setAccessibleName(current ? QStringLiteral("Start from current value enabled") : QStringLiteral("Start from current value disabled"));
@@ -1604,8 +1624,10 @@ void TrackRow::updateLane()
     m_lane->setTrack(editedTrack(), m_ed->m_edit.duration, lo, hi);
     m_colorLane->setTrack(editedTrack(), m_ed->m_edit.duration);
     ParamInfo target{{}, {}, ParamInfo::Type::Trigger};
-    if (track().event) m_host->parameterInfo(track().layer, track().param, &target);
-    m_eventLane->setTrack(track(), m_ed->m_edit.duration, target);
+    const AnimTrack &flagged = editedTrack();
+    if (flagged.flags() && !m_host->parameterInfo(flagged.layer, flagged.param, &target) && !flagged.param.isEmpty())
+        target.type = ParamInfo::Type::Float; // not declared (a point's axis, a port of the application): its flags set numbers
+    m_eventLane->setTrack(flagged, m_ed->m_edit.duration, target);
     if (track().isPoint())
         m_pointPreview->setTrack(track(), m_ed->m_edit.duration, {m_ed->rangeOf(track().axes[0]), m_ed->rangeOf(track().axes[1])});
     applyView();
@@ -2061,7 +2083,7 @@ void AnimEditor::reload()
 namespace {
 bool canOverlay(const AnimTrack &track)
 {
-    return !track.color && !track.event && !track.isPoint();
+    return !track.color && !track.flags() && !track.isPoint();
 }
 }
 

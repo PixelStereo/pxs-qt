@@ -256,7 +256,7 @@ int main(int argc, char **argv)
         CHECK(!editor.actions.empty() && editor.actions.back() == AnimAction::Seek && editor.lastTime == 13);
     }
 
-    // The track's own line: on, its name, and the Events kind on a track with no target (no menu asks for one)
+    // The track's own line: on, its name, its kind, then Interpolate and Hold, which keep the target and the keys
     {
         AnimTrack only;
         only.param = "level";
@@ -273,7 +273,7 @@ int main(int argc, char **argv)
         for (auto *edit : editor.findChildren<QLineEdit *>())
             if (edit->accessibleName() == "Track name") name = edit;
         for (auto *box : editor.findChildren<QComboBox *>())
-            if (box->count() == 3 && box->itemText(2) == "Events") kind = box;
+            if (box->count() == 2 && box->itemText(1) == "Wave") kind = box;
         CHECK(on && name && kind);
         if (on && name && kind) {
             CHECK(on->isChecked());
@@ -282,9 +282,29 @@ int main(int argc, char **argv)
             name->setText("Pad");
             emit name->editingFinished();
             CHECK(timeline.tracks.front().name == "Pad");
-            emit kind->activated(2);
-            CHECK(timeline.tracks.front().event && !timeline.tracks.front().oscillator && timeline.tracks.front().param == "level");
+            emit kind->activated(0);
+            CHECK(!timeline.tracks.front().oscillator);
             app.processEvents();
+            timeline.tracks.front().keys = {AnimKey{0, 0.25, 0}, AnimKey{1, 0.75, 0}};
+            editor.reload();
+            app.processEvents();
+            const auto box = [&](const char *name) -> QCheckBox * {
+                for (auto *b : editor.findChildren<QCheckBox *>(name))
+                    if (b->isVisibleTo(&editor)) return b; // not the rows of before, hidden until they are deleted
+                return nullptr;
+            };
+            QCheckBox *interpolate = box("trackInterpolate"), *hold = box("trackHold");
+            CHECK(interpolate && hold);
+            if (interpolate && hold) {
+                CHECK(interpolate->isChecked() && !hold->isEnabled());
+                interpolate->setChecked(false);
+                CHECK(!timeline.tracks.front().interpolate && timeline.tracks.front().hold && hold->isChecked());
+                hold->setChecked(false);
+                CHECK(timeline.tracks.front().flags() && timeline.tracks.front().param == "level" &&
+                      timeline.tracks.front().keys.size() == 2);
+                interpolate->setChecked(true);
+                CHECK(timeline.tracks.front().interpolate && timeline.tracks.front().keys.size() == 2);
+            }
         }
         editor.deleteTrack(0);
         CHECK(timeline.tracks.empty());

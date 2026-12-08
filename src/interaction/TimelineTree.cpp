@@ -60,6 +60,10 @@ void declareFields(core::tree::Tree &tree, const std::string &path, const AnimTr
                   const auto id = QString::fromStdString(v.text()).toULongLong(&ok);
                   if (ok) t.layer = id;
               });
+    parameter("curve/interpolate", "Interpolate", Parameter::Type::Bool, [](const auto &t) { return Value(t.interpolate); },
+              [](auto &t, const Value &v) { t.interpolate = v.truthy(); });
+    parameter("curve/hold", "Hold", Parameter::Type::Bool, [](const auto &t) { return Value(t.hold); },
+              [](auto &t, const Value &v) { t.hold = v.truthy(); });
     parameter("curve/unit-scale", "0–1 curve scale", Parameter::Type::Bool, [](const auto &t) { return Value(t.unitCurve); },
               [](auto &t, const Value &v) { t.unitCurve = v.truthy(); });
     parameter("curve/keys", "Curve keys (JSON)", Parameter::Type::Text, [](const auto &t) {
@@ -72,11 +76,6 @@ void declareFields(core::tree::Tree &tree, const std::string &path, const AnimTr
         QJsonObject data;
         animTrackToJson(t, data);
         data["keys"] = keys.array();
-        if (t.event) {
-            auto values = data.value("values").toArray();
-            while (values.size() < keys.array().size()) values.append(0);
-            data["values"] = values;
-        }
         const auto axes = t.axes;
         animTrackFromJson(t, data, 36000);
         if (t.isPoint()) t.axes = axes;
@@ -110,7 +109,7 @@ void declareFields(core::tree::Tree &tree, const std::string &path, const AnimTr
         } else {
             keyNumber("value", "Value", &AnimKey::v);
         }
-        if (layout.event) continue;
+        if (!layout.interpolate) continue;
         const std::map<std::string, int> modes{
             {"linear", 0}, {"ease-in", 1}, {"ease-out", 2}, {"ease-in-out", 3},
             {"cubic-in", 4}, {"cubic-out", 5}, {"bezier", kAnimBezier}, {"hold", kAnimHold}};
@@ -215,7 +214,7 @@ void declareFields(core::tree::Tree &tree, const std::string &path, const AnimTr
 bool sameFields(const AnimTrack &a, const AnimTrack &b)
 {
     if (a.slug != b.slug || a.name != b.name || a.layer != b.layer || a.param != b.param || a.axes.size() != b.axes.size() ||
-        a.keys.size() != b.keys.size() || a.color != b.color || a.event != b.event || a.filters.size() != b.filters.size())
+        a.keys.size() != b.keys.size() || a.color != b.color || a.interpolate != b.interpolate || a.filters.size() != b.filters.size())
         return false;
     for (size_t i = 0; i < a.filters.size(); ++i)
         if (a.filters[i].kind != b.filters[i].kind || a.filters[i].displayName() != b.filters[i].displayName()) return false;
