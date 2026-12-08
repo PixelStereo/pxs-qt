@@ -7,6 +7,10 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#ifdef Q_OS_MACOS
+#include <CoreFoundation/CoreFoundation.h>
+#include <functional>
+#endif
 
 using namespace pxs::midi;
 
@@ -15,6 +19,23 @@ static int failures = 0;
 // Opened, or the failure told
 #define CHECK_OPEN(opened) [&] { const bool ok_ = (opened); CHECK(ok_); return ok_; }()
 static bool near(double a, double b) { return std::abs(a - b) < 1e-3; }
+
+#ifdef Q_OS_MACOS
+// Runs `inside` from the next turn of the main run loop: RtMidi turns it while a port opens, which is when the application's
+// queued calls and timers come in
+static void duringNextOpen(std::function<void()> inside, const std::function<void()> &open)
+{
+    CFRunLoopSourceContext context{};
+    context.info = &inside;
+    context.perform = [](void *info) { (*static_cast<std::function<void()> *>(info))(); };
+    CFRunLoopSourceRef source = CFRunLoopSourceCreate(nullptr, 0, &context);
+    CFRunLoopAddSource(CFRunLoopGetCurrent(), source, kCFRunLoopDefaultMode);
+    CFRunLoopSourceSignal(source);
+    open();
+    CFRunLoopSourceInvalidate(source);
+    CFRelease(source);
+}
+#endif
 
 int main(int argc, char **argv)
 {
@@ -145,6 +166,32 @@ int main(int argc, char **argv)
         second.reset();
         in.reset();
         CHECK(!isOwnPort(outName) && !isOwnPort(inName));
+
+#ifdef Q_OS_MACOS
+        // A call that comes back while a port opens neither hangs nor leaves a second port of that name
+        {
+            std::shared_ptr<SharedInput> inner, outer;
+            duringNextOpen([&] { inner = virtualInput(inName, &err); }, [&] { outer = virtualInput(inName, &err); });
+            CHECK(inner && inner == outer && isOwnPort(inName));
+            inner.reset();
+            outer.reset();
+            CHECK(!isOwnPort(inName));
+        }
+        {
+            std::shared_ptr<Output> inner, outer;
+            duringNextOpen([&] { inner = virtualOutput(outName, &err); }, [&] { outer = virtualOutput(outName, &err); });
+            CHECK(inner && inner == outer && isOwnPort(outName));
+            inner.reset();
+            outer.reset();
+            CHECK(!isOwnPort(outName));
+        }
+        {
+            bool listed = false;
+            std::shared_ptr<Output> outer;
+            duringNextOpen([&] { openVirtualInputs(); listed = true; }, [&] { outer = virtualOutput(outName, &err); });
+            CHECK(listed && outer);
+        }
+#endif
     }
 
     if (failures) return 1;
