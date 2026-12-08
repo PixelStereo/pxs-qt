@@ -290,7 +290,7 @@ int main(int argc, char **argv)
             app.processEvents();
             const auto box = [&](const char *name) -> QCheckBox * {
                 for (auto *b : editor.findChildren<QCheckBox *>(name))
-                    if (!b->parentWidget()->isHidden()) return b;
+                    if (b->isVisibleTo(&editor)) return b; // not the rows of before, hidden until they are deleted
                 return nullptr;
             };
             QCheckBox *interpolate = box("trackInterpolate"), *hold = box("trackHold");
