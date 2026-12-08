@@ -60,6 +60,10 @@ void declareFields(core::tree::Tree &tree, const std::string &path, const AnimTr
                   const auto id = QString::fromStdString(v.text()).toULongLong(&ok);
                   if (ok) t.layer = id;
               });
+    parameter("curve/interpolate", "Interpolate", Parameter::Type::Bool, [](const auto &t) { return Value(t.interpolate); },
+              [](auto &t, const Value &v) { t.interpolate = v.truthy(); });
+    parameter("curve/hold", "Hold", Parameter::Type::Bool, [](const auto &t) { return Value(t.hold); },
+              [](auto &t, const Value &v) { t.hold = v.truthy(); });
     parameter("curve/unit-scale", "0–1 curve scale", Parameter::Type::Bool, [](const auto &t) { return Value(t.unitCurve); },
               [](auto &t, const Value &v) { t.unitCurve = v.truthy(); });
     parameter("curve/keys", "Curve keys (JSON)", Parameter::Type::Text, [](const auto &t) {
