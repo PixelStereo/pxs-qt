@@ -12,6 +12,16 @@
 
 namespace pxs {
 
+namespace {
+// The protocols, picked in OKLCH at about the same lightness and chroma (0.68 to 0.80, 0.11 to 0.12) and spaced in hue: blue 262, violet 295,
+// magenta 335, green 165, lime 122, terracotta 42. The accent (212), the copper of the outputs (55), the warning (82) and the failure (21) keep
+// their own: the orange is redder and darker than the amber, so that it is not taken for a warning
+void protocols(Palette &p)
+{
+    p.osc = "#7ba4f0"; p.oscQuery = "#b09de9"; p.midi = "#d98dc9"; p.dmx = "#5bc99e"; p.timecode = "#b1ca70"; p.audio = "#d47f5e";
+}
+} // namespace
+
 Palette graphite()
 {
     Palette p;
@@ -21,6 +31,7 @@ Palette graphite()
     p.secondaryAccent = defaultSecondaryAccentHex;
     p.text = "#f2f2f3"; p.muted = "#bdbdc2"; p.placeholder = "#bdbdc2";
     p.in = p.link; p.out = p.secondaryAccent; p.ok = signalColor(p.link); p.warn = "#f6c15b"; p.bad = "#fc8181";
+    protocols(p);
     return p;
 }
 
@@ -33,6 +44,7 @@ Palette nyxmap()
     p.secondaryAccent = defaultSecondaryAccentHex;
     p.text = QColor(225, 225, 228); p.muted = QColor(150, 150, 158); p.placeholder = QColor(130, 130, 135);
     p.in = p.link; p.out = p.secondaryAccent; p.ok = signalColor(p.link); p.warn = "#f6c15b"; p.bad = "#fc8181";
+    protocols(p);
     return p;
 }
 
@@ -60,7 +72,9 @@ QString resolve(QString s, const Palette &p)
         .replace("@meterFill", signalColor(p.link).darker(140).name()).replace("@signal", signalColor(p.link).name())
         .replace("@selection", selection.name())
         .replace("@in", p.in.name()).replace("@out", p.out.name()).replace("@ok", p.ok.name()).replace("@warn", p.warn.name())
-        .replace("@bad", p.bad.name());
+        .replace("@bad", p.bad.name()).replace("@oscQuery", p.oscQuery.name()).replace("@osc", p.osc.name())
+        .replace("@midi", p.midi.name()).replace("@dmx", p.dmx.name()).replace("@timecode", p.timecode.name())
+        .replace("@audio", p.audio.name());
 }
 
 QString baseStyleSheet(const Palette &p)
