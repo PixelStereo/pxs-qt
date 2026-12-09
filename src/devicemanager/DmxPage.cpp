@@ -22,23 +22,6 @@
 
 namespace pxs::devicemanager {
 
-namespace {
-
-// "DMX 1", "DMX 2"…: what the panel names a new output ("Art-Net 1", "sACN 2") says a protocol that the output can change
-bool numbered(QList<pxs::dmx::Output> &list)
-{
-    static const QRegularExpression generic(QStringLiteral("^(Art-Net|sACN) (\\d+)$"));
-    bool renamed = false;
-    for (auto &o : list)
-        if (const auto m = generic.match(o.name); m.hasMatch()) {
-            o.name = QStringLiteral("DMX %1").arg(m.captured(2));
-            renamed = true;
-        }
-    return renamed;
-}
-
-} // namespace
-
 DmxPage::DmxPage(Context &context, pxs::dmx::Sender &sender) : m_context(context), m_sender(sender)
 {
     // As every page of the manager: the outputs in the column on the left, the selected one and what the network says on the right

@@ -3,6 +3,7 @@
 #include <pxs/devicemanager/Addresses.h>
 #include <pxs/devicemanager/Connections.h>
 #include <pxs/devicemanager/DmxOutputs.h>
+#include <pxs/devicemanager/DmxOutputsPage.h>
 #include <pxs/devicemanager/Fixtures.h>
 #include <pxs/devicemanager/PortsPage.h>
 #include <pxs/devicemanager/Manager.h>
@@ -301,6 +302,50 @@ static void nestedPage()
     int shown = 0;
     for (auto *scroll : page.findChildren<QScrollArea *>()) shown += scroll->isVisible();
     CHECK(shown == 1 && page.made >= 3);
+}
+
+// The DMX outputs of the devices on a page of their own: an edit goes to the devices, one step undoes it, and what changes them is shown
+static void dmxOutputsPage()
+{
+    dev::Devices devices(QStringLiteral("DeviceManagerTest"));
+    Context context(devices, QStringLiteral("DeviceManagerTest"));
+    DmxOutputsPage page(context);
+    page.resize(900, 500);
+    page.show();
+    auto *list = page.findChild<QListWidget *>(QStringLiteral("dmxOutputs"));
+    auto *add = page.findChild<QPushButton *>(QStringLiteral("add"));
+    auto *rate = page.findChild<QSpinBox *>(QStringLiteral("dmxOutputRate"));
+    CHECK(list && add && rate);
+    if (!(list && add && rate)) return;
+    CHECK(list->count() == 0);
+
+    add->click();
+    CHECK(devices.dmxOutputs().size() == 1 && list->count() == 1 && !devices.dmxOutputs()[0].enabled);
+    CHECK(devices.dmxOutputs()[0].sourceName == "DeviceManagerTest" && context.history.stack().count() == 1);
+    // A name the list made generic says a protocol it can change: it is "DMX 1"
+    CHECK(devices.dmxOutputs()[0].name == "DMX 1" || devices.dmxOutputs()[0].name == "Art-Net 1");
+    rate->setValue(30);
+    CHECK(devices.dmxOutputs()[0].rate == 30);
+
+    // One step each: the rate goes back, then the output
+    context.history.stack().undo();
+    CHECK(devices.dmxOutputs().size() == 1 && devices.dmxOutputs()[0].rate != 30 && list->count() == 1);
+    context.history.stack().undo();
+    CHECK(devices.dmxOutputs().empty() && list->count() == 0);
+    context.history.stack().redo();
+    CHECK(devices.dmxOutputs().size() == 1 && list->count() == 1);
+
+    // Whoever changes them (a project loaded): the list follows, and it is not a step
+    const int steps = context.history.stack().count();
+    devices.setDmxOutputs({});
+    CHECK(list->count() == 0 && context.history.stack().count() == steps);
+    pxs::dmx::Output loaded = pxs::dmx::Output::defaults(pxs::dmx::Protocol::Sacn);
+    loaded.id = 7;
+    loaded.name = "Loaded";
+    devices.setDmxOutputs({loaded});
+    CHECK(list->count() == 1 && list->item(0)->text() == "Loaded");
+    page.select(7);
+    CHECK(list->currentRow() == 0);
 }
 
 // The DMX outputs: a list and the settings of the selected one; each edit is told with what it did, and a run of edits of one setting merges
@@ -697,6 +742,7 @@ int main(int argc, char **argv)
     heldNotes();
     nestedPage();
     dmxOutputs();
+    dmxOutputsPage();
     addresses();
     fixtures();
     portsPage();
