@@ -9,6 +9,7 @@
 #include <QStyle>
 #include <QStyleFactory>
 #include <cstdio>
+#include <iterator>
 
 static int failures = 0;
 #define CHECK(condition) do { if (!(condition)) { std::fprintf(stderr, "FAILED %s:%d %s\n", __FILE__, __LINE__, #condition); ++failures; } } while (0)
@@ -37,6 +38,16 @@ int main(int argc, char **argv)
         CHECK(app.styleSheet().contains(palette.alternate.name()));
         CHECK(app.styleSheet().contains("QTabBar::tab:selected")); // the tabs are part of the shared sheet
         CHECK(app.styleSheet().contains("QLabel[role=\"pill\"][state=\"ok\"]")); // the roles are part of it too
+        // The protocols have a colour each, all different from each other and from the states
+        {
+            const QColor all[] = {palette.osc, palette.oscQuery, palette.midi, palette.dmx, palette.timecode, palette.audio, palette.link, palette.out, palette.warn, palette.bad};
+            for (size_t i = 0; i < std::size(all); ++i) {
+                CHECK(all[i].isValid());
+                for (size_t j = i + 1; j < std::size(all); ++j) CHECK(all[i] != all[j]);
+            }
+            CHECK(pxs::resolve("@osc @oscQuery @midi @dmx @timecode @audio", palette)
+                  == palette.osc.name() + " " + palette.oscQuery.name() + " " + palette.midi.name() + " " + palette.dmx.name() + " " + palette.timecode.name() + " " + palette.audio.name());
+        }
         CHECK(pxs::resolve("@in @out @ok @warn @bad", palette) == palette.in.name() + " " + palette.out.name() + " " + palette.ok.name() + " " + palette.warn.name() + " " + palette.bad.name());
     }
     // A check box that is on shows the accent: a pixel of the accent colour is painted inside its indicator
