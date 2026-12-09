@@ -2,7 +2,11 @@
 #include <pxs/core/tree/tree.h>
 #include <pxs/core/tree/parameter.h>
 
+#include <ColorPicker.h>
+
 #include <QApplication>
+#include <QClipboard>
+#include <array>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -12,6 +16,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QSettings>
 #include <QTimer>
 #include <QTreeWidget>
 #include <cstdio>
@@ -73,6 +78,9 @@ void answerUnlink(QMessageBox::StandardButton answer)
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
+    QCoreApplication::setOrganizationName(QStringLiteral("pxs-qt-tests"));
+    QCoreApplication::setApplicationName(QStringLiteral("presetview-test"));
+    QSettings().remove(QStringLiteral("presets/compact"));
 
     Tree tree;
     Cell speed;
@@ -275,6 +283,46 @@ int main(int argc, char **argv)
         check(chain && chain->text(1) == "1 effect" && !details->itemWidget(chain, 1)
                   && details->itemWidget(chain, 2), "host-managed payloads show a label and keep editable timing");
         check(timelines.presets().front().values == snapshot.values, "display labels leave the stored payload intact");
+    }
+
+    // A color kept as its channels: one square on their group's row, the channels folded under it, what is put on it written to all
+    {
+        Tree tree;
+        std::array<Cell, 3> cells{Cell{Value(1.0)}, Cell{Value(0.0)}, Cell{Value(0.0)}};
+        for (int k = 0; k < 3; ++k) {
+            const std::string name(1, "rgb"[k]);
+            auto p = makeParam(cells[size_t(k)], name, Type::Float);
+            p->range(0, 1).colorComponent(k);
+            tree.add("/layer/tint/" + name, std::move(p));
+        }
+        pxs::presetview::PresetView view(tree);
+        view.captureCurrent("Colors");
+        auto *details = view.inspector()->findChild<QTreeWidget *>();
+        auto *compact = view.findChild<QPushButton *>("compactValues");
+        check(compact && compact->isChecked(), "the values are compact unless chosen otherwise");
+        const auto groups = details->findItems("Tint", Qt::MatchExactly | Qt::MatchRecursive);
+        check(!groups.empty() && !groups.front()->isExpanded() && groups.front()->childCount() == 3, "a color's channels are folded");
+        auto *chip = groups.empty() ? nullptr : qobject_cast<ColorChip *>(details->itemWidget(groups.front(), 1));
+        check(chip && chip->color() == QColor(255, 0, 0), "its group's row shows the color");
+        if (chip) {
+            int changes = 0;
+            QObject::connect(&view, &pxs::presetview::PresetView::presetsChanged, [&] { ++changes; });
+            QGuiApplication::clipboard()->setText(QStringLiteral("#0000FF"));
+            check(chip->paste() && changes == 1, "a paste is one change");
+            const auto &values = view.presets().front().values;
+            check(values.at("/layer/tint/r") == "[0]" && values.at("/layer/tint/b") == "[1]", "all the channels are written");
+            auto *red = details->itemWidget(groups.front()->child(2), 1); // sorted: b, g, r
+            auto *field = red ? red->findChild<QDoubleSpinBox *>() : nullptr;
+            check(field && field->value() == 0.0, "the channels' rows follow the square");
+            if (field) {
+                field->setValue(1.0);
+                check(chip->color() == QColor(255, 0, 255), "and the square follows them");
+            }
+        }
+        if (compact) compact->click();
+        const auto full = details->findItems("Tint", Qt::MatchExactly | Qt::MatchRecursive);
+        check(!full.empty() && !details->itemWidget(full.front(), 1), "not compact: the channels are rows of their own");
+        if (compact) compact->click();
     }
 
     if (failures) std::fprintf(stderr, "presetview: %d failure(s)\n", failures);

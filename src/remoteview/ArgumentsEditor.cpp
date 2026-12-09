@@ -8,6 +8,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFormLayout>
+#include <QHBoxLayout>
 #include <QJsonObject>
 #include <QLabel>
 #include <QPushButton>
@@ -34,6 +35,8 @@ quint32 rgba(const QJsonValue &v)
     return hex.toUInt(nullptr, 16);
 }
 
+constexpr int kCompactNumber = 90; // by the name of its row, not across the column
+
 bool held(const QWidget *w) { return w->underMouse() && QApplication::mouseButtons() != Qt::NoButton; }
 } // namespace
 
@@ -47,8 +50,8 @@ bool ArgumentsEditor::wanted(const oscquery::RemoteNode &node)
 }
 
 ArgumentsEditor::ArgumentsEditor(const oscquery::RemoteNode &node, std::function<QJsonArray()> read,
-                                 std::function<void(const QJsonArray &)> write, QWidget *parent)
-    : QWidget(parent), m_tags(tagsOf(node.type)), m_node(node), m_read(std::move(read)), m_write(std::move(write))
+                                 std::function<void(const QJsonArray &)> write, QWidget *parent, bool compact)
+    : QWidget(parent), m_tags(tagsOf(node.type)), m_node(node), m_read(std::move(read)), m_write(std::move(write)), m_compact(compact)
 {
     m_node.children.clear();
     const int count = int(m_tags.size());
@@ -95,7 +98,7 @@ ArgumentsEditor::ArgumentsEditor(const oscquery::RemoteNode &node, std::function
         const auto bounded = [](const QJsonObject &r) {
             return r.contains("MIN") && r.contains("MAX") && r.value("MAX").toDouble() > r.value("MIN").toDouble() && r.value("VALS").toArray().isEmpty();
         };
-        const bool point = numbers && count == 2 && bounded(rx) && bounded(ry);
+        const bool point = !m_compact && numbers && count == 2 && bounded(rx) && bounded(ry);
         if (point) {
             auto *pad = new pxs::widgets::XYPad;
             pad->setFixedSize(pad->sizeHint());
@@ -113,17 +116,24 @@ ArgumentsEditor::ArgumentsEditor(const oscquery::RemoteNode &node, std::function
                 if (!pad->isDragging()) pad->setPosition((m_held.at(0).toDouble() - x0) / (x1 - x0), (m_held.at(1).toDouble() - y0) / (y1 - y0));
             });
         }
-        auto *form = new QFormLayout;
-        v->addLayout(form);
+        QFormLayout *form = nullptr;
+        QHBoxLayout *line = nullptr;
+        if (m_compact) v->addLayout(line = new QHBoxLayout);
+        else v->addLayout(form = new QFormLayout);
         for (int k = 0; k < count; ++k) {
             QString name = m_kinds.value(k).section(QLatin1Char('.'), -1);
             if (name.isEmpty()) name = point ? (k == 0 ? QStringLiteral("x") : QStringLiteral("y")) : QString::number(k + 1);
-            if (count == 1) form->addRow(editor(k));
+            if (line) {
+                auto *one = editor(k);
+                if (count > 1) one->setToolTip(name);
+                line->addWidget(one, 1);
+            } else if (count == 1) form->addRow(editor(k));
             else form->addRow(name, editor(k));
         }
+        if (line) line->addStretch(0); // what a field does not take stays after it, not around it
     }
 
-    if (m_write && node.defaultValue.size() >= count) {
+    if (!m_compact && m_write && node.defaultValue.size() >= count) {
         auto *reset = new QPushButton(tr("Reset"));
         v->addWidget(reset, 0, Qt::AlignLeft);
         connect(reset, &QPushButton::clicked, this, [this] {
@@ -157,19 +167,35 @@ void ArgumentsEditor::send()
 
 QWidget *ArgumentsEditor::colorEditor(int count, double full)
 {
-    auto *picker = new ColorPicker(count == 4);
-    picker->setCompact(true);
-    picker->setObjectName(QStringLiteral("color"));
-    picker->setEnabled(bool(m_write));
-    connect(picker, &ColorPicker::colorEdited, this, [this, count, full](const QColor &c) {
+    const auto write = [this, count, full](const QColor &c) {
         const std::array<double, 4> channels{c.redF(), c.greenF(), c.blueF(), c.alphaF()};
         for (int k = 0; k < count; ++k) m_held[k] = whole(m_tags[k]) ? std::round(channels[size_t(k)] * full) : channels[size_t(k)] * full;
         send();
-    });
-    m_show.push_back([this, picker, count, full] {
-        if (held(picker)) return;
+    };
+    const auto read = [this, count, full] {
         const auto at = [&](int k) { return float(std::clamp(m_held.at(k).toDouble() / full, 0.0, 1.0)); };
-        picker->setColor(QColor::fromRgbF(at(0), at(1), at(2), count == 4 ? at(3) : 1.f));
+        return QColor::fromRgbF(at(0), at(1), at(2), count == 4 ? at(3) : 1.f);
+    };
+    return colorWidget(count == 4, write, read);
+}
+
+QWidget *ArgumentsEditor::colorWidget(bool alpha, std::function<void(const QColor &)> write, std::function<QColor()> read)
+{
+    if (m_compact) {
+        auto *chip = new ColorChip(alpha);
+        chip->setObjectName(QStringLiteral("color"));
+        chip->setReadOnly(!m_write);
+        connect(chip, &ColorChip::colorEdited, this, write);
+        m_show.push_back([chip, read] { chip->setColor(read()); });
+        return chip;
+    }
+    auto *picker = new ColorPicker(alpha);
+    picker->setCompact(true);
+    picker->setObjectName(QStringLiteral("color"));
+    picker->setEnabled(bool(m_write));
+    connect(picker, &ColorPicker::colorEdited, this, write);
+    m_show.push_back([picker, read] {
+        if (!held(picker)) picker->setColor(read());
     });
     return picker;
 }
@@ -187,22 +213,20 @@ QWidget *ArgumentsEditor::editor(int index)
     };
 
     if (tag == QLatin1Char('r')) {
-        auto *picker = new ColorPicker(true);
-        picker->setCompact(true);
-        picker->setObjectName(QStringLiteral("color"));
-        picker->setEnabled(writable);
-        connect(picker, &ColorPicker::colorEdited, this, [set](const QColor &c) {
+        return colorWidget(true, [set](const QColor &c) {
             set(double((quint32(c.red()) << 24) | (quint32(c.green()) << 16) | (quint32(c.blue()) << 8) | quint32(c.alpha())));
-        });
-        m_show.push_back([this, picker, index] {
-            if (held(picker)) return;
+        }, [this, index] {
             const quint32 v = rgba(m_held.at(index));
-            picker->setColor(QColor(int(v >> 24), int((v >> 16) & 255), int((v >> 8) & 255), int(v & 255)));
+            return QColor(int(v >> 24), int((v >> 16) & 255), int((v >> 8) & 255), int(v & 255));
         });
-        return picker;
     }
     if (!values.isEmpty() && (number(tag) || text(tag))) {
         auto *combo = new QComboBox;
+        if (m_compact) { // the item alone, a click on it opens the menu (the theme draws no box)
+            combo->setFrame(false);
+            combo->setProperty("compact", true);
+            combo->setMaximumWidth(140);
+        }
         combo->setEnabled(writable);
         for (const QJsonValue &v : values) combo->addItem(v.toString() + unit, v.toString());
         connect(combo, &QComboBox::activated, this, [combo, tag, set](int i) {
@@ -225,6 +249,11 @@ QWidget *ArgumentsEditor::editor(int index)
         slider->setRange(range.value("MIN").toDouble(), range.value("MAX").toDouble());
         slider->setDecimals(whole(tag) ? 0 : 3);
         slider->setSuffix(unit);
+        if (m_compact) {
+            slider->setCompact(true);
+            slider->setNumberOnly(true);
+            slider->setMaximumWidth(kCompactNumber);
+        }
         connect(slider, &SliderField::valueEdited, this, [this, set](double v) {
             set(v);
             showAll(); // a pad follows its sliders
@@ -253,6 +282,10 @@ QWidget *ArgumentsEditor::editor(int index)
     if (text(tag) || tag == QLatin1Char('c')) {
         auto *field = new pxs::widgets::TextField(tag == QLatin1Char('c') ? 1 : 0);
         field->setReadOnly(!writable);
+        if (m_compact) { // one line in its row; Shift+Enter still makes more
+            field->setFixedHeight(field->fontMetrics().lineSpacing() + 12);
+            field->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        }
         connect(field, &pxs::widgets::TextField::committed, this, [set](const QString &s) { set(s); });
         m_show.push_back([this, field, index] { field->setValue(m_held.at(index).toString()); });
         return field;

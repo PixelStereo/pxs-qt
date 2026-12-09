@@ -3,6 +3,9 @@
 #include <pxs/ArgumentsEditor.h>
 #include <pxs/RemoteTree.h>
 
+#include <ColorPicker.h>
+#include <Fields.h>
+
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QSpinBox>
@@ -12,6 +15,7 @@
 #include <pxs/core/tree/parameter.h>
 #include <QMimeData>
 #include <QRandomGenerator>
+#include <QSettings>
 #include <QTimer>
 #include <QSignalBlocker>
 #include <QHBoxLayout>
@@ -32,6 +36,7 @@
 #include <QTreeWidgetItemIterator>
 #include <QVBoxLayout>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 
@@ -114,12 +119,57 @@ bool filterScopeTree(QTreeWidgetItem *item, const QString &filter, bool ancestor
     return visible;
 }
 
+// A preset keeps a color of the tree as its channels, "…/color/r": which one a path is (0 to 3), -1 when it is none, and its full scale
+int colorChannel(const pxs::core::tree::Tree &tree, const std::string &path, double *full, bool *whole)
+{
+    oscquery::RemoteNode node;
+    if (!oscquery::describe(tree, QString::fromStdString(path), &node) || !node.isLeaf() || node.type.size() != 1) return -1;
+    const QString kind = node.extendedType.value(0);
+    if (!kind.startsWith(QLatin1String("color.rgb.")) || kind.size() != 11) return -1;
+    const double max = node.range.at(0).toObject().value("MAX").toDouble(1);
+    *full = max > 1 ? max : 1;
+    *whole = node.type == QLatin1String("i") || node.type == QLatin1String("h");
+    return int(QStringLiteral("rgba").indexOf(kind.back()));
+}
+
+struct Channel {
+    std::string path;
+    double full = 1;
+    bool whole = false;
+};
+
+// The color of a group's row, from the stored channels under it; what is picked is written to all of them at once
+ColorChip *colorChip(const std::array<Channel, 4> &channels, pxs::core::tree::Preset &preset, const std::function<void()> &changed)
+{
+    const bool alpha = !channels[3].path.empty();
+    auto *chip = new ColorChip(alpha);
+    chip->setObjectName(QStringLiteral("presetColor"));
+    const auto level = [&preset, &channels](int k) {
+        const auto at = preset.values.find(channels[size_t(k)].path);
+        if (at == preset.values.end()) return 0.f;
+        const double v = QJsonDocument::fromJson(QByteArray::fromStdString(at->second)).array().at(0).toDouble();
+        return float(std::clamp(v / channels[size_t(k)].full, 0.0, 1.0));
+    };
+    chip->setColor(QColor::fromRgbF(level(0), level(1), level(2), alpha ? level(3) : 1.f));
+    QObject::connect(chip, &ColorChip::colorEdited, chip, [channels, &preset, changed](const QColor &c) {
+        const std::array<double, 4> levels{c.redF(), c.greenF(), c.blueF(), c.alphaF()};
+        for (size_t k = 0; k < 4; ++k) {
+            const Channel &channel = channels[k];
+            if (channel.path.empty()) continue;
+            const double v = channel.whole ? std::round(levels[k] * channel.full) : levels[k] * channel.full;
+            preset.values[channel.path] = QJsonDocument(QJsonArray{v}).toJson(QJsonDocument::Compact).toStdString();
+        }
+        changed();
+    });
+    return chip;
+}
+
 } // namespace
 
 void addParameterEditors(QTreeWidget &tree, QTreeWidgetItem &item, const std::string &path,
                          const pxs::core::tree::Preset &base, pxs::core::tree::Preset &edits,
                          double fadeOverride, bool step, const std::function<void()> &changed,
-                         const pxs::core::tree::Tree *coreTree, bool editValue)
+                         const pxs::core::tree::Tree *coreTree, bool editValue, bool compact)
 {
     const bool group = !base.values.count(path);
     const auto storedValue = edits.values.find(path);
@@ -135,10 +185,11 @@ void addParameterEditors(QTreeWidget &tree, QTreeWidgetItem &item, const std::st
             edits.values[path] = QJsonDocument(args).toJson(QJsonDocument::Compact).toStdString();
             changed();
         };
-        auto *editor = new remoteview::ArgumentsEditor(node, stored, commit);
+        auto *editor = new remoteview::ArgumentsEditor(node, stored, commit, nullptr, compact);
         editor->setObjectName(QStringLiteral("presetValue"));
         editor->setNameVisible(false); // the row says it
         tree.setItemWidget(&item, 1, editor);
+        item.setText(1, {}); // the widgets say it, nothing is written behind them
     }
     for (int column = !editValue || group || tree.itemWidget(&item, 1) ? 2 : 1; column <= 3; ++column) {
         auto *edit = new QLineEdit;
@@ -196,6 +247,10 @@ void addParameterEditors(QTreeWidget &tree, QTreeWidgetItem &item, const std::st
     curve->addItem(QStringLiteral("Inherited · %1").arg(curves.value(base.curveAt(path))));
     curve->addItems(curves);
     if (const auto found = edits.curves.find(path); found != edits.curves.end()) curve->setCurrentIndex(found->second + 1);
+    if (compact) {
+        curve->setFrame(false);
+        curve->setProperty("compact", true);
+    }
     tree.setItemWidget(&item, 4, curve);
     QObject::connect(curve, &QComboBox::currentIndexChanged, curve, [path, &edits, changed](int index) {
         if (index <= 0) edits.curves.erase(path);
@@ -299,6 +354,18 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, QUndoStack *undo, PresetHost
     rightHeader->addWidget(m_nameEdit, 2);
     rightHeader->addWidget(m_scopeSummary, 1);
     rightHeader->addWidget(m_recallBtn);
+    m_compact = QSettings().value(QStringLiteral("presets/compact"), true).toBool();
+    auto *compact = new QPushButton(QStringLiteral("Compact"));
+    compact->setObjectName(QStringLiteral("compactValues"));
+    compact->setCheckable(true);
+    compact->setChecked(m_compact);
+    compact->setToolTip(QStringLiteral("One line for each value: numbers dragged or typed, colors as squares"));
+    connect(compact, &QPushButton::toggled, this, [this](bool on) {
+        m_compact = on;
+        QSettings().setValue(QStringLiteral("presets/compact"), on);
+        showPresetDetails(currentPresetIndex());
+    });
+    rightHeader->addWidget(compact);
     rightHeader->addWidget(m_updateBtn);
     rightHeader->addWidget(new QLabel(QStringLiteral("Fade")));
     rightHeader->addWidget(m_fade);
@@ -752,18 +819,40 @@ void PresetView::showPresetDetails(int index)
     updateScopeSummary();
     m_addParameter->setEnabled(editing);
 
+    // The channels of each color, by the address above them: in compact, their group's row shows the color
+    struct Color {
+        std::array<Channel, 4> channels;
+        QTreeWidgetItem *row = nullptr;
+    };
+    std::map<std::string, Color> colors;
+    if (m_compact)
+        for (const auto &[path, value] : preset.values) {
+            double full = 1;
+            bool whole = false;
+            const int k = colorChannel(m_tree, path, &full, &whole);
+            if (k >= 0) colors[path.substr(0, path.rfind('/'))].channels[size_t(k)] = {path, full, whole};
+        }
+    for (auto it = colors.begin(); it != colors.end();) {
+        const auto &c = it->second.channels;
+        if (it->first.empty() || c[0].path.empty() || c[1].path.empty() || c[2].path.empty()) it = colors.erase(it);
+        else ++it;
+    }
+
     std::map<std::string, QTreeWidgetItem *> groups;
     for (const auto &[path, value] : preset.values) {
         QTreeWidgetItem *parent = m_paramsTree->invisibleRootItem();
         for (size_t end = path.find('/', 1); end != std::string::npos; end = path.find('/', end + 1)) {
             const auto prefix = path.substr(0, end);
-            if (!preset.scope.empty() && pxs::core::tree::isInPresetScope(preset.scope, prefix)) continue;
+            const bool color = colors.count(prefix);
+            if (!color && !preset.scope.empty() && pxs::core::tree::isInPresetScope(preset.scope, prefix)) continue;
             auto &branch = groups[prefix];
             if (!branch) {
                 branch = new QTreeWidgetItem(parent, {labelFor(m_tree, prefix)});
-                branch->setExpanded(parent == m_paramsTree->invisibleRootItem());
+                // A color is folded: its square says it, the channels are there to be opened
+                branch->setExpanded(!color && parent == m_paramsTree->invisibleRootItem());
                 if (editing)
                     addParameterEditors(*m_paramsTree, *branch, prefix, preset, preset, -1, false, [this] { emit presetsChanged(); });
+                if (color) colors[prefix].row = branch;
             }
             parent = branch;
         }
@@ -773,10 +862,42 @@ void PresetView::showPresetDetails(int index)
         leaf->setToolTip(0, QString::fromStdString(path));
         if (editing) {
             addParameterEditors(*m_paramsTree, *leaf, path, preset, preset, -1, false,
-                                [this] { emit presetsChanged(); }, &m_tree, label.isNull());
+                                [this] { emit presetsChanged(); }, &m_tree, label.isNull(), m_compact);
         } else {
             leaf->setText(2, QString::number(preset.timeAt(path)));
             leaf->setText(3, QString::number(preset.delayAt(path)));
+        }
+    }
+
+    // The squares, and what keeps each one and its channels' rows saying the same
+    for (const auto &[prefix, color] : colors) {
+        if (!color.row) continue;
+        QTreeWidgetItem *row = color.row;
+        const auto channels = color.channels;
+        auto *chip = colorChip(channels, preset, [this, row] {
+            for (int i = 0; i < row->childCount(); ++i)
+                if (auto *editor = qobject_cast<remoteview::ArgumentsEditor *>(m_paramsTree->itemWidget(row->child(i), 1))) editor->refresh();
+            emit presetsChanged();
+        });
+        chip->setReadOnly(!editing);
+        m_paramsTree->setItemWidget(row, 1, chip);
+        for (int i = 0; i < row->childCount(); ++i) {
+            auto *editor = qobject_cast<remoteview::ArgumentsEditor *>(m_paramsTree->itemWidget(row->child(i), 1));
+            if (!editor) continue;
+            for (auto *field : editor->findChildren<SliderField *>())
+                connect(field, &SliderField::valueEdited, chip, [chip, field, channels, i, row] {
+                    const std::string path = row->child(i)->data(0, Qt::UserRole).toString().toStdString();
+                    QColor c = chip->color();
+                    for (size_t k = 0; k < 4; ++k) {
+                        if (channels[k].path != path) continue;
+                        const float v = float(std::clamp(field->value() / channels[k].full, 0.0, 1.0));
+                        if (k == 0) c.setRedF(v);
+                        else if (k == 1) c.setGreenF(v);
+                        else if (k == 2) c.setBlueF(v);
+                        else c.setAlphaF(v);
+                    }
+                    chip->setColor(c);
+                });
         }
     }
 }

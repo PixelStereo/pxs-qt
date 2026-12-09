@@ -20,7 +20,7 @@ namespace controls = pxs::controls;
 using Kind = controls::Control::Kind;
 
 NodeEditor::NodeEditor(controls::ParameterSource &source, const oscquery::RemoteNode &node, std::function<QJsonArray()> read,
-                       std::function<void(const QJsonArray &)> write, QWidget *parent)
+                       std::function<void(const QJsonArray &)> write, QWidget *parent, bool compact)
     : QWidget(parent), m_source(source)
 {
     auto *h = new QHBoxLayout(this);
@@ -28,7 +28,7 @@ NodeEditor::NodeEditor(controls::ParameterSource &source, const oscquery::Remote
     const auto made = ArgumentsEditor::wanted(node) ? std::nullopt : controls::forParameter(source, 0, node.path, 0);
     if (!made) {
         if (node.type.isEmpty()) return;
-        auto *arguments = new ArgumentsEditor(node, std::move(read), std::move(write));
+        auto *arguments = new ArgumentsEditor(node, std::move(read), std::move(write), nullptr, compact);
         h->addWidget(arguments);
         m_arguments = arguments;
         m_show = [arguments] { arguments->refresh(); };
@@ -61,7 +61,13 @@ NodeEditor::NodeEditor(controls::ParameterSource &source, const oscquery::Remote
         slider->setDecimals(whole ? 0 : 3);
         slider->setSingleStep(m_control.step);
         slider->setSuffix(m_control.unit);
+        if (compact) {
+            slider->setCompact(true);
+            slider->setNumberOnly(true);
+            slider->setMaximumWidth(90);
+        }
         h->addWidget(slider, 1);
+        if (compact) h->addStretch(1);
         connect(slider, &SliderField::valueEdited, this, [this](double v) {
             m_control.value = v;
             controls::setBound(m_control, m_source, v);
@@ -73,7 +79,9 @@ NodeEditor::NodeEditor(controls::ParameterSource &source, const oscquery::Remote
         box->setRange(-1e12, 1e12);
         box->setDecimals(info.type == controls::ParamInfo::Type::Int ? 0 : 4);
         box->setKeyboardTracking(false);
+        if (compact) box->setMaximumWidth(90);
         h->addWidget(box, 1);
+        if (compact) h->addStretch(0);
         connect(box, &QDoubleSpinBox::valueChanged, this, [this](double v) {
             m_control.value = v;
             m_source.setNumber(0, m_control.boundParam, v);
@@ -94,8 +102,14 @@ NodeEditor::NodeEditor(controls::ParameterSource &source, const oscquery::Remote
         };
     } else if (m_control.kind == Kind::Choice) {
         auto *combo = new QComboBox;
+        if (compact) {
+            combo->setFrame(false);
+            combo->setProperty("compact", true);
+            combo->setMaximumWidth(140);
+        }
         combo->addItems(m_control.choices);
         h->addWidget(combo, 1);
+        if (compact) h->addStretch(0);
         connect(combo, &QComboBox::activated, this, [this](int i) { controls::setBound(m_control, m_source, i); });
         m_show = [this, combo] {
             const QSignalBlocker block(combo);
@@ -109,27 +123,44 @@ NodeEditor::NodeEditor(controls::ParameterSource &source, const oscquery::Remote
     } else if (m_control.kind == Kind::Color) {
         name->setText(node.path.section(QLatin1Char('/'), -2, -2)); // the colour's own name, not its channel's
         name->setText(name->text().left(1).toUpper() + name->text().mid(1));
-        auto *picker = new ColorPicker(false);
-        picker->setCompact(true);
-        picker->setObjectName(QStringLiteral("color"));
-        h->addWidget(picker, 1);
-        connect(picker, &ColorPicker::colorEdited, this, [this](const QColor &c) {
+        const auto write = [this](const QColor &c) {
             m_control.rgb = {double(c.redF()), double(c.greenF()), double(c.blueF())};
             controls::setBoundColor(m_control, m_source, m_control.rgb[0], m_control.rgb[1], m_control.rgb[2]);
-        });
-        m_show = [this, picker] {
-            if (picker->underMouse() && QApplication::mouseButtons() != Qt::NoButton) return; // not while it is dragged
-            picker->setColor(QColor::fromRgbF(float(m_control.rgb[0]), float(m_control.rgb[1]), float(m_control.rgb[2])));
         };
+        const auto read = [this] {
+            return QColor::fromRgbF(float(m_control.rgb[0]), float(m_control.rgb[1]), float(m_control.rgb[2]));
+        };
+        if (compact) {
+            auto *chip = new ColorChip(false);
+            chip->setObjectName(QStringLiteral("color"));
+            h->addWidget(chip);
+            h->addStretch(1);
+            connect(chip, &ColorChip::colorEdited, this, write);
+            m_show = [chip, read] { chip->setColor(read()); };
+        } else {
+            auto *picker = new ColorPicker(false);
+            picker->setCompact(true);
+            picker->setObjectName(QStringLiteral("color"));
+            h->addWidget(picker, 1);
+            connect(picker, &ColorPicker::colorEdited, this, write);
+            m_show = [picker, read] {
+                if (picker->underMouse() && QApplication::mouseButtons() != Qt::NoButton) return; // not while it is dragged
+                picker->setColor(read());
+            };
+        }
     } else if (m_control.kind == Kind::Text) {
         auto *field = new pxs::widgets::TextField;
+        if (compact) {
+            field->setFixedHeight(field->fontMetrics().lineSpacing() + 12);
+            field->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        }
         h->addWidget(field, 1);
         connect(field, &pxs::widgets::TextField::committed, this, [this](const QString &s) { controls::setBoundText(m_control, m_source, s); });
         m_show = [this, field] { field->setValue(m_control.text); };
     }
 
     // What the server says a reset puts back
-    if (!m_control.readOnly && m_control.kind == Kind::Slider && !info.defaultValue.isNil()) {
+    if (!compact && !m_control.readOnly && m_control.kind == Kind::Slider && !info.defaultValue.isNil()) {
         auto *reset = new QPushButton(tr("Reset"));
         h->addWidget(reset);
         const double def = m_control.def;
