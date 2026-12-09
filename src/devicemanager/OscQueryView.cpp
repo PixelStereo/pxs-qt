@@ -8,8 +8,10 @@
 #include <QHeaderView>
 #include <QJsonDocument>
 #include <QLabel>
+#include <QPainter>
 #include <QPlainTextEdit>
 #include <QScrollBar>
+#include <QStyledItemDelegate>
 #include <QVBoxLayout>
 #include <QWheelEvent>
 #include <functional>
@@ -37,6 +39,30 @@ private:
     Context &m_context;
 };
 
+static constexpr int kRowMargin = 2; // above and below what a row holds
+
+namespace {
+// A hairline under each row: what tells them apart, without room between them
+class RowLines final : public QStyledItemDelegate
+{
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        QStyledItemDelegate::paint(painter, option, index);
+        QColor line = option.palette.color(QPalette::Text);
+        line.setAlpha(28);
+        painter->fillRect(QRect(option.rect.left(), option.rect.bottom(), option.rect.width(), 1), line);
+    }
+};
+} // namespace
+
+// A colour published one node for each channel
+static bool channel(const pxs::oscquery::RemoteNode &node)
+{
+    return node.isLeaf() && node.type.size() == 1 && node.extendedType.value(0).startsWith(QLatin1String("color.rgb."));
+}
+
 static QString shown(const QJsonArray &v) { return v.isEmpty() ? QString() : QString::fromUtf8(QJsonDocument(v).toJson(QJsonDocument::Compact)); }
 
 OscQueryView::OscQueryView(Context &context, const QString &host, quint16 port, QWidget *parent)
@@ -49,6 +75,7 @@ OscQueryView::OscQueryView(Context &context, const QString &host, quint16 port, 
     m_search->setPlaceholderText(tr("Search addresses"));
     m_search->setClearButtonEnabled(true);
     m_tree = new QTreeWidget;
+    m_tree->setItemDelegate(new RowLines(m_tree));
     m_tree->setHeaderLabels({tr("Address"), tr("Type"), tr("Value")});
     m_tree->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel); // rows can be tall: a colour, a pad
     m_tree->setMinimumHeight(220);
@@ -101,9 +128,15 @@ void OscQueryView::fill()
 
 void OscQueryView::add(const pxs::oscquery::RemoteNode &node, QTreeWidgetItem *parent)
 {
-    for (const auto &[name, child] : node.children) {
+    // A group's switch comes first, then the others by name
+    std::vector<std::pair<QString, const pxs::oscquery::RemoteNode *>> ordered;
+    for (const auto &[name, child] : node.children) ordered.emplace_back(name, &child);
+    std::stable_partition(ordered.begin(), ordered.end(), [](const auto &entry) { return entry.first == QLatin1String("enable"); });
+    for (const auto &[name, found] : ordered) {
+        const pxs::oscquery::RemoteNode &child = *found;
         auto *item = new QTreeWidgetItem(parent, {name, child.type + (child.access == 2 ? tr(" (write only)") : QString()), shown(child.value)});
         item->setData(0, Qt::UserRole, child.path);
+        item->setSizeHint(0, QSize(0, m_tree->fontMetrics().height() + 2 * kRowMargin + 2)); // a row with no editor is as airy
         item->setToolTip(0, child.description);
         m_items[child.path] = item;
         if (child.isLeaf() && child.kind != QLatin1String("action") && (child.access & 1)) m_client.listen(child.path); // the client follows 256 at most
@@ -129,7 +162,12 @@ void OscQueryView::filter()
     std::function<bool(QTreeWidgetItem *)> visible = [&](QTreeWidgetItem *i) {
         bool any = needle.isEmpty() || i->data(0, Qt::UserRole).toString().contains(needle, Qt::CaseInsensitive);
         for (int c = 0; c < i->childCount(); ++c) any |= visible(i->child(c));
-        i->setHidden(!any);
+        // The channels a colour picker edits are not rows of their own: a search that names one shows the colour
+        const auto *node = m_client.tree().find(i->data(0, Qt::UserRole).toString());
+        const auto *above = i->parent() ? m_client.tree().find(i->parent()->data(0, Qt::UserRole).toString()) : nullptr;
+        const bool edited = node && above && channel(*node) &&
+                            (above->type.isEmpty() || above->extendedType.value(0).startsWith(QLatin1String("color.rgb")));
+        i->setHidden(!any || edited);
         return any;
     };
     for (int c = 0; c < m_tree->topLevelItemCount(); ++c) visible(m_tree->topLevelItem(c));
@@ -159,12 +197,6 @@ void OscQueryView::furnish()
     for (auto *item = m_tree->itemAt(0, 0); item && m_tree->visualItemRect(item).top() < bottom; item = m_tree->itemBelow(item)) furnish(item);
 }
 
-// A colour published one node for each channel
-static bool channel(const pxs::oscquery::RemoteNode &node)
-{
-    return node.isLeaf() && node.type.size() == 1 && node.extendedType.value(0).startsWith(QLatin1String("color.rgb."));
-}
-
 void OscQueryView::furnish(QTreeWidgetItem *item)
 {
     const QString row = item->data(0, Qt::UserRole).toString();
@@ -189,12 +221,17 @@ void OscQueryView::furnish(QTreeWidgetItem *item)
         return now ? now->value : QJsonArray();
     };
     auto *editor = new pxs::remoteview::NodeEditor(*m_source, *node, read, write);
+    editor->layout()->setContentsMargins(0, kRowMargin, kRowMargin, kRowMargin);
     // The row is already named: the editor's own name, its first label, is not repeated
     auto *name = editor->findChild<QLabel *>(QString(), Qt::FindDirectChildrenOnly);
     if (!name)
         if (auto *inner = editor->findChild<QWidget *>(QString(), Qt::FindDirectChildrenOnly)) name = inner->findChild<QLabel *>(QString(), Qt::FindDirectChildrenOnly);
     if (name) name->hide();
-    for (auto *text : editor->findChildren<QPlainTextEdit *>()) text->setFixedHeight(text->fontMetrics().lineSpacing() * 2 + 12);
+    for (auto *text : editor->findChildren<QPlainTextEdit *>()) { // one line in a row; Shift+Enter still makes more
+        text->setObjectName(QStringLiteral("rowText"));
+        text->setFixedHeight(text->fontMetrics().lineSpacing() + 12);
+        text->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    }
     // The wheel scrolls the tree: it does not move a value passing under it
     editor->installEventFilter(this);
     for (auto *w : editor->findChildren<QWidget *>())
@@ -206,6 +243,9 @@ void OscQueryView::furnish(QTreeWidgetItem *item)
 
 bool OscQueryView::eventFilter(QObject *watched, QEvent *event)
 {
+    // A row whose editor changes height (the colour picker's wheel): the tree measures it again
+    if (event->type() == QEvent::LayoutRequest && watched->parent() == m_tree->viewport())
+        QMetaObject::invokeMethod(m_tree, "doItemsLayout", Qt::QueuedConnection);
     if (event->type() != QEvent::Wheel) return QWidget::eventFilter(watched, event);
     const auto *wheel = static_cast<QWheelEvent *>(event);
     QWidget *view = m_tree->viewport();

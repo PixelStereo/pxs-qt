@@ -115,6 +115,9 @@ QComboBox:disabled { color:@placeholder; }
 QComboBox QAbstractItemView { background:@base; color:@text; border:1px solid @light; selection-background-color:@midlight; outline:none; }
 
 
+QPlainTextEdit#rowText { background:@dark; color:@text; border:1px solid @light; border-radius:6px; }
+QPlainTextEdit#rowText:focus { border-color:@focus; }
+
 QListWidget { background:@dark; color:@text; border:1px solid @light; border-radius:6px; outline:none; }
 QListWidget::item { padding:3px 4px; }
 QListWidget::item:selected { background:@midlight; color:@text; }

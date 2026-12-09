@@ -35,6 +35,9 @@ public:
 
     void setColor(const QColor &color); // programmatic updates never emit
     void setView(View view);
+    // For a row of a list or a tree: as high as the view shown (the wheel taller than the sliders), the sliders close together.
+    // A dialog or a panel keeps one height for every view, the default.
+    void setCompact(bool compact);
     static View defaultView(); // application preference; HSL when unset
     static void setDefaultView(View view);
     // Only an explicit view choice is saved; opening a picker does not create an override.
@@ -66,6 +69,7 @@ private:
     ColorSwatch *m_swatch = nullptr;
     ViewBar *m_bar = nullptr;
     QStackedLayout *m_stack = nullptr;
+    bool m_compact = false;
     std::array<QLabel *, 4> m_labels{};
     std::array<SliderField *, 4> m_fields{};
     SliderField *m_wheelAlpha = nullptr;

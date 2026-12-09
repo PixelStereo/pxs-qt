@@ -158,6 +158,7 @@ void ArgumentsEditor::send()
 QWidget *ArgumentsEditor::colorEditor(int count, double full)
 {
     auto *picker = new ColorPicker(count == 4);
+    picker->setCompact(true);
     picker->setObjectName(QStringLiteral("color"));
     picker->setEnabled(bool(m_write));
     connect(picker, &ColorPicker::colorEdited, this, [this, count, full](const QColor &c) {
@@ -187,6 +188,7 @@ QWidget *ArgumentsEditor::editor(int index)
 
     if (tag == QLatin1Char('r')) {
         auto *picker = new ColorPicker(true);
+        picker->setCompact(true);
         picker->setObjectName(QStringLiteral("color"));
         picker->setEnabled(writable);
         connect(picker, &ColorPicker::colorEdited, this, [set](const QColor &c) {
