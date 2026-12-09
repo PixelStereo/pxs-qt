@@ -1,6 +1,7 @@
 #include "pxs/RemoteTree.h"
 
 #include <pxs/Convert.h>
+#include <pxs/core/tree/oscquery.h>
 #include <pxs/core/tree/remote.h>
 
 #include <QJsonDocument>
@@ -140,6 +141,19 @@ bool RemoteNode::isMomentaryAction() const
     // A writable node with no TYPE and nothing under it takes no arguments either (Millumin's /millumin/action/launchNextColumn)
     if (type.isEmpty()) return (access & 2) && children.empty();
     return core::tree::isMomentaryAction(convert::toUtf8(type), access);
+}
+
+bool describe(const core::tree::Tree &tree, const QString &path, RemoteNode *out)
+{
+    const QJsonObject json = QJsonDocument::fromJson(QByteArray::fromStdString(core::tree::describeJson(tree, path.toStdString()))).object();
+    if (json.isEmpty()) return false;
+    RemoteTree remote;
+    // As a device's answer to GET / : the node is the root, its address the one asked
+    if (!remote.load(json)) return false;
+    *out = remote.root();
+    out->path = path;
+    out->name = path.section(QLatin1Char('/'), -1);
+    return true;
 }
 
 bool RemoteNode::toParamInfo(core::tree::ParamInfo *out) const

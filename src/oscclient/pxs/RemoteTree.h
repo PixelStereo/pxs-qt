@@ -3,6 +3,7 @@
 // tags, access, range, description and last value. A node that holds one argument can be seen as a ParamInfo (pxs-core), which is
 // how a control becomes a view of a remote parameter (RemoteSource.h).
 #include <pxs/core/tree/parameter.h>
+#include <pxs/core/tree/tree.h>
 
 #include <QJsonArray>
 #include <QJsonObject>
@@ -35,6 +36,10 @@ struct RemoteNode {
     bool isMomentaryAction() const;
     bool toParamInfo(core::tree::ParamInfo *out) const;
 };
+
+// What a server would say of one node of a pxs-core tree: its type tags, range, unit, kind (a colour's channels), default, so that what is
+// edited of a remote device can be edited of a local tree, and of what is stored of it. False: no such node
+bool describe(const core::tree::Tree &tree, const QString &path, RemoteNode *out);
 
 class RemoteTree {
 public:

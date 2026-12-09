@@ -1,9 +1,12 @@
 #pragma once
-// The arguments of a node that is not one plain parameter, a widget for each (NodeEditor.h)
+// The widgets of the arguments of a node, one for each, whatever its type tags say: a number (slider, box, menu), a switch, text, a colour, a
+// point, a MIDI message, binary data, a time tag. Used by NodeEditor for what is not one plain parameter, and alone where the value is not
+// a live parameter: a stored one, as a preset keeps it (`read` gives it, `write` is told the whole message).
 #include <pxs/RemoteTree.h>
 
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QLabel>
 #include <QStringList>
 #include <QWidget>
 #include <functional>
@@ -21,6 +24,7 @@ public:
     ArgumentsEditor(const oscquery::RemoteNode &node, std::function<QJsonArray()> read, std::function<void(const QJsonArray &)> write,
                     QWidget *parent = nullptr);
     void refresh();
+    void setNameVisible(bool visible); // its name above them, as a plain parameter's: shown, unless the row already says it
 
 private:
     void send();
@@ -37,6 +41,7 @@ private:
     std::function<void(const QJsonArray &)> m_write;
     QJsonArray m_held; // one entry for each tag
     std::vector<std::function<void()>> m_show;
+    QLabel *m_name = nullptr;
 };
 
 } // namespace pxs::remoteview

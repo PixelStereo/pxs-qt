@@ -159,6 +159,7 @@ set_target_properties(pxs_presetview PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_
 target_include_directories(pxs_presetview PUBLIC src/presetview)
 target_link_libraries(pxs_sequenceview PRIVATE pxs::presetview)
 target_link_libraries(pxs_presetview PUBLIC pxs::interaction pxs::tree pxs::params pxs::theme Qt6::Widgets)
+target_link_libraries(pxs_presetview PRIVATE pxs::remoteview)
 
 # Expose an interface's own widgets (check box, number field, menu, text field, button) as parameters and messages
 add_library(pxs_bind STATIC src/bind/Bind.cpp src/bind/pxs/Bind.h)
@@ -269,7 +270,7 @@ endif()
 
 # The widgets of a node of an OSCQuery device, for every type it can announce
 add_library(pxs_remoteview STATIC src/remoteview/NodeEditor.cpp src/remoteview/ArgumentsEditor.cpp
-    src/remoteview/ArgumentsEditor.h src/remoteview/pxs/NodeEditor.h)
+    src/remoteview/pxs/ArgumentsEditor.h src/remoteview/pxs/NodeEditor.h)
 add_library(pxs::remoteview ALIAS pxs_remoteview)
 set_target_properties(pxs_remoteview PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_remoteview PUBLIC src/remoteview)
