@@ -58,6 +58,16 @@ int main(int argc, char **argv)
     OscService service(&tree, "Fake");
     CHECK(service.start(0, 0, false));
 
+    // One node of a local tree, as a device would describe it: what is edited of a remote device is edited of a local one
+    {
+        RemoteNode node;
+        CHECK(describe(tree, "/mix/level", &node));
+        CHECK(node.path == "/mix/level" && node.name == "level" && node.type == "f" && node.isLeaf() && (node.access & 2));
+        CHECK(node.range.size() == 1 && node.range.at(0).toObject().value("MIN").toDouble() == -6 && node.range.at(0).toObject().value("MAX").toDouble() == 6);
+        CHECK(describe(tree, "/mix/on", &node) && node.type == "T");
+        CHECK(!describe(tree, "/nothing/here", &node));
+    }
+
     // RemoteTree reads what Tree says
     RemoteTree remote;
     CHECK(!remote.load(QJsonObject{{"nope", 1}}));

@@ -1,5 +1,8 @@
 #include "pxs/PresetView.h"
 
+#include <pxs/ArgumentsEditor.h>
+#include <pxs/RemoteTree.h>
+
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QSpinBox>
@@ -116,62 +119,26 @@ bool filterScopeTree(QTreeWidgetItem *item, const QString &filter, bool ancestor
 void addParameterEditors(QTreeWidget &tree, QTreeWidgetItem &item, const std::string &path,
                          const pxs::core::tree::Preset &base, pxs::core::tree::Preset &edits,
                          double fadeOverride, bool step, const std::function<void()> &changed,
-                         const pxs::core::tree::Parameter *parameter, bool editValue)
+                         const pxs::core::tree::Tree *coreTree, bool editValue)
 {
     const bool group = !base.values.count(path);
     const auto storedValue = edits.values.find(path);
-    if (editValue && !group && !step && storedValue != edits.values.end()) {
-        const auto args = QJsonDocument::fromJson(QByteArray::fromStdString(storedValue->second)).array();
-        const auto current = args.size() == 1 ? args.at(0) : QJsonValue{};
-        const auto info = parameter ? parameter->info() : pxs::core::tree::ParamInfo{};
-        using Type = pxs::core::tree::ParamInfo::Type;
-        const auto commit = [path, &edits, changed](const QJsonValue &value) {
-            edits.values[path] = QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact).toStdString();
+    // The value, with the widgets its type has (the ones of an OSCQuery device's parameters), on what the preset stores of it: as JSON arguments
+    oscquery::RemoteNode node;
+    if (editValue && !group && !step && storedValue != edits.values.end() && coreTree && oscquery::describe(*coreTree, QString::fromStdString(path), &node)
+        && node.isLeaf() && !node.type.isEmpty()) {
+        const auto stored = [path, &edits] {
+            const auto at = edits.values.find(path);
+            return at == edits.values.end() ? QJsonArray() : QJsonDocument::fromJson(QByteArray::fromStdString(at->second)).array();
+        };
+        const auto commit = [path, &edits, changed](const QJsonArray &args) {
+            edits.values[path] = QJsonDocument(args).toJson(QJsonDocument::Compact).toStdString();
             changed();
         };
-        if ((info.type == Type::Choice && current.isString()) || current.isBool()
-            || (current.isDouble() && !info.values.empty())) {
-            auto *choice = new QComboBox;
-            if (current.isBool()) {
-                choice->addItem(QStringLiteral("Off"), false);
-                choice->addItem(QStringLiteral("On"), true);
-            } else if (info.type == Type::Choice)
-                for (const auto &key : info.choices) {
-                    const auto text = QString::fromStdString(key);
-                    choice->addItem(text, text);
-                }
-            else
-                for (const int value : info.values) choice->addItem(QString::number(value), value);
-            const auto stored = current.toVariant();
-            if (choice->findData(stored) == -1) choice->addItem(current.toVariant().toString(), stored);
-            choice->setCurrentIndex(choice->findData(stored));
-            tree.setItemWidget(&item, 1, choice);
-            QObject::connect(choice, &QComboBox::activated, choice, [choice, commit](int index) {
-                commit(QJsonValue::fromVariant(choice->itemData(index)));
-            });
-        } else if (current.isDouble()) {
-            const bool bounded = parameter && !info.unbounded;
-            const double lo = bounded ? std::min(info.lo, current.toDouble()) : -1.e15;
-            const double hi = bounded ? std::max(info.hi, current.toDouble()) : 1.e15;
-            if (info.type == Type::Int) {
-                auto *spin = new QSpinBox;
-                spin->setRange(int(std::max(lo, double(std::numeric_limits<int>::min()))),
-                               int(std::min(hi, double(std::numeric_limits<int>::max()))));
-                spin->setValue(current.toInt());
-                spin->setKeyboardTracking(false);
-                tree.setItemWidget(&item, 1, spin);
-                QObject::connect(spin, &QSpinBox::valueChanged, spin, [commit](int n) { commit(n); });
-            } else {
-                auto *spin = new QDoubleSpinBox;
-                spin->setDecimals(7);
-                spin->setRange(lo, hi);
-                spin->setSingleStep(info.step > 0 ? info.step : 0.01);
-                spin->setValue(current.toDouble());
-                spin->setKeyboardTracking(false);
-                tree.setItemWidget(&item, 1, spin);
-                QObject::connect(spin, &QDoubleSpinBox::valueChanged, spin, [commit](double n) { commit(n); });
-            }
-        }
+        auto *editor = new remoteview::ArgumentsEditor(node, stored, commit);
+        editor->setObjectName(QStringLiteral("presetValue"));
+        editor->setNameVisible(false); // the row says it
+        tree.setItemWidget(&item, 1, editor);
     }
     for (int column = !editValue || group || tree.itemWidget(&item, 1) ? 2 : 1; column <= 3; ++column) {
         auto *edit = new QLineEdit;
@@ -805,9 +772,8 @@ void PresetView::showPresetDetails(int index)
         leaf->setData(0, Qt::UserRole, QString::fromStdString(path));
         leaf->setToolTip(0, QString::fromStdString(path));
         if (editing) {
-            const auto *node = m_tree.find(path);
             addParameterEditors(*m_paramsTree, *leaf, path, preset, preset, -1, false,
-                                [this] { emit presetsChanged(); }, node ? node->parameter() : nullptr, label.isNull());
+                                [this] { emit presetsChanged(); }, &m_tree, label.isNull());
         } else {
             leaf->setText(2, QString::number(preset.timeAt(path)));
             leaf->setText(3, QString::number(preset.delayAt(path)));

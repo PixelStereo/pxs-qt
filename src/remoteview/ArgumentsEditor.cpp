@@ -1,4 +1,4 @@
-#include "ArgumentsEditor.h"
+#include "pxs/ArgumentsEditor.h"
 
 #include <ColorPicker.h>
 #include <Fields.h>
@@ -80,7 +80,8 @@ ArgumentsEditor::ArgumentsEditor(const oscquery::RemoteNode &node, std::function
 
     auto *v = new QVBoxLayout(this);
     v->setContentsMargins(0, 0, 0, 0);
-    v->addWidget(new QLabel(node.name.left(1).toUpper() + node.name.mid(1))); // as a plain parameter's is
+    m_name = new QLabel(node.name.left(1).toUpper() + node.name.mid(1)); // as a plain parameter's is
+    v->addWidget(m_name);
 
     bool numbers = true;
     for (const QChar tag : m_tags) numbers = numbers && number(tag);
@@ -133,6 +134,8 @@ ArgumentsEditor::ArgumentsEditor(const oscquery::RemoteNode &node, std::function
     }
     refresh();
 }
+
+void ArgumentsEditor::setNameVisible(bool visible) { m_name->setVisible(visible); }
 
 void ArgumentsEditor::showAll()
 {

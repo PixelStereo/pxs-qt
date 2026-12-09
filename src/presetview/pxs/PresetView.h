@@ -50,10 +50,12 @@ public:
     virtual QString presetValueLabel(const std::string &, const std::string &) const { return {}; }
 };
 
+// The editors of the columns of a row. The value is edited with the widgets of its type when the tree says what it is (`coreTree`, whose node
+// at `path` describes it); else it is a line of JSON arguments.
 void addParameterEditors(QTreeWidget &tree, QTreeWidgetItem &item, const std::string &path,
                          const pxs::core::tree::Preset &base, pxs::core::tree::Preset &edits,
                          double fadeOverride, bool step, const std::function<void()> &changed,
-                         const pxs::core::tree::Parameter *parameter = nullptr, bool editValue = true);
+                         const pxs::core::tree::Tree *coreTree = nullptr, bool editValue = true);
 
 class PresetView : public QWidget
 {

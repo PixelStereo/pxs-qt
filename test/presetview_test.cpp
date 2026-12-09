@@ -6,6 +6,7 @@
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QDoubleSpinBox>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
@@ -186,12 +187,25 @@ int main(int argc, char **argv)
                   && preset.values.count("/devices/millumin/opacity") == 1,
               "custom capture uses available paths across groups and the configured fade");
         const auto modes = details->findItems("Mode", Qt::MatchExactly | Qt::MatchRecursive);
-        auto *modeEditor = modes.empty() ? nullptr : qobject_cast<QComboBox *>(details->itemWidget(modes.front(), 1));
+        auto *modeWidgets = modes.empty() ? nullptr : details->itemWidget(modes.front(), 1);
+        auto *modeEditor = modeWidgets ? modeWidgets->findChild<QComboBox *>() : nullptr;
         check(modeEditor && modeEditor->currentText() == "loop", "choice editor displays the captured choice");
         if (modeEditor) {
             modeEditor->setCurrentIndex(modeEditor->findData("once"));
             emit modeEditor->activated(modeEditor->currentIndex());
             check(preset.values.at("/generator/mode") == "[\"once\"]", "choice editor stores the selected value");
+        }
+        // A number: the widget of its type, in a row that already says its name, and what is typed is what is stored
+        const auto opacities = details->findItems("Opacity", Qt::MatchExactly | Qt::MatchRecursive);
+        auto *opacityWidgets = opacities.empty() ? nullptr : details->itemWidget(opacities.front(), 1);
+        auto *opacityBox = opacityWidgets ? opacityWidgets->findChild<QDoubleSpinBox *>() : nullptr;
+        check(opacityBox, "a number has a number field");
+        if (opacityBox) {
+            opacityBox->setValue(0.5);
+            check(preset.values.at("/devices/millumin/opacity") == "[0.5]", "number editor stores the typed value");
+            bool named = false;
+            for (auto *label : opacityWidgets->findChildren<QLabel *>()) named = named || label->isVisibleTo(opacityWidgets);
+            check(!named, "the row's name is not repeated in its value");
         }
         auto *summary = timelines.inspector()->findChild<QLabel *>("presetScopeSummary");
         check(summary && summary->text() == "Scope: Performance", "inspector shows the preset's custom scope");

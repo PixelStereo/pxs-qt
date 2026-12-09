@@ -1,6 +1,6 @@
 #include "pxs/NodeEditor.h"
 
-#include "ArgumentsEditor.h"
+#include "pxs/ArgumentsEditor.h"
 
 #include <ColorPicker.h>
 #include <Fields.h>
@@ -30,6 +30,7 @@ NodeEditor::NodeEditor(controls::ParameterSource &source, const oscquery::Remote
         if (node.type.isEmpty()) return;
         auto *arguments = new ArgumentsEditor(node, std::move(read), std::move(write));
         h->addWidget(arguments);
+        m_arguments = arguments;
         m_show = [arguments] { arguments->refresh(); };
         return;
     }
@@ -37,6 +38,7 @@ NodeEditor::NodeEditor(controls::ParameterSource &source, const oscquery::Remote
     controls::ParamInfo info;
     source.info(0, m_control.boundParam, &info);
     auto *name = new QLabel(m_control.name);
+    m_name = name;
     h->addWidget(name);
 
     if (m_control.readOnly) {
@@ -137,6 +139,12 @@ NodeEditor::NodeEditor(controls::ParameterSource &source, const oscquery::Remote
         });
     }
     if (m_show) m_show();
+}
+
+void NodeEditor::setNameVisible(bool visible)
+{
+    if (m_name) m_name->setVisible(visible);
+    if (m_arguments) m_arguments->setNameVisible(visible);
 }
 
 void NodeEditor::refresh()
