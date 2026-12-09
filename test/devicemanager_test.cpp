@@ -3,7 +3,7 @@
 #include <pxs/devicemanager/Addresses.h>
 #include <pxs/devicemanager/Connections.h>
 #include <pxs/devicemanager/DmxOutputs.h>
-#include <pxs/devicemanager/DmxOutputsPage.h>
+#include <pxs/devicemanager/DmxPage.h>
 #include <pxs/devicemanager/Fixtures.h>
 #include <pxs/devicemanager/PortsPage.h>
 #include <pxs/devicemanager/Manager.h>
@@ -304,13 +304,14 @@ static void nestedPage()
     CHECK(shown == 1 && page.made >= 3);
 }
 
-// The DMX outputs of the devices on a page of their own: an edit goes to the devices, one step undoes it, and what changes them is shown
-static void dmxOutputsPage()
+// The DMX page of a host that sends its own DMX (no sender): the outputs are the devices', an edit goes to them, one step undoes it, what
+// changes them is shown, and the two network inputs are there and tell a host when they change
+static void dmxPageWithoutSender()
 {
     dev::Devices devices(QStringLiteral("DeviceManagerTest"));
     Context context(devices, QStringLiteral("DeviceManagerTest"));
-    DmxOutputsPage page(context);
-    page.resize(900, 500);
+    DmxPage page(context);
+    page.resize(1000, 700);
     page.show();
     auto *list = page.findChild<QListWidget *>(QStringLiteral("dmxOutputs"));
     auto *add = page.findChild<QPushButton *>(QStringLiteral("add"));
@@ -344,8 +345,16 @@ static void dmxOutputsPage()
     loaded.name = "Loaded";
     devices.setDmxOutputs({loaded});
     CHECK(list->count() == 1 && list->item(0)->text() == "Loaded");
-    page.select(7);
+    page.selectOutput(7);
     CHECK(list->currentRow() == 0);
+    // The inputs: Art-Net and sACN, off until they are switched on
+    auto *inputs = page.findChild<QListWidget *>(QStringLiteral("dmxInputs"));
+    CHECK(inputs && inputs->count() == 2 && page.inputs().size() == 2);
+    QSignalSpy edited(&page, &DmxPage::inputsEdited);
+    auto set = page.inputs();
+    set[0].enabled = false;
+    page.setInputs(set);
+    CHECK(edited.size() == 1 && !page.inputs()[0].enabled);
 }
 
 // The DMX outputs: a list and the settings of the selected one; each edit is told with what it did, and a run of edits of one setting merges
@@ -742,7 +751,7 @@ int main(int argc, char **argv)
     heldNotes();
     nestedPage();
     dmxOutputs();
-    dmxOutputsPage();
+    dmxPageWithoutSender();
     addresses();
     fixtures();
     portsPage();

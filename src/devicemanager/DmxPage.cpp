@@ -22,13 +22,17 @@
 
 namespace pxs::devicemanager {
 
-DmxPage::DmxPage(Context &context, pxs::dmx::Sender &sender) : m_context(context), m_sender(sender)
+DmxPage::DmxPage(Context &context, pxs::dmx::Sender &sender) : m_context(context), m_sender(&sender) { build(); }
+DmxPage::DmxPage(Context &context) : m_context(context) { build(); }
+
+void DmxPage::build()
 {
+    auto &context = m_context;
     // As every page of the manager: the outputs in the column on the left, the selected one and what the network says on the right
     auto *page = new QSplitter(Qt::Vertical);
     m_panel = new DmxOutputs(this);
     m_panel->setDefaultSourceName(context.appName);
-    m_panel->setStateSource([this](quint64 id) { return m_sender.state(id); });
+    m_panel->setStateSource([this](quint64 id) { return m_sender ? m_sender->state(id) : m_context.devices.dmxOutputState(id); });
     m_in = new DmxInputs(this);
     m_inputList = m_in->inputs();
     // The inputs over the outputs in the column; the settings of the one selected, an input or an output, on the right
@@ -53,13 +57,14 @@ DmxPage::DmxPage(Context &context, pxs::dmx::Sender &sender) : m_context(context
     m_universe->setRange(0, 32767);
     m_activeOnly = new QCheckBox(tr("Active channels only"));
     auto *releaseAll = new QPushButton(tr("Release overrides"));
+    releaseAll->setVisible(m_sender != nullptr);
     releaseAll->setToolTip(tr("Every channel set here by hand follows the network again"));
     for (QWidget *w : std::initializer_list<QWidget *>{m_universe, m_activeOnly, releaseAll}) bar->addWidget(w);
     bar->addStretch(1);
     m_signal = new QLabel;
     bar->addWidget(m_signal);
     m_grid = new pxs::dmx::ChannelGrid;
-    m_grid->setEditable(true);
+    m_grid->setEditable(m_sender != nullptr);
     m_sources = new QListWidget;
     m_sources->setMaximumHeight(90);
     m_sources->setToolTip(tr("The universes heard: click one to look at it"));
@@ -73,10 +78,14 @@ DmxPage::DmxPage(Context &context, pxs::dmx::Sender &sender) : m_context(context
     page->addWidget(bottom);
     page->setSizes({300, 400});
 
-    m_context.devices.setDmxSender(&m_sender);
-    m_context.devices.setDmxStateSource([this](quint64 id) { return m_sender.state(id); });
+    if (m_sender) {
+        m_context.devices.setDmxSender(m_sender);
+        m_context.devices.setDmxStateSource([this](quint64 id) { return m_sender->state(id); });
+    }
     for (auto &m : m_monitor) {
-        m.setOwnSource([this](const pxs::dmx::Frame &f, const QHostAddress &a, quint16 p) { return m_sender.ownsFrame(f, a, p); });
+        m.setOwnSource([this](const pxs::dmx::Frame &f, const QHostAddress &a, quint16 p) {
+            return m_sender ? m_sender->ownsFrame(f, a, p) : m_context.devices.ownsDmxFrame(f, a, p);
+        });
         m.setOwnLabel(tr("%1 output").arg(context.appName));
         connect(&m, &pxs::dmx::Monitor::logged, this, [this](const QString &line) { if (heard) heard(line); });
     }
@@ -116,6 +125,7 @@ DmxPage::DmxPage(Context &context, pxs::dmx::Sender &sender) : m_context(context
         for (int i = 0; i < 2; ++i)
             if (before[i].enabled != list[i].enabled || before[i].interfaceAddress != list[i].interfaceAddress) startInput(i);
             else if (before[i].universes != list[i].universes) joinGroups();
+        emit inputsEdited();
         show_();
     });
     connect(releaseAll, &QPushButton::clicked, this, [this] {
@@ -169,12 +179,35 @@ DmxPage::DmxPage(Context &context, pxs::dmx::Sender &sender) : m_context(context
     startInput(1);
     m_in->select(0); // the first thing there is to look at
     m_autoSelect = true;
+    // The outputs are the devices': read again whoever changes them (a project loaded, an undo of the host)
+    connect(&m_context.devices, &dev::Devices::outputsChanged, this, [this] { follow(); });
+    follow();
 }
 
 DmxPage::~DmxPage()
 {
+    if (!m_sender) return;
     m_context.devices.setDmxSender(nullptr);
     m_context.devices.setDmxStateSource({});
+}
+
+void DmxPage::follow()
+{
+    const auto &held = m_context.devices.dmxOutputs();
+    const QList<pxs::dmx::Output> now(held.begin(), held.end());
+    if (m_setting || now == m_outputs) return;
+    m_setting = true;
+    m_outputs = now;
+    m_panel->setOutputs(m_outputs);
+    m_setting = false;
+    submit();
+}
+
+void DmxPage::selectOutput(quint64 id)
+{
+    auto *list = m_panel->side()->findChild<QListWidget *>(QStringLiteral("dmxOutputs"));
+    for (int i = 0; list && i < m_outputs.size(); ++i)
+        if (m_outputs[i].id == id) list->setCurrentRow(i);
 }
 
 void DmxPage::setOutputs(const QList<pxs::dmx::Output> &outputs)
@@ -197,6 +230,7 @@ void DmxPage::setInputs(const QList<DmxInput> &inputs)
     m_in->setInputs(m_inputList);
     startInput(0);
     startInput(1);
+    emit inputsEdited();
 }
 
 // The network card an input asks for: the one with that address, or without one the first that is not the machine itself
@@ -322,7 +356,8 @@ void DmxPage::flush()
 // The universes onto the outputs: the levels, and the channels that are ours (an sACN source's per-channel priority)
 void DmxPage::submit()
 {
-    if (m_context.router.muted(Kind::Dmx)) return m_sender.follow({}); // no output at all: they are let go
+    if (!m_sender) return; // the host sends its own DMX
+    if (m_context.router.muted(Kind::Dmx)) return m_sender->follow({}); // no output at all: they are let go
     pxs::dmx::AppUniverses frame, owned;
     std::set<int> universes;
     for (const auto &[u, layer] : m_hand) universes.insert(u);
@@ -338,8 +373,8 @@ void DmxPage::submit()
         }
     }
     const QList<pxs::dmx::Output> &outputs = m_outputs;
-    m_sender.follow({outputs.begin(), outputs.end()});
-    m_sender.submit(pxs::dmx::toWire(frame, {outputs.begin(), outputs.end()}), pxs::dmx::toWire(owned, {outputs.begin(), outputs.end()}));
+    m_sender->follow({outputs.begin(), outputs.end()});
+    m_sender->submit(pxs::dmx::toWire(frame, {outputs.begin(), outputs.end()}), pxs::dmx::toWire(owned, {outputs.begin(), outputs.end()}));
 }
 
 int DmxPage::universe() const { return m_viewProtocol == 0 ? m_universe->value() + 1 : m_universe->value(); }
