@@ -27,7 +27,11 @@ struct DmxInput {
     pxs::dmx::MergeMode mode = pxs::dmx::MergeMode::HTP;        // how the sources it hears make one level
     QString universes = QStringLiteral("1");                    // sACN: the universes to join, "1-4, 7"
 
-    bool operator==(const DmxInput &) const = default;
+    bool operator==(const DmxInput &o) const
+    {
+        return sacn == o.sacn && enabled == o.enabled && interfaceAddress == o.interfaceAddress && mode == o.mode && universes == o.universes;
+    }
+    bool operator!=(const DmxInput &o) const { return !(*this == o); }
     QSet<int> universeSet() const; // 1 to 63999
     QJsonObject toJson() const;
     static DmxInput fromJson(const QJsonObject &o, bool sacn);
