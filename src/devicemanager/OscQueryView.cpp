@@ -162,7 +162,7 @@ void OscQueryView::furnish()
 // A colour published one node for each channel
 static bool channel(const pxs::oscquery::RemoteNode &node)
 {
-    return node.isLeaf() && node.extendedType.value(0).startsWith(QLatin1String("color.rgb."));
+    return node.isLeaf() && node.type.size() == 1 && node.extendedType.value(0).startsWith(QLatin1String("color.rgb."));
 }
 
 void OscQueryView::furnish(QTreeWidgetItem *item)

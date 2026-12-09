@@ -19,6 +19,7 @@
 #include <QTreeWidget>
 #include <QWheelEvent>
 #include <Fields.h>
+#include <pxs/ValueFields.h>
 #include <OscCodec.h>
 #include <pxs/OscService.h>
 #include <pxs/core/tree/oscquery.h>
@@ -685,6 +686,34 @@ static void oscQuery()
                                                                      [&rgb, k](const pxs::core::Value &v) { rgb[k] = v.number().value_or(0.0); });
         tree.add("/mix/color/" + channel, std::move(part));
     }
+    // A value that holds other nodes is still a value (pxs-core's tree.h): a text with a switch under it, a colour in one message
+    // above its channels
+    std::string mask = "none";
+    auto words = std::make_unique<pxs::core::tree::Parameter>("mask", "Mask", pxs::core::tree::Parameter::Type::Text);
+    words->bind([&] { return pxs::core::Value(mask); }, [&](const pxs::core::Value &v) { mask = v.text(); });
+    tree.add("/mix/mask", std::move(words));
+    bool inverted = false;
+    auto invert = std::make_unique<pxs::core::tree::Parameter>("invert", "Invert", pxs::core::tree::Parameter::Type::Bool);
+    invert->bind([&] { return pxs::core::Value(inverted); }, [&](const pxs::core::Value &v) { inverted = v.number().value_or(0.0) != 0.0; });
+    tree.add("/mix/mask/invert", std::move(invert));
+    double tint[3] = {1, 0, 0};
+    auto &whole = tree.add("/mix/tint");
+    whole.type = "fff";
+    whole.access = 3;
+    whole.extendedType = {"color.rgb.r", "color.rgb.g", "color.rgb.b"};
+    for (int k = 0; k < 3; ++k) whole.range.push_back({pxs::core::Value(0.0), pxs::core::Value(1.0), {}, {}});
+    whole.get = [&] { return pxs::core::ValueList{pxs::core::Value(tint[0]), pxs::core::Value(tint[1]), pxs::core::Value(tint[2])}; };
+    whole.set = [&](const pxs::core::ValueList &v) {
+        for (std::size_t k = 0; k < 3 && k < v.size(); ++k) tint[k] = v[k].number().value_or(0.0);
+        return true;
+    };
+    for (int k = 0; k < 3; ++k) {
+        const std::string channel(1, "rgb"[k]);
+        auto part = std::make_unique<pxs::core::tree::Parameter>(channel, channel, pxs::core::tree::Parameter::Type::Float);
+        part->range(0, 1).extendedType("color.rgb." + channel).bind([&tint, k] { return pxs::core::Value(tint[k]); },
+                                                                     [&tint, k](const pxs::core::Value &v) { tint[k] = v.number().value_or(0.0); });
+        tree.add("/mix/tint/" + channel, std::move(part));
+    }
     // After the others in the tree's order: more rows than the page is high, with any font, so that the tree can scroll
     std::vector<double> others(60, 0.0);
     for (std::size_t k = 0; k < others.size(); ++k) {
@@ -731,6 +760,21 @@ static void oscQuery()
     if (picker) picker->colorEdited(QColor(0, 0, 255));
     pump([&] { return rgb[2] > 0.99 && rgb[0] < 0.01; });
     CHECK(rgb[2] > 0.99 && rgb[0] < 0.01 && wrote.contains(QStringLiteral("/mix/color/b")));
+    // A text and a colour that hold other nodes are edited in their own rows
+    pump([&] { return view->editorAt(QStringLiteral("/mix/mask")) && view->editorAt(QStringLiteral("/mix/tint")); });
+    auto *maskRow = view->editorAt(QStringLiteral("/mix/mask"));
+    auto *field = maskRow ? maskRow->findChild<pxs::widgets::TextField *>() : nullptr;
+    CHECK(field);
+    if (field) emit field->committed(QStringLiteral("circle"));
+    pump([&] { return mask == "circle"; });
+    CHECK(mask == "circle");
+    auto *tintRow = view->editorAt(QStringLiteral("/mix/tint"));
+    auto *tintPicker = tintRow ? tintRow->findChild<ColorPicker *>() : nullptr;
+    CHECK(tintPicker);
+    CHECK(tintRow && !tintRow->findChild<SliderField *>(QString(), Qt::FindDirectChildrenOnly));
+    if (tintPicker) emit tintPicker->colorEdited(QColor(0, 255, 0));
+    pump([&] { return tint[1] > 0.99 && tint[0] < 0.01; });
+    CHECK(tint[1] > 0.99 && tint[0] < 0.01);
     // The wheel over a row's widget scrolls the tree and leaves the value alone
     {
         auto *tree_ = view->findChild<QTreeWidget *>();
