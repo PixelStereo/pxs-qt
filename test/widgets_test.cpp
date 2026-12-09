@@ -3,12 +3,17 @@
 #include "pxs/FoldBox.h"
 #include "pxs/RangeKnob.h"
 #include "pxs/ResetLabel.h"
+#include "pxs/RowWidgets.h"
 
 #include <QApplication>
 #include <QDoubleSpinBox>
 #include <QLabel>
 #include <QMouseEvent>
+#include <QScrollBar>
 #include <QSettings>
+#include <QSpinBox>
+#include <QTreeWidget>
+#include <QWheelEvent>
 #include <QVBoxLayout>
 #include <cstdio>
 
@@ -163,6 +168,66 @@ int main(int argc, char **argv)
         pxs::ResetLabel plain(QStringLiteral("Gain"));
         QApplication::sendEvent(&plain, &click);
         CHECK(plain.toolTip().isEmpty());
+    }
+    // The widgets of a tree's rows: made for the rows on screen, once, and the wheel over one scrolls the tree
+    {
+        const auto settle = [] { for (int i = 0; i < 6; ++i) QApplication::processEvents(); };
+        QTreeWidget tree;
+        tree.setColumnCount(2);
+        const auto fill = [&tree] {
+            for (int i = 0; i < 300; ++i) new QTreeWidgetItem(&tree, {QString::number(i), QStringLiteral("text")});
+        };
+        fill();
+        int asked = 0;
+        pxs::RowWidgets rows(tree, 1, [&asked](QTreeWidgetItem *item) -> QWidget * {
+            ++asked;
+            if (item->text(0).toInt() % 50 == 7) return nullptr; // a row with none is not asked again
+            return new QSpinBox;
+        });
+        tree.resize(300, 200);
+        tree.show();
+        settle();
+        const int first = asked;
+        CHECK(first > 0 && first < 60);
+        CHECK(tree.itemWidget(tree.topLevelItem(0), 1) && tree.topLevelItem(0)->text(1).isEmpty());
+        CHECK(!tree.itemWidget(tree.topLevelItem(250), 1));
+        settle();
+        CHECK(asked == first);
+        QScrollBar *bar = tree.verticalScrollBar();
+        // The rows are taller with their widgets: the end is reached by scrolling again, as a user does
+        for (int i = 0; i < 6; ++i) {
+            bar->setValue(bar->maximum());
+            settle();
+        }
+        CHECK(asked > first && tree.itemWidget(tree.topLevelItem(299), 1));
+        // The wheel scrolls; the spin box keeps its value
+        bar->setValue(0);
+        settle();
+        auto *spin = qobject_cast<QSpinBox *>(tree.itemWidget(tree.topLevelItem(0), 1));
+        CHECK(spin);
+        if (spin) {
+            const int value = spin->value();
+            QWheelEvent wheel(QPointF(3, 3), spin->mapToGlobal(QPointF(3, 3)), QPoint(0, -40), QPoint(0, -120), Qt::NoButton, Qt::NoModifier,
+                              Qt::NoScrollPhase, false);
+            QApplication::sendEvent(spin, &wheel);
+            CHECK(bar->value() > 0 && spin->value() == value);
+        }
+        // Rows hidden without a signal: asked when told
+        bar->setValue(0);
+        settle();
+        for (int i = 0; i < 100; ++i) tree.topLevelItem(i)->setHidden(true);
+        tree.doItemsLayout();
+        bar->setValue(0);
+        rows.schedule();
+        settle();
+        CHECK(tree.itemWidget(tree.topLevelItem(100), 1));
+        // Emptied and filled again: the new rows are asked
+        tree.clear();
+        const int before = asked;
+        fill();
+        bar->setValue(0);
+        settle();
+        CHECK(asked > before && tree.itemWidget(tree.topLevelItem(0), 1));
     }
     return failures ? 1 : 0;
 }
