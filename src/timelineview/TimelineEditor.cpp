@@ -1341,6 +1341,7 @@ void TrackRow::build()
     m_lane->setCurrentValue([this] { return currentValue(); });
     box->addWidget(head);
     auto *curveColumn = new QVBoxLayout;
+    m_curveColumn = curveColumn;
     curveColumn->setContentsMargins(0, 0, 0, 0);
     curveColumn->setSpacing(2);
     box->addLayout(curveColumn, 1);
@@ -1456,11 +1457,13 @@ void TrackRow::rebuildFilters()
         m_filters = nullptr;
     }
     m_filterEditor = nullptr;
-    // Only the selected track's filters exist: they are shown in the inspector's panel, not in the track's row
-    if (m_ed->selectedTrack() != m_i) return;
+    // In the panel only the selected track's filters exist; in the rows each track has its own, under its lane
+    const bool inRow = m_ed->filtersInRows();
+    if (!inRow && m_ed->selectedTrack() != m_i) return;
     m_filters = new QWidget;
     m_filters->setObjectName("animationDataFilters");
-    m_ed->m_filterHost->addWidget(m_filters);
+    if (inRow) m_curveColumn->addWidget(m_filters);
+    else m_ed->m_filterHost->addWidget(m_filters);
     auto *layout = new QVBoxLayout(m_filters);
     layout->setContentsMargins(4, 2, 4, 2);
     const int axis = track().isPoint() ? m_axisIndex : -1;
@@ -2092,11 +2095,19 @@ AnimEditor::~AnimEditor()
     qApp->removeEventFilter(this);
 }
 
-// A track is chosen: its filters are shown in the panel, the others' are taken away
+void AnimEditor::setFiltersInRows(bool inRows)
+{
+    if (inRows == m_filtersInRows) return;
+    m_filtersInRows = inRows;
+    for (TrackRow *r : m_rows) r->rebuildFilters();
+}
+
+// A track is chosen: its filters are shown in the panel, the others' are taken away (in the rows every track keeps its own)
 void AnimEditor::selectTrack(int index)
 {
     if (index < 0 || index >= int(m_edit.tracks.size()) || index == m_selectedTrack) return;
     m_selectedTrack = index;
+    if (m_filtersInRows) return;
     const QSignalBlocker block(m_trackPick);
     const int at = m_trackPick->findData(index);
     if (at >= 0) m_trackPick->setCurrentIndex(at);

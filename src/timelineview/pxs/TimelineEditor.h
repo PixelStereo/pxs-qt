@@ -254,6 +254,7 @@ private:
     TrackSignalMeter *m_rawMeter = nullptr;
     pxs::filterview::FilterEditor *m_filterEditor = nullptr; // the track's chain (the shared editor)
     QVBoxLayout *m_outer = nullptr;
+    QVBoxLayout *m_curveColumn = nullptr; // the lane, its meter and, when the filters are in the rows, the track's filters
     pxs::curveview::CurveLane *m_lane = nullptr;
     ColorLane *m_colorLane = nullptr;
     EventLane *m_eventLane = nullptr;
@@ -273,6 +274,10 @@ public:
     // The inspector's panel: a track picker, then the selected track's shared filters and targets. The track is chosen in the
     // picker, or by a click on its row.
     QWidget *filterPanel() const { return m_filterPanel; }
+    // Each track shows its own filters under its lane, and the panel above is not used: for a window wide enough to hold them all
+    // (the default is the panel, for a narrow inspector)
+    void setFiltersInRows(bool inRows);
+    bool filtersInRows() const { return m_filtersInRows; }
     int selectedTrack() const { return m_selectedTrack; }
     void selectTrack(int index);
     // m_edit from the engine (unless it is the same), the rows rebuilt. Call it once the subclass is built.
@@ -340,6 +345,7 @@ protected:
     double m_t0 = 0, m_t1 = 4; // seconds shown
     std::vector<LaneView> m_laneViews;
     std::vector<TrackRow *> m_rows;
+    bool m_filtersInRows = false;
     QWidget *m_filterPanel = nullptr;
     QComboBox *m_trackPick = nullptr;
     QVBoxLayout *m_filterHost = nullptr; // the selected track's filter editor goes here

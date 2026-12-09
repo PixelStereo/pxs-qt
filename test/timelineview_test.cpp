@@ -2,6 +2,7 @@
 #include <pxs/TimelineEditor.h>
 
 #include <QApplication>
+#include <algorithm>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QLineEdit>
@@ -228,6 +229,32 @@ int main(int argc, char **argv)
     CHECK(editor.findChild<QWidget *>("animationFilters") != nullptr);
     CHECK(outputs.size() == 1 && outputs.front()->value() == 500);
     CHECK(visibleMeters(QStringLiteral("animationFilterSignal")).empty());
+
+    // In the rows: each track shows its own chain under its lane, the panel none, and a click on a row does not move them
+    {
+        AnimTrack second = timeline.tracks[0];
+        second.filters = {InteractionStage::remap(0, 1, 0, 100)};
+        timeline.tracks.push_back(second);
+        editor.setFiltersInRows(true);
+        editor.reload();
+        app.processEvents();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete); // what the rows let go of
+        const auto chains = editor.findChildren<QWidget *>("animationFilters");
+        CHECK(chains.size() == 2); // one for each track
+        QList<int> cards;
+        for (auto *chain : chains) cards.append(int(chain->findChildren<QWidget *>("filterCard").size()));
+        std::sort(cards.begin(), cards.end());
+        CHECK(cards == QList<int>({1, 2}));
+        for (auto *chain : chains) CHECK(!editor.filterPanel()->isAncestorOf(chain));
+        CHECK(editor.filterPanel()->findChildren<QWidget *>("filterCard").empty());
+        editor.setFiltersInRows(false);
+        app.processEvents();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        CHECK(editor.findChildren<QWidget *>("filterCard").size() == 2); // the panel again: the selected track's
+        timeline.tracks.pop_back();
+        editor.reload();
+        app.processEvents();
+    }
 
     // Navigate by timeline position even when a ping-pong pass runs backwards.
     t.oscillator = false;
