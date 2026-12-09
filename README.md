@@ -51,7 +51,7 @@ That is all it takes for any OSCQuery client to find the app, read its tree, lis
 | `pxs::devicesview` | the **Devices panel**: the list of devices and the editor of the selected one (where it is, and its addresses as its kind takes them), as a window or in a page |
 | `pxs::filterview` | the **filter chain of a signal**: a card per filter to fold, rename, set and drag to another place (its curve drawn for a Curve, its ADSR in the hand for an Envelope), one bar for the signal coming in and one for the signal going out, whose range follows the chain (a Remap's Out, a Clamp's ends); hooks for presets and undo |
 | `pxs::curveview` | **curves on screen**: the keys of an animation track (click, drag, draw over, easings, Bézier handles, hold) and the ADSR envelope to take in the hand |
-| `pxs::widgets` | number fields (drag, type, snap), the colour picker, and the fields of what is not a number: XY pad, text, MIDI message, time tag, binary data |
+| `pxs::widgets` | number fields (drag, type, snap), the colour picker, and the fields of what is not a number: XY pad, text, MIDI message, time tag, binary data; `RowWidgets`, the widgets in the rows of a tree, made for the rows on screen |
 | `pxs::remoteview` | the **widgets of a node of an OSCQuery device**, for every type tag it can announce (`NodeEditor`): slider, number, switch, menu, button, text, colour, XY pad, MIDI, character, binary data, time tag, several arguments at once |
 | `pxs::dmxview` | the **512-channel grid** of a DMX universe with its editor: click a channel (or several) and see the network's level above the level to send, set it by click, drag, wheel or typing; or read-only, as a monitor |
 
