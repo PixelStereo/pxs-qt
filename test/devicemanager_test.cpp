@@ -456,6 +456,7 @@ static void oscQuery()
     {
         auto *tree_ = view->findChild<QTreeWidget *>();
         page.resize(900, 330);
+        tree_->setFixedHeight(70); // fewer rows than the tree has, whatever the fonts of the platform
         settle();
         QScrollBar *bar = tree_->verticalScrollBar();
         bar->setValue(0);
