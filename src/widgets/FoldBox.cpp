@@ -27,6 +27,9 @@ QStyleOptionGroupBox optionOf(const QGroupBox *box)
 FoldBox::FoldBox(const QString &title, bool foldedByDefault, QWidget *parent)
     : QGroupBox(title, parent)
 {
+    // The sheets leave room for the chevron before the title (QGroupBox[foldBox="true"]::title { left: ... })
+    setProperty("foldBox", true);
+    setMouseTracking(true);
     setFolded(QSettings().value(settingsKey(), foldedByDefault).toBool());
 }
 
@@ -64,11 +67,19 @@ void FoldBox::paintEvent(QPaintEvent *event)
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setPen(QPen(palette().color(QPalette::Link), 1.6));
-    const QPointF c(width() - 14, labelRect().center().y());
-    if (m_folded) // pointing right: folded
-        painter.drawPolyline(QPolygonF({QPointF(c.x() - 3, c.y() - 4), QPointF(c.x() + 1, c.y()), QPointF(c.x() - 3, c.y() + 4)}));
-    else // pointing down: open
+    // The chevron stands before the title, as a disclosure triangle does: right when folded, down when open
+    const QRect label = labelRect();
+    const QPointF c(label.left() - 10, label.center().y());
+    if (m_folded)
+        painter.drawPolyline(QPolygonF({QPointF(c.x() - 2, c.y() - 4), QPointF(c.x() + 2, c.y()), QPointF(c.x() - 2, c.y() + 4)}));
+    else
         painter.drawPolyline(QPolygonF({QPointF(c.x() - 4, c.y() - 2), QPointF(c.x(), c.y() + 2), QPointF(c.x() + 4, c.y() - 2)}));
+}
+
+void FoldBox::mouseMoveEvent(QMouseEvent *event)
+{
+    setCursor(event->position().y() < headerHeight() ? Qt::PointingHandCursor : Qt::ArrowCursor); // the title row folds
+    QGroupBox::mouseMoveEvent(event);
 }
 
 void FoldBox::mousePressEvent(QMouseEvent *event)

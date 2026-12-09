@@ -126,6 +126,7 @@ QLineEdit#numedit { background:@dark; color:@text; border:none; border-radius:6p
 
 QGroupBox { font-weight:600; border:1px solid @border; border-radius:4px; margin-top:10px; padding-top:8px; }
 QGroupBox::title { subcontrol-origin:margin; left:8px; padding:0 4px; color:@focus; }
+QGroupBox[foldBox="true"]::title { left:22px; }
 QGroupBox#section { border:1px solid @border; border-radius:8px; margin-top:9px; }
 QGroupBox#section::title { color:@text; subcontrol-origin:margin; left:11px; padding:0 5px; font-weight:600; }
 QLabel#caption { color:@muted; font-size:10px; }
