@@ -414,6 +414,14 @@ static void oscQuery()
                                                                      [&rgb, k](const pxs::core::Value &v) { rgb[k] = v.number().value_or(0.0); });
         tree.add("/mix/color/" + channel, std::move(part));
     }
+    // After the others in the tree's order: more rows than the page is high, with any font, so that the tree can scroll
+    std::vector<double> others(60, 0.0);
+    for (std::size_t k = 0; k < others.size(); ++k) {
+        auto other = std::make_unique<pxs::core::tree::Parameter>("n" + std::to_string(k), "n", pxs::core::tree::Parameter::Type::Float);
+        other->range(0, 1).bind([&others, k] { return pxs::core::Value(others[k]); },
+                                [&others, k](const pxs::core::Value &v) { others[k] = v.number().value_or(0.0); });
+        tree.add("/other/n" + std::to_string(k), std::move(other));
+    }
     pxs::OscService service(&tree, "Fake");
     CHECK(service.start(0, 0, false));
 
@@ -456,7 +464,6 @@ static void oscQuery()
     {
         auto *tree_ = view->findChild<QTreeWidget *>();
         page.resize(900, 330);
-        tree_->setFixedHeight(70); // fewer rows than the tree has, whatever the fonts of the platform
         settle();
         QScrollBar *bar = tree_->verticalScrollBar();
         bar->setValue(0);
