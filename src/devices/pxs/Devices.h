@@ -109,6 +109,8 @@ public:
     void setDmxStateSource(DmxStateSource source) { m_dmxState = std::move(source); }
     // The host's sender, used to identify looped-back DMX. The sender must outlive reception.
     void setDmxSender(const pxs::dmx::Sender *sender) { m_dmxSender = sender; }
+    // A frame heard that the host's own sender sent (looped back on the network): false without a sender
+    bool ownsDmxFrame(const pxs::dmx::Frame &frame, const QHostAddress &from, quint16 port) const { return m_dmxSender && m_dmxSender->ownsFrame(frame, from, port); }
     pxs::dmx::OutputState dmxOutputState(quint64 output) const { return m_dmxState ? m_dmxState(output) : pxs::dmx::OutputState{}; }
     static constexpr quint64 kDmxEndpointBase = quint64(1) << 32;
     static quint64 dmxEndpointOf(quint64 output) { return kDmxEndpointBase + output; }

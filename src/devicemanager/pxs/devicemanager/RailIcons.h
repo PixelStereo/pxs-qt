@@ -94,6 +94,20 @@ inline void audio(QPainter &p, const QRectF &b)
         arc(path, QPointF(9.5, 9), 7, -45, 90);
     });
 }
+// The sockets of the machine: a plug going into a socket
+inline void ports(QPainter &p, const QRectF &b)
+{
+    draw(p, b, [](QPainterPath &path, QPainter &) {
+        path.addRoundedRect(QRectF(2, 5.5, 8, 7), 1.5, 1.5);
+        path.moveTo(10, 7.5);
+        path.lineTo(13, 7.5);
+        path.moveTo(10, 10.5);
+        path.lineTo(13, 10.5);
+        path.moveTo(13, 9);
+        path.lineTo(16.5, 9);
+        path.addEllipse(QPointF(6, 9), 1.3, 1.3);
+    });
+}
 // Lines in time
 inline void timeline(QPainter &p, const QRectF &b)
 {

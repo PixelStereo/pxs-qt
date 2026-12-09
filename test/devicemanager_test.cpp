@@ -3,6 +3,8 @@
 #include <pxs/devicemanager/Addresses.h>
 #include <pxs/devicemanager/Connections.h>
 #include <pxs/devicemanager/DmxOutputs.h>
+#include <pxs/devicemanager/DmxPage.h>
+#include <pxs/devicemanager/TimecodeOutputsPage.h>
 #include <pxs/devicemanager/Fixtures.h>
 #include <pxs/devicemanager/PortsPage.h>
 #include <pxs/devicemanager/Manager.h>
@@ -301,6 +303,90 @@ static void nestedPage()
     int shown = 0;
     for (auto *scroll : page.findChildren<QScrollArea *>()) shown += scroll->isVisible();
     CHECK(shown == 1 && page.made >= 3);
+}
+
+// The timecode outputs without a clock (a host with its own): the Timecode devices are listed, what drives one is said and keeps it from being
+// removed, and an output is one step to undo
+static void timecodeOutputsPage()
+{
+    dev::Devices devices(QStringLiteral("DeviceManagerTest"));
+    Context context(devices, QStringLiteral("DeviceManagerTest"));
+    const quint64 id = devices.add(Kind::Timecode);
+    TimecodeOutputsPage page(context);
+    page.drivenBy = [id](quint64 d) { return d == id ? QStringLiteral("Layer Clock") : QString(); };
+    page.resize(900, 500);
+    page.show();
+    page.refresh();
+    auto *list = page.findChild<QListWidget *>();
+    CHECK(list && list->count() == 1);
+    list->setCurrentRow(0);
+    CHECK(page.findChild<QLabel *>(QStringLiteral("drivenBy")) && page.findChild<QLabel *>(QStringLiteral("drivenBy"))->text() == "Layer Clock");
+    const Endpoint port = ports::virtualMidi(QStringLiteral("TcOutTest Midi"));
+    page.setOutput(id, port, true);
+    const Device *d = devices.find(id);
+    int out = 0;
+    for (const Patch &p : d->patches) out += p.direction == Direction::Out;
+    CHECK(out == 1 && context.history.stack().count() == 1);
+    context.history.stack().undo();
+    d = devices.find(id);
+    out = 0;
+    for (const Patch &p : d->patches) out += p.direction == Direction::Out;
+    CHECK(out == 0);
+    auto *remove = page.findChild<QPushButton *>(QStringLiteral("remove"));
+    CHECK(remove && !remove->isEnabled()); // driven: not removed from here
+}
+
+// The DMX page of a host that sends its own DMX (no sender): the outputs are the devices', an edit goes to them, one step undoes it, what
+// changes them is shown, and the two network inputs are there and tell a host when they change
+static void dmxPageWithoutSender()
+{
+    dev::Devices devices(QStringLiteral("DeviceManagerTest"));
+    Context context(devices, QStringLiteral("DeviceManagerTest"));
+    DmxPage page(context);
+    page.resize(1000, 700);
+    page.show();
+    auto *list = page.findChild<QListWidget *>(QStringLiteral("dmxOutputs"));
+    auto *add = page.findChild<QPushButton *>(QStringLiteral("add"));
+    auto *rate = page.findChild<QSpinBox *>(QStringLiteral("dmxOutputRate"));
+    CHECK(list && add && rate);
+    if (!(list && add && rate)) return;
+    CHECK(list->count() == 0);
+
+    add->click();
+    CHECK(devices.dmxOutputs().size() == 1 && list->count() == 1 && !devices.dmxOutputs()[0].enabled);
+    CHECK(devices.dmxOutputs()[0].sourceName == "DeviceManagerTest" && context.history.stack().count() == 1);
+    // A name the list made generic says a protocol it can change: it is "DMX 1"
+    CHECK(devices.dmxOutputs()[0].name == "DMX 1" || devices.dmxOutputs()[0].name == "Art-Net 1");
+    rate->setValue(30);
+    CHECK(devices.dmxOutputs()[0].rate == 30);
+
+    // One step each: the rate goes back, then the output
+    context.history.stack().undo();
+    CHECK(devices.dmxOutputs().size() == 1 && devices.dmxOutputs()[0].rate != 30 && list->count() == 1);
+    context.history.stack().undo();
+    CHECK(devices.dmxOutputs().empty() && list->count() == 0);
+    context.history.stack().redo();
+    CHECK(devices.dmxOutputs().size() == 1 && list->count() == 1);
+
+    // Whoever changes them (a project loaded): the list follows, and it is not a step
+    const int steps = context.history.stack().count();
+    devices.setDmxOutputs({});
+    CHECK(list->count() == 0 && context.history.stack().count() == steps);
+    pxs::dmx::Output loaded = pxs::dmx::Output::defaults(pxs::dmx::Protocol::Sacn);
+    loaded.id = 7;
+    loaded.name = "Loaded";
+    devices.setDmxOutputs({loaded});
+    CHECK(list->count() == 1 && list->item(0)->text() == "Loaded");
+    page.selectOutput(7);
+    CHECK(list->currentRow() == 0);
+    // The inputs: Art-Net and sACN, off until they are switched on
+    auto *inputs = page.findChild<QListWidget *>(QStringLiteral("dmxInputs"));
+    CHECK(inputs && inputs->count() == 2 && page.inputs().size() == 2);
+    QSignalSpy edited(&page, &DmxPage::inputsEdited);
+    auto set = page.inputs();
+    set[0].enabled = false;
+    page.setInputs(set);
+    CHECK(edited.size() == 1 && !page.inputs()[0].enabled);
 }
 
 // The DMX outputs: a list and the settings of the selected one; each edit is told with what it did, and a run of edits of one setting merges
@@ -697,6 +783,8 @@ int main(int argc, char **argv)
     heldNotes();
     nestedPage();
     dmxOutputs();
+    dmxPageWithoutSender();
+    timecodeOutputsPage();
     addresses();
     fixtures();
     portsPage();

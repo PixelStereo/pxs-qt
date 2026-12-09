@@ -22,6 +22,9 @@ class QWidget;
 
 namespace pxs::devicemanager {
 
+// "DMX 1", "DMX 2"…: what the list names a new output ("Art-Net 1", "sACN 2") says a protocol that the output can change. True when renamed
+bool numbered(QList<pxs::dmx::Output> &list);
+
 class DmxOutputs : public QObject
 {
     Q_OBJECT

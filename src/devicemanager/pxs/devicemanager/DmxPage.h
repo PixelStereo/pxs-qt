@@ -30,9 +30,13 @@ class DmxPage : public QWidget
 {
     Q_OBJECT
 public:
+    // With a sender: the page sends what is set by hand on the grid and what the host plays, through it. Without one the host sends its own DMX
+    // (its devices keep the outputs: the page shows them, edits them and follows what changes them), and the grid only shows the network
     DmxPage(Context &context, pxs::dmx::Sender &sender);
+    explicit DmxPage(Context &context);
     ~DmxPage() override;
 
+    void selectOutput(quint64 id); // by its id
     QList<pxs::dmx::Output> outputs() const { return m_outputs; }
     void setOutputs(const QList<pxs::dmx::Output> &outputs); // loaded: not a step to undo
     QList<DmxInput> inputs() const { return m_inputList; }   // Art-Net, then sACN
@@ -45,6 +49,9 @@ public:
     int level(int universe, int channel) const; // what is sent there; -1: nothing is
 
     std::function<void(const QString &line)> heard; // what the monitor says, for the host's log
+
+signals:
+    void inputsEdited(); // the two inputs changed (edited, undone, or set): a host keeps them where it wants (they are the machine's, not the project's)
 
 private:
     struct Layer {
@@ -64,8 +71,10 @@ private:
     int universe() const; // the universe on screen as the application numbers it (Art-Net's wire number plus one)
     QString netKey() const;
 
+    void build();
+    void follow(); // the outputs of the devices, when someone else changed them
     Context &m_context;
-    pxs::dmx::Sender &m_sender;
+    pxs::dmx::Sender *m_sender = nullptr; // none: the host sends its own DMX
     pxs::dmx::Monitor m_monitor[2]; // Art-Net, sACN: one per input, each on its own network card
     DmxOutputs *m_panel;
     DmxInputs *m_in;

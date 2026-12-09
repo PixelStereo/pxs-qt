@@ -1,6 +1,7 @@
 // The pages that need audio: Timecode and Audio.
 #pragma once
 #include <pxs/devicemanager/ListPage.h>
+#include <pxs/devicemanager/TimecodeOutputsPage.h>
 #include <pxs/devicemanager/Timecodes.h>
 
 #include <QMediaDevices>
@@ -10,7 +11,7 @@
 
 namespace pxs::devicemanager {
 
-class TimecodePage : public ListPage
+class TimecodePage : public TimecodeOutputsPage
 {
     Q_OBJECT
 public:
@@ -18,23 +19,15 @@ public:
 
     // What the choices and the boxes of the page do; each one step to undo
     void setSource(quint64 id, const std::optional<Endpoint> &from); // none: made here
-    void setOutput(quint64 id, const Endpoint &to, bool on, int channel = 1);
 
 protected:
     std::vector<Row> list() const override;
-    quint64 create() override;
-    void destroy(quint64 id) override;
     QWidget *inspect(quint64 id) override;
     QString signature(quint64 id) const override;
+    QString outputState(quint64 id, const pxs::core::device::Patch &patch) const override;
 
 private:
-    std::vector<Endpoint> midiPorts(bool inputs) const;
-    std::vector<Endpoint> audioPorts(bool inputs) const;
-    // Connects the clock; an audio port made for it is remembered, and goes when the clock leaves it with nothing else on it
-    void connectClock(quint64 id, const Endpoint &to, Direction direction, int channel = 1);
-    void forget(quint64 endpoint);
     Timecodes &m_timecodes;
-    std::set<quint64> m_made;
 };
 
 class AudioPage : public ListPage
