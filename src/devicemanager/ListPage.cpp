@@ -17,26 +17,26 @@
 
 namespace pxs::devicemanager {
 
-ListPage::ListPage(Context &context, Kind kind, const QString &emptyHint, QWidget *parent) : QWidget(parent), m_context(context)
+ListPage::ListPage(Context &context, std::optional<Kind> kind, const QString &emptyHint, QWidget *parent) : QWidget(parent), m_context(context)
 {
     auto *holder = new QWidget;
     m_inspector = new QVBoxLayout(holder);
     m_inspector->setContentsMargins(0, 0, 0, 0);
     auto *lv = sideFrame(this, holder);
     m_list = new rows::List(emptyHint);
-    m_list->setProperty("protocolColor", protocolColor(kind)); // the bar of each row
-    auto *add = new QPushButton(QStringLiteral("+"));
-    add->setObjectName(QStringLiteral("add"));
+    if (kind) m_list->setProperty("protocolColor", protocolColor(*kind)); // the bar of each row
+    m_add = new QPushButton(QStringLiteral("+"));
+    m_add->setObjectName(QStringLiteral("add"));
     m_remove = new QPushButton(QStringLiteral("−"));
     m_remove->setObjectName(QStringLiteral("remove"));
     m_remove->setEnabled(false);
     auto *buttons = new QHBoxLayout;
-    buttons->addWidget(add);
+    buttons->addWidget(m_add);
     buttons->addWidget(m_remove);
     lv->addWidget(m_list, 1);
     lv->addLayout(buttons);
 
-    connect(add, &QPushButton::clicked, this, [this] { this->add(); });
+    connect(m_add, &QPushButton::clicked, this, [this] { this->add(); });
     connect(m_remove, &QPushButton::clicked, this, [this] { removeCurrent(); });
     connect(m_list, &QListWidget::currentItemChanged, this, [this] { remake(); });
     connect(&m_context.devices, &dev::Devices::changed, this, [this] { refresh(); });
@@ -48,6 +48,8 @@ ListPage::ListPage(Context &context, Kind kind, const QString &emptyHint, QWidge
     connect(looking, &QTimer::timeout, this, [this] { if (isVisible()) refresh(); });
     looking->start(1000);
 }
+
+void ListPage::setAddable(bool on) { m_add->setVisible(on); }
 
 void ListPage::showEvent(QShowEvent *event)
 {

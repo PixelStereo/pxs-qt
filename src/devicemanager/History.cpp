@@ -54,14 +54,14 @@ void History::edit(const QString &what, const std::function<void()> &change)
     m_editing = false;
     const Snapshot after = take();
     if (!(before != after)) return;
-    m_stack.push(new Command(this, what, [this, before] { put(before); }, [this, after] { put(after); }));
+    m_stack->push(new Command(this, what, [this, before] { put(before); }, [this, after] { put(after); }));
     emit changed();
 }
 
 void History::step(const QString &what, std::function<void()> undo, std::function<void()> redo)
 {
     if (m_restoring) return;
-    m_stack.push(new Command(this, what, std::move(undo), std::move(redo)));
+    m_stack->push(new Command(this, what, std::move(undo), std::move(redo)));
     emit changed();
 }
 

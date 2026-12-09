@@ -1,6 +1,9 @@
 // The device manager on its own, driven as a person does: connections, several outputs, what removing and muting really do, and the
 // controls of an OSCQuery server. Offscreen. No audio input is ever opened: a machine would ask for the microphone.
+#include <pxs/devicemanager/Addresses.h>
 #include <pxs/devicemanager/Connections.h>
+#include <pxs/devicemanager/Fixtures.h>
+#include <pxs/devicemanager/PortsPage.h>
 #include <pxs/devicemanager/Manager.h>
 #include <pxs/devicemanager/OscQueryView.h>
 #include <pxs/devicemanager/Pages.h>
@@ -23,6 +26,8 @@
 #include <QPushButton>
 #include <QToolButton>
 #include <QUdpSocket>
+#include <QUndoStack>
+#include <QTableWidget>
 #include <cstdio>
 
 static int failures = 0;
@@ -102,6 +107,156 @@ static void oscPorts()
     CHECK(outs(devices, b).size() == 1 && everyPatchHasItsPort(devices));
     context.history.stack().undo();
     CHECK(countOf(devices, Kind::Osc) == 2 && outs(devices, a).size() == 1 && everyPatchHasItsPort(devices));
+}
+
+// The addresses of an OSC device, a MIDI device and a DMX fixture are edited in a table, applied as one step, and refused with a reason
+static void addresses()
+{
+    dev::Devices devices(QStringLiteral("DeviceManagerTest"));
+    Context context(devices, QStringLiteral("DeviceManagerTest"));
+    OscPage page(context);
+    page.show();
+    page.add();
+    const quint64 id = page.current();
+    Addresses table(context, id);
+    CHECK(table.table()->rowCount() == 1 && table.table()->item(0, 0)->text() == QStringLiteral("/value"));
+    CHECK(table.table()->columnCount() == 4);
+
+    table.addRow();
+    CHECK(table.table()->rowCount() == 2);
+    table.table()->item(1, 0)->setText(QStringLiteral("/fader/1"));
+    table.table()->item(1, 1)->setText(QStringLiteral("i"));
+    table.table()->item(1, 2)->setText(QStringLiteral("0"));
+    table.table()->item(1, 3)->setText(QStringLiteral("127"));
+    const int steps = context.history.stack().index();
+    CHECK(table.apply());
+    CHECK(context.history.stack().index() == steps + 1);
+    const auto *d = devices.find(id);
+    CHECK(d && d->addresses.size() == 2 && d->addresses[1].path == "/fader/1" && d->addresses[1].type == 'i' && d->addresses[1].max == 127);
+
+    // A path that does not start with / is refused, and nothing changed
+    table.table()->item(1, 0)->setText(QStringLiteral("fader"));
+    CHECK(!table.apply() && !table.problem().isEmpty());
+    CHECK(devices.find(id)->addresses[1].path == "/fader/1" && context.history.stack().index() == steps + 1);
+    table.table()->item(1, 0)->setText(QStringLiteral("/value")); // twice the same
+    CHECK(!table.apply());
+
+    table.table()->setCurrentCell(1, 0);
+    table.removeSelected();
+    CHECK(table.table()->rowCount() == 1);
+    CHECK(table.apply() && devices.find(id)->addresses.size() == 1);
+    context.history.stack().undo();
+    CHECK(devices.find(id)->addresses.size() == 2);
+
+    // A MIDI device: a channel, a kind of message and a number
+    MidiPage midi(context);
+    midi.show();
+    midi.add();
+    const quint64 keys = midi.current();
+    Addresses messages(context, keys);
+    CHECK(messages.table()->columnCount() == 4);
+    messages.addRow();
+    messages.table()->item(1, 1)->setText(QStringLiteral("3"));
+    messages.table()->item(1, 2)->setText(QStringLiteral("Note"));
+    messages.table()->item(1, 3)->setText(QStringLiteral("60"));
+    CHECK(messages.apply());
+    const auto &note = devices.find(keys)->addresses[1];
+    CHECK(note.midiChannel == 3 && note.message == pxs::core::midi::Kind::Note && note.number == 60);
+    messages.table()->item(1, 1)->setText(QStringLiteral("17")); // channels are 1 to 16
+    CHECK(!messages.apply());
+}
+
+// A DMX fixture: its circuits, its patches on a DMX output, the universe it takes
+static void fixtures()
+{
+    dev::Devices devices(QStringLiteral("DeviceManagerTest"));
+    pxs::dmx::Output output;
+    output.name = QStringLiteral("Art-Net 1");
+    devices.setDmxOutputs({output});
+    Context context(devices, QStringLiteral("DeviceManagerTest"));
+    FixturePage page(context);
+    page.show();
+    CHECK(countOf(devices, Kind::Dmx) == 0);
+    page.add();
+    const quint64 id = page.current();
+    CHECK(id && countOf(devices, Kind::Dmx) == 1);
+    const auto *fixture = devices.find(id);
+    CHECK(fixture && fixture->patches.size() == 1 && fixture->patches[0].endpoint == dev::Devices::dmxEndpointOf(devices.dmxOutputs().front().id));
+
+    // Two circuits of the fixture, patched at 20 of universe 2
+    Addresses circuits(context, id);
+    circuits.addRow();
+    circuits.table()->item(1, 1)->setText(QStringLiteral("2"));
+    circuits.table()->item(1, 2)->setText(QStringLiteral("16"));
+    CHECK(circuits.apply());
+    CHECK(devices.find(id)->addresses.size() == 2 && devices.find(id)->addresses[1].fine && devices.find(id)->footprint() == 3);
+    circuits.table()->item(1, 1)->setText(QStringLiteral("512")); // 16 bits on 512 and 513: it does not fit
+    CHECK(!circuits.apply());
+
+    // A second fixture on the same channels is a clash the map shows; an undo takes the first one back
+    page.add();
+    CHECK(countOf(devices, Kind::Dmx) == 2);
+    context.history.stack().undo();
+    CHECK(countOf(devices, Kind::Dmx) == 1);
+    page.select(id);
+    page.removeCurrent();
+    CHECK(countOf(devices, Kind::Dmx) == 0);
+    context.history.stack().undo();
+    CHECK(countOf(devices, Kind::Dmx) == 1);
+}
+
+// The ports: what is on each, one device unpatched, all of them moved, one removed
+static void portsPage()
+{
+    dev::Devices devices(QStringLiteral("DeviceManagerTest"));
+    Context context(devices, QStringLiteral("DeviceManagerTest"));
+    OscPage osc(context);
+    osc.show();
+    osc.add();
+    const quint64 a = osc.current();
+    osc.add();
+    const quint64 b = osc.current();
+    PortsPage page(context);
+    page.show();
+    page.refresh();
+    CHECK(portsOf(devices, Kind::Osc) == 2);
+    const quint64 pa = outs(devices, a).front().endpoint;
+    const quint64 pb = outs(devices, b).front().endpoint;
+    page.select(pa);
+    CHECK(page.current() == pa);
+
+    page.moveAllTo(pa, pb);
+    CHECK(portsOf(devices, Kind::Osc) == 1 && outs(devices, a).front().endpoint == pb);
+    context.history.stack().undo();
+    CHECK(portsOf(devices, Kind::Osc) == 2 && outs(devices, a).front().endpoint == pa);
+
+    // Unpatch from the port: the device is no longer on it, and a port nothing is on goes
+    CHECK(page.unpatch(pa, a, outs(devices, a).front()));
+    CHECK(outs(devices, a).empty() && !devices.endpoint(pa));
+    context.history.stack().undo();
+    CHECK(outs(devices, a).size() == 1 && devices.endpoint(pa));
+    CHECK(!page.unpatch(pb, a, outs(devices, a).front())); // not on that port
+}
+
+// One undo for the application: the steps go on its stack, and the manager no longer answers the keys itself
+static void applicationUndo()
+{
+    dev::Devices devices(QStringLiteral("DeviceManagerTest"));
+    Context context(devices, QStringLiteral("DeviceManagerTest"));
+    QUndoStack application;
+    CHECK(context.history.ownsStack());
+    context.history.setStack(&application);
+    CHECK(!context.history.ownsStack() && &context.history.stack() == &application);
+    OscPage page(context);
+    page.show();
+    page.add();
+    CHECK(application.count() == 1 && countOf(devices, Kind::Osc) == 1);
+    application.undo();
+    CHECK(countOf(devices, Kind::Osc) == 0);
+    application.redo();
+    CHECK(countOf(devices, Kind::Osc) == 1);
+    context.history.setStack(nullptr);
+    CHECK(context.history.ownsStack());
 }
 
 // Reconnecting moves this device only; the others are taken along when asked, and the port left empty goes
@@ -347,6 +502,10 @@ int main(int argc, char **argv)
     midiConnections();
     midiNestedRefresh();
     heldNotes();
+    addresses();
+    fixtures();
+    portsPage();
+    applicationUndo();
     oscQuery();
     manager();
     std::printf(failures ? "%d failure(s)\n" : "devicemanager: ok\n", failures);

@@ -28,9 +28,17 @@ public:
     // A step of its own for what is kept elsewhere (the DMX outputs, a timeline): already done, with how to undo and redo it
     void step(const QString &what, std::function<void()> undo, std::function<void()> redo);
     bool restoring() const { return m_restoring; } // inside an undo or a redo: nothing is to be recorded
-    QUndoStack &stack() { return m_stack; }
+    // The stack the steps go on: its own, or the application's (one undo for everything the user does): set it before the first step
+    QUndoStack &stack() { return *m_stack; }
+    void setStack(QUndoStack *stack)
+    {
+        m_stack = stack ? stack : &m_ownStack;
+        emit stackChanged();
+    }
+    bool ownsStack() const { return m_stack == &m_ownStack; } // the manager answers Undo and Redo only then: the application has its own keys
 
 signals:
+    void stackChanged();
     void changed();  // something was done, undone or redone: to be saved
     void restored(); // undone or redone: what shows the devices makes itself again
 
@@ -47,7 +55,8 @@ private:
 
     pxs::devices::Devices &m_devices;
     std::vector<State> m_states;
-    QUndoStack m_stack;
+    QUndoStack m_ownStack;
+    QUndoStack *m_stack = &m_ownStack;
     bool m_editing = false, m_restoring = false;
 };
 

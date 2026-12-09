@@ -7,6 +7,7 @@
 #include <QString>
 #include <QWidget>
 #include <functional>
+#include <optional>
 #include <vector>
 
 class QFormLayout;
@@ -40,7 +41,9 @@ public:
     void removeCurrent();
 
 protected:
-    ListPage(Context &context, Kind kind, const QString &emptyHint, QWidget *parent = nullptr);
+    // `kind`: the colour of the rows' bar; none: the page lists several kinds, and the bar is not drawn
+    ListPage(Context &context, std::optional<Kind> kind, const QString &emptyHint, QWidget *parent = nullptr);
+    void setAddable(bool on); // a page whose rows are not made by the user has no +
     void showEvent(QShowEvent *event) override;
 
     virtual std::vector<Row> list() const = 0;
@@ -64,7 +67,7 @@ protected:
 private:
     rows::List *m_list = nullptr;
     QVBoxLayout *m_inspector = nullptr;
-    QPushButton *m_remove = nullptr;
+    QPushButton *m_remove = nullptr, *m_add = nullptr;
     QPointer<QWidget> m_page;
     quint64 m_shown = 0;
     QString m_signature;

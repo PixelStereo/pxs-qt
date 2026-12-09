@@ -31,8 +31,15 @@ Manager::Manager(Context &context, QWidget *parent) : QWidget(parent), m_context
         if (const auto kind = m_pages[size_t(row)].page.kind) m_context.router.setMuted(*kind, !m_context.router.muted(*kind));
     };
     m_rail->menuRequested = [this](int row, const QPoint &at) { railMenu(row, at); };
-    new QShortcut(QKeySequence::Undo, this, [this] { m_context.history.stack().undo(); });
-    new QShortcut(QKeySequence::Redo, this, [this] { m_context.history.stack().redo(); });
+    // On the application's own stack the application has the keys for it: two of them would be ambiguous
+    auto *undoKey = new QShortcut(QKeySequence::Undo, this, [this] { m_context.history.stack().undo(); });
+    auto *redoKey = new QShortcut(QKeySequence::Redo, this, [this] { m_context.history.stack().redo(); });
+    const auto keys = [this, undoKey, redoKey] {
+        undoKey->setEnabled(m_context.history.ownsStack());
+        redoKey->setEnabled(m_context.history.ownsStack());
+    };
+    connect(&m_context.history, &History::stackChanged, this, keys);
+    keys();
     connect(&m_context.router, &Router::muteChanged, this, [this] { applyMute(); });
     connect(&m_context.devices, &dev::Devices::changed, this, [this] { updateRail(); });
     connect(&m_context.history, &History::changed, this, [this] { updateRail(); });

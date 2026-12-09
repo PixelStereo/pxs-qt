@@ -1,5 +1,6 @@
 #include <pxs/devicemanager/Pages.h>
 
+#include <pxs/devicemanager/Addresses.h>
 #include <pxs/devicemanager/Connections.h>
 #include <pxs/devicemanager/OscQueryView.h>
 
@@ -95,6 +96,10 @@ QWidget *OscPage::inspect(quint64 id)
     v->addLayout(form);
     v->addWidget(new Connections(m_context, id, Direction::Out));
     v->addWidget(new Connections(m_context, id, Direction::In));
+    auto *declared = new QLabel(tr("Parameters (the addresses it is known by: any path can be sent to without)"));
+    declared->setProperty("role", QStringLiteral("heading"));
+    v->addWidget(declared);
+    v->addWidget(new Addresses(m_context, id));
 
     auto *test = new QFormLayout;
     auto *path = new QLineEdit(QStringLiteral("/test"));
@@ -157,6 +162,10 @@ QWidget *MidiPage::inspect(quint64 id)
     v->addLayout(form);
     v->addWidget(new Connections(m_context, id, Direction::Out));
     v->addWidget(new Connections(m_context, id, Direction::In));
+    auto *messages = new QLabel(tr("Parameters (the messages it is known by)"));
+    messages->setProperty("role", QStringLiteral("heading"));
+    v->addWidget(messages);
+    v->addWidget(new Addresses(m_context, id));
 
     // A control change to send, to try the outputs
     auto *test = new QFormLayout;
