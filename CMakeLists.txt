@@ -44,10 +44,10 @@ target_link_libraries(pxs_devicesview PUBLIC pxs::devices Qt6::Widgets pxs::widg
 add_library(pxs_devicemanager STATIC
     src/devicemanager/Ports.cpp src/devicemanager/History.cpp src/devicemanager/Router.cpp src/devicemanager/Connections.cpp
     src/devicemanager/ListPage.cpp src/devicemanager/Pages.cpp src/devicemanager/OscQueryView.cpp src/devicemanager/Manager.cpp
-    src/devicemanager/DmxPage.cpp src/devicemanager/DmxOutputs.cpp src/devicemanager/DmxInputs.cpp
+    src/devicemanager/TimecodeOutputsPage.cpp src/devicemanager/DmxPage.cpp src/devicemanager/DmxOutputs.cpp src/devicemanager/DmxInputs.cpp
     src/devicemanager/Addresses.cpp src/devicemanager/Fixtures.cpp src/devicemanager/PortsPage.cpp
     src/devicemanager/pxs/devicemanager/Absent.h src/devicemanager/pxs/devicemanager/Addresses.h src/devicemanager/pxs/devicemanager/Fixtures.h src/devicemanager/pxs/devicemanager/PortsPage.h src/devicemanager/pxs/devicemanager/Connections.h src/devicemanager/pxs/devicemanager/Context.h src/devicemanager/pxs/devicemanager/DmxInputs.h src/devicemanager/pxs/devicemanager/DmxOutputs.h src/devicemanager/pxs/devicemanager/DmxPage.h src/devicemanager/pxs/devicemanager/History.h src/devicemanager/pxs/devicemanager/IconRail.h src/devicemanager/pxs/devicemanager/ListPage.h src/devicemanager/pxs/devicemanager/Manager.h src/devicemanager/pxs/devicemanager/OscQueryView.h src/devicemanager/pxs/devicemanager/Pages.h src/devicemanager/pxs/devicemanager/Ports.h src/devicemanager/pxs/devicemanager/ProtocolColor.h src/devicemanager/pxs/devicemanager/RailIcons.h 
-    src/devicemanager/pxs/devicemanager/Router.h src/devicemanager/pxs/devicemanager/RowList.h src/devicemanager/pxs/devicemanager/SideFrame.h)
+    src/devicemanager/pxs/devicemanager/Router.h src/devicemanager/pxs/devicemanager/RowList.h src/devicemanager/pxs/devicemanager/SideFrame.h src/devicemanager/pxs/devicemanager/TimecodeOutputsPage.h)
 add_library(pxs::devicemanager ALIAS pxs_devicemanager)
 set_target_properties(pxs_devicemanager PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_devicemanager PUBLIC src/devicemanager)

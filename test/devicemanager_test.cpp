@@ -4,6 +4,7 @@
 #include <pxs/devicemanager/Connections.h>
 #include <pxs/devicemanager/DmxOutputs.h>
 #include <pxs/devicemanager/DmxPage.h>
+#include <pxs/devicemanager/TimecodeOutputsPage.h>
 #include <pxs/devicemanager/Fixtures.h>
 #include <pxs/devicemanager/PortsPage.h>
 #include <pxs/devicemanager/Manager.h>
@@ -302,6 +303,37 @@ static void nestedPage()
     int shown = 0;
     for (auto *scroll : page.findChildren<QScrollArea *>()) shown += scroll->isVisible();
     CHECK(shown == 1 && page.made >= 3);
+}
+
+// The timecode outputs without a clock (a host with its own): the Timecode devices are listed, what drives one is said and keeps it from being
+// removed, and an output is one step to undo
+static void timecodeOutputsPage()
+{
+    dev::Devices devices(QStringLiteral("DeviceManagerTest"));
+    Context context(devices, QStringLiteral("DeviceManagerTest"));
+    const quint64 id = devices.add(Kind::Timecode);
+    TimecodeOutputsPage page(context);
+    page.drivenBy = [id](quint64 d) { return d == id ? QStringLiteral("Layer Clock") : QString(); };
+    page.resize(900, 500);
+    page.show();
+    page.refresh();
+    auto *list = page.findChild<QListWidget *>();
+    CHECK(list && list->count() == 1);
+    list->setCurrentRow(0);
+    CHECK(page.findChild<QLabel *>(QStringLiteral("drivenBy")) && page.findChild<QLabel *>(QStringLiteral("drivenBy"))->text() == "Layer Clock");
+    const Endpoint port = ports::virtualMidi(QStringLiteral("TcOutTest Midi"));
+    page.setOutput(id, port, true);
+    const Device *d = devices.find(id);
+    int out = 0;
+    for (const Patch &p : d->patches) out += p.direction == Direction::Out;
+    CHECK(out == 1 && context.history.stack().count() == 1);
+    context.history.stack().undo();
+    d = devices.find(id);
+    out = 0;
+    for (const Patch &p : d->patches) out += p.direction == Direction::Out;
+    CHECK(out == 0);
+    auto *remove = page.findChild<QPushButton *>(QStringLiteral("remove"));
+    CHECK(remove && !remove->isEnabled()); // driven: not removed from here
 }
 
 // The DMX page of a host that sends its own DMX (no sender): the outputs are the devices', an edit goes to them, one step undoes it, what
@@ -752,6 +784,7 @@ int main(int argc, char **argv)
     nestedPage();
     dmxOutputs();
     dmxPageWithoutSender();
+    timecodeOutputsPage();
     addresses();
     fixtures();
     portsPage();
