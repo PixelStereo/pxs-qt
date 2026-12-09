@@ -1,6 +1,7 @@
 #include "pxs/RowWidgets.h"
 
 #include <QAbstractItemModel>
+#include <QCoreApplication>
 #include <QEvent>
 #include <QPointer>
 #include <QScrollBar>
