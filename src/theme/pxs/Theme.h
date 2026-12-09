@@ -20,6 +20,9 @@ struct Palette {
     QColor text, muted, placeholder;           // text, secondary text and disabled controls, hints
     QColor in, out;                            // signal directions: what comes in, what goes out (IN, OUT badges)
     QColor ok, warn, bad;                      // states: working, attention needed, failing
+    // One colour for each kind of connection, to tell them apart at a glance (a rail, a list, a log, a track). Same lightness and
+    // chroma, hues kept away from the accent and from the states, so that a protocol is never taken for a state
+    QColor osc, oscQuery, midi, dmx, timecode, audio;
 };
 
 // Neutral graphite greys with the shared blue accent.
