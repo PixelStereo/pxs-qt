@@ -110,6 +110,7 @@ NodeEditor::NodeEditor(controls::ParameterSource &source, const oscquery::Remote
         name->setText(node.path.section(QLatin1Char('/'), -2, -2)); // the colour's own name, not its channel's
         name->setText(name->text().left(1).toUpper() + name->text().mid(1));
         auto *picker = new ColorPicker(false);
+        picker->setCompact(true);
         picker->setObjectName(QStringLiteral("color"));
         h->addWidget(picker, 1);
         connect(picker, &ColorPicker::colorEdited, this, [this](const QColor &c) {

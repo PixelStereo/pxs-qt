@@ -624,11 +624,27 @@ void ColorPicker::setView(View view)
     if (!m_settingsKey.isEmpty()) QSettings().setValue(m_settingsKey, int(view));
 }
 
+void ColorPicker::setCompact(bool compact)
+{
+    m_compact = compact;
+    auto *channels = static_cast<QGridLayout *>(m_channelPage->layout());
+    for (int i = 0; i < (m_withAlpha ? 4 : 3); ++i) channels->setRowStretch(i, compact ? 0 : 1);
+    channels->setVerticalSpacing(compact ? 5 : 3); // not stretched, they need the air between them
+    applyView(m_view);
+}
+
 void ColorPicker::applyView(View view)
 {
     m_view = view;
     m_bar->setCurrent(view);
-    m_stack->setCurrentWidget(view == Wheel ? m_wheelPage : view == Palette ? m_palettePage : m_channelPage);
+    QWidget *shown = view == Wheel ? m_wheelPage : view == Palette ? m_palettePage : m_channelPage;
+    // A stack is as high as its tallest page: compact, the pages not shown have no say
+    for (int i = 0; i < m_stack->count(); ++i) {
+        QWidget *page = m_stack->widget(i);
+        page->setSizePolicy(QSizePolicy::Preferred, m_compact && page != shown ? QSizePolicy::Ignored : QSizePolicy::Preferred);
+    }
+    m_stack->setCurrentWidget(shown);
+    updateGeometry();
     updateControls();
 }
 
