@@ -54,6 +54,20 @@ target_include_directories(pxs_devicemanager PUBLIC src/devicemanager)
 target_link_libraries(pxs_devicemanager PUBLIC pxs::devices pxs::oscclient pxs::remoteview pxs::midi pxs::controls pxs::dmxout
     pxs::dmxnet pxs::dmxview pxs::theme pxs::widgets Qt6::Widgets Qt6::Network)
 
+# The timecode and audio pages of the device manager: the clocks (MTC on MIDI ports, LTC on audio outputs, what an application adds, NDI for one),
+# the audio devices and their level. They need Qt Multimedia and miniaudio, so only an application that has them gets them.
+find_package(Qt6 6.4 QUIET COMPONENTS Multimedia)
+if(TARGET Qt6::Multimedia AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/miniaudio/miniaudio.h")
+    add_library(pxs_devicemanager_media STATIC
+        src/devicemanager/media/Timecodes.cpp src/devicemanager/media/MediaPages.cpp src/devicemanager/media/Miniaudio.cpp
+        src/devicemanager/pxs/devicemanager/Timecodes.h src/devicemanager/pxs/devicemanager/MediaPages.h
+        src/devicemanager/pxs/devicemanager/AudioTap.h src/devicemanager/pxs/devicemanager/AudioGen.h)
+    add_library(pxs::devicemanager_media ALIAS pxs_devicemanager_media)
+    set_target_properties(pxs_devicemanager_media PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
+    target_include_directories(pxs_devicemanager_media PRIVATE third_party/miniaudio)
+    target_link_libraries(pxs_devicemanager_media PUBLIC pxs::devicemanager pxs::timecode Qt6::Multimedia PRIVATE ${CMAKE_DL_LIBS})
+endif()
+
 if(PXS_BUILD_TESTS)
     find_package(Qt6 6.4 REQUIRED COMPONENTS Test)
 endif()
@@ -337,6 +351,12 @@ if(PXS_BUILD_TESTS)
     target_link_libraries(pxs_devicemanager_test PRIVATE pxs::devicemanager pxs::oscclient pxs::tree Qt6::Test)
     add_test(NAME devicemanager COMMAND pxs_devicemanager_test)
     set_tests_properties(devicemanager PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    if(TARGET pxs_devicemanager_media)
+        add_executable(pxs_devicemanager_media_test test/devicemanager_media_test.cpp)
+        target_link_libraries(pxs_devicemanager_media_test PRIVATE pxs::devicemanager_media Qt6::Test)
+        add_test(NAME devicemanager_media COMMAND pxs_devicemanager_media_test)
+        set_tests_properties(devicemanager_media PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    endif()
     add_executable(pxs_oscclient_test test/oscclient_test.cpp)
     target_link_libraries(pxs_oscclient_test PRIVATE pxs::oscclient pxs::tree)
     add_test(NAME oscclient COMMAND pxs_oscclient_test)
