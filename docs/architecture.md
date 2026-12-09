@@ -28,9 +28,7 @@ Still here because their interfaces expose Qt types, so that moving them is a re
 transport (sockets, WebSocket server, mDNS), the HTTP and WebSocket handling of OSCQuery, the OSCQuery client, the MIDI ports and
 `InteractionEvent`. A module moves to pxs-core only once its public types are portable.
 
-**Versions.** The pxs-core gitlink locks a commit from upstream `main`. Renovate opens a PR for updates. CI verifies
-that a changed gitlink points into upstream `main` and that the exact commit passed its push CI before validating
-the consumer build.
+**Versions.** The pxs-core gitlink locks a commit from upstream `main`. Renovate opens a PR for updates.
 
 This document fixes what every Pixel Stereo application has in common to expose and drive its settings. It serves as a
 contract: an application, a parameter list, a menu or a mapping behaves the same way everywhere. Points marked **to be
