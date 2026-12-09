@@ -116,7 +116,34 @@ struct Devices::MidiReceiver {
     }
 };
 
-Devices::Devices(const QString &selfName, quint16 selfPort, QObject *parent) : QObject(parent), m_selfName(selfName), m_selfPort(selfPort)
+namespace {
+// pxs-core's patching and routing over these devices: what they change goes through the same calls as a change of the user's
+class DevicesStore : public core::Store
+{
+public:
+    explicit DevicesStore(Devices &devices) : m_devices(devices) {}
+    const core::Device *device(std::uint64_t id) const override { return m_devices.find(id); }
+    const core::Endpoint *endpoint(std::uint64_t id) const override { return m_devices.endpoint(id); }
+    std::vector<const core::Device *> devices() const override { return m_devices.all(); }
+    std::vector<const core::Endpoint *> endpoints() const override { return m_devices.endpoints(); }
+    std::uint64_t addEndpoint(core::Endpoint endpoint) override { return m_devices.addEndpoint(std::move(endpoint)); }
+    bool setEndpoint(const core::Endpoint &endpoint) override { return m_devices.setEndpoint(endpoint); }
+    void removeEndpoint(std::uint64_t id) override { m_devices.removeEndpoint(id); }
+    bool setDevice(const core::Device &device) override { return m_devices.set(device); }
+    void removeDevice(std::uint64_t id) override { m_devices.remove(id); }
+
+private:
+    Devices &m_devices;
+};
+} // namespace
+
+void Devices::setMuted(Kind kind, bool muted)
+{
+    if (m_mute.set(kind, muted)) emit muteChanged();
+}
+
+Devices::Devices(const QString &selfName, quint16 selfPort, QObject *parent)
+    : QObject(parent), m_selfName(selfName), m_selfPort(selfPort), m_store(std::make_unique<DevicesStore>(*this))
 {
     m_udp.bind(QHostAddress::AnyIPv4, 0);
     connect(this, &Devices::changed, this, &Devices::syncReceivers, Qt::DirectConnection);
@@ -1079,34 +1106,46 @@ bool Devices::send(quint64 id, const QString &path, double value, bool always)
         return true;
     }
     if (const auto last = m_registry.last(id, p); !always && d->kind != Kind::Midi && last && std::abs(*last - value) < 1e-9) return true; // the same: not again
-    const Patch *out = firstOut(*d);
-    if (!out || !endpointOnline(out->endpoint, Direction::Out)) return false;
-    const Patch &patch = *out;
-    const Endpoint *e = endpointAt(patch.endpoint);
+    // Every endpoint it is patched on that is there and not muted; the ones that are online get it
+    const core::Plan plan = core::route(*m_store, m_mute, id);
+    if (!plan.ok()) return false;
+    std::vector<quint64> online;
+    for (const core::Target &t : plan.targets)
+        if (endpointOnline(t.patch.endpoint, Direction::Out)) online.push_back(t.patch.endpoint);
+    if (online.empty()) return false;
     bool done = false;
-    if (d->kind == Kind::OscQuery) {
-        const Link *l = linkOf(patch.endpoint);
-        const RemoteNode *n = l && l->client ? l->client->tree().find(path) : nullptr;
-        if (!n) return false;
-        const QJsonValue arg = n->type == QLatin1String("T") || n->type == QLatin1String("F") ? QJsonValue(value >= 0.5) : QJsonValue(value);
-        done = l->client->write(path, QJsonArray{arg});
-    } else if (d->kind == Kind::Osc) {
-        if (!address || !e) return false;
-        done = m_udp.writeDatagram(bytes(pxs::core::osc::encode(core::oscMessage(*address, value))), linkOf(patch.endpoint)->address, e->port) > 0;
-    } else if (d->kind == Kind::Midi) {
-        if (!address || !e) return false;
+    if (d->kind == Kind::Midi) {
+        if (!address) return false;
         const auto message = core::midiBytes(*address, value);
         auto &last = m_midiSent[{id, p}];
         if (!always && message == last) return true;
-        const auto &port = m_midi.at(midiKey(*e));
-        if (message.size() == 6) {
-            port->send({message.begin(), message.begin() + 3});
-            port->send({message.begin() + 3, message.end()});
-        } else if (!message.empty()) {
-            port->send(message);
+        for (const quint64 endpoint : online) {
+            const Endpoint *e = endpointAt(endpoint);
+            if (!e) continue;
+            const auto &port = m_midi.at(midiKey(*e));
+            if (message.size() == 6) {
+                port->send({message.begin(), message.begin() + 3});
+                port->send({message.begin() + 3, message.end()});
+            } else if (!message.empty()) {
+                port->send(message);
+            }
+            done = true;
         }
         last = message;
-        done = true;
+    } else {
+        for (const quint64 endpoint : online) {
+            const Endpoint *e = endpointAt(endpoint);
+            if (d->kind == Kind::OscQuery) {
+                const Link *l = linkOf(endpoint);
+                const RemoteNode *n = l && l->client ? l->client->tree().find(path) : nullptr;
+                if (!n) continue;
+                const QJsonValue arg = n->type == QLatin1String("T") || n->type == QLatin1String("F") ? QJsonValue(value >= 0.5) : QJsonValue(value);
+                done = l->client->write(path, QJsonArray{arg}) || done;
+            } else if (d->kind == Kind::Osc) {
+                if (!address || !e) return false;
+                done = m_udp.writeDatagram(bytes(pxs::core::osc::encode(core::oscMessage(*address, value))), linkOf(endpoint)->address, e->port) > 0 || done;
+            }
+        }
     }
     if (done) {
         m_registry.changed(id, p, value);
@@ -1114,11 +1153,10 @@ bool Devices::send(quint64 id, const QString &path, double value, bool always)
     }
     return done;
 }
-
 bool Devices::sendTo(quint64 endpoint, const QString &path, char type, double value)
 {
     const Endpoint *e = endpointAt(endpoint);
-    if (!e || e->kind != Kind::Osc || !endpointOnline(endpoint, Direction::Out) || !std::isfinite(value)) return false;
+    if (!e || e->kind != Kind::Osc || m_mute.muted(Kind::Osc) || !endpointOnline(endpoint, Direction::Out) || !std::isfinite(value)) return false;
     if (m_udp.writeDatagram(bytes(pxs::core::osc::encode(core::oscMessage(utf8(path), type, value))), linkOf(endpoint)->address, e->port) <= 0) return false;
     ++m_sent;
     return true;
@@ -1176,21 +1214,25 @@ bool Devices::sendEvent(quint64 id, const QString &path, const std::vector<pxs::
 {
     const Device *d = m_registry.findDevice(id);
     if (!d || args.empty()) return false;
-    const Patch *out = firstOut(*d);
-    if (!out || !endpointOnline(out->endpoint, Direction::Out)) return false;
-    if (!out) return false;
-    if (d->kind == Kind::OscQuery) {
-        const Link *l = linkOf(out->endpoint);
-        if (!l || !l->client) return false;
-        if (!l->client->write(path, eventJson(args))) return false;
-    } else if (d->kind == Kind::Osc) {
-        const Endpoint *e = endpointAt(out->endpoint);
-        if (!e || m_udp.writeDatagram(bytes(pxs::core::osc::encode(eventMessage(utf8(path), args))), linkOf(out->endpoint)->address, e->port) <= 0) return false;
-    } else {
-        return false; // DMX and MIDI take numbers only (the sink sends their switch, choice or number)
+    if (d->kind != Kind::OscQuery && d->kind != Kind::Osc) return false; // DMX and MIDI take numbers only (the sink sends their switch, choice or number)
+    const core::Plan plan = core::route(*m_store, m_mute, id);
+    if (!plan.ok()) return false;
+    bool done = false;
+    for (const core::Target &t : plan.targets) {
+        const quint64 endpoint = t.patch.endpoint;
+        if (!endpointOnline(endpoint, Direction::Out)) continue;
+        if (d->kind == Kind::OscQuery) {
+            const Link *l = linkOf(endpoint);
+            if (!l || !l->client) continue;
+            done = l->client->write(path, eventJson(args)) || done;
+        } else {
+            const Endpoint *e = endpointAt(endpoint);
+            if (!e) continue;
+            done = m_udp.writeDatagram(bytes(pxs::core::osc::encode(eventMessage(utf8(path), args))), linkOf(endpoint)->address, e->port) > 0 || done;
+        }
     }
-    ++m_sent;
-    return true;
+    if (done) ++m_sent;
+    return done;
 }
 
 // ---- saved

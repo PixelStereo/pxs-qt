@@ -9,6 +9,7 @@ namespace pxs::devicemanager {
 Router::Router(dev::Devices &devices, QObject *parent) : QObject(parent), m_devices(devices)
 {
     connect(&m_devices, &dev::Devices::changed, this, [this] { prune(); });
+    connect(&m_devices, &dev::Devices::muteChanged, this, &Router::muteChanged);
 }
 
 Router::~Router() = default;
@@ -16,42 +17,45 @@ Router::~Router() = default;
 void Router::setMuted(Kind kind, bool on)
 {
     if (muted(kind) == on) return;
-    if (on) m_muted.insert(kind);
-    else m_muted.erase(kind);
     if (kind == Kind::Midi && on) {
         // A note started is ended before its port is let go: nothing would release it afterwards
-        for (const auto &[name, notes] : m_sounding)
-            if (const auto out = m_outputs.value(name))
-                for (const auto &[channel, note] : notes) {
-                    const std::vector<uint8_t> off{uint8_t(0x80 | channel), note, 0};
-                    out->send(off);
-                    if (sentMidi) sentMidi(name, off);
-                }
-        m_sounding.clear();
+        for (const auto &note : m_sounding.releaseAll()) {
+            if (const auto out = m_outputs.value(qs(note.port))) out->send(note.bytes);
+            if (sentMidi) sentMidi(qs(note.port), note.bytes);
+        }
         m_outputs.clear();
     }
-    emit muteChanged();
+    m_devices.setMuted(kind, on); // tells everyone, through muteChanged
 }
+
+namespace {
+QString refusal(pxs::core::device::Refusal why, const QString &kindName, const QString &device)
+{
+    using pxs::core::device::Refusal;
+    switch (why) {
+    case Refusal::Muted: return QObject::tr("%1 is muted").arg(kindName);
+    case Refusal::SendsToNothing: return QObject::tr("%1 sends to nothing").arg(device);
+    default: return QObject::tr("The device is gone");
+    }
+}
+} // namespace
 
 Router::Result Router::sendOsc(quint64 device, const QString &path, double value)
 {
     Result r;
-    if (muted(Kind::Osc)) return {0, tr("OSC is muted")};
     const Device *d = m_devices.find(device);
     if (!d || d->kind != Kind::Osc) return {0, tr("The device is gone")};
-    for (const Patch &p : d->patches) {
-        if (p.direction != Direction::Out) continue;
-        const Endpoint *e = m_devices.endpoint(p.endpoint);
-        if (!e) continue;
+    const auto plan = pxs::core::device::route(m_devices.store(), m_devices.mute(), device);
+    if (!plan.ok()) return {0, refusal(plan.refusal, QStringLiteral("OSC"), qs(d->name))};
+    for (const auto &target : plan.targets) {
         // Devices resolves names without blocking: a host not found yet, or not at all, is said and not waited for
-        if (m_devices.sendTo(p.endpoint, path, 'f', value)) {
+        if (m_devices.sendTo(target.patch.endpoint, path, 'f', value)) {
             ++r.sent;
-            if (sentOsc) sentOsc(*e, path, value);
+            if (sentOsc) sentOsc(target.endpoint, path, value);
         } else {
-            r.problem = QStringLiteral("%1: %2").arg(ports::label(*e), m_devices.endpointStatus(p.endpoint));
+            r.problem = QStringLiteral("%1: %2").arg(ports::label(target.endpoint), m_devices.endpointStatus(target.patch.endpoint));
         }
     }
-    if (!r.sent && r.problem.isEmpty()) r.problem = tr("%1 sends to nothing").arg(qs(d->name));
     return r;
 }
 
@@ -79,18 +83,14 @@ std::shared_ptr<pxs::midi::Output> Router::output(const Endpoint &port, QString 
 
 Router::Result Router::sendMidiTo(const Endpoint &port, const std::vector<std::vector<uint8_t>> &messages)
 {
-    if (muted(Kind::Midi)) return {0, tr("MIDI is muted")};
+    if (muted(Kind::Midi) || muted(port.kind)) return {0, tr("MIDI is muted")};
     const Endpoint copy = port; // opening a port may run the event loop, and the endpoint may go meanwhile
     QString name, error;
     const auto out = output(copy, &name, &error);
     if (!out) return {0, error.isEmpty() ? tr("%1 cannot be opened").arg(name) : error};
     for (const auto &bytes : messages) {
         out->send(bytes);
-        if (bytes.size() == 3 && (bytes[0] & 0xE0) == 0x80) { // 0x8n, 0x9n
-            const std::pair<uint8_t, uint8_t> note{uint8_t(bytes[0] & 0x0F), bytes[1]};
-            if ((bytes[0] & 0x10) && bytes[2]) m_sounding[name].insert(note);
-            else m_sounding[name].erase(note);
-        }
+        m_sounding.sent(ss(name), bytes);
         if (sentMidi) sentMidi(name, bytes);
     }
     return {1, QString()};
@@ -99,20 +99,15 @@ Router::Result Router::sendMidiTo(const Endpoint &port, const std::vector<std::v
 Router::Result Router::sendMidi(quint64 device, const std::vector<std::vector<uint8_t>> &messages)
 {
     Result r;
-    if (muted(Kind::Midi)) return {0, tr("MIDI is muted")};
     const Device *d = m_devices.find(device);
     if (!d || d->kind != Kind::Midi) return {0, tr("The device is gone")};
-    const QString deviceName = qs(d->name);
-    std::vector<Endpoint> outputs;
-    for (const Patch &p : d->patches)
-        if (p.direction == Direction::Out)
-            if (const Endpoint *e = m_devices.endpoint(p.endpoint)) outputs.push_back(*e);
-    for (const Endpoint &e : outputs) {
-        const Result one = sendMidiTo(e, messages);
+    const auto plan = pxs::core::device::route(m_devices.store(), m_devices.mute(), device);
+    if (!plan.ok()) return {0, refusal(plan.refusal, QStringLiteral("MIDI"), qs(d->name))};
+    for (const auto &target : plan.targets) {
+        const Result one = sendMidiTo(target.endpoint, messages);
         r.sent += one.sent;
         if (!one.problem.isEmpty()) r.problem = one.problem;
     }
-    if (outputs.empty()) r.problem = tr("%1 sends to nothing").arg(deviceName);
     return r;
 }
 
@@ -133,7 +128,7 @@ void Router::prune()
             ++it;
             continue;
         }
-        m_sounding.erase(it.key());
+        m_sounding.forget(ss(it.key()));
         it = m_outputs.erase(it);
     }
 }

@@ -373,6 +373,19 @@ static void fanOut()
     CHECK(context.router.sendOsc(id, QStringLiteral("/fan"), 1).sent == 0);
     pump([&] { return first.hasPendingDatagrams(); }, 200);
     CHECK(!first.hasPendingDatagrams());
+
+    // The devices' own send takes the same way: every output, and nothing while the kind is muted
+    CHECK(!devices.send(id, QStringLiteral("/value"), 0.25));
+    context.router.setMuted(Kind::Osc, false);
+    pump([&] { return devices.send(id, QStringLiteral("/value"), 0.75); });
+    for (QUdpSocket *s : {&first, &second}) {
+        pump([s] { return s->hasPendingDatagrams(); });
+        CHECK(s->hasPendingDatagrams());
+        while (s->hasPendingDatagrams()) s->receiveDatagram();
+    }
+    devices.setMuted(Kind::Osc, true);
+    CHECK(context.router.muted(Kind::Osc) && !devices.send(id, QStringLiteral("/value"), 0.1, true));
+    devices.setMuted(Kind::Osc, false);
 }
 
 // A MIDI device with no connection left can be connected again, and removing it leaves no port behind
