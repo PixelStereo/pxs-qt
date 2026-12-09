@@ -15,6 +15,7 @@
 namespace pxs::devicemanager {
 
 namespace dev = pxs::devices;
+namespace core = pxs::core::device;
 using dev::Direction;
 using dev::Kind;
 using Device = pxs::core::device::Device;

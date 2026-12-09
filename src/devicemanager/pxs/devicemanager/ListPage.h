@@ -65,6 +65,8 @@ protected:
     Context &m_context;
 
 private:
+    void build();
+    bool m_remaking = false, m_again = false;
     rows::List *m_list = nullptr;
     QVBoxLayout *m_inspector = nullptr;
     QPushButton *m_remove = nullptr, *m_add = nullptr;

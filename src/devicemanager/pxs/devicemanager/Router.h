@@ -3,6 +3,8 @@
 #pragma once
 #include <pxs/devicemanager/Ports.h>
 
+#include <pxs/core/device/routing.h>
+
 #include <QHash>
 #include <QObject>
 #include <cstdint>
@@ -23,7 +25,7 @@ public:
     explicit Router(dev::Devices &devices, QObject *parent = nullptr);
     ~Router() override;
 
-    bool muted(Kind kind) const { return m_muted.count(kind) > 0; }
+    bool muted(Kind kind) const { return m_devices.mute().muted(kind); } // the devices hold it: nothing of a muted kind is sent from anywhere
     void setMuted(Kind kind, bool on);
 
     struct Result {
@@ -48,9 +50,8 @@ private:
     void prune(); // the ports no endpoint names any more are let go
 
     dev::Devices &m_devices;
-    std::set<Kind> m_muted;
     QHash<QString, std::shared_ptr<pxs::midi::Output>> m_outputs;
-    std::map<QString, std::set<std::pair<uint8_t, uint8_t>>> m_sounding; // by port: the channel and note of what was not released
+    pxs::core::device::SoundingNotes m_sounding; // by port: what was started and not released
 };
 
 } // namespace pxs::devicemanager

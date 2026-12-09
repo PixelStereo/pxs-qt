@@ -2,6 +2,7 @@
 // controls of an OSCQuery server. Offscreen. No audio input is ever opened: a machine would ask for the microphone.
 #include <pxs/devicemanager/Addresses.h>
 #include <pxs/devicemanager/Connections.h>
+#include <pxs/devicemanager/DmxOutputs.h>
 #include <pxs/devicemanager/Fixtures.h>
 #include <pxs/devicemanager/PortsPage.h>
 #include <pxs/devicemanager/Manager.h>
@@ -10,6 +11,8 @@
 #include <pxs/devicemanager/RailIcons.h>
 
 #include <ColorPicker.h>
+#include <QLabel>
+#include <QScrollArea>
 #include <QScrollBar>
 #include <QTreeWidget>
 #include <QWheelEvent>
@@ -25,8 +28,14 @@
 #include <QNetworkDatagram>
 #include <QPushButton>
 #include <QToolButton>
+#include <QCheckBox>
+#include <QListWidget>
 #include <QUdpSocket>
 #include <QUndoStack>
+#include <QLabel>
+#include <QLineEdit>
+#include <QSpinBox>
+#include <QtTest/QSignalSpy>
 #include <QTableWidget>
 #include <cstdio>
 
@@ -259,6 +268,169 @@ static void applicationUndo()
     CHECK(context.history.ownsStack());
 }
 
+// A refresh that comes while a page is made (making it asks for the ports, and a system may let the events run) leaves one page, not two
+static void nestedPage()
+{
+    struct Page : ListPage {
+        int signatureNow = 0, made = 0;
+        bool nest = false;
+        explicit Page(Context &c) : ListPage(c, std::nullopt, QString()) {}
+        std::vector<Row> list() const override { return {Row{1, QStringLiteral("One"), {}, false, false}, Row{2, QStringLiteral("Two"), {}, false, false}}; }
+        quint64 create() override { return 0; }
+        void destroy(quint64) override {}
+        QString signature(quint64) const override { return QString::number(signatureNow); }
+        QWidget *inspect(quint64) override
+        {
+            ++made;
+            if (nest) { nest = false; ++signatureNow; refresh(); } // what is asked changed under it, and the refresh comes inside
+            return new QLabel(QStringLiteral("page"));
+        }
+    };
+    dev::Devices devices(QStringLiteral("DeviceManagerTest"));
+    Context context(devices, QStringLiteral("DeviceManagerTest"));
+    Page page(context);
+    page.resize(600, 400);
+    page.show();
+    page.refresh();
+    page.select(1);
+    settle();
+    page.nest = true;
+    page.select(2);
+    pump([] { return false; }, 100);
+    settle();
+    int shown = 0;
+    for (auto *scroll : page.findChildren<QScrollArea *>()) shown += scroll->isVisible();
+    CHECK(shown == 1 && page.made >= 3);
+}
+
+// The DMX outputs: a list and the settings of the selected one; each edit is told with what it did, and a run of edits of one setting merges
+static void dmxOutputs()
+{
+    using namespace pxs::dmx;
+    DmxOutputs outputs;
+    outputs.setDefaultSourceName(QStringLiteral("Test console"));
+    QWidget side, form;
+    outputs.side()->setParent(&side);
+    outputs.form()->setParent(&form);
+    form.resize(500, 600);
+    form.show();
+    const auto in = [&](auto *type, const char *name) { return (outputs.side()->findChild<std::remove_pointer_t<decltype(type)> *>(name)
+                                                              ? outputs.side()->findChild<std::remove_pointer_t<decltype(type)> *>(name)
+                                                              : outputs.form()->findChild<std::remove_pointer_t<decltype(type)> *>(name)); };
+    auto *list = in((QListWidget *)nullptr, "dmxOutputs");
+    auto *add = in((QPushButton *)nullptr, "add");
+    auto *remove = in((QPushButton *)nullptr, "remove");
+    auto *off = in((QPushButton *)nullptr, "stopDmxOutputs");
+    auto *protocol = in((QComboBox *)nullptr, "dmxOutputProtocol");
+    auto *mode = in((QComboBox *)nullptr, "dmxOutputMode");
+    auto *addresses = in((QLineEdit *)nullptr, "dmxOutputAddresses");
+    auto *port = in((QSpinBox *)nullptr, "dmxOutputPort");
+    auto *rate = in((QSpinBox *)nullptr, "dmxOutputRate");
+    auto *priority = in((QSpinBox *)nullptr, "dmxOutputPriority");
+    auto *sourceName = in((QLineEdit *)nullptr, "dmxOutputSourceName");
+    auto *transmission = in((QComboBox *)nullptr, "dmxOutputTransmission");
+    auto *problem = in((QLabel *)nullptr, "dmxOutputProblem");
+    auto *on = in((QCheckBox *)nullptr, "dmxOutputOn");
+    auto *name = in((QLineEdit *)nullptr, "name");
+    CHECK(list && add && remove && off && protocol && mode && addresses && port && rate && priority && sourceName && transmission && problem && on && name);
+    if (!(list && add && remove && off && protocol && mode && addresses && port && rate && priority && sourceName && transmission && problem && on && name))
+        return;
+    QSignalSpy changed(&outputs, &DmxOutputs::outputsChanged);
+
+    // Nothing to edit yet
+    CHECK(list->count() == 0 && !protocol->isVisibleTo(&form));
+
+    // A new output: off, Art-Net, its own id and the application's source name, told to the application
+    add->click();
+    CHECK(changed.size() == 1 && list->count() == 1);
+    QList<Output> latest = qvariant_cast<QList<Output>>(changed.last().at(0));
+    CHECK(latest.size() == 1 && !latest[0].enabled && latest[0].protocol == Protocol::ArtNet && latest[0].id == 1 && latest[0].sourceName == "Test console");
+    CHECK(changed.last().at(1).toString() == "New DMX Output");
+    CHECK(protocol->isVisibleTo(&form) && !addresses->isVisibleTo(&form) && !priority->isVisibleTo(&form) && !sourceName->isVisibleTo(&form));
+
+    // Unicast shows its addresses, and says it needs one
+    mode->setCurrentIndex(1);
+    emit mode->activated(1);
+    CHECK(addresses->isVisibleTo(&form) && problem->isVisibleTo(&form) && problem->text().contains("Unicast"));
+    addresses->setText("2.0.0.10, 2.0.0.11 ; 2.0.0.12");
+    emit addresses->editingFinished();
+    latest = qvariant_cast<QList<Output>>(changed.last().at(0));
+    CHECK(latest[0].delivery == Delivery::Unicast && latest[0].destinations == QStringList({"2.0.0.10", "2.0.0.11", "2.0.0.12"}));
+    CHECK(!problem->isVisibleTo(&form));
+    addresses->setText("not an address");
+    emit addresses->editingFinished();
+    CHECK(problem->isVisibleTo(&form) && problem->text().contains("IPv4"));
+
+    // sACN: its own settings, the rate limit of the protocol
+    protocol->setCurrentIndex(1);
+    emit protocol->activated(1);
+    latest = qvariant_cast<QList<Output>>(changed.last().at(0));
+    CHECK(latest[0].protocol == Protocol::Sacn);
+    CHECK(priority->isVisibleTo(&form) && sourceName->isVisibleTo(&form) && rate->maximum() == 120);
+    priority->setValue(150);
+    rate->setValue(100);
+    port->setValue(5570);
+    transmission->setCurrentIndex(1);
+    emit transmission->activated(1);
+    sourceName->setText("Theatre A");
+    emit sourceName->editingFinished();
+    latest = qvariant_cast<QList<Output>>(changed.last().at(0));
+    CHECK(latest[0].priority == 150 && latest[0].rate == 100 && latest[0].port == 5570 && latest[0].transmission == Transmission::Partial &&
+          latest[0].sourceName == "Theatre A");
+    // Back to Art-Net: the rate is held to its limit
+    protocol->setCurrentIndex(0);
+    emit protocol->activated(0);
+    latest = qvariant_cast<QList<Output>>(changed.last().at(0));
+    CHECK(latest[0].protocol == Protocol::ArtNet && latest[0].rate == 44 && rate->maximum() == 44);
+
+    // On, and a name; a run of edits of one setting carries its field (an undo step merges them)
+    on->setChecked(true);
+    latest = qvariant_cast<QList<Output>>(changed.last().at(0));
+    CHECK(latest[0].enabled);
+    name->setText("Stage nodes");
+    emit name->editingFinished();
+    latest = qvariant_cast<QList<Output>>(changed.last().at(0));
+    CHECK(latest[0].name == "Stage nodes");
+    rate->setValue(30);
+    CHECK(changed.last().at(2).toString() == "rate");
+
+    // What the output is doing, as the application's sender says it
+    quint64 packets = 0;
+    outputs.setStateSource([&](quint64) {
+        OutputState s;
+        s.level = OutputState::Ok;
+        s.packets = packets;
+        return s;
+    });
+    packets = 42;
+    outputs.setOutputs(latest); // the application hands them back
+    CHECK(list->item(0)->data(Qt::UserRole + 2).toString().contains("Sending · 42 packets"));
+    outputs.setStateSource([](quint64) {
+        OutputState s;
+        s.level = OutputState::Error;
+        s.text = "Cannot send from 10.0.0.9";
+        return s;
+    });
+    outputs.setOutputs(latest);
+    CHECK(list->item(0)->data(Qt::UserRole + 2).toString().contains("Error: Cannot send"));
+
+    // Several outputs; all off; delete
+    add->click();
+    latest = qvariant_cast<QList<Output>>(changed.last().at(0));
+    CHECK(latest.size() == 2 && latest[1].id == 2 && !latest[1].enabled);
+    off->click();
+    latest = qvariant_cast<QList<Output>>(changed.last().at(0));
+    CHECK(!latest[0].enabled && changed.last().at(1).toString() == "DMX Outputs Off");
+    remove->click();
+    latest = qvariant_cast<QList<Output>>(changed.last().at(0));
+    CHECK(latest.size() == 1 && latest[0].id == 1 && changed.last().at(1).toString() == "Delete DMX Output");
+
+    // setOutputs does not tell the application back
+    const int told = int(changed.size());
+    outputs.setOutputs({});
+    CHECK(changed.size() == told && list->count() == 0);
+}
+
 // Reconnecting moves this device only; the others are taken along when asked, and the port left empty goes
 static void relink()
 {
@@ -336,6 +508,19 @@ static void fanOut()
     CHECK(context.router.sendOsc(id, QStringLiteral("/fan"), 1).sent == 0);
     pump([&] { return first.hasPendingDatagrams(); }, 200);
     CHECK(!first.hasPendingDatagrams());
+
+    // The devices' own send takes the same way: every output, and nothing while the kind is muted
+    CHECK(!devices.send(id, QStringLiteral("/value"), 0.25));
+    context.router.setMuted(Kind::Osc, false);
+    pump([&] { return devices.send(id, QStringLiteral("/value"), 0.75); });
+    for (QUdpSocket *s : {&first, &second}) {
+        pump([s] { return s->hasPendingDatagrams(); });
+        CHECK(s->hasPendingDatagrams());
+        while (s->hasPendingDatagrams()) s->receiveDatagram();
+    }
+    devices.setMuted(Kind::Osc, true);
+    CHECK(context.router.muted(Kind::Osc) && !devices.send(id, QStringLiteral("/value"), 0.1, true));
+    devices.setMuted(Kind::Osc, false);
 }
 
 // A MIDI device with no connection left can be connected again, and removing it leaves no port behind
@@ -510,6 +695,8 @@ int main(int argc, char **argv)
     midiConnections();
     midiNestedRefresh();
     heldNotes();
+    nestedPage();
+    dmxOutputs();
     addresses();
     fixtures();
     portsPage();

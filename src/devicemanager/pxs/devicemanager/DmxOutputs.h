@@ -3,6 +3,7 @@
 // (outputsChanged), with the text an undo step can carry.
 #pragma once
 #include <QList>
+#include <QMetaType>
 #include <QObject>
 #include <QPointer>
 #include <functional>
@@ -66,3 +67,5 @@ private:
 };
 
 } // namespace pxs::devicemanager
+
+Q_DECLARE_METATYPE(pxs::dmx::Output) // so that the list of outputs travels in a signal
