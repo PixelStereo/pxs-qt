@@ -27,7 +27,7 @@ jobs:
       - uses: jurplel/install-qt-action@v4
         with:
           version: ${{ matrix.qt }}
-          modules: qtwebsockets # the WebSocket tests (the OSCQuery server, the client) are built only with it
+          modules: qtwebsockets qtmultimedia # WebSocket tests (the OSCQuery server, the client) and the timecode and audio pages are built only with them
           cache: true
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --config Release --parallel 3
