@@ -10,6 +10,8 @@
 #include <pxs/devicemanager/RailIcons.h>
 
 #include <ColorPicker.h>
+#include <QLabel>
+#include <QScrollArea>
 #include <QScrollBar>
 #include <QTreeWidget>
 #include <QWheelEvent>
@@ -257,6 +259,41 @@ static void applicationUndo()
     CHECK(countOf(devices, Kind::Osc) == 1);
     context.history.setStack(nullptr);
     CHECK(context.history.ownsStack());
+}
+
+// A refresh that comes while a page is made (making it asks for the ports, and a system may let the events run) leaves one page, not two
+static void nestedPage()
+{
+    struct Page : ListPage {
+        int signatureNow = 0, made = 0;
+        bool nest = false;
+        explicit Page(Context &c) : ListPage(c, std::nullopt, QString()) {}
+        std::vector<Row> list() const override { return {Row{1, QStringLiteral("One"), {}, false, false}, Row{2, QStringLiteral("Two"), {}, false, false}}; }
+        quint64 create() override { return 0; }
+        void destroy(quint64) override {}
+        QString signature(quint64) const override { return QString::number(signatureNow); }
+        QWidget *inspect(quint64) override
+        {
+            ++made;
+            if (nest) { nest = false; ++signatureNow; refresh(); } // what is asked changed under it, and the refresh comes inside
+            return new QLabel(QStringLiteral("page"));
+        }
+    };
+    dev::Devices devices(QStringLiteral("DeviceManagerTest"));
+    Context context(devices, QStringLiteral("DeviceManagerTest"));
+    Page page(context);
+    page.resize(600, 400);
+    page.show();
+    page.refresh();
+    page.select(1);
+    settle();
+    page.nest = true;
+    page.select(2);
+    pump([] { return false; }, 100);
+    settle();
+    int shown = 0;
+    for (auto *scroll : page.findChildren<QScrollArea *>()) shown += scroll->isVisible();
+    CHECK(shown == 1 && page.made >= 3);
 }
 
 // Reconnecting moves this device only; the others are taken along when asked, and the port left empty goes
@@ -510,6 +547,7 @@ int main(int argc, char **argv)
     midiConnections();
     midiNestedRefresh();
     heldNotes();
+    nestedPage();
     addresses();
     fixtures();
     portsPage();
