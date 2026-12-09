@@ -32,12 +32,12 @@ if(WIN32)
 endif()
 
 # The devices on screen: the list and the editor of a device, the same in every application. Qt Widgets.
-add_library(pxs_devicesview STATIC src/devices/DevicesPanel.cpp src/devices/pxs/DevicesPanel.h
+add_library(pxs_devicesview STATIC
     src/devices/DeviceManagerWindow.cpp src/devices/pxs/DeviceManagerWindow.h
     src/devices/DeviceTargetMenu.cpp src/devices/pxs/DeviceTargetMenu.h)
 add_library(pxs::devicesview ALIAS pxs_devicesview)
 set_target_properties(pxs_devicesview PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
-target_link_libraries(pxs_devicesview PUBLIC pxs::devices Qt6::Widgets pxs::widgets pxs::theme pxs::dmxoutview PRIVATE pxs::midi)
+target_link_libraries(pxs_devicesview PUBLIC pxs::devices Qt6::Widgets pxs::widgets pxs::theme PRIVATE pxs::midi)
 
 # The device manager: a rail of pages (OSC, OSCQuery, MIDI, DMX, and the host's own), the same in every application. Qt Widgets.
 # Every change of the user is one step of the history; what is sent goes through the router, which knows what is muted.
@@ -51,7 +51,7 @@ add_library(pxs_devicemanager STATIC
 add_library(pxs::devicemanager ALIAS pxs_devicemanager)
 set_target_properties(pxs_devicemanager PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_devicemanager PUBLIC src/devicemanager)
-target_link_libraries(pxs_devicemanager PUBLIC pxs::devices pxs::oscclient pxs::remoteview pxs::midi pxs::controls pxs::dmxout pxs::dmxoutview
+target_link_libraries(pxs_devicemanager PUBLIC pxs::devices pxs::oscclient pxs::remoteview pxs::midi pxs::controls pxs::dmxout
     pxs::dmxnet pxs::dmxview pxs::theme pxs::widgets Qt6::Widgets Qt6::Network)
 
 if(PXS_BUILD_TESTS)
@@ -240,12 +240,6 @@ set_target_properties(pxs_timelineview PROPERTIES AUTOMOC ON POSITION_INDEPENDEN
 target_include_directories(pxs_timelineview PUBLIC src/timelineview)
 target_link_libraries(pxs_timelineview PUBLIC pxs::interaction pxs::params pxs::curveview pxs::widgets pxs::filterview Qt6::Widgets)
 
-# The panel that edits a list of DMX outputs, the same in every application that sends DMX. Qt Widgets.
-add_library(pxs_dmxoutview STATIC src/dmxoutview/OutputsPanel.cpp src/dmxoutview/pxs/OutputsPanel.h)
-add_library(pxs::dmxoutview ALIAS pxs_dmxoutview)
-set_target_properties(pxs_dmxoutview PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
-target_include_directories(pxs_dmxoutview PUBLIC src/dmxoutview)
-target_link_libraries(pxs_dmxoutview PUBLIC pxs::dmxout Qt6::Widgets)
 
 # MIDI: the messages as interaction events (parse, build, learn), the ports and the inputs to listen to. The ports need an RtMidi,
 # which pxs does not carry: an application that has one (it may patch or vendor it) names its target before add_subdirectory,
@@ -328,10 +322,6 @@ if(PXS_BUILD_TESTS)
     add_executable(pxs_dmxout_test test/dmxout_test.cpp)
     target_link_libraries(pxs_dmxout_test PRIVATE pxs::dmxout pxs::dmxnet)
     add_test(NAME dmxout COMMAND pxs_dmxout_test)
-    add_executable(pxs_dmxoutview_test test/dmxoutview_test.cpp)
-    target_link_libraries(pxs_dmxoutview_test PRIVATE pxs::dmxoutview Qt6::Test)
-    add_test(NAME dmxoutview COMMAND pxs_dmxoutview_test)
-    set_tests_properties(dmxoutview PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     add_executable(pxs_midi_test test/midi_test.cpp)
     target_link_libraries(pxs_midi_test PRIVATE pxs::midi)
     add_test(NAME midi COMMAND pxs_midi_test)
@@ -344,7 +334,7 @@ if(PXS_BUILD_TESTS)
     add_test(NAME devices COMMAND pxs_devices_test)
     set_tests_properties(devices PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     add_executable(pxs_devicemanager_test test/devicemanager_test.cpp)
-    target_link_libraries(pxs_devicemanager_test PRIVATE pxs::devicemanager pxs::oscclient pxs::tree)
+    target_link_libraries(pxs_devicemanager_test PRIVATE pxs::devicemanager pxs::oscclient pxs::tree Qt6::Test)
     add_test(NAME devicemanager COMMAND pxs_devicemanager_test)
     set_tests_properties(devicemanager PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     add_executable(pxs_oscclient_test test/oscclient_test.cpp)
