@@ -13,6 +13,8 @@
 #include <pxs/Parameter.h>
 #include <pxs/core/value.h>
 #include <pxs/core/device/device.h>
+#include <pxs/core/device/routing.h>
+#include <pxs/core/device/store.h>
 
 #include <QByteArray>
 #include <QHostAddress>
@@ -59,6 +61,14 @@ public:
     // `selfName`, `selfPort`: the application's own OSCQuery announcement, never offered as a server
     explicit Devices(const QString &selfName = {}, quint16 selfPort = 0, QObject *parent = nullptr);
     ~Devices() override;
+
+    // The devices and the endpoints as pxs-core's patching and routing see them: every change they make is made here, with its transport
+    pxs::core::device::Store &store() { return *m_store; }
+    const pxs::core::device::Store &store() const { return *m_store; }
+    // What is muted: nothing of a muted kind is sent, from here or through the router. A device is sent to on every endpoint it is patched
+    // on in that direction (that is online), not on the first only
+    const pxs::core::device::Mute &mute() const { return m_mute; }
+    void setMuted(Kind kind, bool muted);
 
     void startDiscovery(); // the OSCQuery servers of the network come and go
     void setOwnOscPort(quint16 port); // reserve the application's UDP port for its OSC server
@@ -168,6 +178,7 @@ public:
     bool fromJson(const QJsonObject &json);
 
 signals:
+    void muteChanged();
     void changed();    // a device or an endpoint came, went, was read or edited
     void dmxChanged();     // a universe changed: the outputs have something new to send
     void outputsChanged(); // the DMX outputs themselves changed (set, or read from a file)
@@ -209,6 +220,8 @@ private:
     quint16 m_selfPort;
     quint16 m_selfOscPort = 0;
     pxs::core::device::Registry m_registry;
+    pxs::core::device::Mute m_mute;
+    std::unique_ptr<pxs::core::device::Store> m_store;
     std::map<quint64, std::unique_ptr<Link>> m_links; // by endpoint
     std::map<QString, std::shared_ptr<pxs::midi::Output>> m_midi; // by port (midiKey)
     std::map<QString, std::shared_ptr<pxs::midi::SharedInput>> m_virtualIn; // the virtual endpoints' inputs, by midiKey

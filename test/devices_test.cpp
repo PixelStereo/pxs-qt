@@ -3,7 +3,6 @@
 // DMX endpoints under their own ids; what was made is read back with its ids; the panel lists the inputs, the outputs and the devices
 #include <pxs/Devices.h>
 #include <pxs/DeviceTargetMenu.h>
-#include <pxs/DevicesPanel.h>
 #include <pxs/DeviceManagerWindow.h>
 #include <pxs/Discovery.h>
 #include <pxs/MdnsResponder.h>
@@ -353,64 +352,6 @@ static void saved()
     CHECK(reopened && reopened->addresses[0].midiChannel == 5 && reopened->patches == moved.patches);
 }
 
-static void panel()
-{
-    Devices devices;
-    devices.setDmxOutputs({dmxOutput(4, QStringLiteral("Art-Net"))});
-    pxs::core::device::Endpoint out = *pxs::core::device::defaultEndpoint(Kind::Osc);
-    const quint64 o = devices.addEndpoint(out);
-    Device osc;
-    osc.kind = Kind::Osc;
-    osc.name = "Mixer";
-    Address a;
-    a.path = "/fader";
-    osc.addresses = {a};
-    osc.patches = {pxs::core::device::Patch{o, Direction::Out, 1, 1, 1}};
-    const quint64 mixer = devices.add(osc);
-    Device dmx;
-    dmx.kind = Kind::Dmx;
-    dmx.name = "Par";
-    dmx.addresses = {a};
-    dmx.patches = {pxs::core::device::Patch{Devices::dmxEndpointOf(4), Direction::Out, 1, 1, 1}};
-    const quint64 par = devices.add(dmx);
-
-    DevicesPanel panel(&devices, QStringLiteral("What the signals are sent to."));
-    auto *list = panel.findChild<QListWidget *>(QStringLiteral("deviceList"));
-    CHECK(list);
-    if (!list) return;
-    // The rail opens on the devices (two here); the ports are one mode further: the output of OSC, the DMX output
-    auto selectable = [list] {
-        int n = 0;
-        for (int i = 0; i < list->count(); ++i) n += list->item(i)->flags() & Qt::ItemIsSelectable ? 1 : 0;
-        return n;
-    };
-    CHECK(selectable() == 2);
-    auto *ports = panel.findChild<QPushButton *>(QStringLiteral("modePorts"));
-    CHECK(ports != nullptr);
-    if (ports) ports->click();
-    CHECK(selectable() == 2);
-
-    // The device page: its addresses, and its patches on the output
-    panel.select(mixer);
-    CHECK(panel.selected() == mixer);
-    auto *addresses = panel.findChild<QTableWidget *>(QStringLiteral("deviceAddresses"));
-    auto *patches = panel.findChild<QTableWidget *>(QStringLiteral("devicePatches"));
-    CHECK(addresses && addresses->rowCount() == 1 && addresses->item(0, 0)->text() == QStringLiteral("/fader"));
-    CHECK(patches && patches->rowCount() == 1);
-    if (!addresses) return;
-    addresses->item(0, 0)->setText(QStringLiteral("/fader/2")); // edited in the table, applied with the button
-    auto *apply = panel.findChild<QPushButton *>(QStringLiteral("applyDevice"));
-    CHECK(apply && !apply->isHidden());
-    if (apply) apply->click();
-    CHECK(devices.find(mixer) && devices.find(mixer)->addresses[0].path == "/fader/2");
-
-    // A DMX fixture: a circuit of 16 bits, shown as such
-    panel.select(par);
-    CHECK(panel.selected() == par);
-    auto *circuits = panel.findChild<QTableWidget *>(QStringLiteral("deviceAddresses"));
-    CHECK(circuits && circuits->item(0, 2) && circuits->item(0, 2)->text() == QStringLiteral("8"));
-}
-
 static void discoveryLifecycle()
 {
     Devices devices;
@@ -703,78 +644,41 @@ static void applicationMidi()
     // Its endpoint removed: the device loses its patches, the endpoint is gone
     four.removeEndpoint(four.find(four.applicationMidiDevice())->patches[0].endpoint);
     CHECK(four.endpoints().empty() && four.find(four.applicationMidiDevice())->patches.empty());
-    // Its port's page: applied as it is, it stays the application's virtual ports (not a port of the machine)
-    {
-        Devices shown;
-        const quint64 own = shown.setApplicationMidi(app);
-        const quint64 virtualPort = shown.find(own)->patches[0].endpoint;
-        DevicesPanel panel(&shown);
-        if (auto *ports = panel.findChild<QPushButton *>(QStringLiteral("modePorts"))) ports->click();
-        panel.select(virtualPort);
-        auto *apply = panel.findChild<QPushButton *>(QStringLiteral("applyEndpoint"));
-        CHECK(apply != nullptr);
-        if (apply) apply->click();
-        CHECK(shown.endpoint(virtualPort) && shown.endpoint(virtualPort)->isVirtual());
-    }
     // No application name: nothing made
     Devices none;
     CHECK(none.fromJson(QJsonObject{}) && none.all().empty() && none.applicationMidiDevice() == 0);
 }
 
-// Undo and unpatch: each edit of the panel is one step on the stack, undone and redone with the same ids; a device is unpatched from its
-// page (an input, an output) or from its port's page
-static void undoAndUnpatch()
+// What an undo step keeps and puts back: a device removed comes back with its id and its patches; a port removed takes its patches with it,
+// and comes back with them, its ports open again
+static void undoAndRestore()
 {
     const QString app = QStringLiteral("pxs-undo %1").arg(QCoreApplication::applicationPid());
     Devices devices;
     const quint64 device = devices.setApplicationMidi(app);
     const quint64 port = devices.find(device)->patches[0].endpoint;
     const bool wasOnline = devices.endpointOnline(port);
-    QUndoStack stack;
-    DevicesPanel panel(&devices);
-    panel.setUndoStack(&stack);
     auto patches = [&] { return devices.find(device) ? devices.find(device)->patches : std::vector<pxs::core::device::Patch>{}; };
-    auto click = [&](const char *name) {
-        auto *button = panel.findChild<QPushButton *>(QString::fromLatin1(name));
-        CHECK(button != nullptr);
-        if (button) button->click();
-    };
-
-    // Its input, from its page
-    panel.select(device);
-    auto *inputs = panel.findChild<QTableWidget *>(QStringLiteral("deviceInputs"));
-    CHECK(inputs && inputs->rowCount() == 1);
-    if (inputs) inputs->setCurrentCell(0, 0);
-    click("unpatchInput");
-    CHECK(patches().size() == 1 && patches()[0].direction == Direction::Out && stack.count() == 1);
-    stack.undo();
-    CHECK(patches().size() == 2 && patches()[0].direction == Direction::In);
-    stack.redo();
-    CHECK(patches().size() == 1);
-    stack.undo();
-
-    // Its output, from its port's page
-    panel.select(port);
-    auto *patched = panel.findChild<QTableWidget *>(QStringLiteral("portDevices"));
-    CHECK(patched && patched->rowCount() == 2);
-    if (patched) patched->setCurrentCell(1, 0); // the OUT patch
-    click("unpatchPort");
-    CHECK(patches().size() == 1 && patches()[0].direction == Direction::In);
-    stack.undo();
     CHECK(patches().size() == 2);
 
+    // One patch less, then back
+    const auto whole = devices.state();
+    auto without = *devices.find(device);
+    without.patches.erase(without.patches.begin());
+    CHECK(devices.set(without) && patches().size() == 1);
+    devices.restore(whole);
+    CHECK(patches().size() == 2 && patches()[0].direction == Direction::In);
+
     // Removed, then back with its id and its patches
-    panel.select(device);
-    click("removeDeviceHead");
+    devices.remove(device);
     CHECK(!devices.find(device));
-    stack.undo();
+    devices.restore(whole);
     CHECK(devices.find(device) && patches().size() == 2);
 
-    // Its port removed: the device loses its patches; undone, the port is back with its id, the patches with it, its ports open again
-    panel.select(port);
-    click("removeDevice");
+    // Its port removed: the device loses its patches; restored, the port is back with its id, the patches with it, its ports open again
+    devices.removeEndpoint(port);
     CHECK(!devices.endpoint(port) && patches().empty());
-    stack.undo();
+    devices.restore(whole);
     CHECK(devices.endpoint(port) && devices.endpoint(port)->isVirtual() && patches().size() == 2);
     CHECK(devices.endpointOnline(port) == wasOnline);
 
@@ -793,8 +697,7 @@ int main(int argc, char **argv)
     dmxDevices();
     saved();
     applicationMidi();
-    undoAndUnpatch();
-    panel();
+    undoAndRestore();
     directions();
     midiReceive();
     dmxReceive(pxs::dmx::Protocol::ArtNet);

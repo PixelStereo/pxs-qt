@@ -108,6 +108,22 @@ void ListPage::refresh()
 
 void ListPage::remake()
 {
+    // Making a page can ask for the ports of the machine, and some systems then let the events run: a refresh that comes inside would make
+    // a second page, and the first would stay on the screen beside it. It waits for the page being made, then the page is made again
+    if (m_remaking) {
+        m_again = true;
+        return;
+    }
+    m_remaking = true;
+    do {
+        m_again = false;
+        build();
+    } while (m_again);
+    m_remaking = false;
+}
+
+void ListPage::build()
+{
     if (m_page) {
         for (QObject *o : m_page->findChildren<QObject *>()) o->blockSignals(true);
         m_page->hide();
