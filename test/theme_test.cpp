@@ -93,6 +93,34 @@ int main(int argc, char **argv)
             CHECK(edge.hsvSaturation() > 80);
         }
     }
+    // A button with a colour of its own has it on its contour when on, whatever the application's sheet says; the others don't change
+    {
+        pxs::apply(app, pxs::graphite(), "QPushButton[kind=\"true\"]:checked { border-color:@border; border-bottom:2px solid @border; }");
+        const QColor own("#84cfab");
+        QPushButton button;
+        button.setProperty("kind", true);
+        button.setCheckable(true);
+        button.resize(100, 30);
+        const auto side = [&] { return button.grab().toImage().pixelColor(0, button.height() / 2); };
+        const auto bottom = [&] { return button.grab().toImage().pixelColor(button.width() / 2, button.height() - 1); };
+        const QColor off = side();
+        pxs::setButtonColor(&button, own);
+        CHECK(side() == off); // off: as before
+        // Off with the focus: a dimmed shade of its colour, not the application's focus colour, and not the colour in full
+        button.show();
+        button.activateWindow();
+        button.setFocus();
+        QApplication::processEvents();
+        CHECK(button.hasFocus());
+        CHECK(side() != off && side() != own && side().hue() >= own.hue() - 40 && side().hue() <= own.hue() + 20);
+        button.setChecked(true);
+        CHECK(side() == own && bottom() == own); // on with the focus: in full
+        button.setEnabled(false);
+        CHECK(side() != own && side() != off);
+        button.setEnabled(true);
+        pxs::setButtonColor(&button, QColor());
+        CHECK(side() == pxs::graphite().border && button.styleSheet().isEmpty());
+    }
     // An application's own proxy style survives, even when the colours are applied again
     app.setProperty("pxs_styled", false);
     auto *own = new QProxyStyle(QStyleFactory::create("Fusion"));

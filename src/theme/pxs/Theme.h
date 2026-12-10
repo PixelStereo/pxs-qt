@@ -3,6 +3,7 @@
 #include <QColor>
 #include <QString>
 
+class QAbstractButton;
 class QApplication;
 class QPainter;
 class QPalette;
@@ -40,6 +41,13 @@ QString resolve(QString styleSheet, const Palette &palette);
 // The style sheet every application shares: group boxes named "section", checkable buttons named "toggle", labels named
 // "caption", and the tabs (a recessed tab, the selected one raised with the accent underline).
 QString baseStyleSheet(const Palette &palette);
+
+// Gives one button a colour of its own, for buttons that stand for kinds told apart by colour: when it is on, its contour
+// (all four sides, a thicker bottom mark of the application's sheet included) is that colour instead of the accent; when it
+// is off and has the focus, the contour is a dimmed shade of that colour. It wins over the shared sheet and over the
+// application's. It takes the button's own style sheet; an invalid colour gives the button the shared look again. The
+// dimmed contours (off with the focus, disabled) come from the palette applied at the time of the call.
+void setButtonColor(QAbstractButton *button, const QColor &color);
 
 // A check box: a dark rounded square with a light edge, and the accent (the palette's Link colour) as a filled square
 // inside when it is on, a bar when it is partly on. Every QCheckBox and every checkable list or tree row of the
