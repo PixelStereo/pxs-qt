@@ -1,5 +1,7 @@
 #pragma once
 
+#include <pxs/core/mdns/mdns.h>
+
 #include <QHostAddress>
 #include <QList>
 #include <QNetworkInterface>
@@ -47,11 +49,9 @@ private:
 
     QUdpSocket m_socket;
     QList<QNetworkInterface> m_interfaces; // those the group was joined on
+    core::mdns::Responder m_responder; // what is said and when: pxs-core's
     QString m_instance;
-    QString m_host;
-    QVector<Service> m_services;
     bool m_running = false;
-    qint64 m_lastAnswerMs = 0;
 };
 
 } // namespace pxs

@@ -2,482 +2,129 @@
 
 #include <pxs/Midi.h>
 
-#include <QElapsedTimer>
-#include <QJsonArray>
-#include <algorithm>
-#include <chrono>
-#include <cmath>
-#include <set>
-#ifdef _WIN32
-#include <windows.h>
-#include <timeapi.h>
-#endif
+// The Qt face of pxs-core's routes and router: the logic (patch, MTC, LTC, threads) is there. Here: QString at the edge, the MIDI
+// ports of pxs::midi and the host's audio devices.
+namespace core = pxs::core::timecode;
 
-// ---------------------------------------------------------------------------
-// Model
-// ---------------------------------------------------------------------------
+namespace {
+
+std::string utf8(const QString &s) { return s.toStdString(); }
+
+core::tcroute::Kind toCore(tcroute::Kind k) { return core::tcroute::Kind(int(k)); }
+
+class Port : public core::TimecodeRouter::MidiPort
+{
+public:
+    explicit Port(std::shared_ptr<pxs::midi::Output> out) : m_out(std::move(out)) {}
+    void send(const std::vector<uint8_t> &message) override { m_out->send(message); }
+
+private:
+    std::shared_ptr<pxs::midi::Output> m_out;
+};
+
+std::shared_ptr<core::TimecodeRouter::MidiPort> openPort(const core::MidiOutput &m, std::string *error)
+{
+    std::shared_ptr<pxs::midi::Output> out;
+    QString why;
+    if (m.port == core::MidiOutput::kVirtualPort) {
+        // The output of the application's own ports, shared with the devices patched on them (one port for others to see)
+        out = pxs::midi::virtualOutput(MidiOutput::virtualPortName(QString::fromStdString(m.name)), &why);
+    } else {
+        out = std::make_shared<pxs::midi::Output>();
+        if (!out->open(QString::fromStdString(m.port), &why)) out.reset();
+    }
+    if (!out) {
+        *error = utf8(why);
+        return nullptr;
+    }
+    return std::make_shared<Port>(std::move(out));
+}
+
+class Audio : public core::TimecodeRouter::AudioDevice
+{
+public:
+    explicit Audio(std::unique_ptr<::TimecodeRouter::AudioDevice> device) : m_device(std::move(device)) {}
+    bool openPlayback(const std::string &name, Playback cb, std::string *error) override
+    {
+        QString why;
+        const bool ok = m_device->openPlayback(QString::fromStdString(name), std::move(cb), &why);
+        if (!ok && error) *error = utf8(why);
+        return ok;
+    }
+    std::string name() const override { return utf8(m_device->name()); }
+    int channels() const override { return m_device->channels(); }
+
+private:
+    std::unique_ptr<::TimecodeRouter::AudioDevice> m_device;
+};
+
+} // namespace
+
 namespace tcroute {
 
-static const char *const kKinds[] = {"", "midi:", "audio:", "viewport:"};
-
-QString make(Kind k, quint64 id) { return QLatin1String(kKinds[int(k)]) + QString::number(id); }
-
-Kind kind(const QString &route)
-{
-    for (int k = 1; k < 4; ++k)
-        if (route.startsWith(QLatin1String(kKinds[k]))) return id(route) ? Kind(k) : Kind::None;
-    return Kind::None;
-}
-
-quint64 id(const QString &route)
-{
-    const int colon = route.indexOf(QLatin1Char(':'));
-    return colon < 0 ? 0 : route.mid(colon + 1).toULongLong();
-}
-
-QString protocol(Kind k)
-{
-    switch (k) {
-    case Kind::Midi: return QStringLiteral("MTC");
-    case Kind::Audio: return QStringLiteral("LTC");
-    case Kind::Viewport: return QStringLiteral("ATC");
-    case Kind::None: break;
-    }
-    return QString();
-}
+QString make(Kind k, quint64 id) { return QString::fromStdString(core::tcroute::make(toCore(k), id)); }
+Kind kind(const QString &route) { return Kind(int(core::tcroute::kind(utf8(route)))); }
+quint64 id(const QString &route) { return core::tcroute::id(utf8(route)); }
+QString protocol(Kind k) { return QString::fromStdString(core::tcroute::protocol(toCore(k))); }
 
 void claim(QStringList &routes, std::set<QString> &taken, const std::function<bool(const QString &)> &exists)
 {
-    routes.removeIf([&](const QString &route) {
-        const Kind destination = kind(route);
-        return destination == Kind::None || route != make(destination, id(route)) ||
-               !exists(route) || !taken.insert(route).second;
-    });
+    std::vector<std::string> list;
+    for (const QString &r : std::as_const(routes)) list.push_back(utf8(r));
+    std::set<std::string> held;
+    for (const QString &r : taken) held.insert(utf8(r));
+    core::tcroute::claim(list, held, [&exists](const std::string &r) { return exists(QString::fromStdString(r)); });
+    routes.clear();
+    for (const std::string &r : list) routes << QString::fromStdString(r);
+    for (const std::string &r : held) taken.insert(QString::fromStdString(r));
 }
 
 } // namespace tcroute
 
-// ---------------------------------------------------------------------------
-// MTC
-// ---------------------------------------------------------------------------
-void MtcSender::step(const std::optional<TcReading> &r, std::vector<Message> &out)
-{
-    if (!r) { // nothing shown: silence, and a full frame first when it comes back
-        m_quarter = false;
-        m_held = -1;
-        return;
-    }
-    const bool rateChanged = r->rate != m_rate;
-    m_rate = r->rate;
-    const int64_t frame = int64_t(std::floor(r->frames + 1e-6));
-    const int64_t q = int64_t(std::floor(r->frames * 4 + 1e-6));
-    auto full = [&](int64_t f) { out.push_back(mtc::fullFrame(Timecode::fromFrames(f, m_rate))); };
-    if (r->running && r->forward) {
-        // Starts, or jumps (a seek, a loop back, midnight, a source that skipped): receivers locate on a full frame
-        if (!m_quarter || rateChanged || q < m_nextQ - 1 || q > m_nextQ + 8) {
-            full(frame);
-            m_quarter = true;
-            m_held = -1;
-            m_nextQ = q + 1; // the pieces of a sequence already begun are dropped by receivers: the next one is whole
-            return;
-        }
-        for (; m_nextQ <= q; ++m_nextQ) {
-            const Timecode seq = Timecode::fromFrames((m_nextQ >> 3) * 2, m_rate); // the frame its piece 0 starts
-            out.push_back({0xF1, mtc::quarterFrame(seq, int(m_nextQ & 7))});
-        }
-        return;
-    }
-    if (m_quarter || rateChanged || frame != m_held) { // held, or backwards: where it is now
-        full(frame);
-        m_held = frame;
-    }
-    m_quarter = false;
-}
-
-// ---------------------------------------------------------------------------
-// Router
-// ---------------------------------------------------------------------------
-static constexpr qint64 kRetryMs = 2000; // a port or a device missing or refused: tried again (plugged in later)
-
 TimecodeRouter::TimecodeRouter(AudioFactory audioFactory, int audioRate)
-    : m_audioFactory(std::move(audioFactory)), m_audioRate(audioRate)
 {
-    m_thread = std::thread([this] { runMidi(); });
-    m_audioThread = std::thread([this] { runAudio(); });
+    core::TimecodeRouter::AudioFactory audio;
+    if (audioFactory)
+        audio = [make = std::move(audioFactory)]() -> std::unique_ptr<core::TimecodeRouter::AudioDevice> {
+            auto device = make();
+            if (!device) return nullptr;
+            return std::make_unique<Audio>(std::move(device));
+        };
+    m_router = std::make_unique<core::TimecodeRouter>(std::move(audio), audioRate, openPort);
 }
 
-TimecodeRouter::~TimecodeRouter()
-{
-    {
-        std::lock_guard<std::mutex> lk(m_mutex);
-        m_stop = true;
-    }
-    m_wake.notify_all();
-    m_thread.join();
-    m_audioThread.join();
-}
+TimecodeRouter::~TimecodeRouter() = default;
 
 TimecodeRouter::AtcPatch TimecodeRouter::configure(std::vector<Stream> streams, std::vector<MidiOutput> midi,
                                                   std::vector<AudioChannelOutput> audio)
 {
+    std::vector<core::TimecodeRouter::Stream> to;
+    for (Stream &s : streams) {
+        core::TimecodeRouter::Stream t;
+        t.output = s.output;
+        if (s.read) t.read = std::move(s.read);
+        if (s.atc) t.atc = std::move(s.atc);
+        for (const QString &r : std::as_const(s.routes)) t.routes.push_back(utf8(r));
+        to.push_back(std::move(t));
+    }
+    std::vector<core::MidiOutput> ports;
+    for (const MidiOutput &m : midi) ports.push_back({m.id, utf8(m.name), utf8(m.port)});
+    std::vector<core::AudioChannelOutput> channels;
+    for (const AudioChannelOutput &a : audio) channels.push_back({a.id, utf8(a.name), utf8(a.device), a.channel});
     AtcPatch atc;
-    std::vector<RoutedStream> routed;
-    std::set<QString> taken;
-    for (Stream &source : streams) {
-        RoutedStream stream;
-        stream.output = source.output;
-        stream.read = std::move(source.read);
-        tcroute::claim(source.routes, taken, [](const QString &) { return true; });
-        for (const QString &route : source.routes) {
-            const quint64 destination = tcroute::id(route);
-            switch (tcroute::kind(route)) {
-            case tcroute::Kind::Midi: stream.midi.push_back(destination); break;
-            case tcroute::Kind::Audio: stream.audio.push_back(destination); break;
-            case tcroute::Kind::Viewport:
-                if (source.atc) atc.emplace(destination, source.atc);
-                break;
-            case tcroute::Kind::None: break;
-            }
-        }
-        routed.push_back(std::move(stream));
-    }
-    {
-        std::lock_guard<std::mutex> lk(m_mutex);
-        m_streams = std::move(routed);
-        m_midi = std::move(midi);
-        m_audio = std::move(audio);
-        m_dirtyMidi = m_dirtyAudio = true;
-        m_midiStatus.clear(); // unknown until the threads have taken the new patch (not the old one's)
-        m_audioStatus.clear();
-    }
-    m_wake.notify_all();
+    for (auto &[destination, read] : m_router->configure(std::move(to), std::move(ports), std::move(channels)))
+        atc.emplace(destination, std::move(read));
     return atc;
 }
 
-QString TimecodeRouter::midiStatus(quint64 midiOutput) const
-{
-    std::lock_guard<std::mutex> lk(m_mutex);
-    auto it = m_midiStatus.find(midiOutput);
-    return it == m_midiStatus.end() ? QString() : it->second;
-}
-
-QString TimecodeRouter::audioStatus(quint64 audioOutput) const
-{
-    std::lock_guard<std::mutex> lk(m_mutex);
-    auto it = m_audioStatus.find(audioOutput);
-    return it == m_audioStatus.end() ? QString() : it->second;
-}
+QString TimecodeRouter::midiStatus(quint64 midiOutput) const { return QString::fromStdString(m_router->midiStatus(midiOutput)); }
+QString TimecodeRouter::audioStatus(quint64 audioOutput) const { return QString::fromStdString(m_router->audioStatus(audioOutput)); }
 
 void TimecodeRouter::setTestSink(Sink sink)
 {
-    {
-        std::lock_guard<std::mutex> lk(m_mutex);
-        m_sink = std::move(sink);
-        m_dirtyMidi = true; // the ports are closed while it is set
-    }
-    m_wake.notify_all();
+    core::TimecodeRouter::Sink to;
+    if (sink) to = [sink](std::uint64_t output, const std::vector<std::uint8_t> &msg) { sink(output, msg); };
+    m_router->setTestSink(std::move(to));
 }
 
-QString TimecodeRouter::portKey(const MidiOutput &m)
-{
-    if (m.port.isEmpty()) return QString();
-    if (m.port == QLatin1String(MidiOutput::kVirtualPort)) return QStringLiteral("virtual:") + m.name;
-    return QStringLiteral("port:") + m.port;
-}
-
-void TimecodeRouter::reconfigureMidi(const std::vector<RoutedStream> &streams, const std::vector<MidiOutput> &midi, bool testSink)
-{
-    m_midiNow.clear();
-    for (const MidiOutput &m : midi) m_midiNow[m.id] = m;
-
-    // MTC: the senders kept for the destinations that stay (no full frame sent again), made for the new ones
-    std::vector<Running> next;
-    for (const RoutedStream &s : streams) {
-        Running r;
-        const Running *before = nullptr;
-        for (const Running &o : m_running)
-            if (o.stream.output == s.output) before = &o;
-        for (quint64 id : s.midi) {
-            if (!m_midiNow.count(id)) continue;
-            Destination d;
-            d.midi = id;
-            if (before)
-                for (const Destination &o : before->dest)
-                    if (o.midi == id) d = o;
-            r.dest.push_back(d);
-        }
-        r.stream = s;
-        if (r.stream.read && !r.dest.empty()) next.push_back(std::move(r));
-    }
-    m_running = std::move(next);
-    if (testSink != m_testSink) { // messages go elsewhere now: a full frame first there
-        m_testSink = testSink;
-        for (Running &r : m_running)
-            for (Destination &d : r.dest) d.mtc = MtcSender();
-    }
-    // MIDI ports no MIDI output names any more: closed
-    for (auto it = m_ports.begin(); it != m_ports.end();) {
-        bool used = false;
-        for (const auto &[id, m] : m_midiNow) used = used || (!testSink && portKey(m) == it->first);
-        it = used ? std::next(it) : m_ports.erase(it);
-    }
-}
-
-void TimecodeRouter::reconfigureAudio(const std::vector<RoutedStream> &streams, const std::vector<AudioChannelOutput> &audio)
-{
-    m_audioNow.clear();
-    for (const AudioChannelOutput &a : audio) m_audioNow[a.id] = a;
-
-    // LTC: the lanes of each device (one per channel patched to a timecode), generators kept for those that stay
-    std::map<QString, std::vector<Lane>> lanes;
-    std::set<QString> devices;
-    for (const auto &[id, a] : m_audioNow)
-        if (!a.device.isEmpty()) devices.insert(a.device);
-    for (const RoutedStream &s : streams) {
-        if (!s.read) continue;
-        for (quint64 id : s.audio) {
-            auto a = m_audioNow.find(id);
-            if (a == m_audioNow.end() || a->second.device.isEmpty()) continue;
-            Lane l;
-            l.output = s.output;
-            l.audio = id;
-            l.channel = a->second.channel;
-            l.read = s.read;
-            auto dev = m_devices.find(a->second.device);
-            if (dev != m_devices.end() && dev->second.sink) {
-                std::lock_guard<std::mutex> lk(dev->second.sink->mutex);
-                for (const Lane &o : dev->second.sink->lanes)
-                    if (o.output == l.output && o.audio == l.audio && o.channel == l.channel) l.gen = o.gen;
-            }
-            if (!l.gen) l.gen = std::make_shared<ltc::Generator>(m_audioRate);
-            lanes[a->second.device].push_back(std::move(l));
-        }
-    }
-    for (auto it = m_devices.begin(); it != m_devices.end();)
-        it = devices.count(it->first) ? std::next(it) : m_devices.erase(it); // closed: its callback has returned
-    for (const QString &name : devices) {
-        AudioDev &d = m_devices[name];
-        if (!d.sink) {
-            d.sink = std::make_shared<AudioSink>();
-            d.sink->mono.resize(8192);
-        }
-        std::lock_guard<std::mutex> lk(d.sink->mutex);
-        d.sink->lanes = lanes[name];
-    }
-}
-
-void TimecodeRouter::openPorts(qint64 now, bool testSink, std::map<quint64, QString> &status)
-{
-    for (const auto &[id, m] : m_midiNow) {
-        if (testSink) {
-            status[id] = QStringLiteral("Test");
-            continue;
-        }
-        const QString key = portKey(m);
-        if (key.isEmpty()) {
-            status[id] = QStringLiteral("No port");
-            continue;
-        }
-        Port &p = m_ports[key];
-        if (!p.out && (p.triedAt < 0 || now - p.triedAt >= kRetryMs)) {
-            p.triedAt = now;
-            std::shared_ptr<pxs::midi::Output> out;
-            QString err;
-            if (m.port == QLatin1String(MidiOutput::kVirtualPort)) {
-                // The output of the application's own ports, shared with the devices patched on them (one port for others to see)
-                out = pxs::midi::virtualOutput(MidiOutput::virtualPortName(m.name), &err);
-            } else {
-                out = std::make_shared<pxs::midi::Output>();
-                if (!out->open(m.port, &err)) out.reset();
-            }
-            const bool ok = bool(out);
-            if (ok) {
-                p.out = std::move(out);
-                for (Running &r : m_running) // a port opened (plugged in, made again): its receivers get a full frame first
-                    for (Destination &d : r.dest) {
-                        const auto dm = m_midiNow.find(d.midi);
-                        if (dm != m_midiNow.end() && portKey(dm->second) == key) d.mtc = MtcSender();
-                    }
-            }
-            p.error = ok ? QString() : err;
-        }
-        if (!p.out) {
-            status[id] = p.error;
-            continue;
-        }
-        int n = 0;
-        for (const Running &r : m_running)
-            for (const Destination &d : r.dest) n += d.midi == id;
-        status[id] = n ? QStringLiteral("Sending MTC") : QStringLiteral("Open");
-    }
-}
-
-void TimecodeRouter::openAudio(qint64 now, std::map<quint64, QString> &status)
-{
-    for (auto &[name, d] : m_devices) {
-        if (d.dev || (d.triedAt >= 0 && now - d.triedAt < kRetryMs)) continue;
-        d.triedAt = now;
-        auto dev = m_audioFactory();
-        std::shared_ptr<AudioSink> sink = d.sink;
-        QString err;
-        const QString device = name == QLatin1String(AudioChannelOutput::kDefaultDevice) ? QString() : name;
-        const bool ok = dev->openPlayback(device, [sink](float *out, int frames, int channels) {
-            std::lock_guard<std::mutex> lk(sink->mutex); // held by the router only to change the lanes
-            if (sink->mono.size() < size_t(frames)) return; // a device asking for more at once than expected: silence
-            for (Lane &l : sink->lanes) {
-                if (l.channel >= channels) continue;
-                l.gen->render(sink->mono.data(), frames, 1, l.read);
-                for (int i = 0; i < frames; ++i) out[size_t(i) * size_t(channels) + size_t(l.channel)] = sink->mono[size_t(i)];
-            }
-        }, &err);
-        if (ok) d.dev = std::move(dev);
-        d.error = ok ? QString() : err;
-    }
-    for (const auto &[id, a] : m_audioNow) {
-        if (a.device.isEmpty()) {
-            status[id] = QStringLiteral("No device");
-            continue;
-        }
-        const AudioDev &d = m_devices[a.device];
-        if (!d.dev) {
-            status[id] = d.error;
-            continue;
-        }
-        const int channels = d.dev->channels();
-        if (a.channel >= channels) {
-            status[id] = QStringLiteral("Channel %1: %2 has %3").arg(a.channel + 1).arg(d.dev->name()).arg(channels);
-            continue;
-        }
-        bool sending = false;
-        {
-            std::lock_guard<std::mutex> lk(d.sink->mutex);
-            for (const Lane &l : d.sink->lanes) sending = sending || l.audio == id;
-        }
-        status[id] = sending ? QStringLiteral("Sending LTC") : QStringLiteral("Open");
-    }
-}
-
-// MTC: a thread of its own, stepping each millisecond while a timecode goes to a MIDI output (nothing else may hold it up)
-void TimecodeRouter::sendMidi(quint64 output, MtcSender::Message message)
-{
-    {
-        std::lock_guard<std::mutex> lock(m_mutex);
-        if (m_pendingMidi.size() >= 4096) return;
-        m_pendingMidi.emplace_back(output, std::move(message));
-    }
-    m_wake.notify_all();
-}
-
-void TimecodeRouter::runMidi()
-{
-#ifdef _WIN32
-    timeBeginPeriod(1); // sleeps of a millisecond (quarter frames come every 8 to 10 ms)
-#endif
-    QElapsedTimer clock;
-    clock.start();
-    Sink sink;
-    std::vector<MtcSender::Message> msgs;
-    std::map<quint64, QString> midiStatus;
-    for (;;) {
-        std::vector<RoutedStream> streams;
-        std::vector<MidiOutput> midi;
-        std::vector<std::pair<quint64, MtcSender::Message>> pending;
-        bool changed = false;
-        {
-            std::unique_lock<std::mutex> lk(m_mutex);
-            const auto wakeUp = [this] { return m_stop || m_dirtyMidi || !m_pendingMidi.empty(); };
-            // Each millisecond while sending; otherwise now and then, to open a port plugged in since
-            m_wake.wait_for(lk, m_running.empty() ? std::chrono::milliseconds(500) : std::chrono::milliseconds(1), wakeUp);
-            if (m_stop) break;
-            if (m_dirtyMidi) {
-                streams = m_streams;
-                midi = m_midi;
-                m_dirtyMidi = false;
-                changed = true;
-            }
-            sink = m_sink;
-            pending.swap(m_pendingMidi);
-        }
-        const qint64 now = clock.elapsed();
-        if (changed) reconfigureMidi(streams, midi, bool(sink));
-
-        std::map<quint64, QString> ms;
-        openPorts(now, bool(sink), ms);
-        for (const auto &[id, message] : pending) {
-            const auto output = m_midiNow.find(id);
-            if (output == m_midiNow.end()) continue;
-            if (sink) {
-                sink(id, message);
-                continue;
-            }
-            const auto port = m_ports.find(portKey(output->second));
-            if (port != m_ports.end() && port->second.out) port->second.out->send(message);
-        }
-
-        for (Running &r : m_running) {
-            const std::optional<TcReading> reading = r.stream.read();
-            for (Destination &d : r.dest) {
-                msgs.clear();
-                d.mtc.step(reading, msgs);
-                if (sink) {
-                    for (const auto &msg : msgs) sink(d.midi, msg);
-                    continue;
-                }
-                auto m = m_midiNow.find(d.midi);
-                if (m == m_midiNow.end()) continue;
-                auto p = m_ports.find(portKey(m->second));
-                if (p == m_ports.end() || !p->second.out) continue;
-                for (const auto &msg : msgs) p->second.out->send(msg);
-            }
-        }
-        if (changed || ms != midiStatus) {
-            std::lock_guard<std::mutex> lk(m_mutex);
-            if (!m_dirtyMidi) { // not when a newer patch came meanwhile: its own is told next time
-                midiStatus = ms;
-                m_midiStatus = ms;
-            }
-        }
-    }
-    m_ports.clear(); // closed on this thread, as they were opened
-    m_running.clear();
-#ifdef _WIN32
-    timeEndPeriod(1);
-#endif
-}
-
-// LTC: the audio devices opened, closed and given their lanes on a thread of their own (opening one can take seconds:
-// the audio system looks for its devices); their callbacks write the LTC
-void TimecodeRouter::runAudio()
-{
-    QElapsedTimer clock;
-    clock.start();
-    std::map<quint64, QString> audioStatus;
-    for (;;) {
-        std::vector<RoutedStream> streams;
-        std::vector<AudioChannelOutput> audio;
-        bool changed = false;
-        {
-            std::unique_lock<std::mutex> lk(m_mutex);
-            const auto wakeUp = [this] { return m_stop || m_dirtyAudio; };
-            m_wake.wait_for(lk, std::chrono::milliseconds(500), wakeUp); // now and then: a device plugged in since
-            if (m_stop) break;
-            if (m_dirtyAudio) {
-                streams = m_streams;
-                audio = m_audio;
-                m_dirtyAudio = false;
-                changed = true;
-            }
-        }
-        if (changed) reconfigureAudio(streams, audio);
-        std::map<quint64, QString> as;
-        openAudio(clock.elapsed(), as);
-        if (changed || as != audioStatus) {
-            std::lock_guard<std::mutex> lk(m_mutex);
-            if (!m_dirtyAudio) { // not when a newer patch came meanwhile: its own is told next time
-                audioStatus = as;
-                m_audioStatus = as;
-            }
-        }
-    }
-    m_devices.clear(); // stopped: their callbacks have returned
-}
+void TimecodeRouter::sendMidi(quint64 output, MtcSender::Message message) { m_router->sendMidi(output, std::move(message)); }

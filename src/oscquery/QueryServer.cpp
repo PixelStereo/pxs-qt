@@ -1,37 +1,18 @@
 #include <pxs/QueryServer.h>
-#include <WebSocketFrame.h>
 #include <pxs/Convert.h>
 #include <pxs/core/tree/oscquery_server.h>
+#include <pxs/core/websocket/frame.h>
 
 #include <QJsonDocument>
 #include <QNetworkInterface>
-#include <QSet>
 #include <QTimer>
 
 namespace pxs {
 
 namespace {
-constexpr int kMaxRequestBytes = 16 * 1024;     // the headers of a request
-constexpr quint64 kMaxFrame = 1 << 20;          // a WebSocket frame from a client
-constexpr int kMaxWebSockets = 32;
-constexpr qint64 kMaxBacklog = 1 << 20;         // what a WebSocket client may be behind before it misses a frame
-constexpr int kMaxListening = 4096;             // addresses one client listens to
-constexpr int kMaxConnections = 128;            // open connections, HTTP and WebSocket
-constexpr int kHeaderMs = 10000;                // a request that has not said what it wants by then is dropped
+namespace oq = core::oscquery;
 
-QByteArray statusLine(int status)
-{
-    switch (status) {
-        case 200: return "200 OK";
-        case 204: return "204 No Content";
-        case 400: return "400 Bad Request";
-        case 403: return "403 Forbidden";
-        case 404: return "404 Not Found";
-        case 405: return "405 Method Not Allowed";
-        case 503: return "503 Service Unavailable";
-        default: return QByteArray::number(status);
-    }
-}
+QByteArray bytes(const oq::Bytes &b) { return QByteArray(reinterpret_cast<const char *>(b.data()), qsizetype(b.size())); }
 } // namespace
 
 QueryServer::QueryServer(const core::tree::Tree *tree, QObject *parent)
@@ -67,19 +48,20 @@ void QueryServer::stop()
 void QueryServer::onNewConnection()
 {
     while (QTcpSocket *socket = m_server.nextPendingConnection()) {
-        if (m_clients.size() >= kMaxConnections) { // a flood of connections must not take the application's memory
+        if (m_clients.size() >= qsizetype(oq::kMaxConnections)) { // a flood of connections must not take the application's memory
             socket->abort();
             socket->deleteLater();
             continue;
         }
-        m_clients.insert(socket, Client());
-        QTimer::singleShot(kHeaderMs, socket, [this, socket] { // one that never finishes its request, or never sends it
+        m_clients.insert(socket, oq::ServerConnection());
+        QTimer::singleShot(oq::kHeaderMs, socket, [this, socket] { // one that never finishes its request, or never sends it
             const auto it = m_clients.constFind(socket);
-            if (it != m_clients.constEnd() && !it->websocket) socket->abort();
+            if (it != m_clients.constEnd() && !it->websocket()) socket->abort();
         });
         connect(socket, &QTcpSocket::readyRead, this, [this, socket]() { onReadyRead(socket); });
         connect(socket, &QTcpSocket::disconnected, this, [this, socket]() {
-            const bool was = m_clients.value(socket).websocket;
+            const auto it = m_clients.constFind(socket);
+            const bool was = it != m_clients.constEnd() && it->websocket();
             m_clients.remove(socket);
             socket->deleteLater();
             if (was) emit webSocketsChanged(webSocketCount());
@@ -90,175 +72,94 @@ void QueryServer::onNewConnection()
 int QueryServer::webSocketCount() const
 {
     int n = 0;
-    for (const Client &c : m_clients) n += c.websocket;
+    for (const oq::ServerConnection &c : m_clients) n += c.websocket();
     return n;
-}
-
-bool QueryServer::originAllowed(const QByteArray &origin)
-{
-    // The decision is pxs-core's; what Qt adds is this machine's own addresses
-    std::vector<std::string> own;
-    for (const QHostAddress &address : QNetworkInterface::allAddresses()) own.push_back(address.toString().toStdString());
-    return core::tree::originAllowed(std::string_view(origin.constData(), std::size_t(origin.size())), own);
 }
 
 void QueryServer::stream(const QString &address, const QByteArray &packet)
 {
+    const std::string to = convert::toUtf8(address);
     QByteArray frame;
     for (auto it = m_clients.begin(); it != m_clients.end(); ++it) {
-        if (!it->websocket || !it->listening.contains(address) || it.key()->bytesToWrite() > kMaxBacklog) continue;
-        if (frame.isEmpty()) frame = websocket::encode(websocket::Binary, packet);
+        if (!it->websocket() || !it->listening(to) || it.key()->bytesToWrite() > qint64(oq::kMaxBacklog)) continue;
+        if (frame.isEmpty())
+            frame = bytes(core::websocket::encode(core::websocket::Binary, reinterpret_cast<const std::uint8_t *>(packet.constData()),
+                                                  std::size_t(packet.size())));
         it.key()->write(frame);
     }
 }
 
 QStringList QueryServer::pollSubscriptions()
 {
-    QHash<QString, QByteArray> sampled;
-    QSet<QString> sent;
-    for (auto client = m_clients.begin(); client != m_clients.end(); ++client) {
-        if (!client->websocket) continue;
-        QTcpSocket *socket = client.key();
-        for (auto subscription = client->listening.begin(); subscription != client->listening.end(); ++subscription) {
-            if (socket->bytesToWrite() > kMaxBacklog) break;
-
-            const QString &address = subscription.key();
-            auto frame = sampled.constFind(address);
-            if (frame == sampled.constEnd()) {
-                QByteArray encoded;
-                const auto *node = m_tree->find(convert::toUtf8(address));
-                if (node && !node->type.empty() && (node->access & 1) && node->get) {
-                    const auto bytes = core::osc::encode(core::tree::Tree::message(*node));
-                    if (!bytes.empty()) {
-                        const QByteArray packet(reinterpret_cast<const char *>(bytes.data()), qsizetype(bytes.size()));
-                        encoded = websocket::encode(websocket::Binary, packet);
-                    }
-                }
-                frame = sampled.insert(address, std::move(encoded));
-            }
-            if (frame->isEmpty()) {
-                subscription->clear();
-            } else if (*subscription != *frame && socket->write(*frame) == frame->size()) {
-                *subscription = *frame;
-                sent.insert(address);
-            }
-        }
+    std::vector<oq::Peer> peers;
+    for (auto it = m_clients.begin(); it != m_clients.end(); ++it) {
+        QTcpSocket *socket = it.key();
+        peers.push_back({&it.value(), [socket] { return std::size_t(socket->bytesToWrite()); },
+                         [socket](const oq::Bytes &frame) { return socket->write(bytes(frame)) == qint64(frame.size()); }});
     }
-    return sent.values();
+    QStringList sent;
+    for (const std::string &address : oq::pollSubscriptions(*m_tree, peers)) sent << convert::fromUtf8(address);
+    return sent;
 }
 
 void QueryServer::broadcast(const QByteArray &json)
 {
-    const QByteArray frame = websocket::encode(websocket::Text, json);
+    const QByteArray frame = bytes(core::websocket::encode(core::websocket::Text, reinterpret_cast<const std::uint8_t *>(json.constData()),
+                                                           std::size_t(json.size())));
     for (auto it = m_clients.begin(); it != m_clients.end(); ++it)
-        if (it->websocket && it.key()->bytesToWrite() <= kMaxBacklog) it.key()->write(frame);
-}
-
-bool QueryServer::upgrade(QTcpSocket *socket, const QList<QByteArray> &request, const QHash<QByteArray, QByteArray> &headers)
-{
-    const auto refuse = [&](int status) {
-        socket->write("HTTP/1.1 " + statusLine(status) + "\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
-        socket->disconnectFromHost();
-        return false;
-    };
-    const QByteArray key = headers.value("sec-websocket-key");
-    if (request.value(0) != "GET" || key.isEmpty()) return refuse(400);
-    if (!originAllowed(headers.value("origin"))) return refuse(403);
-    if (webSocketCount() >= kMaxWebSockets) return refuse(503);
-    socket->write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " +
-                  websocket::acceptKey(key) + "\r\n\r\n");
-    m_clients[socket].websocket = true;
-    emit webSocketsChanged(webSocketCount());
-    return true;
-}
-
-void QueryServer::command(QTcpSocket *socket, const QByteArray &json)
-{
-    const core::tree::Command parsed = core::tree::parseCommand(std::string_view(json.constData(), std::size_t(json.size())));
-    const QString what = convert::fromUtf8(parsed.command), path = convert::fromUtf8(parsed.data);
-    Client &c = m_clients[socket];
-    if (what == QLatin1String("LISTEN") && !path.isEmpty() && (c.listening.contains(path) || c.listening.size() < kMaxListening))
-        c.listening.insert(path, {});
-    else if (what == QLatin1String("IGNORE")) c.listening.remove(path);
+        if (it->websocket() && it.key()->bytesToWrite() <= qint64(oq::kMaxBacklog)) it.key()->write(frame);
 }
 
 void QueryServer::onReadyRead(QTcpSocket *socket)
 {
     auto it = m_clients.find(socket);
     if (it == m_clients.end()) return;
-    it->buffer += socket->readAll();
-    if (!it->websocket) {
-        const int end = it->buffer.indexOf("\r\n\r\n");
-        if (end < 0) { // headers not complete yet
-            if (it->buffer.size() > kMaxRequestBytes) socket->disconnectFromHost();
-            return;
-        }
-        const QList<QByteArray> lines = it->buffer.left(end).split('\n');
-        it->buffer.remove(0, end + 4); // what follows is the client's first WebSocket frames, if it upgrades
-        const QList<QByteArray> request = lines.value(0).trimmed().split(' ');
-        QHash<QByteArray, QByteArray> headers;
-        for (int k = 1; k < lines.size(); ++k) {
-            const int colon = lines[k].indexOf(':');
-            if (colon > 0) headers.insert(lines[k].left(colon).trimmed().toLower(), lines[k].mid(colon + 1).trimmed());
-        }
-        if (headers.value("upgrade").toLower() == "websocket") {
-            if (!upgrade(socket, request, headers)) return;
-        } else {
-            Response resp;
-            if (request.size() < 2) {
-                resp.status = 400;
-            } else {
-                resp = answer(QString::fromLatin1(request[0]), request[1]);
-            }
-            QByteArray out = "HTTP/1.1 " + statusLine(resp.status) + "\r\n"
-                             "Connection: close\r\n";
-            if (m_cors) out += "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, HEAD, OPTIONS\r\n";
-            if (!resp.body.isEmpty()) out += "Content-Type: application/json; charset=utf-8\r\n";
-            out += "Content-Length: " + QByteArray::number(resp.body.size()) + "\r\n\r\n";
-            if (request.value(0) != "HEAD") out += resp.body;
-            socket->write(out);
-            socket->disconnectFromHost();
-            return;
-        }
+    const QByteArray data = socket->readAll();
+    const auto in = it->receive(reinterpret_cast<const std::uint8_t *>(data.constData()), std::size_t(data.size()), *m_tree, settings(),
+                                std::size_t(webSocketCount()) < oq::kMaxWebSockets);
+    if (!in.send.empty()) socket->write(bytes(in.send));
+    if (in.upgraded) emit webSocketsChanged(webSocketCount());
+    for (const oq::Bytes &packet : in.packets) {
+        if (!m_clients.contains(socket)) return; // a handler may have closed the server
+        emit packetReceived(bytes(packet));
     }
-    while (true) {
-        it = m_clients.find(socket); // a handler may have closed the server
-        if (it == m_clients.end()) return;
-        int opcode = 0;
-        QByteArray payload;
-        const int got = websocket::decode(it->buffer, &opcode, &payload, kMaxFrame);
-        if (got == 0) return;
-        if (got < 0) {
-            socket->disconnectFromHost();
-            return;
-        }
-        switch (opcode) {
-        case websocket::Text: command(socket, payload); break;
-        case websocket::Binary: emit packetReceived(payload); break;
-        case websocket::Ping: socket->write(websocket::encode(websocket::Pong, payload.left(125))); break;
-        case websocket::Close:
-            socket->write(websocket::encode(websocket::Close, {}));
-            socket->disconnectFromHost();
-            return;
-        default: break;
-        }
-    }
+    if (in.close) socket->disconnectFromHost();
+}
+
+oq::ServerSettings QueryServer::settings() const
+{
+    oq::ServerSettings s;
+    s.info.name = convert::toUtf8(m_name);
+    s.info.oscPort = m_oscPort;
+    s.info.extensionsJson = convert::toJsonText(m_extensions);
+    s.info.moreJson = convert::toJsonText(m_more);
+    s.cors = m_cors;
+    s.beforeAnswer = m_beforeAnswer;
+    // The decision is pxs-core's; what Qt adds is this machine's own addresses
+    s.ownAddresses = [] {
+        std::vector<std::string> own;
+        for (const QHostAddress &address : QNetworkInterface::allAddresses()) own.push_back(address.toString().toStdString());
+        return own;
+    };
+    return s;
 }
 
 QueryServer::Response QueryServer::answer(const QString &method, const QByteArray &target) const
 {
-    if (m_beforeAnswer && (method == QLatin1String("GET") || method == QLatin1String("HEAD"))) m_beforeAnswer();
     // What is answered is pxs-core's (the same on every platform); this server reads the request and writes the bytes
-    core::tree::ServerInfo info;
-    info.name = convert::toUtf8(m_name);
-    info.oscPort = m_oscPort;
-    info.extensionsJson = convert::toJsonText(m_extensions);
-    info.moreJson = convert::toJsonText(m_more);
-    const core::tree::HttpAnswer a = core::tree::answerRequest(*m_tree, info, method.toStdString(), std::string_view(target.constData(), std::size_t(target.size())));
+    const core::tree::HttpAnswer a =
+        oq::answer(*m_tree, settings(), method.toStdString(), std::string_view(target.constData(), std::size_t(target.size())));
     Response resp;
     resp.status = a.status;
     resp.body = QByteArray(a.body.data(), qsizetype(a.body.size()));
     return resp;
+}
+
+bool QueryServer::originAllowed(const QByteArray &origin)
+{
+    std::vector<std::string> own;
+    for (const QHostAddress &address : QNetworkInterface::allAddresses()) own.push_back(address.toString().toStdString());
+    return core::tree::originAllowed(std::string_view(origin.constData(), std::size_t(origin.size())), own);
 }
 
 } // namespace pxs

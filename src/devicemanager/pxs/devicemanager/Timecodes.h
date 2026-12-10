@@ -9,42 +9,20 @@
 
 #include <pxs/Midi.h>
 #include <pxs/TimecodeOutputs.h>
+#include <pxs/core/timecode/clock.h>
 
-#include <QElapsedTimer>
 #include <QJsonObject>
 #include <QMediaDevices>
 #include <functional>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <vector>
 
 namespace pxs::devicemanager {
 
-// A clock read by the outputs from their own threads
-class TcClock
-{
-public:
-    TcClock() { m_time.start(); }
-    void follow(); // what comes in is the time
-    void received(const Timecode &tc);
-    void generate(TcRate rate, const Timecode &start, bool run); // the clock made here
-    void locate();
-    std::optional<TcReading> sent() const; // what MTC and LTC send: nothing while stopped, or while nothing comes in
-    TcReading shown() const;               // what is on screen: held when stopped
-
-private:
-    bool fresh() const { return m_has && m_time.nsecsElapsed() - m_at < 200'000'000; }
-    double at() const;
-    mutable std::mutex m_mutex;
-    QElapsedTimer m_time;
-    TcRate m_rate = TcRate::Fps25;
-    int64_t m_start = 0;
-    double m_base = 0;
-    qint64 m_at = 0;
-    bool m_input = false, m_running = false, m_has = false;
-};
+// A clock read by the outputs from their own threads: pxs-core's (made here, or following what comes in)
+using TcClock = pxs::core::timecode::TcClock;
 
 // One more place a clock can be sent, given by the host
 class TimecodeOutput
