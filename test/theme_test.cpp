@@ -2,6 +2,7 @@
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QPushButton>
 #include <QRadioButton>
 #include <QImage>
 #include <QPalette>
@@ -75,6 +76,22 @@ int main(int argc, char **argv)
             for (int x = 0; x < image.width(); ++x)
                 if (image.pixelColor(x, y) == pxs::graphite().link) { accentSeen = true; break; }
         CHECK(accentSeen);
+    }
+    // A button that is on says it with its contour: the accent is on the edge, never on the surface
+    {
+        pxs::apply(app, pxs::graphite());
+        for (const char *name : {"", "toggle", "accent"}) {
+            QPushButton button;
+            button.setObjectName(name);
+            button.setCheckable(true);
+            button.setChecked(true);
+            button.resize(100, 30);
+            const QImage image = button.grab().toImage();
+            const QColor surface = image.pixelColor(image.width() / 2, image.height() / 2);
+            const QColor edge = image.pixelColor(0, image.height() / 2);
+            CHECK(surface.hsvSaturation() < 40);
+            CHECK(edge.hsvSaturation() > 80);
+        }
     }
     // An application's own proxy style survives, even when the colours are applied again
     app.setProperty("pxs_styled", false);

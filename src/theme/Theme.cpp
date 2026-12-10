@@ -77,6 +77,49 @@ QString resolve(QString s, const Palette &p)
         .replace("@audio", p.audio.name());
 }
 
+namespace {
+QColor mix(const QColor &from, const QColor &to, qreal amount)
+{
+    return QColor::fromRgbF(from.redF() + (to.redF() - from.redF()) * amount, from.greenF() + (to.greenF() - from.greenF()) * amount,
+                            from.blueF() + (to.blueF() - from.blueF()) * amount);
+}
+
+// One look for every button. The surface is never coloured: it is the grey of the background, tone on tone, a step lighter under the
+// pointer or when the button is on, a step darker while pressed. Colour is the contour's alone: a button that is on has it in full, the
+// one action a view is for (and a button with a tone) has it at half strength. Nothing else changes, so a button never changes size.
+QString buttons(const Palette &p)
+{
+    const auto tone = [&p](qreal amount) { return mix(p.button, p.text, amount).name(); };
+    const auto contour = [&p](const QColor &colour, qreal strength) { return mix(p.button, colour, strength).name(); };
+    QString sheet = QStringLiteral(
+        "QPushButton, QToolButton { background:%1; color:@text; border:1px solid %2; border-radius:6px; }\n"
+        "QPushButton:hover, QToolButton:hover { background:%3; border-color:%4; }\n"
+        "QPushButton:focus, QToolButton:focus { border-color:@border; }\n"
+        "QPushButton:checked, QToolButton:checked { background:%5; border-color:@focus; }\n"
+        "QPushButton:checked:hover, QToolButton:checked:hover { background:%6; border-color:@focus; }\n"
+        "QPushButton:pressed, QToolButton:pressed, QPushButton:checked:pressed, QToolButton:checked:pressed { background:@window; }\n"
+        "QPushButton:disabled, QToolButton:disabled { background:@window; color:@placeholder; border-color:@midlight; }\n"
+        "QPushButton:checked:disabled, QToolButton:checked:disabled { background:%1; border-color:%7; }\n")
+        .arg(p.button.name(), tone(0.09), tone(0.07), tone(0.18), tone(0.11), tone(0.16), contour(p.link, 0.40));
+    // The colour a contour takes: [selector, colour, at rest (an action) or only when on (a state)]
+    const auto coloured = [&](const QString &selector, const QColor &colour, bool action) {
+        if (action)
+            sheet += QStringLiteral("%1 { border-color:%2; }\n%1:hover, %1:pressed { border-color:%3; }\n%1:disabled { border-color:%4; }\n")
+                         .arg(selector, contour(colour, 0.55), colour.name(), contour(colour, 0.25));
+        else
+            sheet += QStringLiteral("%1:checked, %1:checked:hover { border-color:%2; }\n%1:checked:disabled { border-color:%3; }\n")
+                         .arg(selector, colour.name(), contour(colour, 0.40));
+    };
+    coloured(QStringLiteral("QPushButton#accent"), p.link, true);
+    coloured(QStringLiteral("QPushButton#trigger"), p.link, true);
+    coloured(QStringLiteral("QPushButton[tone=\"ok\"]"), p.ok, true);
+    coloured(QStringLiteral("QPushButton[tone=\"bad\"]"), p.bad, true);
+    coloured(QStringLiteral("QPushButton#learn"), p.bad, false);
+    coloured(QStringLiteral("QPushButton[tone=\"warn\"]"), p.warn, false);
+    return resolve(sheet, p);
+}
+} // namespace
+
 QString baseStyleSheet(const Palette &p)
 {
     return resolve(QStringLiteral(R"(
@@ -95,19 +138,11 @@ QFrame#topbar { background:@base; border:1px solid @light; border-radius:10px; }
 QFrame#footer { background:@base; border:1px solid @light; border-radius:10px; }
 QFrame#sep { background:@light; max-width:1px; min-width:1px; }
 
-QPushButton { background:@button; color:@text; border:1px solid @light; border-radius:6px; padding:3px 10px; min-height:18px; }
-QPushButton:hover { border-color:@focus; }
-QPushButton:pressed { background:@midlight; }
-QPushButton:disabled { color:@placeholder; }
-QPushButton:checked { border-color:@focus; color:@focus; }
-QPushButton#accent:enabled { background:@fill; color:@onFill; border-color:@fill; font-weight:600; }
-QPushButton#accent:pressed { background:@signal; }
-QPushButton#learn:checked { background:@bad; color:@text; border-color:@bad; }
-QPushButton#trigger { background:transparent; color:@fill; border:1.5px solid @fill; border-radius:8px; font-weight:600; letter-spacing:1px; }
-QPushButton#trigger:hover { background:@midlight; }
-QPushButton#trigger:pressed { background:@fill; color:@onFill; }
-QToolButton { background:@button; color:@text; border:1px solid @light; border-radius:6px; padding:3px 10px; }
-QToolButton:hover { border-color:@focus; }
+QPushButton { padding:3px 10px; min-height:18px; }
+QPushButton#go { font-weight:600; }
+QPushButton#accent { font-weight:600; }
+QPushButton#trigger { font-weight:600; letter-spacing:1px; }
+QToolButton { padding:3px 10px; }
 
 QComboBox { background:@dark; color:@text; border:1px solid @light; border-radius:6px; padding:2px 8px; min-height:18px; }
 QComboBox:hover, QComboBox:focus { border-color:@focus; }
@@ -137,11 +172,7 @@ QLabel#stat { color:@muted; font-size:10px; letter-spacing:1px; }
 QHeaderView::section { background:@midlight; color:@text; border:0; border-right:1px solid @light;
     border-bottom:1px solid @border; padding:4px 6px; }
 QSplitter::handle:hover { background:@focus; }
-QToolButton:checked { background:@fill; color:@onFill; border-color:@fill; }
-QPushButton#toggle { background:@button; color:@text; border:1px solid @border; border-radius:6px; padding:5px 9px; }
-QPushButton#toggle:hover, QPushButton#toggle:focus { border-color:@focus; }
-QPushButton#toggle:checked { background:@fill; color:@onFill; border-color:@focus; font-weight:600; }
-QPushButton#toggle:disabled { color:@muted; }
+QPushButton#toggle { padding:5px 9px; }
 QProgressBar[role="signalMeter"] { background:@dark; border:1px solid @light; border-radius:4px;
     color:@text; text-align:center; font-size:11px; font-weight:600; }
 QProgressBar[role="signalMeter"]::chunk { background:@meterFill; border-radius:3px; }
@@ -174,12 +205,8 @@ QLabel[role="pill"][state="bad"] { color:@bad; border-color:@bad; }
 QLabel[role="notice"] { color:@text; border:1px solid @border; border-radius:8px; padding:8px 10px; background:@alternate; }
 QLabel[role="notice"][state="warn"] { border-color:@warn; }
 QLabel[role="notice"][state="bad"] { border-color:@bad; }
-QPushButton[role="tab"] { background:transparent; color:@muted; border:1px solid @border; border-radius:6px; padding:3px 9px; font-weight:600; }
-QPushButton[role="tab"]:checked { color:@text; border-color:@focus; background:@midlight; }
-QPushButton[role="tab"]:hover:!checked { color:@text; }
-QPushButton[role="chip"] { background:@button; color:@muted; border:1px solid transparent; border-radius:12px; padding:4px 12px; }
-QPushButton[role="chip"]:hover { color:@text; border-color:@border; }
-QPushButton[role="chip"]:checked { background:@focus; color:@base; font-weight:600; }
+QPushButton[role="tab"] { padding:3px 9px; font-weight:600; }
+QPushButton[role="chip"] { padding:4px 12px; }
 QFrame[role="drawer"] { background:@base; border:none; border-radius:10px; }
 QScrollBar:vertical { background:transparent; width:10px; margin:0; }
 QScrollBar:horizontal { background:transparent; height:10px; margin:0; }
@@ -191,7 +218,7 @@ QToolTip { background:@base; color:@text; border:1px solid @border; border-radiu
 QTableView[role="table"] { background:transparent; border:none; gridline-color:transparent; alternate-background-color:@alternate; selection-background-color:@midlight; }
 QTableView[role="table"] QHeaderView::section { background:transparent; color:@muted; border:none; border-bottom:1px solid @border; padding:6px 8px; font-size:10px; font-weight:600; }
 QTableView[role="table"] QTableCornerButton::section { background:transparent; border:none; }
-)"), p);
+)"), p) + buttons(p);
 }
 
 void paintCheck(QPainter &painter, const QRectF &box, bool on, bool partial, bool hover, bool enabled, const QPalette &palette)
