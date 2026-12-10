@@ -1,10 +1,10 @@
 #include <pxs/devicemanager/Connections.h>
-#include <pxs/devicemanager/Absent.h>
+#include "PortPopup.h"
 
 #include <pxs/Midi.h>
 #include <pxs/Theme.h>
 
-#include <QComboBox>
+#include <QCheckBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -17,7 +17,6 @@
 #include <QVBoxLayout>
 #include <algorithm>
 #include <set>
-#include <memory>
 #include <string>
 
 namespace pxs::devicemanager {
@@ -40,6 +39,16 @@ Connections::Connections(Context &context, quint64 device, Direction direction, 
     head->addStretch(1);
     head->addWidget(m_add);
     v->addLayout(head);
+    if (const Device *d = m_context.devices.find(device); d && d->kind == Kind::Midi) {
+        // Outside the lines, which are made again on every change: the popup under it stays open while ports are switched
+        m_add->hide();
+        m_ports = new QPushButton;
+        m_ports->setObjectName(QStringLiteral("midiPorts"));
+        m_ports->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        m_ports->setStyleSheet(QStringLiteral("text-align:left;"));
+        connect(m_ports, &QPushButton::clicked, this, [this] { openPorts(); });
+        v->addWidget(m_ports);
+    }
     m_lines = new QVBoxLayout;
     v->addLayout(m_lines);
     connect(m_add, &QPushButton::clicked, this, [this] { add(); });
@@ -145,6 +154,63 @@ void Connections::moveOthers()
     later();
 }
 
+void Connections::openPorts()
+{
+    std::vector<Endpoint> offered = midiChoices();
+    std::set<quint64> connected;
+    for (const Patch &p : patches()) connected.insert(p.endpoint);
+    // Those it is on that are not offered (not on this machine now) are listed too, to be switched off
+    for (const quint64 eid : connected)
+        if (const Endpoint *e = m_context.devices.endpoint(eid);
+            e && std::none_of(offered.begin(), offered.end(), [&](const Endpoint &o) { return ports::find(m_context.devices, o) == eid; }))
+            offered.push_back(*e);
+    auto *popup = portpopup::make(m_ports, "portsPopup");
+    for (const Endpoint &port : offered) {
+        const quint64 eid = ports::find(m_context.devices, port);
+        auto *box = portpopup::box(m_context.devices, port, eid && connected.count(eid), "portBox");
+        popup->layout()->addWidget(box);
+        connect(box, &QCheckBox::toggled, popup, [this, port, box](bool on) {
+            setPort(port, on);
+            const quint64 now = ports::find(m_context.devices, port);
+            const auto here = patches();
+            const QSignalBlocker silent(box); // what could not be done is shown as it is
+            box->setChecked(now && std::any_of(here.begin(), here.end(), [now](const Patch &p) { return p.endpoint == now; }));
+        });
+    }
+    portpopup::show(popup, m_ports);
+}
+
+void Connections::setPort(const Endpoint &port, bool on)
+{
+    const quint64 eid = ports::find(m_context.devices, port);
+    std::vector<Patch> there;
+    for (const Patch &p : patches())
+        if (eid && p.endpoint == eid) there.push_back(p);
+    if (on == !there.empty()) return;
+    m_problem.clear();
+    if (on) {
+        bool ok = false;
+        m_context.history.edit(tr("Connect"), [&] { ok = ports::connect(m_context.devices, m_device, port, m_direction); });
+        if (!ok) m_problem = tr("%1 cannot be used here.").arg(ports::label(port));
+    } else {
+        m_context.history.edit(tr("Disconnect"), [&] {
+            for (const Patch &p : there) ports::disconnect(m_context.devices, m_device, p);
+        });
+    }
+    m_from = m_to = 0;
+    later();
+}
+
+void Connections::summarize()
+{
+    QStringList names;
+    for (const Patch &p : patches())
+        if (const Endpoint *e = m_context.devices.endpoint(p.endpoint)) names << ports::describe(m_context.devices, *e);
+    const QString text = names.isEmpty() ? tr("Off") : names.join(QStringLiteral(", "));
+    m_ports->setText(text + QStringLiteral("  ▾"));
+    m_ports->setToolTip(text); // the whole of it, when the panel is too narrow
+}
+
 void Connections::later()
 {
     QTimer::singleShot(0, this, [this] { refresh(); });
@@ -185,6 +251,7 @@ void Connections::refresh()
         m_again = true;
         return;
     }
+    if (m_ports) summarize(); // a port that comes or goes changes no structure
     if (structure() != m_structure) build();
     else updateStates();
 }
@@ -216,9 +283,9 @@ void Connections::build()
     m_lines->addWidget(m_body);
     if (!m_context.devices.find(m_device)) return;
     const auto list = patches();
-    const std::vector<Endpoint> choices = midiChoices(); // once: asking the machine for its ports is slow
-    for (const Patch &p : list) buildLine(p, choices);
-    if (list.empty()) {
+    if (m_ports) summarize();
+    for (const Patch &p : list) buildLine(p);
+    if (list.empty() && !m_ports) {
         auto *none = new QLabel(m_direction == Direction::Out ? tr("Nothing: what this device sends goes nowhere.") : tr("Nothing."));
         none->setEnabled(false);
         m_body->layout()->addWidget(none);
@@ -249,7 +316,7 @@ void Connections::build()
     updateStates();
 }
 
-void Connections::buildLine(const Patch &patch, const std::vector<Endpoint> &offered)
+void Connections::buildLine(const Patch &patch)
 {
     const Endpoint *e = m_context.devices.endpoint(patch.endpoint);
     auto *line = new QWidget;
@@ -317,25 +384,11 @@ void Connections::buildLine(const Patch &patch, const std::vector<Endpoint> &off
             if (port->value() != was) defer([this, patch, to = port->value()] { reconnect(patch, ports::oscListen(to)); });
         });
     } else {
-        auto *combo = new QComboBox;
-        combo->setObjectName(QStringLiteral("midiPort"));
-        const auto choices = std::make_shared<std::vector<Endpoint>>(offered);
-        int current = -1;
-        for (size_t i = 0; i < choices->size(); ++i) {
-            combo->addItem(ports::label((*choices)[i]));
-            if (e && (*choices)[i].key() == e->key()) current = int(i);
-        }
-        if (e && current < 0) { // the port it is on is not on this machine now: shown so, and another can be chosen
-            current = combo->count();
-            combo->addItem(e->midiPort.empty() ? ports::label(*e) : tr("%1 (not here)").arg(ports::label(*e)));
-            if (!e->midiPort.empty()) absent::mark(combo, current);
-        }
-        combo->setCurrentIndex(current);
-        absent::follow(combo);
-        h->addWidget(combo, 1);
-        connect(combo, &QComboBox::activated, this, [this, patch, choices](int index) {
-            if (index >= 0 && size_t(index) < choices->size()) defer([this, patch, to = (*choices)[size_t(index)]] { reconnect(patch, to); });
-        });
+        auto *name = new QLabel(e ? ports::describe(m_context.devices, *e) : QString());
+        name->setObjectName(QStringLiteral("portName"));
+        if (e && ports::missing(m_context.devices, *e))
+            name->setStyleSheet(absent::style("QLabel"));
+        h->addWidget(name, 1);
     }
 
     auto *retry = new QPushButton(tr("Retry"));
@@ -348,6 +401,7 @@ void Connections::buildLine(const Patch &patch, const std::vector<Endpoint> &off
     remove->setToolTip(tr("Disconnect"));
     connect(remove, &QToolButton::clicked, this, [this, patch] { defer([this, patch] { this->remove(patch); }); });
     h->addWidget(remove);
+    remove->setVisible(!m_ports); // a MIDI port is switched off by its box
     v->addLayout(h);
 
     auto *state = new QLabel;

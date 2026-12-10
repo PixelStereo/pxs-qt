@@ -652,7 +652,7 @@ static void midiNestedRefresh()
         bool armed = false;
         bool eventFilter(QObject *, QEvent *e) override
         {
-            if (!armed || e->type() != QEvent::ChildAdded || !qobject_cast<QComboBox *>(static_cast<QChildEvent *>(e)->child())) return false;
+            if (!armed || e->type() != QEvent::ChildAdded || !qobject_cast<QLabel *>(static_cast<QChildEvent *>(e)->child())) return false;
             armed = false;
             for (Connections *c : page->findChildren<Connections *>()) c->refresh();
             return false;
@@ -663,11 +663,46 @@ static void midiNestedRefresh()
     for (const char *which : {"outputs", "inputs", "outputs"}) {
         auto *connections = page.findChild<Connections *>(which);
         spin.armed = true;
-        connections->findChild<QPushButton *>("addConnection")->click();
+        connections->add(); // nothing more to add without a MIDI system
         pump([] { return false; }, 400);
         CHECK(connections->findChildren<QWidget *>("connection").size() == int(outs(devices, id, std::string(which) == "outputs" ? Direction::Out : Direction::In).size()));
     }
     qApp->removeEventFilter(&spin);
+}
+
+// The MIDI ports as boxes: each switches its port on or off, and the popup stays while the lines are made again
+static void midiPortBoxes()
+{
+    dev::Devices devices(QStringLiteral("DeviceManagerTest"));
+    devices.setApplicationMidi(QStringLiteral("DeviceManagerTest"));
+    Context context(devices, QStringLiteral("DeviceManagerTest"));
+    MidiPage page(context);
+    page.resize(900, 600);
+    page.show();
+    page.add();
+    const quint64 id = page.current();
+    for (const Patch &p : outs(devices, id)) CHECK(ports::disconnect(devices, id, p));
+    pump([] { return false; }, 300);
+    auto *out = page.findChild<Connections *>("outputs");
+    auto *button = out->findChild<QPushButton *>("midiPorts");
+    CHECK(button && button->text().startsWith(QStringLiteral("Off")));
+    CHECK(out->findChild<QPushButton *>("addConnection")->isHidden());
+    button->click();
+    auto *popup = button->findChild<QFrame *>("portsPopup");
+    const QList<QCheckBox *> boxes = popup->findChildren<QCheckBox *>("portBox");
+    CHECK(!boxes.empty());
+    const int steps = context.history.stack().index();
+    boxes.last()->setChecked(true); // a virtual port: there on any machine
+    pump([] { return false; }, 300);
+    CHECK(boxes.last()->isChecked() && outs(devices, id).size() == 1);
+    CHECK(context.history.stack().index() == steps + 1);
+    CHECK(popup->isVisible() && out->findChildren<QWidget *>("connection").size() == 1);
+    CHECK(!button->text().startsWith(QStringLiteral("Off")));
+    boxes.last()->setChecked(false);
+    pump([] { return false; }, 300);
+    CHECK(outs(devices, id).empty() && everyPatchHasItsPort(devices));
+    CHECK(button->text().startsWith(QStringLiteral("Off")));
+    popup->close();
 }
 
 // Muting stops what is sent, not only what the screen says; and a removed clock leaves nothing for the next one
@@ -823,6 +858,7 @@ int main(int argc, char **argv)
     relink();
     fanOut();
     midiConnections();
+    midiPortBoxes();
     midiNestedRefresh();
     heldNotes();
     nestedPage();
