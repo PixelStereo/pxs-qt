@@ -163,11 +163,7 @@ SequenceView::SequenceView(Sequencer &sequencer, SequenceViewHost *host, QUndoSt
     m_go->setObjectName(QStringLiteral("go"));
     m_go->setToolTip(QStringLiteral("Plays the step on standby (space bar)"));
     m_go->setMinimumSize(54, 36);
-    m_go->setStyleSheet(QStringLiteral("QPushButton#go { background: #2fa45a; color: #ffffff; font-weight: 600;"
-                                       " border: none; border-radius: 4px; }"
-                                       "QPushButton#go:hover { background: #38bd69; }"
-                                       "QPushButton#go:pressed { background: #23864a; }"
-                                       "QPushButton#go:disabled { background: #2b2e34; color: #6b6f78; }"));
+    m_go->setProperty("tone", "ok");
     top->addWidget(m_go);
     auto *standby = new QVBoxLayout;
     auto *standbyTitle = new QLabel(QStringLiteral("STANDBY"));
@@ -188,7 +184,7 @@ SequenceView::SequenceView(Sequencer &sequencer, SequenceViewHost *host, QUndoSt
     stop->setToolTip(QStringLiteral("The waits and follows on their way stopped; what plays goes on"));
     auto *stopAll = new QPushButton(QStringLiteral("■  Stop all"));
     stopAll->setToolTip(QStringLiteral("Every wait and follow, and every timeline, stopped (Escape)"));
-    stopAll->setStyleSheet(QStringLiteral("QPushButton { color: #ff6b6b; }"));
+    stopAll->setProperty("tone", "bad");
     top->addWidget(back);
     top->addWidget(stop);
     top->addWidget(stopAll);

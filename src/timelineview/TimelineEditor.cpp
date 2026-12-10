@@ -1301,6 +1301,7 @@ void TrackRow::build()
     g->addLayout(modeRow, r + 1, 0, 1, 4);
     g->addWidget(m_osc, r + 2, 0, 1, 4);
     m_startCurrent = new QPushButton;
+    m_startCurrent->setProperty("tone", "warn");
     m_startCurrent->setObjectName(QStringLiteral("startFromCurrent"));
     m_startCurrent->setCheckable(true);
     m_startCurrent->setToolTip(QStringLiteral("Start from the current value: capture the parameter when playback starts, instead of using a fixed first key"));
@@ -1575,7 +1576,6 @@ void TrackRow::updateStartMode()
     m_startCurrent->setChecked(current);
     m_startCurrent->setText(current ? QStringLiteral("↗ CURRENT VALUE") : QStringLiteral("Start: first key"));
     m_startCurrent->setAccessibleName(current ? QStringLiteral("Start from current value enabled") : QStringLiteral("Start from current value disabled"));
-    m_startCurrent->setStyleSheet(current ? QStringLiteral("QPushButton { background:#f6c453; color:#19191d; border:2px solid #ffe4a1; border-radius:4px; font-weight:bold; padding:4px 6px; }") : QString());
 }
 
 void TrackRow::setPlayhead(double pos, double played, bool backwards, bool shown)
@@ -1701,7 +1701,7 @@ AnimEditor::AnimEditor(TimelineHost *host, QUndoStack *undo, Layout layout, bool
     m_pause->setToolTip(QStringLiteral("Pause"));
     m_rewind->setToolTip(QStringLiteral("Rewind: back to the start (its values at once)"));
     m_stop->setToolTip(QStringLiteral("Stop: back to the start, the values stay where they are"));
-    m_play->setStyleSheet("QPushButton:enabled { background:#2f6b3a; color:white; }");
+    m_play->setProperty("tone", "ok");
     if (!side)
         for (QPushButton *b : {m_pause, m_stop, m_rewind}) b->setFixedWidth(34);
     m_duration = numberBox(0.05, 36000, 2, 0.1, QStringLiteral(" s"));
