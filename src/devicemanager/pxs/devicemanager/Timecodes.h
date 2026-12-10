@@ -1,7 +1,7 @@
 // The timecodes, running whatever page is shown. A timecode device is one clock:
 //  - read from its In patch (MTC on a MIDI port, LTC on an audio input), else made here (rate, start, run);
 //  - sent to its Out patches (MTC on MIDI ports, LTC on channels of audio outputs, pxs-qt's TimecodeRouter);
-//  - and, when the host gives one, to an output of its own (TimecodeExtra: an NDI source…).
+//  - and to the outputs the host adds (TimecodeExtra: an NDI source, an OMT one…).
 // Muting Timecode stops everything; muting MIDI or Audio stops what goes through them.
 #pragma once
 #include <pxs/devicemanager/AudioTap.h>
@@ -18,6 +18,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <vector>
 
 namespace pxs::devicemanager {
 
@@ -64,14 +65,15 @@ public:
     struct Settings {
         TcRate rate = TcRate::Fps25;
         QString start = QStringLiteral("01:00:00:00");
-        bool run = false, extra = false;
+        bool run = false;
+        QStringList extras; // the host's outputs switched on, by label
     };
 
     // Registers its settings with the history of the context, so that a step to undo keeps them
-    explicit Timecodes(Context &context, TimecodeExtra extra = {});
+    explicit Timecodes(Context &context, std::vector<TimecodeExtra> extras = {});
     ~Timecodes() override;
 
-    const TimecodeExtra &extra() const { return m_extra; }
+    const std::vector<TimecodeExtra> &extras() const { return m_extras; }
     Settings settings(quint64 id) const;
     void setSettings(quint64 id, const Settings &s);
     void locate(quint64 id);
@@ -80,7 +82,7 @@ public:
     bool online(quint64 id) const;
     QString listening(quint64 id) const;                                    // what is read, or why nothing is
     QString status(quint64 id, const pxs::core::device::Patch &p) const;    // what an Out patch is doing
-    QString extraStatus(quint64 id) const;
+    QString extraStatus(quint64 id, const QString &label) const;
     int midiRoutes() const { return m_midiRoutes; }   // the MIDI ports MTC is sent to now
     int audioRoutes() const { return m_audioRoutes; } // the audio channels LTC is sent to now
 
@@ -97,7 +99,7 @@ signals:
 private:
     struct Clock {
         std::shared_ptr<TcClock> clock;
-        std::unique_ptr<TimecodeOutput> extra;
+        std::map<QString, std::unique_ptr<TimecodeOutput>> extras;
         QString extraName;
         QString inputKey, listening, last; // inputKey empty: made here
         std::shared_ptr<pxs::midi::SharedInput> midi;
@@ -110,7 +112,7 @@ private:
     void openInput(Clock &t, const pxs::core::device::Device &d);
 
     Context &m_context;
-    TimecodeExtra m_extra;
+    std::vector<TimecodeExtra> m_extras;
     std::map<quint64, Settings> m_settings;
     std::map<quint64, Clock> m_clocks;
     QMediaDevices m_media;

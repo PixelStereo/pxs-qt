@@ -1,5 +1,7 @@
 #include <pxs/devicemanager/Timecodes.h>
 
+#include <QJsonArray>
+
 #include <miniaudio.h>
 
 #include <algorithm>
@@ -125,8 +127,8 @@ quint64 channelId(const pxs::core::device::Patch &p) { return p.endpoint * 1000 
 
 } // namespace
 
-Timecodes::Timecodes(Context &context, TimecodeExtra extra)
-    : m_context(context), m_extra(std::move(extra)), m_router([] { return std::make_unique<LtcDevice>(); }, LtcDevice::kRate)
+Timecodes::Timecodes(Context &context, std::vector<TimecodeExtra> extras)
+    : m_context(context), m_extras(std::move(extras)), m_router([] { return std::make_unique<LtcDevice>(); }, LtcDevice::kRate)
 {
     connect(&m_context.devices, &dev::Devices::changed, this, [this] { sync(); });
     connect(&m_context.router, &Router::muteChanged, this, [this] { sync(); });
@@ -190,10 +192,12 @@ QString Timecodes::status(quint64 id, const pxs::core::device::Patch &p) const
     return loops(id, p.endpoint) ? tr("Not sent: the port the timecode is read from") : m_router.midiStatus(p.endpoint);
 }
 
-QString Timecodes::extraStatus(quint64 id) const
+QString Timecodes::extraStatus(quint64 id, const QString &label) const
 {
     const auto i = m_clocks.find(id);
-    return i == m_clocks.end() || !i->second.extra ? QString() : i->second.extra->status();
+    if (i == m_clocks.end()) return QString();
+    const auto output = i->second.extras.find(label);
+    return output == i->second.extras.end() ? QString() : output->second->status();
 }
 
 QJsonObject Timecodes::toJson() const
@@ -202,7 +206,7 @@ QJsonObject Timecodes::toJson() const
     for (const auto &[id, s] : m_settings) {
         const auto *d = m_context.devices.find(id);
         if (!d || d->kind != Kind::Timecode) continue; // what a removed clock was is not kept: a new one would take it
-        all.insert(QString::number(id), QJsonObject{{"rate", int(s.rate)}, {"start", s.start}, {"run", s.run}, {"extra", s.extra}});
+        all.insert(QString::number(id), QJsonObject{{"rate", int(s.rate)}, {"start", s.start}, {"run", s.run}, {"extras", QJsonArray::fromStringList(s.extras)}});
     }
     return all;
 }
@@ -226,7 +230,7 @@ void Timecodes::fromJson(const QJsonObject &all)
         s.rate = TcRate(std::clamp(o.value("rate").toInt(1), 0, 3));
         s.start = o.value("start").toString(s.start);
         s.run = o.value("run").toBool();
-        s.extra = o.value("extra").toBool();
+        for (const auto &v : o.value("extras").toArray()) s.extras << v.toString();
         m_settings[i.key().toULongLong()] = s;
     }
 }
@@ -261,7 +265,7 @@ void Timecodes::sync()
         if (!t.clock) t.clock = std::make_shared<TcClock>();
         if (off) {
             closeInput(t);
-            t.extra.reset();
+            t.extras.clear();
             continue;
         }
         openInput(t, *d);
@@ -289,12 +293,11 @@ void Timecodes::sync()
         streams.push_back(std::move(stream));
 
         const QString name = m_context.appName + QLatin1Char(' ') + qs(d->name);
-        if (!s.extra || !m_extra.make) {
-            t.extra.reset();
-        } else if (!t.extra || t.extraName != name) {
-            t.extra.reset();
-            t.extra = m_extra.make(name, [clock = t.clock] { return clock->shown(); });
-            t.extraName = name;
+        if (t.extraName != name) t.extras.clear(); // renamed: its sources are made again under the new name
+        t.extraName = name;
+        for (const TimecodeExtra &extra : m_extras) {
+            if (!s.extras.contains(extra.label) || !extra.make) t.extras.erase(extra.label);
+            else if (!t.extras.count(extra.label)) t.extras[extra.label] = extra.make(name, [clock = t.clock] { return clock->shown(); });
         }
     }
     std::vector<MidiOutput> midiList;
