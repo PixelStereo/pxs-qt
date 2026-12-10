@@ -26,6 +26,7 @@ That is all it takes for any OSCQuery client to find the app, read its tree, lis
 | `pxs::tree` | the address space: nodes, parameters, **actions** (received, stateless) and **signals** (emitted, stateless), OSC applied to it, **presets by address** |
 | `pxs::osc` | Qt-facing OSC API (and the WebSocket frames); implemented over [pxs-core](https://github.com/PixelStereo/pxs-core) |
 | `pxs::oscquery` | OSCQuery server on the proposal's terms, with WebSocket `LISTEN`, `PATH_ADDED`/`REMOVED`/`CHANGED`, `EXTENDED_TYPE`, `UNIT`, mDNS |
+| `pxs::convert` | the bridge between Qt types and pxs-core's (`QVariant` and `Value`, strings, JSON, OSC messages) |
 | `pxs::oscclient` | the other way round: find devices, read their tree, follow their values, write to them |
 
 **Control**
@@ -34,6 +35,7 @@ That is all it takes for any OSCQuery client to find the app, read its tree, lis
 |---|---|
 | `pxs::interaction` | a value driven from outside (key, MIDI, OSC, signal, audio) through a chain of filters, with pick-up and an Action mode (NyxMap's Interaction panel, for everyone) |
 | `pxs::midi` | MIDI messages as events (parse, build, **learn**), the ports, the inputs to listen to; bring your own RtMidi (`PXS_RTMIDI_TARGET`) or use the system one |
+| `pxs::timecode` | SMPTE timecode, LTC and MTC with Qt types, and the patch that says where each timecode goes |
 | `pxs::dmx` | Art-Net and sACN frames, encoded and decoded, strictly checked; Qt Core only |
 | `pxs::dmxout` | the **DMX outputs** of an application, the same everywhere: an `Output` (Art-Net or sACN, unicast or the protocol's group, network card, port, rate, sACN priority and source name, full or partial frames, a map from your universes to the network's; validated, saved as JSON), `route()` to apply it, and a `Sender` that streams the universes on a thread of its own with a sequence per universe, per-channel sACN priorities and clean end of stream |
 | `pxs::devices` | the **devices an application drives**, the same everywhere (pxs-core's device model with its transport): OSCQuery devices found on the network or added by address, plain OSC receivers (with declared addresses, or open to any path), **DMX fixtures** on 8 or 16 bits (coarse then fine) in your universes, ready for `pxs::dmxout`, and **MIDI** instruments (CC, notes, pitch bend, program change); ids kept across launches, saved as JSON where you like |
@@ -67,6 +69,7 @@ That is all it takes for any OSCQuery client to find the app, read its tree, lis
 |---|---|
 | `cmake/PixelStereoBuildId.cmake`, `scripts/build_id.py` | the version in the name: `0.2.1`, `0.2.1+3`, `0.2.1+3+` |
 | `packaging/windows.nsi`, `scripts/package-macos.sh` | the Windows installer, the signed macOS zip |
+| `.github/workflows/release-downloads.yml`, `scripts/release_downloads.py` | a reusable workflow that keeps the README download badges and `VERSION` in step with the latest complete release |
 | `docs/conventions.md` | how the applications are named, built, packaged and released |
 
 Control protocols live here; **media transport** (NDI, OMT, texture sharing, sound cards) lives in
