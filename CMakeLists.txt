@@ -21,15 +21,12 @@ target_include_directories(pxs_devices PUBLIC src/devices)
 target_link_libraries(pxs_devices PUBLIC pxs-core::device pxs::params pxs::dmxout Qt6::Core Qt6::Network PRIVATE pxs::oscclient pxs::midi pxs::dmxnet pxs-core::osc pxs-core::dmx)
 
 # SMPTE timecode values, LTC audio encoding and decoding, and MIDI timecode messages.
-add_library(pxs_timecode STATIC src/timecode/Timecode.cpp src/timecode/pxs/Timecode.h
+add_library(pxs_timecode STATIC src/timecode/pxs/Timecode.h
     src/timecode/TimecodeOutputs.cpp src/timecode/pxs/TimecodeOutputs.h)
 add_library(pxs::timecode ALIAS pxs_timecode)
 set_target_properties(pxs_timecode PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_timecode PUBLIC src/timecode)
-target_link_libraries(pxs_timecode PUBLIC Qt6::Core PRIVATE pxs::midi Threads::Threads)
-if(WIN32)
-    target_link_libraries(pxs_timecode PRIVATE winmm)
-endif()
+target_link_libraries(pxs_timecode PUBLIC pxs-core::timecode Qt6::Core PRIVATE pxs::midi)
 
 # The devices on screen: the list and the editor of a device, the same in every application. Qt Widgets.
 add_library(pxs_devicesview STATIC
@@ -122,7 +119,7 @@ add_library(pxs_oscquery STATIC src/oscquery/QueryServer.cpp src/oscquery/MdnsRe
 add_library(pxs::oscquery ALIAS pxs_oscquery)
 set_target_properties(pxs_oscquery PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_oscquery PUBLIC src/oscquery)
-target_link_libraries(pxs_oscquery PUBLIC pxs::tree Qt6::Network)
+target_link_libraries(pxs_oscquery PUBLIC pxs::tree pxs-core::oscquery pxs-core::mdns Qt6::Network)
 
 # Widgets used by several applications: the slider field (drag, type, snap) and the color picker
 add_library(pxs_widgets STATIC src/widgets/Fields.cpp src/widgets/Fields.h src/widgets/SliderField.h
@@ -285,7 +282,7 @@ add_library(pxs_oscclient STATIC src/oscclient/RemoteTree.cpp src/oscclient/Disc
 add_library(pxs::oscclient ALIAS pxs_oscclient)
 set_target_properties(pxs_oscclient PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_oscclient PUBLIC src/oscclient)
-target_link_libraries(pxs_oscclient PUBLIC pxs::osc pxs::params pxs::controls pxs::oscquery Qt6::Core Qt6::Network)
+target_link_libraries(pxs_oscclient PUBLIC pxs::osc pxs::params pxs::controls pxs::oscquery pxs-core::oscquery pxs-core::mdns Qt6::Core Qt6::Network)
 if(Qt6WebSockets_FOUND)
     target_link_libraries(pxs_oscclient PUBLIC Qt6::WebSockets)
     target_compile_definitions(pxs_oscclient PUBLIC PXS_HAS_WEBSOCKETS)

@@ -13,6 +13,7 @@
 #include <pxs/MdnsResponder.h>
 #include <pxs/QueryServer.h>
 #include <pxs/core/osc/codec.h>
+#include <pxs/core/oscquery/server.h>
 #include <pxs/core/tree/tree.h>
 
 #include <OscCodec.h>
@@ -42,10 +43,10 @@ public:
 
     // Where the signals go (and the feedback too): the application's own destinations
     void addTarget(const QHostAddress &address, quint16 port);
-    void setTargets(const QList<QPair<QHostAddress, quint16>> &targets) { m_targets = targets; }
+    void setTargets(const QList<QPair<QHostAddress, quint16>> &targets) { m_destinations.setTargets({targets.cbegin(), targets.cend()}); }
     void clearTargets();
     // The feedback also goes to whoever wrote to the application, on the port it wrote from (on by default)
-    void setLearnSenders(bool on) { m_learn = on; if (!on) m_learned.clear(); }
+    void setLearnSenders(bool on) { m_destinations.setLearnSenders(on); }
 
     QueryServer &query() { return m_http; }
 
@@ -66,13 +67,12 @@ private:
     QUdpSocket m_udp;
     QueryServer m_http;
     MdnsResponder m_mdns;
-    QList<QPair<QHostAddress, quint16>> m_targets, m_learned;
-    bool m_learn = true;
+    core::oscquery::Destinations<QPair<QHostAddress, quint16>> m_destinations; // who hears what: pxs-core's rule
     bool m_localOnly = false;
     int m_observer = 0;
     std::atomic<int> m_webSockets{0}; // read by the thread that writes: nothing is built when nobody listens
     QTimer m_pathTimer;
-    QList<QPair<QString, core::tree::Tree::Change>> m_pending; // the structure changes since the last message to the clients
+    core::oscquery::PathChanges m_pending; // the structure changes since the last message to the clients
 };
 
 } // namespace pxs

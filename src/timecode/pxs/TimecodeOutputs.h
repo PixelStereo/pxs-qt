@@ -6,22 +6,20 @@
 //  - MIDI outputs and audio channels (the patch): named by the user too, each one given a port or a channel of a device
 //    of this machine. A project opened on another machine is patched again there: its routes name the patch, not the
 //    hardware.
-// TimecodeRouter sends MTC and LTC: a thread of its own reads the clocks and writes the MIDI messages; another opens the
-// audio devices, whose callbacks write the LTC; none takes the engine's lock. The host reads ATC when producing a video frame.
+// TimecodeRouter sends MTC and LTC: it is pxs-core's (its threads, what is sent and when), given the MIDI ports of pxs::midi
+// and the host's audio devices; none of its threads takes the engine's lock. The host reads ATC when producing a video frame.
 
 #include <pxs/Timecode.h>
+#include <pxs/core/timecode/router.h>
 
 #include <QJsonObject>
 #include <QString>
 #include <QStringList>
-#include <condition_variable>
 #include <functional>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <set>
-#include <thread>
 #include <vector>
 
 struct MidiOutput {
@@ -69,27 +67,9 @@ inline QString viewport(quint64 id) { return make(Kind::Viewport, id); }
 void claim(QStringList &routes, std::set<QString> &taken, const std::function<bool(const QString &)> &exists);
 } // namespace tcroute
 
-// MTC from a clock's readings, called often (each millisecond or so). While the clock runs forwards: quarter frames, four
-// per frame, each sequence of eight starting on an even frame and carrying its timecode; when it starts, jumps or changes
-// rate: a full frame first. Held still or running backwards: a full frame each time the frame shown changes (receivers
-// locate on it). Pure: no I/O, no clock of its own.
-class MtcSender
-{
-public:
-    using Message = std::vector<uint8_t>;
-    // The messages due since the last call (none: the clock shows nothing, nothing is sent)
-    void step(const std::optional<TcReading> &r, std::vector<Message> &out);
+// MTC from a clock's readings: pxs-core's (quarter frames while it runs forwards, full frames when it starts, jumps or is held)
+using MtcSender = pxs::core::timecode::MtcSender;
 
-private:
-    bool m_quarter = false;  // sending quarter frames
-    int64_t m_nextQ = 0;     // the next quarter frame to send (frame × 4 + its quarter)
-    TcRate m_rate = TcRate::Fps25;
-    int64_t m_held = -1;     // the frame last sent as a full frame while held (-1: none)
-};
-
-namespace pxs::midi {
-class Output;
-}
 class TimecodeRouter
 {
 public:
@@ -127,72 +107,5 @@ public:
     void sendMidi(quint64 output, MtcSender::Message message);
 
 private:
-    struct RoutedStream {
-        quint64 output = 0;
-        Reading read;
-        std::vector<quint64> midi;
-        std::vector<quint64> audio;
-    };
-    struct Port {
-        std::shared_ptr<pxs::midi::Output> out;
-        QString error;
-        qint64 triedAt = -1;
-    };
-    struct Destination {
-        quint64 midi = 0;
-        MtcSender mtc;
-    };
-    struct Running {
-        RoutedStream stream;
-        std::vector<Destination> dest;
-    };
-    // LTC: the lanes of an audio device (a channel each), read by its callback
-    struct Lane {
-        quint64 output = 0, audio = 0;
-        int channel = 0;
-        Reading read;
-        std::shared_ptr<ltc::Generator> gen;
-    };
-    struct AudioSink {
-        std::mutex mutex;
-        std::vector<Lane> lanes;
-        std::vector<float> mono;
-        int channels = 0; // the device's
-    };
-    struct AudioDev {
-        std::unique_ptr<AudioDevice> dev;
-        std::shared_ptr<AudioSink> sink;
-        QString error;
-        qint64 triedAt = -1;
-    };
-    void runMidi();
-    void runAudio();
-    void reconfigureMidi(const std::vector<RoutedStream> &streams, const std::vector<MidiOutput> &midi, bool testSink);
-    void reconfigureAudio(const std::vector<RoutedStream> &streams, const std::vector<AudioChannelOutput> &audio);
-    void openPorts(qint64 nowMs, bool testSink, std::map<quint64, QString> &status);
-    void openAudio(qint64 nowMs, std::map<quint64, QString> &status);
-    static QString portKey(const MidiOutput &m);
-
-    AudioFactory m_audioFactory;
-    int m_audioRate;
-    mutable std::mutex m_mutex;
-    std::condition_variable m_wake;
-    bool m_stop = false, m_dirtyMidi = false, m_dirtyAudio = false;
-    std::vector<RoutedStream> m_streams; // configured (main thread)
-    std::vector<MidiOutput> m_midi;
-    std::vector<AudioChannelOutput> m_audio;
-    Sink m_sink;
-    std::vector<std::pair<quint64, MtcSender::Message>> m_pendingMidi;
-    std::map<quint64, QString> m_midiStatus, m_audioStatus; // written by the thread
-
-    // The MIDI thread's own
-    std::vector<Running> m_running;
-    std::map<quint64, MidiOutput> m_midiNow;
-    std::map<QString, Port> m_ports; // by port key
-    bool m_testSink = false;
-    std::thread m_thread;
-    // The audio thread's own
-    std::map<quint64, AudioChannelOutput> m_audioNow;
-    std::map<QString, AudioDev> m_devices; // by device name
-    std::thread m_audioThread;
+    std::unique_ptr<pxs::core::timecode::TimecodeRouter> m_router;
 };

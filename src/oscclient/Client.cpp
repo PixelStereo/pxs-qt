@@ -1,8 +1,9 @@
 #include "pxs/Client.h"
 
+#include <pxs/Convert.h>
+
 #include <QHostInfo>
 #include <memory>
-#include <cmath>
 #include <QJsonDocument>
 #include <QNetworkReply>
 #include <QUrl>
@@ -14,13 +15,33 @@
 namespace pxs::oscquery {
 
 namespace {
-constexpr int kMaxListened = 256;
-constexpr int kMaxReply = 8 << 20;
+namespace oq = core::oscquery;
+constexpr int kMaxReply = int(oq::kMaxReply);
+
+// What a node is for a write: pxs-core's shape of it, with what the decision looks at
+core::tree::RemoteNode portable(const RemoteNode &n)
+{
+    core::tree::RemoteNode c;
+    c.path = convert::toUtf8(n.path);
+    c.type = n.type.toLatin1().toStdString();
+    c.access = n.access;
+    if (!n.children.empty()) c.children[std::string()] = {};
+    return c;
+}
+
+core::ValueList values(const QJsonArray &a)
+{
+    core::ValueList out;
+    for (const QJsonValue &v : a) out.push_back(convert::fromJson(v));
+    return out;
+}
+
+QString command(const char *what, const QString &path) { return convert::fromUtf8(oq::commandJson(what, convert::toUtf8(path))); }
 } // namespace
 
 Client::Client(QObject *parent) : QObject(parent)
 {
-    m_poll.setInterval(250);
+    m_poll.setInterval(oq::kPollMs);
     connect(&m_poll, &QTimer::timeout, this, &Client::poll);
 }
 
@@ -39,7 +60,7 @@ void Client::close()
     }
 #endif
     m_udp.close();
-    m_listening.clear();
+    m_follow.clear();
     m_refreshing = false;
     m_tree.clear();
     m_pushes = false;
@@ -102,11 +123,12 @@ void Client::open(const QString &host, quint16 httpPort)
     m_name.clear();
     m_oscPort = 0;
     get(QStringLiteral("/?HOST_INFO"), [this](const QJsonDocument &doc) {
-        const QJsonObject info = doc.object();
-        m_name = info.value("NAME").toString();
-        m_oscPort = quint16(info.value("OSC_PORT").toInt());
-        const bool listen = info.value("EXTENSIONS").toObject().value("LISTEN").toBool();
-        const int wsPort = info.contains("WS_PORT") ? info.value("WS_PORT").toInt() : m_httpPort;
+        const auto info = oq::parseHostInfo(convert::toJsonText(doc.object()), m_httpPort);
+        if (!info) return fail(QStringLiteral("Not OSCQuery"));
+        m_name = convert::fromUtf8(info->name);
+        m_oscPort = quint16(info->oscPort);
+        const bool listen = info->listen;
+        const int wsPort = info->wsPort;
         // The address: a number is taken as it is (a device found on the network gives one), a name is looked up
         const auto proceed = [this, listen, wsPort](const QHostAddress &address) {
             m_address = address;
@@ -145,16 +167,11 @@ void Client::openSocket(quint16 port)
     m_socket = new QWebSocket(QString(), QWebSocketProtocol::VersionLatest, this);
     connect(m_socket, &QWebSocket::connected, this, [this]() {
         m_pushes = true;
-        for (const QString &path : std::as_const(m_listening))
-            m_socket->sendTextMessage(QString::fromUtf8(QJsonDocument(QJsonObject{{"COMMAND", "LISTEN"}, {"DATA", path}}).toJson(QJsonDocument::Compact)));
+        for (const std::string &path : m_follow.listening()) m_socket->sendTextMessage(command("LISTEN", convert::fromUtf8(path)));
     });
     connect(m_socket, &QWebSocket::binaryMessageReceived, this, &Client::onPacket);
     connect(m_socket, &QWebSocket::textMessageReceived, this, [this](const QString &text) {
-        const QJsonObject o = QJsonDocument::fromJson(text.toUtf8()).object();
-        const QString command = o.value("COMMAND").toString();
-        if (command == QLatin1String("PATH_ADDED") || command == QLatin1String("PATH_REMOVED") || command == QLatin1String("PATH_RENAMED")
-            || command == QLatin1String("PATH_CHANGED"))
-            refresh();
+        if (oq::saysTreeChanged(convert::toUtf8(text))) refresh();
     });
     connect(m_socket, &QWebSocket::disconnected, this, [this]() {
         m_pushes = false;
@@ -175,7 +192,8 @@ void Client::refresh()
         if (!fresh.load(doc.object()) || fresh.signature() == m_tree.signature()) return; // the same tree: nothing to say
         m_tree = std::move(fresh);
         emit treeChanged();
-        for (const QString &path : std::as_const(m_listening)) { // its values again
+        for (const std::string &listened : m_follow.listening()) { // its values again
+            const QString path = convert::fromUtf8(listened);
             get(path + QStringLiteral("?VALUE"), [this, path](const QJsonDocument &v) {
                 const QJsonArray value = v.object().value("VALUE").toArray();
                 if (!value.isEmpty() && m_tree.setValue(path, value)) emit valueChanged(path, value);
@@ -186,11 +204,10 @@ void Client::refresh()
 
 void Client::listen(const QString &path)
 {
-    if (m_listening.size() >= kMaxListened || m_listening.contains(path)) return;
-    m_listening.insert(path);
+    if (!m_follow.listen(convert::toUtf8(path))) return;
 #ifdef PXS_HAS_WEBSOCKETS
     if (m_socket && m_pushes)
-        m_socket->sendTextMessage(QString::fromUtf8(QJsonDocument(QJsonObject{{"COMMAND", "LISTEN"}, {"DATA", path}}).toJson(QJsonDocument::Compact)));
+        m_socket->sendTextMessage(command("LISTEN", path));
 #endif
     // Its value now (a listener only hears the changes)
     get(path + QStringLiteral("?VALUE"), [this, path](const QJsonDocument &doc) {
@@ -201,19 +218,19 @@ void Client::listen(const QString &path)
 
 void Client::ignore(const QString &path)
 {
-    if (!m_listening.remove(path)) return;
+    if (!m_follow.ignore(convert::toUtf8(path))) return;
 #ifdef PXS_HAS_WEBSOCKETS
     if (m_socket && m_pushes)
-        m_socket->sendTextMessage(QString::fromUtf8(QJsonDocument(QJsonObject{{"COMMAND", "IGNORE"}, {"DATA", path}}).toJson(QJsonDocument::Compact)));
+        m_socket->sendTextMessage(command("IGNORE", path));
 #endif
 }
 
 void Client::poll()
 {
-    // A device that pushes is asked once a second all the same: what it did not push, or a push that did not reach us, is found
-    if (++m_ticks % 12 == 0) refresh(); // the device's own changes (a layer added): its tree, every three seconds
-    if (m_pushes && ++m_slow % 4 != 0) return;
-    for (const QString &path : std::as_const(m_listening)) {
+    const oq::Follow::Tick tick = m_follow.tick(m_pushes);
+    if (tick.refresh) refresh();
+    for (const std::string &listened : tick.values) {
+        const QString path = convert::fromUtf8(listened);
         get(path + QStringLiteral("?VALUE"), [this, path](const QJsonDocument &doc) {
             const QJsonArray value = doc.object().value("VALUE").toArray();
             const RemoteNode *n = m_tree.find(path);
@@ -228,82 +245,28 @@ QJsonArray Client::toJson(const osc::Message &m)
 {
     // A message has one argument for each tag, with or without data; the brackets of an array are not values
     QJsonArray out;
-    for (int k = 0; k < m.types.size(); ++k) {
-        const QChar tag = m.types[k];
-        const QVariant v = m.args.value(k);
-        if (tag == QLatin1Char('[') || tag == QLatin1Char(']')) continue;
-        if (tag == QLatin1Char('T')) out.append(true);
-        else if (tag == QLatin1Char('F')) out.append(false);
-        else if (tag == QLatin1Char('N') || tag == QLatin1Char('I')) out.append(QJsonValue::Null);
-        else if (tag == QLatin1Char('s') || tag == QLatin1Char('S') || tag == QLatin1Char('c')) out.append(v.toString());
-        else if (tag == QLatin1Char('i') || tag == QLatin1Char('h') || tag == QLatin1Char('t')) out.append(v.toLongLong());
-        else if (tag == QLatin1Char('b')) out.append(QString::fromLatin1(v.toByteArray().toHex()));
-        else out.append(v.toDouble());
-    }
+    for (const core::Value &v : oq::fromMessage(convert::toCore(m))) out.append(convert::toJson(v));
     return out;
 }
 
-osc::Message Client::toMessage(const RemoteNode &node, const QJsonArray &values)
+osc::Message Client::toMessage(const RemoteNode &node, const QJsonArray &arguments)
 {
-    osc::Message m;
-    m.address = node.path;
-    m.types = node.type;
-    if (node.isMomentaryAction()) return m;
-    for (int k = 0; k < node.type.size(); ++k) {
-        const QChar tag = node.type[k];
-        const QJsonValue v = k < values.size() ? values[k] : QJsonValue();
-        if (tag == QLatin1Char('N') || tag == QLatin1Char('I') || tag == QLatin1Char('[') || tag == QLatin1Char(']')) {
-            m.args << QVariant(); // no data: the tag alone, but its place is kept
-        } else if (tag == QLatin1Char('T') || tag == QLatin1Char('F')) {
-            const bool on = v.isBool() ? v.toBool() : v.toDouble() != 0;
-            m.types[k] = on ? QLatin1Char('T') : QLatin1Char('F');
-            m.args << on;
-        } else if (tag == QLatin1Char('s') || tag == QLatin1Char('S') || tag == QLatin1Char('c')) {
-            m.args << v.toString();
-        } else if (tag == QLatin1Char('i')) {
-            m.args << int(std::lround(v.toDouble()));
-        } else if (tag == QLatin1Char('h') || tag == QLatin1Char('t')) {
-            m.args << qlonglong(v.toInteger(std::llround(v.toDouble())));
-        } else if (tag == QLatin1Char('b')) {
-            m.args << QByteArray::fromHex(v.toString().toLatin1()); // binary data is told in hexadecimal
-        } else if (tag == QLatin1Char('r') && v.isString()) {
-            QString hex = v.toString().remove(QLatin1Char('#'));
-            if (hex.size() == 6) hex += QStringLiteral("FF");
-            m.args << qlonglong(hex.toUInt(nullptr, 16));
-        } else {
-            m.args << v.toDouble();
-        }
-    }
-    return m;
+    return convert::fromCore(oq::toMessage(portable(node), values(arguments)));
 }
 
-bool Client::write(const QString &path, const QJsonArray &values)
+bool Client::write(const QString &path, const QJsonArray &arguments)
 {
     const RemoteNode *n = m_tree.find(path);
-    if (m_state != State::Ready || !n || (n->type.isEmpty() && !n->isMomentaryAction()) || !(n->access & 2) || !m_oscPort) return false;
-    const bool action = n->isMomentaryAction();
-    // One value for each tag; an array's brackets may be left out, or be given a place each
-    QString tags = n->type;
-    tags.remove(QLatin1Char('[')).remove(QLatin1Char(']'));
-    QJsonArray told, placed;
-    if (!action) {
-        if (values.size() != n->type.size() && values.size() != tags.size()) return false;
-        const bool withPlaces = values.size() == n->type.size();
-        for (int k = 0, at = 0; k < n->type.size(); ++k) {
-            const bool bracket = n->type[k] == QLatin1Char('[') || n->type[k] == QLatin1Char(']');
-            if (bracket) {
-                placed.append(QJsonValue());
-                at += withPlaces ? 1 : 0;
-            } else {
-                const QJsonValue v = values.at(at++);
-                placed.append(v);
-                told.append(v);
-            }
-        }
-    }
+    if (m_state != State::Ready || !n || !m_oscPort) return false;
+    const auto plan = oq::planWrite(portable(*n), values(arguments));
+    if (!plan) return false;
     if (m_udp.state() == QAbstractSocket::UnconnectedState) m_udp.bind(QHostAddress::AnyIPv4, 0);
-    const bool sent = m_udp.writeDatagram(osc::encode(toMessage(*n, placed)), m_address, m_oscPort) >= 0;
-    if (sent && !action && (n->access & 1)) { // what it holds now, as far as this client knows (a device that pushes will confirm)
+    const core::osc::Bytes encoded = core::osc::encode(plan->message);
+    const QByteArray packet(reinterpret_cast<const char *>(encoded.data()), qsizetype(encoded.size()));
+    const bool sent = m_udp.writeDatagram(packet, m_address, m_oscPort) >= 0;
+    if (sent && !plan->action && (n->access & 1)) { // what it holds now, as far as this client knows (a device that pushes will confirm)
+        QJsonArray told;
+        for (const core::Value &v : plan->told) told.append(convert::toJson(v));
         m_tree.setValue(path, told);
     }
     return sent;

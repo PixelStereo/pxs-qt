@@ -8,6 +8,7 @@
 // packets for the application (packetReceived). The server tells every client {"COMMAND": "PATH_CHANGED", "DATA": "/path"}
 // when the address space changes (broadcast). A web page may not open one unless it comes from this machine: a socket writes.
 
+#include <pxs/core/oscquery/server.h>
 #include <pxs/core/tree/tree.h>
 
 #include <QJsonObject>
@@ -17,7 +18,6 @@
 #include <QObject>
 #include <QStringList>
 #include <functional>
-#include <utility>
 #include <QTcpServer>
 #include <QTcpSocket>
 
@@ -72,18 +72,13 @@ signals:
 private:
     void onNewConnection();
     void onReadyRead(QTcpSocket *socket);
-    bool upgrade(QTcpSocket *socket, const QList<QByteArray> &request, const QHash<QByteArray, QByteArray> &headers);
-    void command(QTcpSocket *socket, const QByteArray &json);
+    core::oscquery::ServerSettings settings() const;
 
     const core::tree::Tree *m_tree;
     std::function<void()> m_beforeAnswer;
     QTcpServer m_server;
-    struct Client {
-        QByteArray buffer;
-        bool websocket = false;
-        QHash<QString, QByteArray> listening; // address and last sampled frame sent
-    };
-    QHash<QTcpSocket *, Client> m_clients;
+    // What a connection says and is told is pxs-core's; the sockets are Qt's
+    QHash<QTcpSocket *, core::oscquery::ServerConnection> m_clients;
     QString m_name = QStringLiteral("pxs");
     quint16 m_oscPort = 0;
     QJsonObject m_extensions;

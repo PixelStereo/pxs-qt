@@ -11,63 +11,6 @@
 
 namespace pxs::devicemanager {
 
-void TcClock::follow()
-{
-    std::lock_guard<std::mutex> lock(m_mutex);
-    if (m_input) return;
-    m_input = true;
-    m_running = m_has = false;
-    m_base = 0;
-}
-
-void TcClock::received(const Timecode &tc)
-{
-    std::lock_guard<std::mutex> lock(m_mutex);
-    m_rate = tc.rate;
-    m_base = double(tc.toFrames());
-    m_at = m_time.nsecsElapsed();
-    m_has = true;
-}
-
-void TcClock::generate(TcRate rate, const Timecode &start, bool run)
-{
-    std::lock_guard<std::mutex> lock(m_mutex);
-    const bool restart = m_input || rate != m_rate || start.toFrames() != m_start;
-    const double now = at();
-    m_input = false;
-    m_rate = rate;
-    m_start = start.toFrames();
-    m_base = restart ? double(m_start) : now;
-    m_at = m_time.nsecsElapsed();
-    m_running = run;
-}
-
-void TcClock::locate()
-{
-    std::lock_guard<std::mutex> lock(m_mutex);
-    m_base = double(m_start);
-    m_at = m_time.nsecsElapsed();
-}
-
-std::optional<TcReading> TcClock::sent() const
-{
-    std::lock_guard<std::mutex> lock(m_mutex);
-    if (m_input ? !fresh() : !m_running) return std::nullopt;
-    return TcReading{at(), m_rate, true, true};
-}
-
-TcReading TcClock::shown() const
-{
-    std::lock_guard<std::mutex> lock(m_mutex);
-    return TcReading{at(), m_rate, m_input ? fresh() : m_running, true};
-}
-
-double TcClock::at() const
-{
-    const bool moving = m_input ? fresh() : m_running;
-    return m_base + (moving ? double(m_time.nsecsElapsed() - m_at) * 1e-9 * Timecode::realFps(m_rate) : 0);
-}
-
 namespace {
 
 // An audio output for LTC (miniaudio, 48 kHz float, with the device's own channels); opened on the router's thread

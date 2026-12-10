@@ -1,8 +1,9 @@
 #pragma once
 // Finds the OSCQuery devices of the local network (multicast DNS / DNS-SD, "_oscjson._tcp"): asks for them now and every few seconds,
 // and tells when one appears, says goodbye or its announcement expires. The counterpart of MdnsResponder, which announces.
-#include <QDeadlineTimer>
-#include <QHash>
+#include <pxs/core/mdns/mdns.h>
+
+#include <QElapsedTimer>
 #include <QHostAddress>
 #include <QList>
 #include <QNetworkInterface>
@@ -39,7 +40,7 @@ public:
     bool start(const QString &serviceType = QStringLiteral("_oscjson._tcp")); // false: the multicast port cannot be used
     void stop();
     bool isRunning() const { return m_running; }
-    QList<Device> devices() const { return m_devices.values(); }
+    QList<Device> devices() const;
 
     // The answers in a packet, and what to do with them (tests feed packets here)
     static QList<DnsRecord> parse(const QByteArray &packet);
@@ -53,19 +54,16 @@ signals:
 private:
     void ask();
     void onReadyRead();
-    void forget(const QString &instance);
-    void expire();
+
+    void tell(const std::vector<core::mdns::Browser::Event> &events);
+    qint64 now() const { return m_clock.elapsed(); }
 
     QUdpSocket m_socket;
     QTimer m_timer;
-    QString m_type; // "_oscjson._tcp.local"
+    QElapsedTimer m_clock;
+    core::mdns::Browser m_browser; // what was heard of and until when: pxs-core's
+    QString m_type;                // "_oscjson._tcp"
     bool m_running = false;
-    QHash<QString, Device> m_devices;       // by instance name (lower case)
-    QHash<QString, DnsRecord> m_srv;        // instance -> its SRV
-    QHash<QString, QDeadlineTimer> m_expirations;
-    QHash<QString, QList<QHostAddress>> m_hosts; // host -> every address heard, in the order they came
-    static QHostAddress bestAddress(const QList<QHostAddress> &heard); // routable before link-local, stable among equals
-    QHash<QString, QString> m_names;        // instance (lower case) -> the name as announced
     QList<QNetworkInterface> m_interfaces;
 };
 

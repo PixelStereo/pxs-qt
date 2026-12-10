@@ -6,10 +6,11 @@
 
 #include <OscCodec.h>
 
+#include <pxs/core/oscquery/client.h>
+
 #include <QHostAddress>
 #include <QNetworkAccessManager>
 #include <QObject>
-#include <QSet>
 #include <QTimer>
 #include <QUdpSocket>
 
@@ -69,10 +70,9 @@ private:
     QString m_host, m_name;
     quint16 m_httpPort = 0, m_oscPort = 0;
     bool m_pushes = false;
-    int m_slow = 0, m_ticks = 0;
     bool m_refreshing = false;
     int m_generation = 0; // answers of an earlier open() are dropped
-    QSet<QString> m_listening;
+    core::oscquery::Follow m_follow; // what is listened to and when to ask again: pxs-core's
     QHostAddress m_address;
 #ifdef PXS_HAS_WEBSOCKETS
     QWebSocket *m_socket = nullptr;

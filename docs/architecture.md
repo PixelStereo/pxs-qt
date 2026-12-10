@@ -24,9 +24,13 @@ on `pxs::core::tree::Tree`, and `pxs::convert` (QVariant ⇄ Value, QString ⇄ 
 values of parameters in a file) is the bridge at the edges. An application that pins this layer by commit moves when it is ready; see
 pxs-core's `docs/portable-tree-design.md` and CHANGELOG 0.5.0 for the few places where the portable tree differs on purpose.
 
-Still here because their interfaces expose Qt types, so that moving them is a redesign of the API, not an extraction:
-transport (sockets, WebSocket server, mDNS), the HTTP and WebSocket handling of OSCQuery, the OSCQuery client, the MIDI ports and
-`InteractionEvent`. A module moves to pxs-core only once its public types are portable.
+Timecode (rates, drop frame, MTC, LTC, the clock and the router of the outputs) and OSCQuery (what the server and the client
+say over HTTP, WebSocket and mDNS) are pxs-core's too, so that an application can run them without an interface. This layer
+keeps their Qt face: Qt sockets (which also serve Windows, where pxs-core's optional network target does not build), signals,
+`QString`, the MIDI ports and audio devices.
+
+Still here because their interfaces expose Qt types, so that moving them is a redesign of the API, not an extraction: the MIDI
+ports and `InteractionEvent`. A module moves to pxs-core only once its public types are portable.
 
 **Versions.** The pxs-core gitlink locks a commit from upstream `main`. Renovate opens a PR for updates.
 
