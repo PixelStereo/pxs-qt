@@ -1,6 +1,7 @@
 #include <pxs/Theme.h>
 #include <pxs/ThemeColors.h>
 
+#include <QAbstractButton>
 #include <QApplication>
 #include <QPainter>
 #include <QPalette>
@@ -84,6 +85,13 @@ QColor mix(const QColor &from, const QColor &to, qreal amount)
                             from.blueF() + (to.blueF() - from.blueF()) * amount);
 }
 
+// The contour of a button that is on in a colour other than the accent: in full, and dimmed once disabled
+QString onContour(const Palette &p, const QString &selector, const QColor &colour)
+{
+    return QStringLiteral("%1:checked, %1:checked:hover { border-color:%2; }\n%1:checked:disabled { border-color:%3; }\n")
+        .arg(selector, colour.name(), mix(p.button, colour, 0.40).name());
+}
+
 // One look for every button. The surface is never coloured: it is the grey of the background, tone on tone, a step lighter under the
 // pointer or when the button is on, a step darker while pressed. Colour is the contour's alone: a button that is on has it in full, the
 // one action a view is for (and a button with a tone) has it at half strength. Nothing else changes, so a button never changes size.
@@ -107,8 +115,7 @@ QString buttons(const Palette &p)
             sheet += QStringLiteral("%1 { border-color:%2; }\n%1:hover, %1:pressed { border-color:%3; }\n%1:disabled { border-color:%4; }\n")
                          .arg(selector, contour(colour, 0.55), colour.name(), contour(colour, 0.25));
         else
-            sheet += QStringLiteral("%1:checked, %1:checked:hover { border-color:%2; }\n%1:checked:disabled { border-color:%3; }\n")
-                         .arg(selector, colour.name(), contour(colour, 0.40));
+            sheet += onContour(p, selector, colour);
     };
     coloured(QStringLiteral("QPushButton#accent"), p.link, true);
     coloured(QStringLiteral("QPushButton#trigger"), p.link, true);
@@ -300,6 +307,16 @@ Palette &lastApplied() { static Palette p = graphite(); return p; }
 } // namespace
 
 Palette current() { return lastApplied(); }
+
+void setButtonColor(QAbstractButton *button, const QColor &color)
+{
+    // The button's own sheet: it wins over the application's, whatever the selectors of that one
+    // Off but focused (just clicked off): the colour at part strength, instead of the application's focus colour. The rules
+    // for a button that is on come after, so they win over this one
+    button->setStyleSheet(color.isValid() ? QStringLiteral("QAbstractButton:focus { border-color:%1; }\n").arg(mix(current().button, color, 0.55).name())
+                                                + onContour(current(), QStringLiteral("QAbstractButton"), color)
+                                          : QString());
+}
 
 void apply(QApplication &app, const Palette &p, const QString &applicationStyleSheet)
 {
