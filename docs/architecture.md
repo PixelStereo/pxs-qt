@@ -22,11 +22,11 @@ change feed. This layer no longer has a tree of its own (it did until the commit
 against it, over 10 million comparisons, before it went): the OSCQuery server, the OSC service, the widget binding and the controls work
 on `pxs::core::tree::Tree`, and `pxs::convert` (QVariant ⇄ Value, QString ⇄ UTF-8, QJson ⇄ JSON text, the OSC message ⇄ pxs-core's, the
 values of parameters in a file) is the bridge at the edges. An application that pins this layer by commit moves when it is ready; see
-pxs-core's `docs/portable-tree-design.md` and CHANGELOG 0.5.0 for the few places where the portable tree differs on purpose.
+pxs-core's `docs/tree.md` and CHANGELOG 0.5.0 for the few places where the portable tree differs on purpose.
 
 Timecode (rates, drop frame, MTC, LTC, the clock and the router of the outputs) and OSCQuery (what the server and the client
 say over HTTP, WebSocket and mDNS) are pxs-core's too, so that an application can run them without an interface. This layer
-keeps their Qt face: Qt sockets (which also serve Windows, where pxs-core's optional network target does not build), signals,
+keeps their Qt face: Qt sockets (pxs-core has its own, `pxs-core::net`, for applications without a toolkit), signals,
 `QString`, the MIDI ports and audio devices.
 
 Still here because their interfaces expose Qt types, so that moving them is a redesign of the API, not an extraction: the MIDI
