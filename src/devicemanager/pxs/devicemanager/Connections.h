@@ -1,5 +1,6 @@
-// Where an OSC or MIDI device is connected in one direction: one line a connection, edited in place. Changing a line connects this device
-// elsewhere; when others are still on the port it left, one button takes them along. "Add" connects it to one more port.
+// Where an OSC or MIDI device is connected in one direction. OSC: one line a connection, edited in place; changing a line connects this device
+// elsewhere, when others are still on the port it left one button takes them along, "Add" connects it to one more. MIDI: one button that sums
+// up the ports and opens them all, each switched on or off; one line a connected port says how it goes.
 #pragma once
 #include <pxs/devicemanager/Context.h>
 
@@ -26,6 +27,7 @@ public:
     bool reconnect(const Patch &from, const Endpoint &to);
     bool remove(const Patch &patch);
     void moveOthers(); // the offer, taken
+    void setPort(const Endpoint &port, bool on); // a MIDI port switched on or off, as its box does
     bool offering() const { return m_from != 0; }
 
 private:
@@ -34,8 +36,10 @@ private:
     std::vector<Endpoint> midiChoices() const;
     QString structure() const;
     void build();
-    void buildLine(const Patch &patch, const std::vector<Endpoint> &choices);
+    void buildLine(const Patch &patch);
     void updateStates();
+    void openPorts(); // the MIDI ports, as boxes
+    void summarize(); // the button, from what is connected
     void later(); // refresh once the widget that asks is done with its signal
     void defer(std::function<void()> action); // what a line asks for, once its widget is done with its signal
 
@@ -43,7 +47,8 @@ private:
     quint64 m_device;
     Direction m_direction;
     QVBoxLayout *m_lines = nullptr;
-    QPushButton *m_add = nullptr;
+    QPushButton *m_add = nullptr;   // OSC
+    QPushButton *m_ports = nullptr; // MIDI
     QWidget *m_body = nullptr;
     QString m_structure;
     struct Line {

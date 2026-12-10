@@ -1,11 +1,9 @@
 #include <pxs/devicemanager/TimecodeOutputsPage.h>
-#include <pxs/devicemanager/Absent.h>
+#include "PortPopup.h"
 
 #include <pxs/Midi.h>
 
-#include <QCheckBox>
 #include <QFormLayout>
-#include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
@@ -182,11 +180,8 @@ std::function<void()> TimecodeOutputsPage::addOutputs(QVBoxLayout *v, QWidget *p
                     for (const Endpoint &o : outputs) listed = listed || same(o, *e);
                     if (!listed) outputs.push_back(*e);
                 }
-            auto *popup = new QFrame(button, Qt::Popup);
-            popup->setObjectName(QStringLiteral("outputsPopup"));
-            popup->setAttribute(Qt::WA_DeleteOnClose);
-            popup->setFrameShape(QFrame::StyledPanel);
-            auto *column = new QVBoxLayout(popup);
+            auto *popup = portpopup::make(button, "outputsPopup");
+            auto *column = static_cast<QVBoxLayout *>(popup->layout());
             if (outputs.empty()) column->addWidget(new QLabel(tr("No output on this machine")));
             for (const Endpoint &o : outputs) {
                 const quint64 eid = ports::find(m_context.devices, o);
@@ -195,10 +190,7 @@ std::function<void()> TimecodeOutputsPage::addOutputs(QVBoxLayout *v, QWidget *p
                 for (const Patch &p : dev->patches)
                     if (eid && p.direction == Direction::Out && p.endpoint == eid) { patch = p; on = true; }
                 auto *row = new QHBoxLayout;
-                auto *box = new QCheckBox(ports::describe(m_context.devices, o) + (ports::missing(m_context.devices, o) ? tr(" (not here)") : QString()));
-                box->setObjectName(QStringLiteral("outputBox"));
-                box->setChecked(on);
-                if (ports::missing(m_context.devices, o)) absent::mark(box);
+                auto *box = portpopup::box(m_context.devices, o, on, "outputBox");
                 row->addWidget(box, 1);
                 QSpinBox *channel = nullptr;
                 if (kind == Kind::Audio) {
@@ -216,9 +208,7 @@ std::function<void()> TimecodeOutputsPage::addOutputs(QVBoxLayout *v, QWidget *p
                         if (box->isChecked() && channel->value() != was) setOutput(id, o, true, channel->value());
                     });
             }
-            popup->adjustSize();
-            popup->move(button->mapToGlobal(QPoint(0, button->height())));
-            popup->show();
+            portpopup::show(popup, button);
         });
     }
     // The summary, the dot and the state follow what is connected, whoever changed it (an undo too)
@@ -233,7 +223,7 @@ std::function<void()> TimecodeOutputsPage::addOutputs(QVBoxLayout *v, QWidget *p
                     if (const Endpoint *e = m_context.devices.endpoint(p.endpoint); e && p.direction == Direction::Out && e->kind == row.kind) {
                         const bool missing = ports::missing(m_context.devices, *e);
                         gone = gone || missing;
-                        names << ports::describe(m_context.devices, *e) + (missing ? tr(" (not here)") : QString());
+                        names << ports::describe(m_context.devices, *e);
                         if (state.isEmpty()) state = outputState(id, p);
                     }
             row.button->setText((names.isEmpty() ? tr("Off") : names.join(QStringLiteral(", "))) + QStringLiteral("  ▾"));
