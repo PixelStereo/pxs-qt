@@ -183,28 +183,31 @@ QWidget *TimecodePage::inspect(quint64 id)
     // Where it is sent: MTC on MIDI ports, LTC on a channel of audio outputs, and what the host adds
     QVBoxLayout *sends = nullptr;
     const auto follow = addOutputs(v, page, id, &sends);
-    QLabel *extraState = nullptr;
-    if (m_timecodes.extra().make) {
-        auto *box = new QCheckBox(m_timecodes.extra().label);
-        box->setChecked(m_timecodes.settings(id).extra);
-        extraState = new QLabel;
+    std::vector<std::pair<QString, QLabel *>> extraStates;
+    for (const TimecodeExtra &extra : m_timecodes.extras()) {
+        auto *box = new QCheckBox(extra.label);
+        box->setObjectName(QStringLiteral("extraBox"));
+        box->setChecked(m_timecodes.settings(id).extras.contains(extra.label));
+        auto *state = new QLabel;
+        extraStates.push_back({extra.label, state});
         auto *extraRow = new QHBoxLayout;
         extraRow->addWidget(box);
-        extraRow->addWidget(extraState, 1);
+        extraRow->addWidget(state, 1);
         sends->addLayout(extraRow);
-        connect(box, &QCheckBox::toggled, page, [this, id](bool on) {
+        connect(box, &QCheckBox::toggled, page, [this, id, label = extra.label](bool on) {
             auto s = m_timecodes.settings(id);
-            s.extra = on;
+            s.extras.removeAll(label);
+            if (on) s.extras << label;
             m_context.history.edit(tr("Edit Timecode"), [&] { m_timecodes.setSettings(id, s); });
         });
     }
 
     auto *beat = new QTimer(page);
-    connect(beat, &QTimer::timeout, page, [this, id, clock, follow, listening, extraState] {
+    connect(beat, &QTimer::timeout, page, [this, id, clock, follow, listening, extraStates] {
         clock->setText(m_timecodes.text(id));
         if (listening) listening->setText(m_timecodes.listening(id));
         follow();
-        if (extraState) extraState->setText(m_timecodes.extraStatus(id));
+        for (const auto &[label, state] : extraStates) state->setText(m_timecodes.extraStatus(id, label));
     });
     beat->start(40);
     return page;

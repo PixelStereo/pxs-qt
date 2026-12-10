@@ -132,10 +132,11 @@ protected:
                 p.setFont(bf);
                 const double w = std::max(15.0, QFontMetricsF(bf).horizontalAdvance(t) + 7);
                 const QRectF badge(r.right() - 6 - w, r.top() + 4, w, 14);
-                p.setPen(Qt::NoPen);
-                p.setBrush(s.off ? pal.button : pal.fill);
-                p.drawRoundedRect(badge, 7, 7);
-                p.setPen(s.off ? pal.placeholder : pxs::textOnFill(pal));
+                // Not filled: its page's colour around it
+                p.setPen(QPen(s.off ? pal.border : accent(i, pal), 1.2));
+                p.setBrush(Qt::NoBrush);
+                p.drawRoundedRect(badge.adjusted(0.5, 0.5, -0.5, -0.5), 6.5, 6.5);
+                p.setPen(s.off ? pal.placeholder : pal.text);
                 p.drawText(badge, Qt::AlignCenter, t);
             }
             if (hasFocus() && current) {
