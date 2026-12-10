@@ -151,8 +151,10 @@ int main(int argc, char **argv)
     level = 2.5;
     heard = QJsonArray();
     tree.changed("/mix/level");
-    pump([&] { return !heard.isEmpty(); });
-    CHECK(!heard.isEmpty() && heard.at(0).toDouble() == 2.5);
+    // A pending refresh can still report the level from before the change.
+    const auto heardUpdatedLevel = [&] { return !heard.isEmpty() && heard.at(0).toDouble() == 2.5; };
+    pump(heardUpdatedLevel);
+    CHECK(heardUpdatedLevel());
     auto extra2 = std::make_unique<core::tree::Parameter>("extra2", "Extra 2", core::tree::Parameter::Type::Float);
     extra2->range(0, 1).bind([] { return core::Value(0.0); }, [](const core::Value &) {});
     tree.add("/mix/extra2", std::move(extra2));
