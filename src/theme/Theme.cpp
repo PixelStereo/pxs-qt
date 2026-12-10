@@ -147,6 +147,8 @@ QToolButton { padding:3px 10px; }
 QComboBox { background:@dark; color:@text; border:1px solid @light; border-radius:6px; padding:2px 8px; min-height:18px; }
 QComboBox:hover, QComboBox:focus { border-color:@focus; }
 QComboBox:disabled { color:@placeholder; }
+QComboBox[compact="true"] { background:transparent; border:1px solid transparent; padding:0 4px; }
+QComboBox[compact="true"]:hover, QComboBox[compact="true"]:focus { border-color:@focus; }
 QComboBox QAbstractItemView { background:@base; color:@text; border:1px solid @light; selection-background-color:@midlight; outline:none; }
 
 

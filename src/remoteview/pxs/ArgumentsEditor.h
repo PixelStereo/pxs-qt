@@ -21,8 +21,10 @@ public:
     // Several arguments, an array, a type that is no parameter, or numbers to choose among
     static bool wanted(const oscquery::RemoteNode &node);
 
+    // `compact`: for a row among many: a number dragged or typed without its bar, a color as its square, a point as two numbers, the
+    // arguments side by side, no reset button
     ArgumentsEditor(const oscquery::RemoteNode &node, std::function<QJsonArray()> read, std::function<void(const QJsonArray &)> write,
-                    QWidget *parent = nullptr);
+                    QWidget *parent = nullptr, bool compact = false);
     void refresh();
     void setNameVisible(bool visible); // its name above them, as a plain parameter's: shown, unless the row already says it
 
@@ -31,6 +33,7 @@ private:
     void showAll();
     QWidget *editor(int index);
     QWidget *colorEditor(int count, double full);
+    QWidget *colorWidget(bool alpha, std::function<void(const QColor &)> write, std::function<QColor()> read);
 
     QString m_tags; // the type tags without the brackets of the arrays
     // For each of those tags: its range, its unit and what it is said to be. The device tells them by argument, an array being one
@@ -42,6 +45,7 @@ private:
     QJsonArray m_held; // one entry for each tag
     std::vector<std::function<void()>> m_show;
     QLabel *m_name = nullptr;
+    bool m_compact = false;
 };
 
 } // namespace pxs::remoteview

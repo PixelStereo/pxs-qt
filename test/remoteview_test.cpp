@@ -9,6 +9,7 @@
 #include <OscCodec.h>
 
 #include <QApplication>
+#include <QClipboard>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -118,6 +119,36 @@ int main(int argc, char **argv)
         QCoreApplication::sendEvent(w, &press);
     };
 
+    // Compact: the same values in one line each, for a row among many
+    {
+        const auto compactOf = [&](const QString &path) {
+            const auto *node = client.tree().find(path);
+            return std::make_unique<pxs::remoteview::NodeEditor>(
+                source, *node, [&client, path] { return client.tree().find(path)->value; },
+                [&client, path](const QJsonArray &v) { CHECK(client.write(path, v)); }, nullptr, true);
+        };
+        auto level = compactOf("/level");
+        auto *number = level->findChild<SliderField *>();
+        CHECK(number && number->height() < SliderField().sizeHint().height() + 1);
+        CHECK(!level->findChild<QPushButton *>()); // no reset button
+        auto tint = compactOf("/tint"), rgb = compactOf("/rgb"), group = compactOf("/color/r");
+        for (auto *e : {tint.get(), rgb.get(), group.get()})
+            CHECK(e->findChild<ColorChip *>() && !e->findChild<ColorPicker *>());
+        auto point = compactOf("/point");
+        CHECK(!point->findChild<pxs::widgets::XYPad *>() && point->findChildren<SliderField *>().size() == 2);
+        auto mode = compactOf("/mode");
+        auto *combo = mode->findChild<QComboBox *>();
+        CHECK(combo && !combo->hasFrame());
+        if (auto *chip = rgb->findChild<ColorChip *>()) {
+            QGuiApplication::clipboard()->setText(QStringLiteral("#0000FF"));
+            CHECK(chip->paste());
+            const auto m = received();
+            CHECK(m.types == "fff" && m.args.value(2).toDouble() == 1.0 && m.args.value(1).toDouble() == 0.0);
+            QGuiApplication::clipboard()->setText(QStringLiteral("#00FF00")); // the device as it was, for what follows
+            CHECK(chip->paste());
+            received();
+        }
+    }
     {
         auto e = editorOf("/level");
         auto *slider = e->findChild<SliderField *>();

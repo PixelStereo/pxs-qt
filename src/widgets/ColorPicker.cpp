@@ -18,6 +18,15 @@
 #include <QStackedLayout>
 #include <QToolTip>
 #include <QVBoxLayout>
+#include <QApplication>
+#include <QClipboard>
+#include <QContextMenuEvent>
+#include <QFrame>
+#include <QKeyEvent>
+#include <QMenu>
+#include <QMimeData>
+#include <QRegularExpression>
+#include <QScreen>
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -75,6 +84,22 @@ void paintChecker(QPainter &p, const QRectF &rect)
 } // namespace
 
 // The color shown flat, over a checkerboard when it is translucent.
+void paintSwatch(QPainter &p, const QRectF &area, const QColor &color, const QColor &edge)
+{
+    p.setRenderHint(QPainter::Antialiasing);
+    const QRectF r = area.adjusted(0.5, 0.5, -0.5, -0.5);
+    QPainterPath shape;
+    shape.addRoundedRect(r, 4, 4);
+    p.save();
+    p.setClipPath(shape);
+    if (color.alpha() < 255) paintChecker(p, r);
+    p.fillRect(r, color);
+    p.restore();
+    p.setPen(QPen(edge, 1));
+    p.setBrush(Qt::NoBrush);
+    p.drawPath(shape);
+}
+
 class ColorSwatch final : public QWidget
 {
 public:
@@ -85,18 +110,7 @@ protected:
     void paintEvent(QPaintEvent *) override
     {
         QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing);
-        const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-        QPainterPath shape;
-        shape.addRoundedRect(r, 4, 4);
-        p.save();
-        p.setClipPath(shape);
-        if (m_color.alpha() < 255) paintChecker(p, r);
-        p.fillRect(r, m_color);
-        p.restore();
-        p.setPen(QPen(palette().color(QPalette::Mid), 1));
-        p.setBrush(Qt::NoBrush);
-        p.drawPath(shape);
+        paintSwatch(p, QRectF(rect()), m_color, palette().color(QPalette::Mid));
     }
 
 private:
@@ -786,3 +800,172 @@ void ColorPicker::updateGradients()
         m_wheelAlpha->setGradient(channelGradient(lo, hi));
     }
 }
+
+ColorChip::ColorChip(bool withAlpha, QWidget *parent) : QWidget(parent), m_withAlpha(withAlpha)
+{
+    setFocusPolicy(Qt::StrongFocus);
+    setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    setFixedSize(sizeHint());
+    setCursor(Qt::PointingHandCursor);
+    setToolTip(text());
+}
+
+QSize ColorChip::sizeHint() const { return QSize(38, 18); }
+
+void ColorChip::setColor(const QColor &color)
+{
+    if (!color.isValid()) return;
+    QColor c = color.toRgb();
+    if (!m_withAlpha) c.setAlpha(255);
+    if (c == m_color) return;
+    m_color = c;
+    setToolTip(text());
+    if (m_picker && QApplication::mouseButtons() == Qt::NoButton) m_picker->setColor(c); // not under what is being dragged
+    update();
+}
+
+QString ColorChip::text() const
+{
+    QString out = m_color.name(QColor::HexRgb).toUpper();
+    if (m_color.alpha() < 255) out += QStringLiteral("%1").arg(m_color.alpha(), 2, 16, QLatin1Char('0')).toUpper();
+    return out;
+}
+
+QColor ColorChip::parse(const QString &text)
+{
+    QString hex = text.trimmed();
+    if (hex.startsWith(QLatin1Char('#'))) hex.remove(0, 1);
+    static const QRegularExpression digits(QStringLiteral("^(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"));
+    if (!digits.match(hex).hasMatch()) return {};
+    const auto byte = [&](int at) { return hex.mid(at, 2).toInt(nullptr, 16); };
+    return QColor(byte(0), byte(2), byte(4), hex.size() == 8 ? byte(6) : 255);
+}
+
+void ColorChip::copy() const
+{
+    auto *data = new QMimeData;
+    data->setText(text());
+    data->setColorData(m_color);
+    QGuiApplication::clipboard()->setMimeData(data);
+}
+
+bool ColorChip::paste()
+{
+    if (m_readOnly) return false;
+    const QMimeData *data = QGuiApplication::clipboard()->mimeData();
+    if (!data) return false;
+    QColor c = data->hasColor() ? qvariant_cast<QColor>(data->colorData()) : QColor();
+    if (!c.isValid()) c = parse(data->text());
+    if (!c.isValid()) return false;
+    edit(c);
+    return true;
+}
+
+void ColorChip::edit(const QColor &color)
+{
+    const QColor before = m_color;
+    setColor(color);
+    if (m_color != before) emit colorEdited(m_color);
+}
+
+void ColorChip::open()
+{
+    if (m_readOnly) return;
+    auto *popup = new QFrame(this, Qt::Popup);
+    popup->setAttribute(Qt::WA_DeleteOnClose);
+    popup->setFrameShape(QFrame::StyledPanel);
+    auto *layout = new QVBoxLayout(popup);
+    auto *picker = new ColorPicker(m_withAlpha);
+    picker->setColor(m_color);
+    layout->addWidget(picker);
+    connect(picker, &ColorPicker::colorEdited, this, [this](const QColor &c) {
+        m_color = c;
+        setToolTip(text());
+        update();
+        emit colorEdited(c);
+    });
+    m_picker = picker;
+    popup->setFixedWidth(260);
+    popup->adjustSize();
+    QPoint at = mapToGlobal(QPoint(0, height() + 2));
+    if (const QScreen *s = screen()) { // kept on the screen, above the chip when there is no room under it
+        const QRect room = s->availableGeometry();
+        if (at.y() + popup->height() > room.bottom()) at.setY(mapToGlobal(QPoint()).y() - popup->height() - 2);
+        at.setX(std::clamp(at.x(), room.left(), std::max(room.left(), room.right() - popup->width())));
+    }
+    popup->move(at);
+    popup->show();
+}
+
+bool ColorChip::key(QEvent *event)
+{
+    const auto *k = static_cast<QKeyEvent *>(event);
+    const bool copying = k->matches(QKeySequence::Copy), pasting = k->matches(QKeySequence::Paste);
+    if (!copying && !pasting) return false;
+    // ShortcutOverride: the window's own copy and paste stand aside for the key that follows
+    if (event->type() == QEvent::KeyPress) {
+        if (copying) copy();
+        else paste();
+    }
+    event->accept();
+    return true;
+}
+
+bool ColorChip::event(QEvent *event)
+{
+    switch (event->type()) {
+    case QEvent::ShortcutOverride:
+        if (key(event)) return true;
+        break;
+    case QEvent::KeyPress: {
+        if (key(event)) return true;
+        const int pressed = static_cast<QKeyEvent *>(event)->key();
+        if (pressed == Qt::Key_Space || pressed == Qt::Key_Return) {
+            open();
+            return true;
+        }
+        break;
+    }
+    // The pointer over it is enough: the keys go to whatever has the focus, so they are watched for while it is there
+    case QEvent::Enter: qApp->installEventFilter(this); break;
+    case QEvent::Leave:
+    case QEvent::Hide: qApp->removeEventFilter(this); break;
+    default: break;
+    }
+    return QWidget::event(event);
+}
+
+bool ColorChip::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched != this && (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)) {
+        // Text being typed keeps its own copy and paste
+        const QWidget *focus = QApplication::focusWidget();
+        if (!(focus && focus->testAttribute(Qt::WA_InputMethodEnabled)) && key(event)) return true;
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
+void ColorChip::paintEvent(QPaintEvent *)
+{
+    QPainter p(this);
+    paintSwatch(p, QRectF(rect()), m_color, palette().color(hasFocus() ? QPalette::Highlight : QPalette::Mid));
+}
+
+void ColorChip::mousePressEvent(QMouseEvent *event) { event->accept(); }
+
+void ColorChip::mouseReleaseEvent(QMouseEvent *event)
+{
+    if (event->button() == Qt::LeftButton && rect().contains(event->position().toPoint())) open();
+}
+
+void ColorChip::contextMenuEvent(QContextMenuEvent *event)
+{
+    setFocus(Qt::MouseFocusReason);
+    QMenu menu(this);
+    menu.addAction(tr("Copy color"), this, &ColorChip::copy);
+    auto *pasting = menu.addAction(tr("Paste color"), this, [this] { paste(); });
+    const QMimeData *data = QGuiApplication::clipboard()->mimeData();
+    pasting->setEnabled(!m_readOnly && data && (data->hasColor() || parse(data->text()).isValid()));
+    menu.exec(event->globalPos());
+}
+

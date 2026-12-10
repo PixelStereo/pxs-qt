@@ -22,7 +22,7 @@ class NodeEditor : public QWidget
 public:
     // `read`: the node's arguments as last known; `write`: sends them all (oscquery::Client::write takes them), none: it cannot be written
     NodeEditor(controls::ParameterSource &source, const oscquery::RemoteNode &node, std::function<QJsonArray()> read,
-               std::function<void(const QJsonArray &)> write, QWidget *parent = nullptr);
+               std::function<void(const QJsonArray &)> write, QWidget *parent = nullptr, bool compact = false); // see ArgumentsEditor
     void setNameVisible(bool visible); // the node's name before its widgets: shown, unless the row already says it
     void refresh(); // from the source or from `read`: what is being dragged or typed is not overwritten
     QString bound() const { return m_control.boundParam; } // the address it is a view of: a whole colour for one of its channels

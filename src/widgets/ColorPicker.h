@@ -3,6 +3,7 @@
 // Does not depend on Engine, layers, undo history or parameter metadata.
 
 #include <QColor>
+#include <QPointer>
 #include <QString>
 #include <QWidget>
 #include <array>
@@ -77,4 +78,43 @@ private:
     QWidget *m_channelPage = nullptr;
     QWidget *m_wheelPage = nullptr;
     PaletteGrid *m_palettePage = nullptr;
+};
+
+// A color as a square of it, for a row of a list: a click opens the ColorPicker under it, the right button copies and pastes it,
+// and so does Cmd/Ctrl+C and V while the pointer is over it or it has the focus. As text: #RRGGBB, #RRGGBBAA when it is not opaque.
+class ColorChip : public QWidget
+{
+    Q_OBJECT
+public:
+    explicit ColorChip(bool withAlpha = true, QWidget *parent = nullptr);
+
+    QColor color() const { return m_color; }
+    void setColor(const QColor &color); // programmatic updates never emit
+    void setReadOnly(bool readOnly) { m_readOnly = readOnly; } // shown and copied, not changed
+    QString text() const;
+    static QColor parse(const QString &text); // #RRGGBB or #RRGGBBAA, the # optional; else invalid
+    void copy() const;
+    bool paste(); // false: read-only, or no color on the clipboard
+    QSize sizeHint() const override;
+
+signals:
+    void colorEdited(const QColor &color);
+
+protected:
+    bool event(QEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
+    void paintEvent(QPaintEvent *event) override;
+    void mousePressEvent(QMouseEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
+    void contextMenuEvent(QContextMenuEvent *event) override;
+
+private:
+    void open();
+    void edit(const QColor &color);
+    bool key(QEvent *event); // a copy or a paste, taken or announced
+
+    QColor m_color = Qt::white;
+    QPointer<ColorPicker> m_picker; // the one open under the chip
+    bool m_withAlpha;
+    bool m_readOnly = false;
 };

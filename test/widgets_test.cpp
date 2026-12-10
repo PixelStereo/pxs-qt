@@ -6,6 +6,8 @@
 #include "pxs/RowWidgets.h"
 
 #include <QApplication>
+#include <QClipboard>
+#include <QEnterEvent>
 #include <QDoubleSpinBox>
 #include <QLabel>
 #include <QMouseEvent>
@@ -228,6 +230,49 @@ int main(int argc, char **argv)
         bar->setValue(0);
         settle();
         CHECK(asked > before && tree.itemWidget(tree.topLevelItem(0), 1));
+    }
+    // A ColorChip: its color is copied and pasted as #RRGGBB, #RRGGBBAA when it is not opaque; a paste is one edit
+    {
+        CHECK(ColorChip::parse(QStringLiteral("#FF000080")) == QColor(255, 0, 0, 128)); // the alpha last, as OSC writes it
+        CHECK(ColorChip::parse(QStringLiteral("00ff00")) == QColor(0, 255, 0));
+        CHECK(!ColorChip::parse(QStringLiteral("red")).isValid() && !ColorChip::parse(QStringLiteral("#12345")).isValid());
+        QWidget window;
+        ColorChip from(true, &window), to(true, &window), opaque(false, &window), locked(true, &window);
+        window.resize(300, 100);
+        window.show();
+        window.activateWindow();
+        from.setColor(QColor(10, 20, 30, 40));
+        int edits = 0;
+        QObject::connect(&to, &ColorChip::colorEdited, [&] { ++edits; });
+        const auto keys = [&](QWidget *on, QKeySequence::StandardKey standard) {
+            const QKeyCombination k = QKeySequence(standard)[0];
+            QKeyEvent press(QEvent::KeyPress, k.key(), k.keyboardModifiers());
+            QApplication::sendEvent(on, &press);
+        };
+        keys(&from, QKeySequence::Copy);
+        CHECK(QGuiApplication::clipboard()->text() == QStringLiteral("#0A141E28"));
+        keys(&to, QKeySequence::Paste);
+        CHECK(to.color() == from.color() && edits == 1);
+        keys(&to, QKeySequence::Paste);
+        CHECK(edits == 1); // the same color again changes nothing
+        CHECK(opaque.paste() && opaque.color() == QColor(10, 20, 30));
+        QGuiApplication::clipboard()->setText(QStringLiteral("#336699"));
+        locked.setReadOnly(true);
+        CHECK(!locked.paste() && locked.color() == QColor(Qt::white));
+        // The pointer over it is enough, the focus staying where it is
+        QWidget other(&window);
+        other.setFocusPolicy(Qt::StrongFocus);
+        other.show();
+        other.setFocus();
+        QEnterEvent enter(QPointF(1, 1), QPointF(1, 1), QPointF(1, 1));
+        QApplication::sendEvent(&to, &enter);
+        keys(&other, QKeySequence::Paste);
+        CHECK(to.color() == QColor(0x33, 0x66, 0x99) && edits == 2);
+        QEvent leave(QEvent::Leave);
+        QApplication::sendEvent(&to, &leave);
+        QGuiApplication::clipboard()->setText(QStringLiteral("#000000"));
+        keys(&other, QKeySequence::Paste);
+        CHECK(edits == 2);
     }
     return failures ? 1 : 0;
 }

@@ -55,7 +55,7 @@ public:
 void addParameterEditors(QTreeWidget &tree, QTreeWidgetItem &item, const std::string &path,
                          const pxs::core::tree::Preset &base, pxs::core::tree::Preset &edits,
                          double fadeOverride, bool step, const std::function<void()> &changed,
-                         const pxs::core::tree::Tree *coreTree = nullptr, bool editValue = true);
+                         const pxs::core::tree::Tree *coreTree = nullptr, bool editValue = true, bool compact = true);
 
 class PresetView : public QWidget
 {
@@ -142,6 +142,7 @@ private:
     bool m_allLocked = false;
     QPushButton *m_addParameter;
     QPushButton *m_removeParameter;
+    bool m_compact; // the values in their compact form (the default), or with sliders and color pickers in their rows
 };
 
 } // namespace pxs::presetview

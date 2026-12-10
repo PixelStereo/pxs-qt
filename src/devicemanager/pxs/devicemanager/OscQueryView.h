@@ -44,6 +44,7 @@ private:
     std::unique_ptr<Source> m_source;
     QString m_label;
     QLineEdit *m_search;
+    bool m_compact; // the rows' widgets in their compact form, as chosen by the button beside the search
     QTreeWidget *m_tree;
     QHash<QString, QPointer<pxs::remoteview::NodeEditor>> m_editors; // by the address of the row
     QHash<QString, QTreeWidgetItem *> m_items;

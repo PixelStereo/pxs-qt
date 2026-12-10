@@ -10,6 +10,8 @@
 #include <QLabel>
 #include <QPainter>
 #include <QPlainTextEdit>
+#include <QPushButton>
+#include <QSettings>
 #include <QScrollBar>
 #include <QStyledItemDelegate>
 #include <QVBoxLayout>
@@ -74,6 +76,17 @@ OscQueryView::OscQueryView(Context &context, const QString &host, quint16 port, 
     m_search->setObjectName(QStringLiteral("search"));
     m_search->setPlaceholderText(tr("Search addresses"));
     m_search->setClearButtonEnabled(true);
+    m_compact = QSettings().value(QStringLiteral("oscquery/compact"), false).toBool();
+    auto *compact = new QPushButton(tr("Compact"));
+    compact->setObjectName(QStringLiteral("compactRows"));
+    compact->setCheckable(true);
+    compact->setChecked(m_compact);
+    compact->setToolTip(tr("One line for each value: numbers dragged or typed, colors as squares"));
+    connect(compact, &QPushButton::toggled, this, [this](bool on) {
+        m_compact = on;
+        QSettings().setValue(QStringLiteral("oscquery/compact"), on);
+        if (loaded()) fill();
+    });
     m_tree = new QTreeWidget;
     m_tree->setItemDelegate(new RowLines(m_tree));
     m_tree->setHeaderLabels({tr("Address"), tr("Type"), tr("Value")});
@@ -82,7 +95,10 @@ OscQueryView::OscQueryView(Context &context, const QString &host, quint16 port, 
     m_tree->header()->setStretchLastSection(true);
     m_tree->setColumnWidth(0, 180);
     m_tree->setColumnWidth(1, 60);
-    l->addWidget(m_search);
+    auto *bar = new QHBoxLayout;
+    bar->addWidget(m_search, 1);
+    bar->addWidget(compact);
+    l->addLayout(bar);
     l->addWidget(m_tree, 1);
 
     connect(m_search, &QLineEdit::textChanged, this, [this] { filter(); });
@@ -220,7 +236,7 @@ void OscQueryView::furnish(QTreeWidgetItem *item)
         const auto *now = m_client.tree().find(path);
         return now ? now->value : QJsonArray();
     };
-    auto *editor = new pxs::remoteview::NodeEditor(*m_source, *node, read, write);
+    auto *editor = new pxs::remoteview::NodeEditor(*m_source, *node, read, write, nullptr, m_compact);
     editor->layout()->setContentsMargins(0, kRowMargin, kRowMargin, kRowMargin);
     // The row is already named: the editor's own name, its first label, is not repeated
     auto *name = editor->findChild<QLabel *>(QString(), Qt::FindDirectChildrenOnly);
