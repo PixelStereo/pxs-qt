@@ -1,7 +1,7 @@
 # pxs-qt
 
-**One address space, every protocol, one look.** The Qt library shared by the Pixel Stereo applications: NyxMap, AtemRemoteOSC,
-ISFLab, DMXPulse, Cold-Flame, MpOsc. Declare a parameter once, and it is on the network (OSC, OSCQuery), in the
+**One address space, every protocol, one look.** The Qt library shared by the Pixel Stereo applications: NyxMap, ISFLab, Synop,
+DMXPulse, AtemRemoteOSC, MpOsc and Krumb. Declare a parameter once, and it is on the network (OSC, OSCQuery), in the
 interface, in the presets, under the mappings. Qt 6.4+, C++17, AGPL-3.0.
 
 ```cpp
@@ -39,6 +39,10 @@ That is all it takes for any OSCQuery client to find the app, read its tree, lis
 | `pxs::devices` | the **devices an application drives**, the same everywhere (pxs-core's device model with its transport): OSCQuery devices found on the network or added by address, plain OSC receivers (with declared addresses, or open to any path), **DMX fixtures** on 8 or 16 bits (coarse then fine) in your universes, ready for `pxs::dmxout`, and **MIDI** instruments (CC, notes, pitch bend, program change); ids kept across launches, saved as JSON where you like |
 | `pxs::dmxnet` | a **Monitor** (what every source sends, the HTP / LTP / sACN priority merge) and a **Transmitter** that recognises its own frames |
 | `pxs::bind` | expose an interface's own widgets as parameters and actions |
+| `pxs::sequence`, `pxs::sequenceview` | **cue sequences** (GO / GO BACK, pre-wait and post-wait, steps that recall a snapshot or drive a timeline) and their cue list on screen |
+| `pxs::presetview` | the **preset library**: recall, edit, lock, with the values each preset captured |
+| `pxs::animview` | right-click any number to **animate** it (waves or keys) |
+| `pxs::effectsview` | the editor of an **effect chain** |
 | `pxs::controls` | a web page of controls (free grid, pages, edit mode, SVG widgets) and the server behind it |
 
 **Look**
@@ -65,31 +69,27 @@ That is all it takes for any OSCQuery client to find the app, read its tree, lis
 | `packaging/windows.nsi`, `scripts/package-macos.sh` | the Windows installer, the signed macOS zip |
 | `docs/conventions.md` | how the applications are named, built, packaged and released |
 
-Control protocols live here; **media transport** (OMT, NDI, capture) does not: it stays in the applications that draw or
-play. See `docs/architecture.md` for the reasoning, the vocabulary and what comes next.
+Control protocols live here; **media transport** (NDI, OMT, texture sharing, sound cards) lives in
+[pxs-av](https://github.com/PixelStereo/pxs-av), which has no Qt. See `docs/architecture.md` for the reasoning, the vocabulary and what comes next.
 
 ## Using it
 
-Lock a commit from `main` that passed CI. After a successful CI run on `main`, the upstream PixelStereo repository triggers a workflow that proposes a PR updating the recorded SHA. The checkout uses that SHA.
+Add it as a submodule that follows `main`, pinned to a commit that passed CI:
+
+```sh
+git submodule add -b main https://github.com/PixelStereo/pxs-qt.git third_party/pxs-qt
+git submodule update --init --recursive
+```
 
 ```cmake
-include(FetchContent)
-FetchContent_Declare(pxs
-  GIT_REPOSITORY https://github.com/PixelStereo/pxs-qt.git
-  GIT_TAG e2fbe2492c1552e828b8f9f147c8cdb9c4382df6
-  GIT_SUBMODULES_RECURSE TRUE
-)
-FetchContent_MakeAvailable(pxs)
-include(${pxs_SOURCE_DIR}/cmake/PixelStereoBuildId.cmake)
+add_subdirectory(third_party/pxs-qt EXCLUDE_FROM_ALL)
+include(third_party/pxs-qt/cmake/PixelStereoBuildId.cmake)
 target_link_libraries(MyApp PRIVATE pxs::tree pxs::oscquery pxs::theme pxs::widgets)
 ```
 
 Every module is its own target: link only what the application needs. The Qt modules link `pxs-core` internally;
-`pxs-core::osc` itself has no Qt dependency. Initialize nested modules when cloning `pxs-qt`:
-
-```sh
-git clone --recurse-submodules https://github.com/PixelStereo/pxs-qt.git
-```
+`pxs-core::osc` itself has no Qt dependency. The PixelStereo Dependency Bot opens a PR in the consuming applications when
+`main` moves.
 
 ## Read on
 
