@@ -65,22 +65,13 @@ if(TARGET Qt6::Multimedia AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/mi
     target_link_libraries(pxs_devicemanager_media PUBLIC pxs::devicemanager pxs::timecode Qt6::Multimedia PRIVATE ${CMAKE_DL_LIBS})
 endif()
 
-# ATC over NDI and OMT, as outputs of those clocks. The transports are pxs-av's, which loads their runtimes when used. Of pxs-av only
-# these two are asked for: an application with a Syphon or a miniaudio of its own gets no second one.
-if(TARGET pxs_devicemanager_media AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/pxs-av/CMakeLists.txt")
-    if(NOT TARGET pxs-av::core)
-        foreach(part AUDIO SYPHON SPOUT)
-            set(PXS_AV_${part} OFF CACHE BOOL "")
-        endforeach()
-        add_subdirectory(third_party/pxs-av EXCLUDE_FROM_ALL)
-    endif()
-    if(TARGET pxs-av::ndi AND TARGET pxs-av::omt)
-        add_library(pxs_atc STATIC src/atc/AtcOutputs.cpp src/atc/pxs/devicemanager/AtcOutputs.h)
-        add_library(pxs::atc ALIAS pxs_atc)
-        set_target_properties(pxs_atc PROPERTIES POSITION_INDEPENDENT_CODE ON)
-        target_include_directories(pxs_atc PUBLIC src/atc)
-        target_link_libraries(pxs_atc PUBLIC pxs::devicemanager_media pxs-av::core PRIVATE pxs-av::ndi pxs-av::omt)
-    endif()
+# The parent project supplies the NDI and OMT transports for ATC.
+if(TARGET pxs::devicemanager_media AND TARGET pxs-av::core AND TARGET pxs-av::ndi AND TARGET pxs-av::omt)
+    add_library(pxs_atc STATIC src/atc/AtcOutputs.cpp src/atc/pxs/devicemanager/AtcOutputs.h)
+    add_library(pxs::atc ALIAS pxs_atc)
+    set_target_properties(pxs_atc PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    target_include_directories(pxs_atc PUBLIC src/atc)
+    target_link_libraries(pxs_atc PUBLIC pxs::devicemanager_media pxs-av::core PRIVATE pxs-av::ndi pxs-av::omt)
 endif()
 
 if(PXS_BUILD_TESTS)

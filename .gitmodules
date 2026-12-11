@@ -5,7 +5,3 @@
 [submodule "third_party/miniaudio"]
 	path = third_party/miniaudio
 	url = https://github.com/mackron/miniaudio.git
-[submodule "third_party/pxs-av"]
-	path = third_party/pxs-av
-	url = https://github.com/PixelStereo/pxs-av
-	branch = main
