@@ -19,17 +19,27 @@ jobs:
           - os: macos-latest
             qt: 6.10.3
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: pxs-qt
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           submodules: recursive
+          path: pxs-qt
+      - name: Check out pxs-av for ATC tests
+        uses: actions/checkout@v4
+        with:
+          repository: PixelStereo/pxs-av
+          ref: cbb2db1b2a4ac82d6fa8c46f662214070566449c
+          path: pxs-av
       - uses: jurplel/install-qt-action@v4
         with:
           version: ${{ matrix.qt }}
           modules: qtwebsockets qtmultimedia # WebSocket tests (the OSCQuery server, the client) and the timecode and audio pages are built only with them
           cache: true
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake -S test/integration -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --config Release --parallel 3
       - uses: actions/setup-python@v5
         with:

@@ -50,7 +50,7 @@ That is all it takes for any OSCQuery client to find the app, read its tree, lis
 | `pxs::devicesview` | what an application needs around the manager: the **Device Manager window** (a tool window that holds the manager, opened from the Window menu, keeping its place) and the **menus of targets and sources** (the devices' addresses, with "New address…") |
 | `pxs::devicemanager` | the **device manager**, the same everywhere: a rail of pages (OSC, OSCQuery, MIDI, DMX outputs and inputs, DMX fixtures, Ports, and the host's own), each the list of what there is of a kind with the page of the selected one. A device is connected to an address, a port of the machine or an audio device, and its port is made for it (the MIDI ports of a device are switched on in a popup, as the outputs of a timecode are); the router knows what is muted; every change is one step of a history, on its own stack or the application's. Ports from Synop; its DMX outputs are edited there too (the list, the settings of the selected one, what it is doing). It replaces the Devices panel and the DMX outputs panel |
 | `pxs::devicemanager_media` | the **Timecode and Audio pages** of the device manager: clocks sent as MTC on MIDI ports or LTC on audio outputs (one line each, its outputs switched on in a popup), what an application adds (NDI for one), and the audio devices with their level. Built only where Qt Multimedia and `third_party/miniaudio` are there |
-| `pxs::atc` | **ATC over NDI and OMT** as outputs of those clocks (`atcOutputs()`), through [pxs-av](https://github.com/PixelStereo/pxs-av) (`third_party/pxs-av`), which loads the runtimes when an output is switched on. Built only with `pxs::devicemanager_media` and the submodule |
+| `pxs::atc` | **ATC over NDI and OMT** as outputs of those clocks (`atcOutputs()`), through [pxs-av](https://github.com/PixelStereo/pxs-av), which loads the runtimes when an output is switched on. Available with `pxs::devicemanager_media` when the parent project provides the `pxs-av::core`, `pxs-av::ndi` and `pxs-av::omt` targets |
 | `pxs::filterview` | the **filter chain of a signal**: a card per filter to fold, rename, set and drag to another place (its curve drawn for a Curve, its ADSR in the hand for an Envelope), one bar for the signal coming in and one for the signal going out, whose range follows the chain (a Remap's Out, a Clamp's ends); hooks for presets and undo |
 | `pxs::curveview` | **curves on screen**: the keys of an animation track (click, drag, draw over, easings, Bézier handles, hold) and the ADSR envelope to take in the hand |
 | `pxs::widgets` | number fields (drag, type, snap), the colour picker, and the fields of what is not a number: XY pad, text, MIDI message, time tag, binary data; `RowWidgets`, the widgets in the rows of a tree, made for the rows on screen |
@@ -89,6 +89,14 @@ Every module is its own target: link only what the application needs. The Qt mod
 
 ```sh
 git clone --recurse-submodules https://github.com/PixelStereo/pxs-qt.git
+```
+
+Applications using ATC over NDI or OMT should check out `pxs-av` alongside `pxs-qt`, then add it first:
+
+```cmake
+add_subdirectory(third_party/pxs-av EXCLUDE_FROM_ALL)
+add_subdirectory(third_party/pxs-qt EXCLUDE_FROM_ALL)
+target_link_libraries(MyApp PRIVATE pxs::atc)
 ```
 
 ## Read on
