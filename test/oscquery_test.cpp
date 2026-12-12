@@ -33,7 +33,11 @@ int main(int argc, char **argv)
     tree.add("/level", std::move(p));
 
     OscService service(&tree, "TestApp");
+    int edits = 0;
+    const int observerId = tree.addStructureObserver([&](const auto &, auto) { ++edits; });
     CHECK(service.start(0, 0, false));
+    tree.add("/subscription_test");
+    CHECK(edits == 1);
     CHECK(service.oscPort() != 0 && service.httpPort() != 0);
 
     // HTTP answers, from the tree
@@ -100,6 +104,17 @@ int main(int argc, char **argv)
     }
 
     service.stop();
+    const int before = edits;
+    tree.remove("/subscription_test");
+    CHECK(edits == before + 1);
+    tree.removeStructureObserver(observerId);
     CHECK(!service.isRunning());
+    std::unique_ptr<OscService> transient;
+    const auto stopId = tree.addStructureObserver([&](const auto &, auto) { transient.reset(); });
+    transient = std::make_unique<OscService>(&tree, "Transient");
+    CHECK(transient->start(0, 0, false));
+    tree.add("/stop_in_callback");
+    CHECK(!transient);
+    tree.removeStructureObserver(stopId);
     return failures ? 1 : 0;
 }

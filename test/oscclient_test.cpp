@@ -136,7 +136,7 @@ int main(int argc, char **argv)
     CHECK(cue == 3);
     // The device's tree changes: the client says so, once
     int changes = 0;
-    QObject::connect(&client, &Client::treeChanged, [&] { ++changes; });
+    QObject::connect(&client, &Client::treeChanged, [&] { ++changes; heard = QJsonArray(); });
     client.refresh();
     pump([&] { return false; }, 300);
     CHECK(changes == 0); // the same tree
@@ -146,6 +146,10 @@ int main(int argc, char **argv)
     client.refresh();
     pump([&] { return changes > 0; });
     CHECK(changes == 1 && client.tree().find("/mix/extra"));
+    // refresh() emits treeChanged before fetching ?VALUE for listened paths.
+    // Finish that HTTP read before testing the next independent WebSocket push.
+    pump([&] { return heard == QJsonArray{-2.0}; });
+    CHECK(heard == QJsonArray{-2.0});
     // This device says LISTEN (OscService serves the WebSocket): what it changes is pushed, and a node it makes is told with PATH_CHANGED
     CHECK(client.pushes());
     level = 2.5;
