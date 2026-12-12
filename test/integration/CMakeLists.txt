@@ -12,5 +12,5 @@ set(PXS_BUILD_TESTS ON)
 add_subdirectory(../.. pxs-qt)
 
 if(NOT TARGET pxs::atc)
-    message(FATAL_ERROR "ATC integration requires Qt Multimedia, miniaudio, and the pxs-av NDI and OMT targets.")
+    message(FATAL_ERROR "ATC integration requires Qt Multimedia, pxs-core::audio, and the pxs-av NDI and OMT targets.")
 endif()

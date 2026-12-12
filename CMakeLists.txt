@@ -52,17 +52,32 @@ target_link_libraries(pxs_devicemanager PUBLIC pxs::devices pxs::oscclient pxs::
     pxs::dmxnet pxs::dmxview pxs::theme pxs::widgets Qt6::Widgets Qt6::Network)
 
 # The timecode and audio pages of the device manager: the clocks (MTC on MIDI ports, LTC on audio outputs, what an application adds, NDI for one),
-# the audio devices and their level. They need Qt Multimedia and miniaudio, so only an application that has them gets them.
+# the audio devices and their level. They need Qt Multimedia and pxs-core::audio, so only an application that has them gets them.
 find_package(Qt6 6.4 QUIET COMPONENTS Multimedia)
-if(TARGET Qt6::Multimedia AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/miniaudio/miniaudio.h")
+
+# The portable wire formats (OSC, DMX, WebSocket frames) live in pxs-core, a submodule of this repository. This repository
+# keeps the Qt-facing API; each target below is an adapter over a pxs-core module, and nothing of pxs-core leaks into its
+# headers. An application that already added pxs-core itself shares that one (a second copy would define the targets twice).
+if(NOT TARGET pxs-core::osc)
+    if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/pxs-core/CMakeLists.txt")
+        message(FATAL_ERROR "third_party/pxs-core is empty. It is a submodule of this repository's own submodule: run\n"
+                            "  git submodule update --init --recursive\n"
+                            "(or clone with --recurse-submodules).")
+    endif()
+    if(TARGET Qt6::Multimedia AND NOT DEFINED PXS_CORE_BUILD_AUDIO)
+        set(PXS_CORE_BUILD_AUDIO ON)
+    endif()
+    add_subdirectory(third_party/pxs-core EXCLUDE_FROM_ALL)
+endif()
+
+if(TARGET Qt6::Multimedia AND TARGET pxs-core::audio)
     add_library(pxs_devicemanager_media STATIC
-        src/devicemanager/media/Timecodes.cpp src/devicemanager/media/MediaPages.cpp src/devicemanager/media/Miniaudio.cpp
+        src/devicemanager/media/Timecodes.cpp src/devicemanager/media/MediaPages.cpp
         src/devicemanager/pxs/devicemanager/Timecodes.h src/devicemanager/pxs/devicemanager/MediaPages.h
         src/devicemanager/pxs/devicemanager/AudioTap.h src/devicemanager/pxs/devicemanager/AudioGen.h)
     add_library(pxs::devicemanager_media ALIAS pxs_devicemanager_media)
     set_target_properties(pxs_devicemanager_media PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
-    target_include_directories(pxs_devicemanager_media PRIVATE third_party/miniaudio)
-    target_link_libraries(pxs_devicemanager_media PUBLIC pxs::devicemanager pxs::timecode Qt6::Multimedia PRIVATE ${CMAKE_DL_LIBS})
+    target_link_libraries(pxs_devicemanager_media PUBLIC pxs::devicemanager pxs::timecode Qt6::Multimedia PRIVATE pxs-core::audio)
 endif()
 
 # The parent project supplies the NDI and OMT transports for ATC.
@@ -76,18 +91,6 @@ endif()
 
 if(PXS_BUILD_TESTS)
     find_package(Qt6 6.4 REQUIRED COMPONENTS Test)
-endif()
-
-# The portable wire formats (OSC, DMX, WebSocket frames) live in pxs-core, a submodule of this repository. This repository
-# keeps the Qt-facing API; each target below is an adapter over a pxs-core module, and nothing of pxs-core leaks into its
-# headers. An application that already added pxs-core itself shares that one (a second copy would define the targets twice).
-if(NOT TARGET pxs-core::osc)
-    if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/pxs-core/CMakeLists.txt")
-        message(FATAL_ERROR "third_party/pxs-core is empty. It is a submodule of this repository's own submodule: run\n"
-                            "  git submodule update --init --recursive\n"
-                            "(or clone with --recurse-submodules).")
-    endif()
-    add_subdirectory(third_party/pxs-core EXCLUDE_FROM_ALL)
 endif()
 
 # OSC 1.0 codec: messages, bundles, address patterns. Qt Core only.
