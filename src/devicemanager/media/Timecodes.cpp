@@ -2,7 +2,7 @@
 
 #include <QJsonArray>
 
-#include <miniaudio.h>
+#include <pxs/core/audio/audio.h>
 
 #include <algorithm>
 #include <cmath>
@@ -13,57 +13,28 @@ namespace pxs::devicemanager {
 
 namespace {
 
-// An audio output for LTC (miniaudio, 48 kHz float, with the device's own channels); opened on the router's thread
+// An audio output for LTC (48 kHz float, with the device's own channels); opened on the router's thread
 class LtcDevice : public TimecodeRouter::AudioDevice
 {
 public:
     static constexpr int kRate = 48000;
-    ~LtcDevice() override
-    {
-        if (m_open) ma_device_uninit(&m_device); // waits for its callback
-        if (m_context) ma_context_uninit(&m_ctx);
-    }
     bool openPlayback(const QString &name, Playback cb, QString *error) override
     {
-        const auto fail = [&](const QString &why) { if (error) *error = why; return false; };
-        m_playback = std::move(cb);
-        if (ma_context_init(nullptr, 0, nullptr, &m_ctx) != MA_SUCCESS) return fail(QStringLiteral("No audio system"));
-        m_context = true;
-        ma_device_config config = ma_device_config_init(ma_device_type_playback);
-        ma_device_id id{};
-        if (!name.isEmpty() && name != QLatin1String("@default")) {
-            ma_device_info *list = nullptr;
-            ma_uint32 count = 0;
-            bool found = false;
-            if (ma_context_get_devices(&m_ctx, &list, &count, nullptr, nullptr) == MA_SUCCESS)
-                for (ma_uint32 i = 0; i < count && !found; ++i)
-                    if (QString::fromUtf8(list[i].name) == name) { id = list[i].id; found = true; }
-            if (!found) return fail(QStringLiteral("\"%1\" not found").arg(name));
-            config.playback.pDeviceID = &id;
-        }
-        config.sampleRate = kRate;
-        config.playback.format = ma_format_f32;
-        config.playback.channels = 0;
-        config.noClip = MA_TRUE;
-        config.pUserData = this;
-        config.dataCallback = [](ma_device *d, void *out, const void *, ma_uint32 frames) {
-            static_cast<LtcDevice *>(d->pUserData)->m_playback(static_cast<float *>(out), int(frames), int(d->playback.channels));
-        };
-        if (ma_device_init(&m_ctx, &config, &m_device) != MA_SUCCESS) return fail(QStringLiteral("The audio output cannot be opened"));
-        m_open = true;
-        m_name = QString::fromUtf8(m_device.playback.name);
-        if (ma_device_start(&m_device) != MA_SUCCESS) return fail(QStringLiteral("%1 cannot start").arg(m_name));
-        return true;
+        pxs::core::audio::StreamOptions options;
+        options.sampleRate = kRate;
+        options.channels = 0;
+        if (name != QLatin1String("@default")) options.device = name.toStdString();
+
+        std::string reason;
+        m_stream = pxs::core::audio::openOutput(options, std::move(cb), &reason);
+        if (!m_stream && error) *error = QString::fromStdString(reason);
+        return bool(m_stream);
     }
-    QString name() const override { return m_name; }
-    int channels() const override { return m_open ? int(m_device.playback.channels) : 0; }
+    QString name() const override { return m_stream ? QString::fromStdString(m_stream->deviceName()) : QString(); }
+    int channels() const override { return m_stream ? m_stream->channels() : 0; }
 
 private:
-    ma_context m_ctx{};
-    ma_device m_device{};
-    bool m_context = false, m_open = false;
-    Playback m_playback;
-    QString m_name;
+    std::unique_ptr<pxs::core::audio::Stream> m_stream;
 };
 
 quint64 channelId(const pxs::core::device::Patch &p) { return p.endpoint * 1000 + quint64(p.channel); }
