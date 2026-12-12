@@ -45,9 +45,22 @@ bool OscService::start(quint16 oscPort, quint16 httpPort, bool announce)
     }
     m_http.setExtensions(convert::jsonObjectFromText(core::oscquery::serviceExtensionsJson()));
     m_http.setHostInfoMore(QJsonObject{{"WS_PORT", int(m_http.port())}});
-    m_tree->setOutput([this](const core::osc::Message &m) { send(m); });
-    m_observer = m_tree->addObserver([this](const core::tree::Node &n, const core::ValueList &args) { onChanged(n, args); });
-    m_structureObserver = m_tree->addStructureObserver([this](const std::string &path, core::tree::Tree::Change change) { onStructure(path, change); });
+    // Tree dispatch snapshots can outlive a subscription. Invalidate queued work on restart too.
+    m_run = std::make_shared<int>(0);
+    const std::weak_ptr<int> run = m_run;
+    m_tree->setOutput([this, run](const core::osc::Message &m) {
+        if (run.expired()) return;
+        if (QThread::currentThread() == thread()) send(m);
+        else QMetaObject::invokeMethod(this, [this, run, m] {
+            if (!run.expired()) send(m);
+        }, Qt::QueuedConnection);
+    });
+    m_observer = m_tree->addObserver([this, run](const core::tree::Node &n, const core::ValueList &args) {
+        if (!run.expired()) onChanged(n, args);
+    });
+    m_structureObserver = m_tree->addStructureObserver([this, run](const std::string &path, core::tree::Tree::Change change) {
+        if (!run.expired()) onStructure(path, change);
+    });
     if (announce) {
         const QString type = QStringLiteral("_oscjson._tcp");
         m_mdns.start(m_name, {{type, m_http.port()}, {QStringLiteral("_osc._udp"), m_udp.localPort()}});
@@ -58,6 +71,8 @@ bool OscService::start(quint16 oscPort, quint16 httpPort, bool announce)
 
 void OscService::stop()
 {
+    if (!m_run) return;
+    m_run.reset();
     m_mdns.stop();
     m_http.stop();
     m_udp.close();
@@ -106,7 +121,9 @@ void OscService::onChanged(const core::tree::Node &node, const core::ValueList &
     const QString address = convert::fromUtf8(m.address);
     const core::osc::Bytes bytes = core::osc::encode(m);
     const QByteArray packet(reinterpret_cast<const char *>(bytes.data()), qsizetype(bytes.size()));
-    const auto stream = [this, address, packet] { m_http.stream(address, packet); };
+    const auto stream = [this, address, packet, run = std::weak_ptr<int>(m_run)] {
+        if (!run.expired()) m_http.stream(address, packet);
+    };
     if (QThread::currentThread() == thread()) stream();
     else QMetaObject::invokeMethod(this, stream, Qt::QueuedConnection); // a socket is written by its own thread
 }
@@ -114,7 +131,8 @@ void OscService::onChanged(const core::tree::Node &node, const core::ValueList &
 void OscService::onStructure(const std::string &where, core::tree::Tree::Change change)
 {
     if (m_webSockets.load() == 0) return;
-    const auto note = [this, where, change] {
+    const auto note = [this, where, change, run = std::weak_ptr<int>(m_run)] {
+        if (run.expired()) return;
         m_pending.note(where, change);
         if (!m_pathTimer.isActive()) m_pathTimer.start(); // a layer made of dozens of nodes is one message
     };

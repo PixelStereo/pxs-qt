@@ -10,6 +10,7 @@
 // PATH_ADDED / PATH_REMOVED when the address space changes (a node made or removed), coalesced over a short while; PATH_CHANGED
 // for a tree cleared or many changes at once (libossia's client follows PATH_ADDED and PATH_REMOVED, and ignores PATH_CHANGED).
 
+#include <memory>
 #include <pxs/MdnsResponder.h>
 #include <pxs/QueryServer.h>
 #include <pxs/core/osc/codec.h>
@@ -69,6 +70,7 @@ private:
     MdnsResponder m_mdns;
     core::oscquery::Destinations<QPair<QHostAddress, quint16>> m_destinations; // who hears what: pxs-core's rule
     bool m_localOnly = false;
+    std::shared_ptr<int> m_run;
     int m_observer = 0;
     int m_structureObserver = 0;
     std::atomic<int> m_webSockets{0}; // read by the thread that writes: nothing is built when nobody listens

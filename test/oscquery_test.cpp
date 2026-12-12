@@ -109,5 +109,12 @@ int main(int argc, char **argv)
     CHECK(edits == before + 1);
     tree.removeStructureObserver(observerId);
     CHECK(!service.isRunning());
+    std::unique_ptr<OscService> transient;
+    const auto stopId = tree.addStructureObserver([&](const auto &, auto) { transient.reset(); });
+    transient = std::make_unique<OscService>(&tree, "Transient");
+    CHECK(transient->start(0, 0, false));
+    tree.add("/stop_in_callback");
+    CHECK(!transient);
+    tree.removeStructureObserver(stopId);
     return failures ? 1 : 0;
 }
