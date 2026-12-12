@@ -47,7 +47,7 @@ bool OscService::start(quint16 oscPort, quint16 httpPort, bool announce)
     m_http.setHostInfoMore(QJsonObject{{"WS_PORT", int(m_http.port())}});
     m_tree->setOutput([this](const core::osc::Message &m) { send(m); });
     m_observer = m_tree->addObserver([this](const core::tree::Node &n, const core::ValueList &args) { onChanged(n, args); });
-    m_tree->setStructureObserver([this](const std::string &path, core::tree::Tree::Change change) { onStructure(path, change); });
+    m_structureObserver = m_tree->addStructureObserver([this](const std::string &path, core::tree::Tree::Change change) { onStructure(path, change); });
     if (announce) {
         const QString type = QStringLiteral("_oscjson._tcp");
         m_mdns.start(m_name, {{type, m_http.port()}, {QStringLiteral("_osc._udp"), m_udp.localPort()}});
@@ -64,7 +64,8 @@ void OscService::stop()
     m_tree->setOutput(nullptr);
     if (m_observer) m_tree->removeObserver(m_observer);
     m_observer = 0;
-    m_tree->setStructureObserver(nullptr);
+    if (m_structureObserver) m_tree->removeStructureObserver(m_structureObserver);
+    m_structureObserver = 0;
     m_pathTimer.stop();
     m_pending.clear();
 }

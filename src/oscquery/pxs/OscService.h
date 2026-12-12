@@ -70,6 +70,7 @@ private:
     core::oscquery::Destinations<QPair<QHostAddress, quint16>> m_destinations; // who hears what: pxs-core's rule
     bool m_localOnly = false;
     int m_observer = 0;
+    int m_structureObserver = 0;
     std::atomic<int> m_webSockets{0}; // read by the thread that writes: nothing is built when nobody listens
     QTimer m_pathTimer;
     core::oscquery::PathChanges m_pending; // the structure changes since the last message to the clients

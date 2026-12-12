@@ -33,7 +33,11 @@ int main(int argc, char **argv)
     tree.add("/level", std::move(p));
 
     OscService service(&tree, "TestApp");
+    int edits = 0;
+    tree.setStructureObserver([&](const auto &, auto) { ++edits; });
     CHECK(service.start(0, 0, false));
+    tree.add("/subscription_test");
+    CHECK(edits == 1);
     CHECK(service.oscPort() != 0 && service.httpPort() != 0);
 
     // HTTP answers, from the tree
@@ -100,6 +104,10 @@ int main(int argc, char **argv)
     }
 
     service.stop();
+    const int before = edits;
+    tree.remove("/subscription_test");
+    CHECK(edits == before + 1);
+    tree.setStructureObserver({});
     CHECK(!service.isRunning());
     return failures ? 1 : 0;
 }
