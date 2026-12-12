@@ -3,9 +3,6 @@ project(pxs_qt_integration LANGUAGES CXX)
 
 enable_testing()
 
-set(PXS_AV_AUDIO OFF)
-set(PXS_AV_SYPHON OFF)
-set(PXS_AV_SPOUT OFF)
 add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/../../../pxs-av" pxs-av EXCLUDE_FROM_ALL)
 
 set(PXS_BUILD_TESTS ON)

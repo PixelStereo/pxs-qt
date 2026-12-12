@@ -32,7 +32,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: PixelStereo/pxs-av
-          ref: cbb2db1b2a4ac82d6fa8c46f662214070566449c
+          ref: 351dfeaf9c4e5def954fc46cf7ca1a18dd357074
           path: pxs-av
       - uses: jurplel/install-qt-action@v4
         with:
