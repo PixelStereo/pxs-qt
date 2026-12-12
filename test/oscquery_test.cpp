@@ -34,7 +34,7 @@ int main(int argc, char **argv)
 
     OscService service(&tree, "TestApp");
     int edits = 0;
-    tree.setStructureObserver([&](const auto &, auto) { ++edits; });
+    const int observerId = tree.addStructureObserver([&](const auto &, auto) { ++edits; });
     CHECK(service.start(0, 0, false));
     tree.add("/subscription_test");
     CHECK(edits == 1);
@@ -107,7 +107,7 @@ int main(int argc, char **argv)
     const int before = edits;
     tree.remove("/subscription_test");
     CHECK(edits == before + 1);
-    tree.setStructureObserver({});
+    tree.removeStructureObserver(observerId);
     CHECK(!service.isRunning());
     return failures ? 1 : 0;
 }
