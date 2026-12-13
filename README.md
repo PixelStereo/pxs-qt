@@ -5,13 +5,13 @@ ISFLab, DMXPulse, Cold-Flame, MpOsc. Declare a parameter once, and it is on the 
 interface, in the presets, under the mappings. Qt 6.4+, C++17, AGPL-3.0.
 
 ```cpp
-pxs::core::tree::Tree tree;   // pxs-core: the address space has no Qt in it
+pxs::App app("MyApp");                  // pxs-core's application on Qt's loop: OSC over UDP, OSCQuery over HTTP and WebSocket, mDNS
+pxs::core::tree::Tree &tree = app.tree();   // pxs-core: the address space has no Qt in it
 auto opacity = std::make_unique<pxs::core::tree::Parameter>("opacity", "Opacity", pxs::core::tree::Parameter::Type::Float);
 opacity->range(0, 1).bind(get, set);   // get: () -> pxs::core::Value, set: (const Value &) -> void
 tree.add("/layer/1/opacity", std::move(opacity)).description = "How opaque the layer is";
 
-pxs::OscService osc(&tree, "MyApp");
-osc.start(0, 0);   // OSC over UDP, OSCQuery over HTTP and WebSocket, announced on the network (mDNS)
+app.serve();   // the ports are any free ones (core::app::Options to choose); announced on the network
 ```
 
 That is all it takes for any OSCQuery client to find the app, read its tree, listen to its changes and drive it.

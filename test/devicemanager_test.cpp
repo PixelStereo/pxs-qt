@@ -21,7 +21,7 @@
 #include <Fields.h>
 #include <pxs/ValueFields.h>
 #include <OscCodec.h>
-#include <pxs/OscService.h>
+#include <pxs/App.h>
 #include <pxs/core/oscquery/description.h>
 
 #include <QApplication>
@@ -708,7 +708,10 @@ static void midiPortBoxes()
 // Muting stops what is sent, not only what the screen says; and a removed clock leaves nothing for the next one
 static void oscQuery()
 {
-    pxs::core::tree::Tree tree;
+    pxs::core::app::Options appOptions;
+    appOptions.announce = false;
+    pxs::App host("Fake", appOptions);
+    pxs::core::tree::Tree &tree = host.tree();
     double level = 0.25;
     auto parameter = std::make_unique<pxs::core::tree::Parameter>("level", "Level", pxs::core::tree::Parameter::Type::Float);
     parameter->range(0, 1).bind([&] { return pxs::core::Value(level); }, [&](const pxs::core::Value &v) { level = v.number().value_or(0.0); });
@@ -757,8 +760,8 @@ static void oscQuery()
                                 [&others, k](const pxs::core::Value &v) { others[k] = v.number().value_or(0.0); });
         tree.add("/other/n" + std::to_string(k), std::move(other));
     }
-    pxs::OscService service(&tree, "Fake");
-    CHECK(service.start(0, 0, false));
+    CHECK(host.serve());
+    pxs::core::net::OscService &service = host.core().service();
 
     dev::Devices devices(QStringLiteral("DeviceManagerTest"));
     Context context(devices, QStringLiteral("DeviceManagerTest"));
@@ -767,7 +770,7 @@ static void oscQuery()
     OscQueryPage page(context);
     page.resize(900, 600);
     page.show();
-    const quint64 id = page.addServer(QStringLiteral("127.0.0.1:%1").arg(service.httpPort()));
+    const quint64 id = page.addServer(QStringLiteral("127.0.0.1:%1").arg(host.httpPort()));
     CHECK(id);
     page.refresh();
     page.select(id);

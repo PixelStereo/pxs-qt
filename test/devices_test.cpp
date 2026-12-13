@@ -5,7 +5,7 @@
 #include <pxs/DeviceTargetMenu.h>
 #include <pxs/DeviceManagerWindow.h>
 #include <pxs/Discovery.h>
-#include <pxs/MdnsResponder.h>
+#include <MdnsResponse.h>
 #include <pxs/Midi.h>
 
 #include <OscCodec.h>
@@ -361,7 +361,7 @@ static void discoveryLifecycle()
     if (!discovery) return;
     discovery->stop(); // use only the packets below
     const auto announcement = [](quint32 ttl) {
-        return pxs::MdnsResponder::buildResponse(QStringLiteral("PXS discovery lifecycle"), QStringLiteral("lifecycle-test.local"),
+        return pxs::testing::buildResponse(QStringLiteral("PXS discovery lifecycle"), QStringLiteral("lifecycle-test.local"),
             {{QStringLiteral("_oscjson._tcp"), 12345}}, {QHostAddress::LocalHost}, ttl);
     };
     discovery->handle(announcement(120));

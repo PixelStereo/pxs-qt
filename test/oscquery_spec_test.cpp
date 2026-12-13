@@ -1,8 +1,9 @@
-// The examples of the OSCQuery proposal (github.com/Vidvox/OSCQueryProposal), replayed against the server: the same address
-// space, the same requests, and what the proposal says comes back. Ours may say more (an extension, a description); it may
-// not say less or differently.
+// The examples of the OSCQuery proposal (github.com/Vidvox/OSCQueryProposal), replayed against pxs-core's answers and read back with Qt's
+// JSON, a second parser: the same address space, the same requests, and what the proposal says comes back. Ours may say more (an
+// extension, a description); it may not say less or differently.
 
-#include <pxs/QueryServer.h>
+#include <pxs/core/oscquery/server.h>
+#include <pxs/core/tree/model.h>
 
 #include <QCoreApplication>
 #include <QJsonArray>
@@ -67,10 +68,18 @@ int main(int argc, char **argv)
     qux.get = [] { return core::ValueList{Value("half-full")}; };
     qux.set = [](const core::ValueList &) { return true; };
 
-    QueryServer server(&tree);
-    server.setName("My Special Server");
-    server.setOscPort(1234);
-    const auto get = [&](const char *target) { return server.answer("GET", target); };
+    core::oscquery::ServerSettings settings;
+    settings.info.name = "My Special Server";
+    settings.info.oscPort = 1234;
+    struct Answer {
+        int status;
+        QByteArray body;
+    };
+    const auto ask = [&](const char *method, const char *target) {
+        const core::oscquery::HttpAnswer a = core::oscquery::answer(tree, settings, method, target);
+        return Answer{a.status, QByteArray::fromStdString(a.body)};
+    };
+    const auto get = [&](const char *target) { return ask("GET", target); };
     const auto body = [&](const char *target) { return QJsonDocument::fromJson(get(target).body).object(); };
 
     // GET / : the whole address space
@@ -145,7 +154,7 @@ int main(int argc, char **argv)
     CHECK(tree.apply("/sw", {Value(true)}) == 1 && on);
 
     // Errors: the HTTP status that fits
-    CHECK(server.answer("POST", "/").status == 405);
-    CHECK(server.answer("GET", "/foo?NOPE").status == 204);
+    CHECK(ask("POST", "/").status == 405);
+    CHECK(ask("GET", "/foo?NOPE").status == 204);
     return failures ? 1 : 0;
 }

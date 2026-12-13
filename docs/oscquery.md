@@ -102,19 +102,19 @@ for none.
 
 ## Who can reach it
 
-`OscService::setLocalOnly(true)` for an application that is for this computer only: UDP and HTTP/WebSocket are bound to the
+`core::app::Options::localOnly` (`core::net::ServiceOptions::localOnly`) for an application that is for this computer only: UDP and HTTP/WebSocket are bound to the
 loopback, nothing is announced on the network, and no page of another site may read the answers (no CORS header).
-Otherwise any interface answers, and a page of another site may read (`setCorsOpen(false)` to refuse that alone). At most
+Otherwise any interface answers (`ServiceOptions::bindAddress` to choose one), and a page of another site may read. At most
 128 connections; a request that has not said what it wants within 10 s is dropped.
 
 ## The WebSocket (the proposal's bi-directional side)
 
-`OscService` serves it on the HTTP port (`HOST_INFO` says `WS_PORT` and, in `EXTENSIONS`, `LISTEN` and `PATH_CHANGED`):
+`core::net::OscService` serves it on the HTTP port (`HOST_INFO` says `WS_PORT` and, in `EXTENSIONS`, `LISTEN` and `PATH_CHANGED`):
 
 - `{"COMMAND": "LISTEN", "DATA": "/layer/1/opacity"}` streams that address as binary OSC packets: a parameter that was written
   or told changed (from OSC, a mapping, the panel, or the client itself), a signal that was fired. The address is exact:
   `/layer` does not give `/layer/1/opacity`. `IGNORE` stops it. Actions say nothing.
-- A binary frame is an OSC packet for the application: it is applied like a UDP one (`messageReceived` too).
+- A binary frame is an OSC packet for the application: it is applied like a UDP one (`OscService::received` too).
 - `PATH_ADDED` (`DATA`: the path, and the node's own description merged into the message) when a node is made, and
   `PATH_REMOVED` (`DATA`: the path) when one is removed; what happens within 50 ms is coalesced (nodes inside one that was
   made are said with it). `PATH_CHANGED` (the highest path that changed) when the tree is cleared or more than 64 things
@@ -126,7 +126,7 @@ Otherwise any interface answers, and a page of another site may read (`setCorsOp
 
 What is not there: `PATH_RENAMED` (the tree has no rename), `CRITICAL`, and TCP for the OSC itself.
 
-Threads: an observer runs on the thread that wrote; `OscService` hands what a socket must send to its own thread.
+Threads: everything is on the thread that made the `App` (its loop); another thread posts a task (`App::post`).
 
 ## Applying a message
 
@@ -134,17 +134,18 @@ Threads: an observer runs on the thread that wrote; `OscService` hands what a so
 `Int` is rounded), a switch for `Bool`, a key (or its index) for `Choice`, a string for `Text`, any message for a
 `Trigger`. A value that does not fit is ignored, never half applied; the parameter keeps it within its limits.
 
-## Making an application reachable: `pxs::oscquery` and `pxs::bind`
+## Making an application reachable: `pxs::App` and `pxs::bind`
 
-Every application is reachable the same way. `OscService` opens the UDP port (what arrives is applied to the tree), the
-OSCQuery HTTP side and the mDNS announcement. What the application says goes back over UDP: a parameter's feedback
-(`changed`) to the senders that wrote to it and to the targets, a signal (`fire`) to the targets only (`addTarget()`:
-the application's own destinations), so that writing a parameter never subscribes anyone to a stream.
+Every application is reachable the same way, and the network is pxs-core's (`pxs-core::net`), not this repository's: `pxs::App` runs it on Qt's
+loop, which only lends its wait. The UDP port applies what arrives to the tree, the OSCQuery HTTP side and the mDNS announcement come with it. What
+the application says goes back over UDP: a parameter's feedback (`changed`) to the senders that wrote to it and to the targets, a signal (`fire`)
+to the targets only (`core().service().addTarget()`: the application's own destinations), so that writing a parameter never subscribes anyone to
+a stream. For HOST_INFO of its own, a chosen interface or the sampling of a tree backed by external state: `core().service()`.
 
 ```cpp
-pxs::core::tree::Tree tree;
-pxs::OscService service(&tree, "MyApp");
-service.start(oscPort, httpPort);                 // 0: any free port
+pxs::App app("MyApp");                        // pxs::core::app::Options: the ports, localOnly, announce, the frame rate
+auto &tree = app.tree();
+app.serve();
 ```
 
 An interface that already has its widgets exposes them in one line each (`pxs/Bind.h`); writing from outside goes
