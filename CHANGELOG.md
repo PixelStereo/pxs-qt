@@ -11,6 +11,11 @@ application must write to build against it is listed under **Breaking**, with wh
   `claude/exciting-dirac-g3eh9d` (PixelStereo/pxs-core#63), not yet on its `main`.
 
 ### Breaking
+- **The commands of a `SequencerHost` always arrive on the sequencer's thread.** The clock thread decides when and queues each command
+  (recall, control of a timeline, `noteCueInput`, the recaller) in order to the thread the sequencer was built on, which owns the Tree it
+  drives: a host no longer moves them itself, and the sequencer's thread must run its event loop. Questions (`timeScale`, durations,
+  `beatClock`, `animationPlayTime`) may still come from the clock thread and must read no tree. About 4 ms added between a cue and its
+  recall on an idle loop (`sequence_threads_test`). `Sequencer::fireSnapshot` takes `viaInterface`.
 - **One animation model: pxs-core's.** `Anim.h` no longer has `AnimTrack`, `Animation`, `AnimPlayer`, `AnimSink`, `AnimKey`, `AnimWave`, `AnimLoop`,
   `AnimState`, `AnimAction`, `kAnim*`, `easeCurve`: write pxs-core's (`core::animation::Track`, `Animation`, `Player`, `Sink`; `core::timeline::Key`,
   `Wave`, `Loop`, `State`, `Action`, `ease`). Paths are `std::string` (`Track::path`, was `param`), the holder is `Track::holder` (was `layer`), an

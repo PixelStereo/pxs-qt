@@ -57,15 +57,17 @@ struct StepFade {
     bool operator!=(const StepFade &o) const { return !(*this == o); }
 };
 
-// Threads (sequence_threads_test checks them). The sequencer has a clock thread of its own unless `fadesManual()`; then every call below
-// comes from the thread that calls advance(). Otherwise:
-//  - on the CALLER's thread (the one that calls go(), goTo(), the setters): `snapshotDuration` and `presetDuration` for a GO, the
-//    recall set with Sequencer::setRecaller (the interface's own recall, with its undo), `indexOf…`, `captureBeforeRecall`;
-//  - on the CLOCK's thread, under the shared lock the sequencer was built with: `timeScale` at every tick (about every 2 ms), and what a
-//    wait releases: `recallSnapshot`, `recallSnapshotById`, `recallPreset`, `controlAnimation`, `finishRecalls`, `noteCueInput`,
-//    `resumeAfterStop`; `animationPlayTime`, `animationRemaining`, `beatClock` and the durations are read from either.
-// A host that touches something owned by one thread (a pxs::core::tree::Tree aborts when used from another) moves these calls there
-// itself; the sequencer never does it for it.
+// Threads (sequence_threads_test checks them). The sequencer lives on one thread: the one that built it, which owns what the host drives
+// (a pxs::core::tree::Tree aborts when used from another). Unless `fadesManual()` it has a clock thread of its own that decides WHEN
+// and never touches the host's tree:
+//  - COMMANDS: `recallSnapshot`, `recallSnapshotById`, `recallPreset`, `controlAnimation`, `finishRecalls`, `noteCueInput`,
+//    `resumeAfterStop`, the recall set with Sequencer::setRecaller. They are always called on the sequencer's thread: at once for a GO
+//    (go(), goTo()) made from it, else queued in order by the sequencer from the clock. A host never moves a command to a thread of its
+//    own. The cost is one event of the owner's loop between the cue and the recall; the sequencer's thread must run its event loop;
+//  - QUESTIONS: `timeScale` (about every 2 ms), `animationPlayTime`, `animationRemaining`, `beatClock`, `indexOf…`, the durations. They
+//    may come from the clock thread, under the shared lock the sequencer was built with, so they read no tree: only what is safe
+//    to read from another thread.
+// With `fadesManual()` there is no clock thread: every call comes from the thread that calls advance().
 class SequencerHost
 {
 public:

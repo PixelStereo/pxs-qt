@@ -25,11 +25,16 @@ the applications themselves (NyxMap builds against this layer; it was read, not 
 which returns at the first line of `startTimer()`: no test ever left the calling thread. With pxs-core 0c7a608 a `pxs::core::tree::Tree`
 used from a thread other than its owner's aborts in every build, so *which thread calls the host* became a safety contract.
 - `test/sequence_threads_test.cpp` runs a real pre-wait and records the thread of each host call.
-- `SequencerHost.h` now lists, call by call, caller's thread or clock thread. Measured: `snapshotDuration` on the caller's; `timeScale`
-  (every tick, about 2 ms) and `recallSnapshotById` on the clock's.
-- **Open, for the applications**: NyxMap's `EngineSequencerHost::recallSnapshotById` runs on that thread. Its path (`Snapshots.cpp`
-  `recallSnapshotCopy`) names no `OscNamespace` or `Tree`, and NyxMap makes one namespace per thread, so an abort is unlikely, but it was
-  read and not traced to the end. Check it at the NyxMap bump.
+- `SequencerHost.h` lists, call by call, which thread calls what. First measured: `snapshotDuration` on the caller's; `timeScale`
+  (every tick, about 2 ms) and `recallSnapshotById` on the clock's: so a host with a Tree had to move the commands itself, which no
+  host did.
+- **Then made impossible by design**: the clock thread only decides *when*. Every command (`recallSnapshot*`, `recallPreset`,
+  `controlAnimation`, `noteCueInput`, the recaller) is queued in order to the thread the sequencer lives in (`Sequencer::onOwner`), which
+  owns what the host drives; the questions (`timeScale`, durations, `beatClock`) stay on the clock and read no tree. The test now fails
+  if any command comes from another thread. Cost, measured by the test: GO to recall 54 ms for a 50 ms pre-wait, so about 4 ms for the
+  crossing on an idle loop. The price: the sequencer's thread must run its event loop, and a busy loop delays cues by as much.
+- **Still to check, for the applications**: NyxMap's `EngineSequencerHost` no longer needs to be thread-safe for commands, but its
+  `timeScale`/`beatClock` implementations must read no tree. Check it at the NyxMap bump.
 
 ### F2 · Layers of fallback virtuals in `SequencerHost` and `Sequencer` — **fixed** (breaking)
 `SequencerHost` had a bare-seconds recall, a `…Timed` recall and a `…Timed` recall with a `Preset`, each defaulting to the one below

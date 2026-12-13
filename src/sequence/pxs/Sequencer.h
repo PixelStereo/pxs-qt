@@ -275,7 +275,9 @@ private:
     void startTimer();
     void runClock(); // clock thread
     void tick();     // clock thread
-    void fireSnapshot(quint64 snapshotId, const StepFade &fade); // by its id: on the cue clock, an index may change meanwhile
+    void fireSnapshot(quint64 snapshotId, const StepFade &fade, bool viaInterface); // by its id: on the cue clock, an index may change meanwhile
+    void applyStep(const Step &st, bool viaInterface);
+    void onOwner(std::function<void()> effect);
     void playAtOnce(const std::vector<Step> &steps); // tracking: steps played to their end now, in order
     void noteFired(double late); // lock held
 

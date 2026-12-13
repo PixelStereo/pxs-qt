@@ -788,8 +788,11 @@ void Sequencer::tick()
     std::vector<PendingSnapshot> pending;
     { QMutexLocker lock(&m_mutex); pending.swap(m_pendingSnapshots); }
     for (const auto &request : pending) {
-        QMutexLocker dispatch(&m_dispatchMutex);
-        if (request.valid->load()) fireSnapshot(request.id, request.fade);
+        const bool viaInterface = QThread::currentThread() == thread();
+        onOwner([this, request, viaInterface] {
+            QMutexLocker dispatch(&m_dispatchMutex);
+            if (request.valid->load()) fireSnapshot(request.id, request.fade, viaInterface);
+        });
     }
     advance(dt);
     bool empty;
@@ -803,7 +806,34 @@ void Sequencer::tick()
     }
 }
 
-void Sequencer::fireSnapshot(quint64 snapshotId, const StepFade &fade)
+// Runs `effect` on the thread the sequencer lives in, which owns what the host drives: now when already there, else queued, in order
+void Sequencer::onOwner(std::function<void()> effect)
+{
+    if (QThread::currentThread() == thread()) effect();
+    else QMetaObject::invokeMethod(this, std::move(effect), Qt::QueuedConnection);
+}
+
+// A step that does something to the show: a preset, a timeline's transport or a snapshot. `viaInterface`: it comes from a GO, which recalls
+// through the interface's own recall (with its undo); a cue of the clock recalls by id
+void Sequencer::applyStep(const Step &st, bool viaInterface)
+{
+    if (st.preset) {
+        const int index = m_engine.indexOfPreset(st.preset);
+        if (index < 0) return;
+        std::function<void(int, const StepFade &)> recaller;
+        { QMutexLocker lk(&m_mutex); recaller = m_presetRecaller; }
+        if (viaInterface && recaller) recaller(index, resolvedFade(st));
+        else m_engine.recallPreset(index, resolvedFade(st), st.presetOverrides);
+        return;
+    }
+    if (st.timeline) {
+        m_engine.controlAnimation(st.timeline, st.action, st.action == pxs::core::timeline::Action::Speed ? st.speed : st.seekTime, st.loop, st.repeat);
+        return;
+    }
+    fireSnapshot(st.snapshot, resolvedFade(st), viaInterface); // a step without its snapshot (gone): the position moves, nothing else
+}
+
+void Sequencer::fireSnapshot(quint64 snapshotId, const StepFade &fade, bool viaInterface)
 {
     std::function<void(int, const StepFade &)> recaller;
     std::function<void(int, const RecallBefore &)> recorder;
@@ -812,7 +842,7 @@ void Sequencer::fireSnapshot(quint64 snapshotId, const StepFade &fade)
         recaller = m_recaller;
         recorder = m_recorder;
     }
-    if (QThread::currentThread() == thread()) { // a GO, on the Sequencer's own thread: through the interface
+    if (viaInterface) { // a GO, on the Sequencer's own thread: through the interface
         // The interface edits snapshots on this thread: the index stays the same until the recall
         const int mi = m_engine.indexOfSnapshot(snapshotId);
         if (mi < 0) return;
@@ -975,7 +1005,7 @@ void Sequencer::advance(double dt)
         }
         // The snapshots and timelines, in the order of their GO (outside the lock: a recall loads, and may go
         // through the interface's undo stack)
-        if (!fire.empty()) m_engine.noteCueInput();
+        if (!fire.empty()) onOwner([this] { m_engine.noteCueInput(); });
         bool called = false;
         std::vector<Run> dispatches;
         for (const auto &run : fire) {
@@ -1028,20 +1058,14 @@ void Sequencer::advance(double dt)
                 called = moved = true;
                 continue;
             }
-            if (st.preset) {
-                const int index = m_engine.indexOfPreset(st.preset);
-                if (index < 0) continue;
-                std::function<void(int, const StepFade &)> recaller;
-                { QMutexLocker lk(&m_mutex); recaller = m_presetRecaller; }
-                if (QThread::currentThread() == thread() && recaller) recaller(index, resolvedFade(st));
-                else m_engine.recallPreset(index, resolvedFade(st), st.presetOverrides);
-                continue;
-            }
-            if (st.timeline) {
-                m_engine.controlAnimation(st.timeline, st.action, st.action == pxs::core::timeline::Action::Speed ? st.speed : st.seekTime, st.loop, st.repeat);
-                continue;
-            }
-            fireSnapshot(st.snapshot, resolvedFade(st)); // a step without its snapshot (gone): the position moves, nothing else
+            // What the step does to the show reaches the host on the thread that owns it: this one when the dispatch is there (a GO, a
+            // test), else the sequencer's own, in order (a pxs::core::tree::Tree aborts when used from another thread). The step may be
+            // stopped meanwhile: it is checked again where it runs
+            const bool viaInterface = QThread::currentThread() == thread();
+            onOwner([this, action, viaInterface] {
+                QMutexLocker owned(&m_dispatchMutex);
+                if (action.valid->load()) applyStep(action.target, viaInterface);
+            });
         }
         {
             QMutexLocker lk(&m_mutex); // the Plays are issued: their steps follow the timelines from now on
