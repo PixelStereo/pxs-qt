@@ -55,7 +55,7 @@ struct AnimTrack {
     // Its filters: the same stack as an interaction's (filter.h, the editor's FilterEditor), run on its value before it goes to its
     // destination and to its own address. What it drives beyond its destination (shared filters, several targets) is an interaction that
     // reads its address
-    std::vector<InteractionStage> filters;
+    std::vector<pxs::core::interaction::Stage> filters;
     quint32 seed = 1;                                          // Random waves
     // Its oscillator, as pxs-core has it
     pxs::core::timeline::Oscillator oscillatorOf() const { return {wave, period, center, amplitude, phase, seed}; }

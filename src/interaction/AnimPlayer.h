@@ -52,7 +52,7 @@ public:
     // The event keys the clock goes through in (from, to], and those at `from` too when fromIncluded
     void fireEvents(const Animation &a, double from, double to, bool fromIncluded, AnimSink &sink);
     // A track's filters through their own history, keyed by the holder, the timeline and the track (filterKey). Not a number: as is
-    double filter(quint64 layer, quint64 animation, const QString &key, const std::vector<InteractionStage> &filters, double raw, double dt,
+    double filter(quint64 layer, quint64 animation, const QString &key, const std::vector<pxs::core::interaction::Stage> &filters, double raw, double dt,
                   double played);
     // The key of a track's filter history: its index in the timeline, and a component ("x", "y", "rgb0"…) for a point or a colour
     static QString filterKey(size_t track, const QString &component = {});
@@ -65,7 +65,7 @@ public:
 private:
     // A chain of filters as pxs-core runs it (filter.h): the same filters as an interaction's
     struct Runtime {
-        std::vector<InteractionStage> definition;
+        std::vector<pxs::core::interaction::Stage> definition;
         std::vector<pxs::core::filter::StageView> views;
         pxs::core::filter::Chain chain;
         double played = -1;

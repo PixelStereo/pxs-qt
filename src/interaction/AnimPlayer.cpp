@@ -154,7 +154,7 @@ QString AnimPlayer::filterKey(size_t track, const QString &component)
     return QStringLiteral("track/%1").arg(track) + (component.isEmpty() ? QString() : QLatin1Char('/') + component);
 }
 
-double AnimPlayer::filter(quint64 layer, quint64 animation, const QString &key, const std::vector<InteractionStage> &filters, double raw,
+double AnimPlayer::filter(quint64 layer, quint64 animation, const QString &key, const std::vector<pxs::core::interaction::Stage> &filters, double raw,
                           double dt, double played)
 {
     if (filters.empty() || !std::isfinite(raw)) return raw;
@@ -164,7 +164,7 @@ double AnimPlayer::filter(quint64 layer, quint64 animation, const QString &key, 
     if (state.definition != filters) state.definition = filters;
     state.views.resize(state.definition.size());
     for (size_t i = 0; i < state.definition.size(); ++i) {
-        const InteractionStage &f = state.definition[i];
+        const pxs::core::interaction::Stage &f = state.definition[i];
         state.views[i] = {f.kind, f.enabled, f.a, f.b, f.c, f.d, f.op, &f.curve};
     }
     state.chain.input(raw);

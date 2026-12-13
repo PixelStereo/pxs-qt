@@ -1448,7 +1448,7 @@ void TrackRow::build()
     fill();
 }
 
-std::vector<InteractionStage> &TrackRow::editedFilters() { return editedTrack().filters; }
+std::vector<pxs::core::interaction::Stage> &TrackRow::editedFilters() { return editedTrack().filters; }
 
 void TrackRow::rebuildFilters()
 {

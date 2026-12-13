@@ -44,38 +44,6 @@ static_assert(onset::kBands == core::onset::kBands && onset::kHistory == core::o
 
 // ---- a stage, a consequence, a condition
 
-core::Stage toCore(const InteractionStage &s)
-{
-    core::Stage c;
-    c.kind = s.kind;
-    c.enabled = s.enabled;
-    c.a = s.a;
-    c.b = s.b;
-    c.c = s.c;
-    c.d = s.d;
-    c.op = s.op;
-    c.curve = s.curve; // AnimKey is pxs-core's timeline key
-    c.name = toUtf8(s.name);
-    c.adsrControl = toUtf8(s.adsrControl);
-    return c;
-}
-
-InteractionStage fromCore(const core::Stage &c)
-{
-    InteractionStage s;
-    s.kind = c.kind;
-    s.enabled = c.enabled;
-    s.a = c.a;
-    s.b = c.b;
-    s.c = c.c;
-    s.d = c.d;
-    s.op = c.op;
-    s.curve = c.curve;
-    s.name = fromUtf8(c.name);
-    s.adsrControl = fromUtf8(c.adsrControl);
-    return s;
-}
-
 core::Consequence toCore(const InteractionConsequence &q)
 {
     core::Consequence c;
@@ -142,8 +110,8 @@ core::Interaction toCore(const Interaction &it)
     for (const InteractionConsequence &q : it.onTrue) c.onTrue.push_back(toCore(q));
     for (const InteractionConsequence &q : it.onFalse) c.onFalse.push_back(toCore(q));
     c.master = it.master;
-    for (const InteractionStage &s : it.sharedFilters) c.sharedFilters.push_back(toCore(s));
-    for (const InteractionStage &s : it.filters) c.filters.push_back(toCore(s));
+    c.sharedFilters = it.sharedFilters;
+    c.filters = it.filters;
     c.takeover = core::Takeover(int(it.takeover));
     return c;
 }
@@ -181,8 +149,8 @@ Interaction fromCore(const core::Interaction &c)
     for (const core::Consequence &q : c.onTrue) it.onTrue.push_back(fromCore(q));
     for (const core::Consequence &q : c.onFalse) it.onFalse.push_back(fromCore(q));
     it.master = c.master;
-    for (const core::Stage &s : c.sharedFilters) it.sharedFilters.push_back(fromCore(s));
-    for (const core::Stage &s : c.filters) it.filters.push_back(fromCore(s));
+    it.sharedFilters = c.sharedFilters;
+    it.filters = c.filters;
     it.takeover = Takeover(int(c.takeover));
     return it;
 }

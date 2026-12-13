@@ -247,7 +247,7 @@ private:
     QPushButton *m_showPath = nullptr;
     XyPathPreview *m_pointPreview = nullptr;
     void updateStartMode();
-    std::vector<InteractionStage> &editedFilters(); // the track's filters (a point: the axis edited)
+    std::vector<pxs::core::interaction::Stage> &editedFilters(); // the track's filters (a point: the axis edited)
     void rebuildFilters();
     void showSignals();
     QWidget *m_filters = nullptr;

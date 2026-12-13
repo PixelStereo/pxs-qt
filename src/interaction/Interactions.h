@@ -38,6 +38,7 @@
 // (its lock held) and sets the targets, as an animation does (the snapshots' fades let them go).
 
 #include <pxs/core/filter/filter.h>
+#include <pxs/core/interaction/interaction.h>
 #include <pxs/core/timeline/timeline.h>
 
 #include <QJsonArray>
@@ -109,25 +110,12 @@ FilterSetting interactionFilterSetting(InteractionFilter f, int which); // which
 QString interactionFilterKey(InteractionFilter f); // as saved: "average", "math"…
 InteractionFilter interactionFilterFromKey(const QString &k, bool *ok = nullptr);
 
-// One filter of an interaction's chain
-struct InteractionStage {
-    InteractionFilter kind = InteractionFilter::Average;
-    QString name; // optional display label
-    bool enabled = true;
-    double a = 0, b = 0, c = 0, d = 0; // its settings (interactionFilterSetting)
-    double &setting(int which) { return which == 0 ? a : which == 1 ? b : which == 2 ? c : d; }
-    double setting(int which) const { return which == 0 ? a : which == 1 ? b : which == 2 ? c : d; }
-    QString adsrControl;          // Envelope: the key of an ADSR control whose four numbers are its Attack, Decay, Sustain and Release ("": its own)
-    MathOp op = MathOp::Multiply; // Math
-    std::vector<pxs::core::timeline::Key> curve; // Curve: keys over 0..1 (time) to 0..1 (value), sorted by time
-    QString displayName() const { return name.isEmpty() ? interactionFilterName(kind) : name; }
-    static InteractionStage made(InteractionFilter kind); // with its defaults (a Curve: straight)
-    static InteractionStage remap(double inMin, double inMax, double outMin, double outMax);
-    std::pair<double, double> outputSpan(std::pair<double, double> input) const;
-    QJsonObject toJson() const;
-    static InteractionStage fromJson(const QJsonObject &o);
-    bool operator==(const InteractionStage &o) const;
-};
+// One filter of an interaction's chain is pxs-core's own (pxs/core/interaction/interaction.h: Stage); what only the Qt side does with it:
+// its label, the span of numbers it lets out, what is saved
+QString interactionStageName(const pxs::core::interaction::Stage &stage); // its own name, else its filter's
+std::pair<double, double> interactionStageSpan(const pxs::core::interaction::Stage &stage, std::pair<double, double> input);
+QJsonObject interactionStageToJson(const pxs::core::interaction::Stage &stage);
+pxs::core::interaction::Stage interactionStageFromJson(const QJsonObject &o);
 
 // What came in from a source
 struct InteractionEvent {
@@ -214,8 +202,8 @@ struct Interaction {
 
     // The chain: its filters in their order, then the master level
     double master = 1;    // 0..1
-    std::vector<InteractionStage> sharedFilters; // before the target branches
-    std::vector<InteractionStage> filters; // in their order
+    std::vector<pxs::core::interaction::Stage> sharedFilters; // before the target branches
+    std::vector<pxs::core::interaction::Stage> filters; // in their order
     bool movesOverTime() const; // a filter on that moves by itself between values (Average, Damper, Delay…)
     Takeover takeover = Takeover::Jump;
 
@@ -226,8 +214,8 @@ struct Interaction {
     void applyState(const QJsonObject &state);
     QJsonObject toJson() const;
     static Interaction fromJson(const QJsonObject &o);
-    static std::vector<InteractionStage> filtersFromJson(const QJsonObject &o); // its "filters"
-    static QJsonArray filtersToJson(const std::vector<InteractionStage> &filters);
+    static std::vector<pxs::core::interaction::Stage> filtersFromJson(const QJsonObject &o); // its "filters"
+    static QJsonArray filtersToJson(const std::vector<pxs::core::interaction::Stage> &filters);
     static QJsonObject merged(QJsonObject base, const QJsonObject &over); // `base` with `over`'s keys
     static std::vector<pxs::core::timeline::Key> straightCurve(); // 0 → 0, 1 → 1
     // A new one, set for its kind of source (MIDI and OSC: pick-up; a source range that suits it)

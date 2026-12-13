@@ -9,11 +9,11 @@
 namespace pxs::controls {
 
 namespace {
-std::vector<InteractionStage> stagesOf(const QJsonArray &filters)
+std::vector<pxs::core::interaction::Stage> stagesOf(const QJsonArray &filters)
 {
-    std::vector<InteractionStage> out;
+    std::vector<pxs::core::interaction::Stage> out;
     for (const QJsonValue &v : filters)
-        if (v.isObject() && out.size() < size_t(kFiltersMax)) out.push_back(InteractionStage::fromJson(v.toObject()));
+        if (v.isObject() && out.size() < size_t(kFiltersMax)) out.push_back(interactionStageFromJson(v.toObject()));
     return out;
 }
 
@@ -34,14 +34,14 @@ QString aboutOf(InteractionFilter kind)
 QJsonArray cleanFilters(const QJsonArray &filters)
 {
     QJsonArray out;
-    for (InteractionStage s : stagesOf(filters)) {
+    for (pxs::core::interaction::Stage s : stagesOf(filters)) {
         for (int w = 0; w < kFilterSettingCount; ++w) {
             const FilterSetting f = interactionFilterSetting(s.kind, w);
-            if (!f.name.isEmpty()) s.setting(w) = std::clamp(s.setting(w), f.min, f.max);
+            if (!f.name.isEmpty()) s.value(w) = std::clamp(s.value(w), f.min, f.max);
         }
-        s.name = s.name.left(40);
+        s.name = s.name.substr(0, 40);
         s.adsrControl.clear(); // its own ADSR: a tile has no control to take it from
-        out.append(s.toJson());
+        out.append(interactionStageToJson(s));
     }
     return out;
 }
@@ -67,9 +67,9 @@ QJsonObject filterCatalog()
     }
     QJsonArray ops;
     for (int k = 0; k < kMathOpCount; ++k) {
-        InteractionStage s = InteractionStage::made(InteractionFilter::Math);
+        pxs::core::interaction::Stage s = pxs::core::interaction::Stage::made(InteractionFilter::Math);
         s.op = MathOp(k);
-        ops.append(QJsonObject{{"key", s.toJson().value("op").toString()}, {"name", mathOpName(MathOp(k))}, {"value", mathOpUsesValue(MathOp(k))}});
+        ops.append(QJsonObject{{"key", interactionStageToJson(s).value("op").toString()}, {"name", mathOpName(MathOp(k))}, {"value", mathOpUsesValue(MathOp(k))}});
     }
     struct Preset {
         const char *name;
@@ -79,7 +79,7 @@ QJsonObject filterCatalog()
     const Preset presets[] = {{"Linear", 0, false}, {"Ease in", 1, false}, {"Ease out", 2, false}, {"Ease in-out", 3, false}, {"Cubic in", 4, false}, {"Cubic out", 5, false}, {"Inverted", 0, true}};
     QJsonArray curves;
     for (const Preset &p : presets) {
-        InteractionStage s = InteractionStage::made(InteractionFilter::Curve);
+        pxs::core::interaction::Stage s = pxs::core::interaction::Stage::made(InteractionFilter::Curve);
         AnimKey a, b;
         a.t = 0;
         a.v = p.inverted ? 1 : 0;
@@ -87,7 +87,7 @@ QJsonObject filterCatalog()
         b.t = 1;
         b.v = p.inverted ? 0 : 1;
         s.curve = {a, b};
-        curves.append(QJsonObject{{"name", QString::fromLatin1(p.name)}, {"curve", s.toJson().value("curve")}});
+        curves.append(QJsonObject{{"name", QString::fromLatin1(p.name)}, {"curve", interactionStageToJson(s).value("curve")}});
     }
     return QJsonObject{{"filters", list}, {"ops", ops}, {"curves", curves}, {"max", kFiltersMax}};
 }
@@ -101,8 +101,8 @@ std::optional<double> FilterRunner::input(quint64 id, const QJsonArray &filters,
         r.signature = sig;
         r.chain.filters.clear();
         double patience = 2;
-        for (const InteractionStage &s : stagesOf(filters)) {
-            r.chain.filters.push_back(pxs::interaction::toCore(s));
+        for (const pxs::core::interaction::Stage &s : stagesOf(filters)) {
+            r.chain.filters.push_back(s);
             if (s.enabled) patience = std::max(patience, 2 + s.a + s.b);
         }
         r.patience = std::min(patience, 70.0); // Delay, Hold, Auto Return: as long as they take

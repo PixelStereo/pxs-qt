@@ -21,8 +21,6 @@ namespace core = pxs::core::interaction;
 
 core::Interaction toCore(const Interaction &it);
 Interaction fromCore(const core::Interaction &it);
-core::Stage toCore(const InteractionStage &s);
-InteractionStage fromCore(const core::Stage &s);
 core::Consequence toCore(const InteractionConsequence &c);
 InteractionConsequence fromCore(const core::Consequence &c);
 core::Condition toCore(const InteractionCondition &c);

@@ -210,8 +210,8 @@ int main(int argc, char **argv)
     CHECK(outputs.size() == 1 && outputs.front()->accessibleDescription() == QStringLiteral("Range: 0 to 1"));
     CHECK(visibleMeters(QStringLiteral("animationFilterSignal")).empty());
 
-    timeline.tracks[0].filters.push_back(InteractionStage::remap(0, 1, 0, 255));
-    auto clamp = InteractionStage::made(InteractionFilter::Clamp);
+    timeline.tracks[0].filters.push_back(pxs::core::interaction::Stage::remap(0, 1, 0, 255));
+    auto clamp = pxs::core::interaction::Stage::made(InteractionFilter::Clamp);
     clamp.a = 0;
     clamp.b = 200;
     timeline.tracks[0].filters.push_back(clamp);
@@ -233,7 +233,7 @@ int main(int argc, char **argv)
     // In the rows: each track shows its own chain under its lane, the panel none, and a click on a row does not move them
     {
         AnimTrack second = timeline.tracks[0];
-        second.filters = {InteractionStage::remap(0, 1, 0, 100)};
+        second.filters = {pxs::core::interaction::Stage::remap(0, 1, 0, 100)};
         timeline.tracks.push_back(second);
         editor.setFiltersInRows(true);
         editor.reload();

@@ -164,9 +164,9 @@ void declareFields(core::tree::Tree &tree, const std::string &path, const AnimTr
     std::set<std::string> filters{"definition"};
     for (size_t i = 0; i < layout.filters.size(); ++i) {
         const auto &configured = layout.filters[i];
-        const auto stem = "filters/" + claimSegment(configured.displayName().toStdString(), filters);
-        tree.add(path + "/" + stem).label = configured.displayName().toStdString();
-        const auto filter = [i](const AnimTrack &t) { return i < t.filters.size() ? t.filters[i] : InteractionStage{}; };
+        const auto stem = "filters/" + claimSegment(interactionStageName(configured).toStdString(), filters);
+        tree.add(path + "/" + stem).label = interactionStageName(configured).toStdString();
+        const auto filter = [i](const AnimTrack &t) { return i < t.filters.size() ? t.filters[i] : pxs::core::interaction::Stage{}; };
         const auto change = [i](AnimTrack &t, const auto &edit) {
             if (i < t.filters.size()) edit(t.filters[i]);
         };
@@ -191,9 +191,9 @@ void declareFields(core::tree::Tree &tree, const std::string &path, const AnimTr
             if (setting.name.isEmpty()) continue;
             const auto name = setting.name.toStdString();
             parameter(stem + "/" + core::device::namespaceSegment(name), name.c_str(), Parameter::Type::Float,
-                      [filter, field](const auto &t) { return Value(filter(t).setting(field)); },
+                      [filter, field](const auto &t) { return Value(filter(t).value(field)); },
                       [change, field](auto &t, const auto &v) {
-                          change(t, [field, &v](auto &f) { f.setting(field) = v.number().value_or(f.setting(field)); });
+                          change(t, [field, &v](auto &f) { f.value(field) = v.number().value_or(f.value(field)); });
                       });
         }
     }
@@ -218,7 +218,7 @@ bool sameFields(const AnimTrack &a, const AnimTrack &b)
         a.keys.size() != b.keys.size() || a.color != b.color || a.interpolate != b.interpolate || a.filters.size() != b.filters.size())
         return false;
     for (size_t i = 0; i < a.filters.size(); ++i)
-        if (a.filters[i].kind != b.filters[i].kind || a.filters[i].displayName() != b.filters[i].displayName()) return false;
+        if (a.filters[i].kind != b.filters[i].kind || interactionStageName(a.filters[i]) != interactionStageName(b.filters[i])) return false;
     for (size_t i = 0; i < a.axes.size(); ++i)
         if (!sameFields(a.axes[i], b.axes[i])) return false;
     return true;

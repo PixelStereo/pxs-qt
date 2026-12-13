@@ -53,7 +53,7 @@ static void barsAndTrace()
     if (!input || !list) return;
     QApplication::processEvents();
     const int inputTop = input->mapTo(&editor, QPoint()).y();
-    FilterChain chain{InteractionStage::made(InteractionFilter::Average), InteractionStage::made(InteractionFilter::Hold)};
+    FilterChain chain{pxs::core::interaction::Stage::made(InteractionFilter::Average), pxs::core::interaction::Stage::made(InteractionFilter::Hold)};
     editor.setSignal(measure(), chain);
     QApplication::processEvents();
     CHECK(bars(editor).size() == 1 && input->mapTo(&editor, QPoint()).y() == inputTop);
@@ -89,7 +89,7 @@ static void sentValue()
     s.text = [](double v) { return v >= 0.5 ? QString("on") : QString("off"); };
     FilterEditor editor;
     editor.show();
-    editor.setSignal(s, {InteractionStage::made(InteractionFilter::Hold)});
+    editor.setSignal(s, {pxs::core::interaction::Stage::made(InteractionFilter::Hold)});
     editor.setTrace(true, 0.7, {0.2});
     const auto *input = editor.findChild<QProgressBar *>("signalValue");
     const auto *last = editor.findChild<QProgressBar *>("filterLevel");
@@ -105,8 +105,8 @@ static void editsAreTold()
     FilterChain last;
     QObject::connect(&editor, &FilterEditor::chainChanged, [&](const FilterChain &c, bool) { ++told; last = c; });
     Signal s = measure();
-    s.invert = {InteractionStage::made(InteractionFilter::Math)};
-    editor.setSignal(s, {InteractionStage::made(InteractionFilter::Average)});
+    s.invert = {pxs::core::interaction::Stage::made(InteractionFilter::Math)};
+    editor.setSignal(s, {pxs::core::interaction::Stage::made(InteractionFilter::Average)});
     auto *list = editor.findChild<QListWidget *>();
     CHECK(list && list->count() == 1);
     auto *card = list->itemWidget(list->item(0));
@@ -124,8 +124,8 @@ static void reorder()
     FilterEditor editor;
     editor.resize(320, 600);
     editor.show();
-    FilterChain chain{InteractionStage::made(InteractionFilter::Average), InteractionStage::made(InteractionFilter::Hold),
-                      InteractionStage::made(InteractionFilter::Delay)};
+    FilterChain chain{pxs::core::interaction::Stage::made(InteractionFilter::Average), pxs::core::interaction::Stage::made(InteractionFilter::Hold),
+                      pxs::core::interaction::Stage::made(InteractionFilter::Delay)};
     FilterChain last;
     QObject::connect(&editor, &FilterEditor::chainChanged, [&](const FilterChain &c, bool) { last = c; });
     editor.setSignal(measure(), chain);
@@ -151,9 +151,9 @@ static void richFilters()
     int decorated = 0, extras = 0;
     Signal s = measure();
     s.decorate = [&](int, const QString &, QWidget *, QWidget *field) { CHECK(field); ++decorated; };
-    s.extra = [&](int, const InteractionStage &) -> QWidget * { ++extras; return new QWidget; };
-    FilterChain chain{InteractionStage::made(InteractionFilter::Curve), InteractionStage::made(InteractionFilter::Envelope),
-                      InteractionStage::made(InteractionFilter::Average)};
+    s.extra = [&](int, const pxs::core::interaction::Stage &) -> QWidget * { ++extras; return new QWidget; };
+    FilterChain chain{pxs::core::interaction::Stage::made(InteractionFilter::Curve), pxs::core::interaction::Stage::made(InteractionFilter::Envelope),
+                      pxs::core::interaction::Stage::made(InteractionFilter::Average)};
     editor.setSignal(s, chain);
     CHECK(editor.findChildren<pxs::curveview::CurveLane *>().size() == 1); // the curve editor of the Curve filter
     CHECK(editor.findChild<QWidget *>("adsrCurve") != nullptr); // the envelope in the hand
@@ -172,12 +172,12 @@ static void richFilters()
     editor.renameFilter(2, "Calm");
     CHECK(editor.chain()[2].name == "Calm" && texts.back() == "Rename Filter");
     // A setting edited as a drag: one merge key, and the last step final
-    editor.editStage(2, [](InteractionStage &st) { st.a = 0.5; }, "Change Filter", "filter2/0", false);
+    editor.editStage(2, [](pxs::core::interaction::Stage &st) { st.a = 0.5; }, "Change Filter", "filter2/0", false);
     CHECK(texts.back() == "Change Filter" && merges.back() == "filter2/0" && editor.chain()[2].a == 0.5);
     // The ranges follow the chain
-    FilterChain remapped{InteractionStage::remap(0, 0.3, 0, 1)};
+    FilterChain remapped{pxs::core::interaction::Stage::remap(0, 0.3, 0, 1)};
     CHECK(FilterEditor::spanAfter(remapped, 0, 1, 1) == std::make_pair(0.0, 1.0));
-    FilterChain clamped{InteractionStage::made(InteractionFilter::Clamp)};
+    FilterChain clamped{pxs::core::interaction::Stage::made(InteractionFilter::Clamp)};
     clamped[0].a = 0.2;
     clamped[0].b = 0.6;
     CHECK(FilterEditor::spanAfter(clamped, 0, 1, 1) == std::make_pair(0.2, 0.6));
@@ -204,7 +204,7 @@ static void groupAndSearch()
     FilterEditor editor;
     editor.resize(320, 480);
     editor.show();
-    editor.setSignal(measure(), {InteractionStage::made(InteractionFilter::Average), InteractionStage::made(InteractionFilter::Hold)});
+    editor.setSignal(measure(), {pxs::core::interaction::Stage::made(InteractionFilter::Average), pxs::core::interaction::Stage::made(InteractionFilter::Hold)});
     auto *list = editor.findChild<QListWidget *>();
     auto *group = editor.findChild<QToolButton *>("filtersGroupFold");
     auto *search = editor.findChild<QLineEdit *>("filterSearch");

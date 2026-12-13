@@ -48,7 +48,7 @@ int main()
     t.keys[1].outDv = 0.5;
     t.keys[2].inDt = -0.3;
     t.keys[2].inDv = 1.5;
-    t.filters = {InteractionStage::made(InteractionFilter::Damper), InteractionStage::remap(0, 1, 0, 255)};
+    t.filters = {pxs::core::interaction::Stage::made(InteractionFilter::Damper), pxs::core::interaction::Stage::remap(0, 1, 0, 255)};
     AnimTrack back;
     animTrackFromJson(back, saved(t), 10);
     CHECK(back.keys.size() == 4);
@@ -100,7 +100,7 @@ int main()
     driven.layer = 7;
     driven.param = "level";
     driven.keys = {{0, 0.5, 0}};
-    auto times = InteractionStage::made(InteractionFilter::Math);
+    auto times = pxs::core::interaction::Stage::made(InteractionFilter::Math);
     times.op = MathOp::Multiply;
     times.a = 4;
     driven.filters = {times};

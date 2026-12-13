@@ -59,7 +59,7 @@ struct CoreSink final : core::animation::Sink {
     void eventFired(std::uint64_t t, std::uint64_t h, const std::string &p) override { log.fired(t, h, p); }
 };
 
-static core::interaction::Stage stageOf(const InteractionStage &s)
+static core::interaction::Stage stageOf(const pxs::core::interaction::Stage &s)
 {
     core::interaction::Stage c;
     c.kind = s.kind;
@@ -83,7 +83,7 @@ static core::animation::Track trackOf(const AnimTrack &t)
     c.unitCurve = t.unitCurve;
     c.color = t.color;
     c.keys = t.keys;
-    for (const InteractionStage &f : t.filters) c.filters.push_back(stageOf(f));
+    for (const pxs::core::interaction::Stage &f : t.filters) c.filters.push_back(stageOf(f));
     c.mode = t.interpolate ? core::animation::Mode::Interpolated : t.hold ? core::animation::Mode::Steps : core::animation::Mode::Events;
     for (const AnimTrack &axis : t.axes) c.axes.push_back(trackOf(axis));
     return c;
@@ -210,7 +210,7 @@ int main()
     same("point, steps on y", make(pointSteps), 5);
 
     AnimTrack filtered = curve;
-    InteractionStage gain = InteractionStage::made(InteractionFilter::Math);
+    pxs::core::interaction::Stage gain = pxs::core::interaction::Stage::made(InteractionFilter::Math);
     gain.op = MathOp::Multiply;
     gain.a = 0.5;
     filtered.filters.push_back(gain);

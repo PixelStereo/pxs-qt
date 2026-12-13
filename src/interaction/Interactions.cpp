@@ -53,7 +53,7 @@ bool InteractionCondition::test(double x) const
 
 bool Interaction::movesOverTime() const
 {
-    return std::any_of(filters.begin(), filters.end(), [](const InteractionStage &f) {
+    return std::any_of(filters.begin(), filters.end(), [](const pxs::core::interaction::Stage &f) {
         return f.enabled && f.kind != InteractionFilter::Curve && f.kind != InteractionFilter::Math &&
                f.kind != InteractionFilter::Clamp && f.kind != InteractionFilter::Steps && f.kind != InteractionFilter::Threshold;
     });
@@ -203,39 +203,6 @@ void Interaction::applyState(const QJsonObject &state)
 // ---------------------------------------------------------------------------
 // The filters
 // ---------------------------------------------------------------------------
-InteractionStage InteractionStage::made(InteractionFilter kind)
-{
-    InteractionStage s;
-    s.kind = kind;
-    for (int w = 0; w < kFilterSettingCount; ++w) s.setting(w) = interactionFilterSetting(kind, w).def;
-    if (kind == InteractionFilter::Curve) s.curve = Interaction::straightCurve();
-    return s;
-}
-
-InteractionStage InteractionStage::remap(double inMin, double inMax, double outMin, double outMax)
-{
-    InteractionStage s = made(InteractionFilter::Remap);
-    s.a = inMin;
-    s.b = inMax;
-    s.c = outMin;
-    s.d = outMax;
-    return s;
-}
-
-bool InteractionStage::operator==(const InteractionStage &o) const
-{
-    if (kind != o.kind || name != o.name || enabled != o.enabled || a != o.a || b != o.b || c != o.c || d != o.d || op != o.op || adsrControl != o.adsrControl ||
-        curve.size() != o.curve.size())
-        return false;
-    for (size_t k = 0; k < curve.size(); ++k) {
-        const AnimKey &x = curve[k], &y = o.curve[k];
-        if (x.t != y.t || x.v != y.v || x.curve != y.curve || x.inDt != y.inDt || x.inDv != y.inDv || x.outDt != y.outDt ||
-            x.outDv != y.outDv)
-            return false;
-    }
-    return true;
-}
-
 static QJsonArray curveToJson(const std::vector<AnimKey> &curve)
 {
     QJsonArray keys;
@@ -269,12 +236,12 @@ static std::vector<AnimKey> curveFromJson(const QJsonArray &a)
     return curve;
 }
 
-std::pair<double, double> InteractionStage::outputSpan(std::pair<double, double> input) const
+std::pair<double, double> interactionStageSpan(const pxs::core::interaction::Stage &stage, std::pair<double, double> input)
 {
-    if (!enabled) return input;
-    switch (kind) {
-    case InteractionFilter::Remap: return {std::min(c, d), std::max(c, d)};
-    case InteractionFilter::Clamp: return {std::min(a, b), std::max(a, b)};
+    if (!stage.enabled) return input;
+    switch (stage.kind) {
+    case InteractionFilter::Remap: return {std::min(stage.c, stage.d), std::max(stage.c, stage.d)};
+    case InteractionFilter::Clamp: return {std::min(stage.a, stage.b), std::max(stage.a, stage.b)};
     case InteractionFilter::Curve:
     case InteractionFilter::Steps:
     case InteractionFilter::Threshold:
@@ -287,46 +254,51 @@ std::pair<double, double> InteractionStage::outputSpan(std::pair<double, double>
     }
 }
 
-QJsonObject InteractionStage::toJson() const
+QString interactionStageName(const pxs::core::interaction::Stage &stage)
 {
-    QJsonObject o{{"type", interactionFilterKey(kind)}};
-    if (!name.isEmpty()) o["name"] = name;
-    if (!enabled) o["enabled"] = false;
+    return stage.name.empty() ? interactionFilterName(stage.kind) : QString::fromStdString(stage.name);
+}
+
+QJsonObject interactionStageToJson(const pxs::core::interaction::Stage &stage)
+{
+    QJsonObject o{{"type", interactionFilterKey(stage.kind)}};
+    if (!stage.name.empty()) o["name"] = QString::fromStdString(stage.name);
+    if (!stage.enabled) o["enabled"] = false;
     for (int w = 0; w < kFilterSettingCount; ++w)
-        if (!interactionFilterSetting(kind, w).name.isEmpty()) o[QString(QChar('a' + w))] = setting(w);
-    if (kind == InteractionFilter::Math) o["op"] = QString::fromLatin1(pxs::core::filter::key(op));
-    if (kind == InteractionFilter::Curve) o["curve"] = curveToJson(curve);
-    if (kind == InteractionFilter::Envelope && !adsrControl.isEmpty()) o["adsr_control"] = adsrControl;
+        if (!interactionFilterSetting(stage.kind, w).name.isEmpty()) o[QString(QChar('a' + w))] = stage.value(w);
+    if (stage.kind == InteractionFilter::Math) o["op"] = QString::fromLatin1(pxs::core::filter::key(stage.op));
+    if (stage.kind == InteractionFilter::Curve) o["curve"] = curveToJson(stage.curve);
+    if (stage.kind == InteractionFilter::Envelope && !stage.adsrControl.empty()) o["adsr_control"] = QString::fromStdString(stage.adsrControl);
     return o;
 }
 
-InteractionStage InteractionStage::fromJson(const QJsonObject &o)
+pxs::core::interaction::Stage interactionStageFromJson(const QJsonObject &o)
 {
-    InteractionStage s = made(interactionFilterFromKey(o.value("type").toString()));
-    s.name = o.value("name").toString().trimmed();
+    pxs::core::interaction::Stage s = pxs::core::interaction::Stage::made(interactionFilterFromKey(o.value("type").toString()));
+    s.name = o.value("name").toString().trimmed().toStdString();
     s.enabled = o.value("enabled").toBool(true);
     for (int w = 0; w < kFilterSettingCount; ++w) {
-        const double v = o.value(QString(QChar('a' + w))).toDouble(s.setting(w));
-        if (std::isfinite(v)) s.setting(w) = v;
+        const double v = o.value(QString(QChar('a' + w))).toDouble(s.value(w));
+        if (std::isfinite(v)) s.value(w) = v;
     }
     s.op = pxs::core::filter::mathOpFromKey(o.value("op").toString().toStdString()).value_or(MathOp::Multiply);
     if (s.kind == InteractionFilter::Curve) s.curve = curveFromJson(o.value("curve").toArray());
-    if (s.kind == InteractionFilter::Envelope) s.adsrControl = o.value("adsr_control").toString();
+    if (s.kind == InteractionFilter::Envelope) s.adsrControl = o.value("adsr_control").toString().toStdString();
     return s;
 }
 
-QJsonArray Interaction::filtersToJson(const std::vector<InteractionStage> &filters)
+QJsonArray Interaction::filtersToJson(const std::vector<pxs::core::interaction::Stage> &filters)
 {
     QJsonArray a;
-    for (const InteractionStage &s : filters) a.append(s.toJson());
+    for (const pxs::core::interaction::Stage &s : filters) a.append(interactionStageToJson(s));
     return a;
 }
 
-std::vector<InteractionStage> Interaction::filtersFromJson(const QJsonObject &o)
+std::vector<pxs::core::interaction::Stage> Interaction::filtersFromJson(const QJsonObject &o)
 {
-    std::vector<InteractionStage> out;
+    std::vector<pxs::core::interaction::Stage> out;
     for (const QJsonValue &v : o.value("filters").toArray())
-        if (v.isObject()) out.push_back(InteractionStage::fromJson(v.toObject()));
+        if (v.isObject()) out.push_back(interactionStageFromJson(v.toObject()));
     return out;
 }
 
