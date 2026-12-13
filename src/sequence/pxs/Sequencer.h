@@ -234,12 +234,10 @@ public:
     bool running() const; // waits/follows pending in the selected sequence (Stop is enabled)
     bool active(int sequenceIndex) const; // any active pre-wait, cue action or follow (UI activity indicator)
     void advance(double dt);       // moves the waits on (a timer does, except when SequencerHost::fadesManual)
-    // The snapshot a step recalls goes through this (the interface: its undo stack); SequencerHost::recallSnapshot by default
-    void setRecaller(std::function<void(int snapshotIndex, double fadeOverride)> f);
-    void setPresetRecaller(std::function<void(int presetIndex, double fadeOverride)> f);
-    // The same, with the whole of the step's timing (an application that plays StepFade's modes)
-    void setTimedRecaller(std::function<void(int snapshotIndex, const StepFade &fade)> f);
-    void setTimedPresetRecaller(std::function<void(int presetIndex, const StepFade &fade)> f);
+    // The snapshot (or preset) a step recalls goes through this (the interface: its undo stack), with the whole of the step's timing;
+    // SequencerHost's recall by default
+    void setRecaller(std::function<void(int snapshotIndex, const StepFade &fade)> f);
+    void setPresetRecaller(std::function<void(int presetIndex, const StepFade &fade)> f);
     // A recall the cue clock made (its thread, on time): told afterwards on the Sequencer's thread, with the state it
     // replaced. None: the recall is made all the same, without undo
     void setRecallRecorder(std::function<void(int snapshotIndex, const RecallBefore &before)> f);

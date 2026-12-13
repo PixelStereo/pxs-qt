@@ -3,6 +3,7 @@
 // value set and an OSC message, a Bézier curve, an Envelope following an ADSR control, shared filters, a graph with a reused Mapping.
 #include <pxs/InteractionCore.h>
 #include <pxs/InteractionRunner.h>
+#include <Anim.h>
 
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -55,11 +56,11 @@ std::vector<Interaction> sample()
     midi.enabled = false;
     midi.sharedFilters = {times(2), InteractionStage::remap(0, 1, 0.2, 0.9)};
     auto curve = InteractionStage::made(InteractionFilter::Curve);
-    curve.curve.keys[0].curve = kAnimBezier;
-    curve.curve.keys[0].outDt = 0.25;
-    curve.curve.keys[0].outDv = 0.1;
-    curve.curve.keys[1].inDt = -0.2;
-    curve.curve.keys[1].inDv = 0.05;
+    curve.curve[0].curve = kAnimBezier;
+    curve.curve[0].outDt = 0.25;
+    curve.curve[0].outDv = 0.1;
+    curve.curve[1].inDt = -0.2;
+    curve.curve[1].inDv = 0.05;
     curve.name = "Shape";
     auto envelope = InteractionStage::made(InteractionFilter::Envelope);
     envelope.adsrControl = "adsr1";

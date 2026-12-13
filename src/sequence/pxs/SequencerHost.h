@@ -57,38 +57,37 @@ struct StepFade {
     bool operator!=(const StepFade &o) const { return !(*this == o); }
 };
 
+// Threads (sequence_threads_test checks them). The sequencer has a clock thread of its own unless `fadesManual()`; then every call below
+// comes from the thread that calls advance(). Otherwise:
+//  - on the CALLER's thread (the one that calls go(), goTo(), the setters): `snapshotDuration` and `presetDuration` for a GO, the
+//    recall set with Sequencer::setRecaller (the interface's own recall, with its undo), `indexOf…`, `captureBeforeRecall`;
+//  - on the CLOCK's thread, under the shared lock the sequencer was built with: `timeScale` at every tick (about every 2 ms), and what a
+//    wait releases: `recallSnapshot`, `recallSnapshotById`, `recallPreset`, `controlAnimation`, `finishRecalls`, `noteCueInput`,
+//    `resumeAfterStop`; `animationPlayTime`, `animationRemaining`, `beatClock` and the durations are read from either.
+// A host that touches something owned by one thread (a pxs::core::tree::Tree aborts when used from another) moves these calls there
+// itself; the sequencer never does it for it.
 class SequencerHost
 {
 public:
     virtual ~SequencerHost() = default;
 
-    // A step's recall, timed by the step (StepFade). The sequencer calls only these; by default they are the recalls below with
-    // the step's seconds, as an application that does not know the modes plays them (Follow)
-    virtual void recallSnapshotTimed(int index, const StepFade &fade) { recallSnapshot(index, fade.seconds); }
-    virtual bool recallSnapshotByIdTimed(quint64 id, const StepFade &fade) { return recallSnapshotById(id, fade.seconds); }
-    virtual double snapshotDurationTimed(quint64 id, const StepFade &fade) const { return snapshotDuration(id, fade.seconds); }
-    virtual void recallPresetTimed(int index, const StepFade &fade, const pxs::core::tree::Preset &overrides)
-    {
-        recallPreset(index, fade.seconds, overrides);
-    }
-    virtual double presetDurationTimed(quint64 id, const StepFade &fade, const pxs::core::tree::Preset &overrides) const
-    {
-        return presetDuration(id, fade.seconds, overrides);
-    }
-
-    // Snapshots: an index for an id (-1: none), its recall (with its fade, or `fadeOverride` seconds when >= 0), how long it takes
+    // What a step recalls. A step times its recall (StepFade): how a host without the modes plays them is its own business (`fade.seconds`
+    // is the step's fade, Follow). These are what the sequencer calls. A host without snapshots or presets leaves them as they are: no
+    // index, no duration, nothing recalled.
+    //
+    // Snapshots: an index for an id (-1: none), the recall of one (by index, or by id when it is found and recalled under one lock: false:
+    // not found), and how long the recall takes
     virtual int indexOfSnapshot(quint64) const { return -1; }
-    virtual void recallSnapshot(int, double) {}
-    virtual bool recallSnapshotById(quint64, double) { return false; } // found and recalled under one lock
-    virtual double snapshotDuration(quint64, double) const { return 0; }
-    // What a recall of that snapshot replaces, for the interface's undo (opaque to the sequencer: given back to the recall recorder)
+    virtual void recallSnapshot(int, const StepFade &) {}
+    virtual bool recallSnapshotById(quint64, const StepFade &) { return false; }
+    virtual double snapshotDuration(quint64, const StepFade &) const { return 0; }
+    // What a recall of that snapshot replaces, for the interface's undo (opaque to the sequencer: given back to the recall recorder).
+    // A host without undo leaves it empty
     virtual QJsonObject captureBeforeRecall(quint64) const { return {}; }
-    // Presets, the same
+    // Presets, the same, with the values the step overrides
     virtual int indexOfPreset(quint64) const { return -1; }
-    virtual void recallPreset(int, double) {}
-    virtual double presetDuration(quint64, double) const { return 0; }
-    virtual void recallPreset(int index, double fade, const pxs::core::tree::Preset &) { recallPreset(index, fade); }
-    virtual double presetDuration(quint64 id, double fade, const pxs::core::tree::Preset &) const { return presetDuration(id, fade); }
+    virtual void recallPreset(int, const StepFade &, const pxs::core::tree::Preset &) {}
+    virtual double presetDuration(quint64, const StepFade &, const pxs::core::tree::Preset &) const { return 0; }
     // Every recall on its way at its end now (fades, delayed values), not the timelines
     virtual void finishRecalls() {}
 

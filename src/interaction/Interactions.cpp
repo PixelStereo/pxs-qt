@@ -1,4 +1,5 @@
 #include "Interactions.h"
+#include "Anim.h"
 
 #include <QJsonArray>
 #include <algorithm>
@@ -224,10 +225,10 @@ InteractionStage InteractionStage::remap(double inMin, double inMax, double outM
 bool InteractionStage::operator==(const InteractionStage &o) const
 {
     if (kind != o.kind || name != o.name || enabled != o.enabled || a != o.a || b != o.b || c != o.c || d != o.d || op != o.op || adsrControl != o.adsrControl ||
-        curve.keys.size() != o.curve.keys.size())
+        curve.size() != o.curve.size())
         return false;
-    for (size_t k = 0; k < curve.keys.size(); ++k) {
-        const AnimKey &x = curve.keys[k], &y = o.curve.keys[k];
+    for (size_t k = 0; k < curve.size(); ++k) {
+        const AnimKey &x = curve[k], &y = o.curve[k];
         if (x.t != y.t || x.v != y.v || x.curve != y.curve || x.inDt != y.inDt || x.inDv != y.inDv || x.outDt != y.outDt ||
             x.outDv != y.outDv)
             return false;
@@ -235,10 +236,10 @@ bool InteractionStage::operator==(const InteractionStage &o) const
     return true;
 }
 
-static QJsonArray curveToJson(const AnimTrack &curve)
+static QJsonArray curveToJson(const std::vector<AnimKey> &curve)
 {
     QJsonArray keys;
-    for (const AnimKey &k : curve.keys) {
+    for (const AnimKey &k : curve) {
         QJsonObject kj{{"t", k.t}, {"v", k.v}, {"curve", k.curve}};
         if (k.hasIn()) kj["in"] = QJsonArray{k.inDt, k.inDv};
         if (k.hasOut()) kj["out"] = QJsonArray{k.outDt, k.outDv};
@@ -247,9 +248,9 @@ static QJsonArray curveToJson(const AnimTrack &curve)
     return keys;
 }
 
-static AnimTrack curveFromJson(const QJsonArray &a)
+static std::vector<AnimKey> curveFromJson(const QJsonArray &a)
 {
-    AnimTrack curve;
+    std::vector<AnimKey> curve;
     for (const QJsonValue &v : a) {
         const QJsonObject kj = v.toObject();
         AnimKey k;
@@ -261,10 +262,10 @@ static AnimTrack curveFromJson(const QJsonArray &a)
         k.inDv = in.at(1).toDouble(0);
         k.outDt = out.at(0).toDouble(0);
         k.outDv = out.at(1).toDouble(0);
-        curve.keys.push_back(k);
+        curve.push_back(k);
     }
-    std::sort(curve.keys.begin(), curve.keys.end(), [](const AnimKey &x, const AnimKey &y) { return x.t < y.t; });
-    if (curve.keys.empty()) curve = Interaction::straightCurve();
+    std::sort(curve.begin(), curve.end(), [](const AnimKey &x, const AnimKey &y) { return x.t < y.t; });
+    if (curve.empty()) curve = Interaction::straightCurve();
     return curve;
 }
 
@@ -335,16 +336,14 @@ QJsonObject Interaction::merged(QJsonObject base, const QJsonObject &over)
     return base;
 }
 
-AnimTrack Interaction::straightCurve()
+std::vector<AnimKey> Interaction::straightCurve()
 {
-    AnimTrack t;
     AnimKey a, b;
     a.t = 0;
     a.v = 0;
     b.t = 1;
     b.v = 1;
-    t.keys = {a, b};
-    return t;
+    return {a, b};
 }
 
 Interaction Interaction::made(InteractionSource s)

@@ -165,7 +165,7 @@ double AnimPlayer::filter(quint64 layer, quint64 animation, const QString &key, 
     state.views.resize(state.definition.size());
     for (size_t i = 0; i < state.definition.size(); ++i) {
         const InteractionStage &f = state.definition[i];
-        state.views[i] = {f.kind, f.enabled, f.a, f.b, f.c, f.d, f.op, &f.curve.keys};
+        state.views[i] = {f.kind, f.enabled, f.a, f.b, f.c, f.d, f.op, &f.curve};
     }
     state.chain.input(raw);
     return state.chain.step(state.views, dt).value_or(raw);

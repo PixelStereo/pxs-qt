@@ -2,7 +2,7 @@
 
 ## Layers: pxs-core and pxs-qt
 
-The wire formats live in [`pxs-core`](https://github.com/PixelStereo/pxs-core), a C++17 library with no Qt (submodule
+The wire formats live in [`pxs-core`](https://github.com/PixelStereo/pxs-core), a C++20 library with no Qt (submodule
 `third_party/pxs-core`): OSC packets, address patterns and address-segment names, Art-Net/sACN frames, WebSocket frames and
 the handshake key. They are pure functions of their input, bounded against hostile packets, and verified by golden vectors,
 a hostile-input corpus under the sanitizers and fuzzing. A tool without Qt links `pxs-core::osc`, `pxs-core::dmx` or
@@ -10,8 +10,10 @@ a hostile-input corpus under the sanitizers and fuzzing. A tool without Qt links
 
 This repository keeps everything that needs Qt, and the Qt-facing API of those formats (`osc::Message`, `pxs::dmx::Frame`,
 `pxs::websocket::decode`, …): each is an **adapter** that converts `QString`/`QByteArray`/`QVariant` at the boundary and
-calls pxs-core. No pxs-core type or header appears in a pxs-qt header, so applications did not change, and there is one
-implementation of each format.
+calls pxs-core. There is one implementation of each format. The rule is by kind of type: the wire formats (OSC, DMX, WebSocket, MIDI
+bytes) are converted at the boundary and pxs-core's types stay out of the signatures; the shared model (`Tree`, `Node`, `Parameter`,
+`ParamInfo`, `Preset`, the interaction and timeline types) is pxs-core's own and does appear in pxs-qt headers, where this layer adds only
+its Qt face. An application that includes one of those headers builds against pxs-core's include path.
 
 Also in pxs-core now: the bytes of MIDI channel messages (`pxs::midi::parse` and the builders are adapters over
 `pxs::core::midi`; the event they fill, `InteractionEvent`, and the ports stay here) and `pxs::core::ChangeFeed`, the portable

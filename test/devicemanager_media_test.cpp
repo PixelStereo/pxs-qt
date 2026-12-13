@@ -33,12 +33,6 @@ static void settle()
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     }
 }
-static int countOf(const dev::Devices &devices, Kind kind)
-{
-    int n = 0;
-    for (const auto *d : devices.all()) n += d->kind == kind;
-    return n;
-}
 static int portsOf(const dev::Devices &devices, Kind kind)
 {
     int n = 0;
@@ -129,11 +123,13 @@ static void timecodes()
     page.setSource(id, std::nullopt);
     CHECK(clocks.online(id));
     CHECK(portsOf(devices, Kind::Audio) == 1); // trying an input leaves no row behind on the Audio page
+    CHECK(everyPatchHasItsPort(devices));
 
     // Removed: undone, it comes back with its settings and ports; removed for good, nothing is kept, even through a save
     page.select(id);
     page.removeCurrent();
     CHECK(portsOf(devices, Kind::Midi) == 0 && portsOf(devices, Kind::Audio) == 0); // the audio port made for the clock goes with it
+    CHECK(everyPatchHasItsPort(devices));
     CHECK(clocks.toJson().isEmpty());
     context.history.stack().undo();
     CHECK(clocks.settings(id).start == QStringLiteral("10:00:00:00") && outs(devices, id).size() == 2);
@@ -186,6 +182,7 @@ static void audio()
     combo->activated(combo->currentIndex());
     settle();
     CHECK(outs(devices, clock).size() == 1);
+    CHECK(everyPatchHasItsPort(devices));
     const auto *now = devices.endpoint(outs(devices, clock).front().endpoint);
     CHECK(now && qs(now->audioDevice) == QStringLiteral("Spk 2") && qs(now->name) == QStringLiteral("Spk 2"));
     CHECK(portsOf(devices, Kind::Audio) == 1);

@@ -1,9 +1,11 @@
 cmake_minimum_required(VERSION 3.21)
 project(pxs VERSION 0.1.0 LANGUAGES CXX)
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20) # pxs-core is C++20 (its headers use operator<=>): say so here instead of relying on its targets' requirement
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 option(PXS_BUILD_TESTS "Build the pxs tests" ${PROJECT_IS_TOP_LEVEL})
+option(PXS_WARNINGS "Compile this repository's own targets with -Wall -Wextra and the checks of -Woverloaded-virtual" ${PROJECT_IS_TOP_LEVEL})
+option(PXS_WERROR "Make those warnings errors" OFF)
 
 # Build identity helpers (pxs_build_suffix, pxs_nearest_release): include(<pxs>/cmake/PixelStereoBuildId.cmake)
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
@@ -56,8 +58,9 @@ target_link_libraries(pxs_devicemanager PUBLIC pxs::devices pxs::oscclient pxs::
 find_package(Qt6 6.4 QUIET COMPONENTS Multimedia)
 
 # The portable wire formats (OSC, DMX, WebSocket frames) live in pxs-core, a submodule of this repository. This repository
-# keeps the Qt-facing API; each target below is an adapter over a pxs-core module, and nothing of pxs-core leaks into its
-# headers. An application that already added pxs-core itself shares that one (a second copy would define the targets twice).
+# keeps the Qt-facing API; each target below is an adapter over a pxs-core module. The wire formats are converted at its boundary; the shared
+# model (Tree, Parameter, Preset, the interaction and timeline types) is pxs-core's own and appears in its headers.
+# An application that already added pxs-core itself shares that one (a second copy would define the targets twice).
 if(NOT TARGET pxs-core::osc)
     if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/pxs-core/CMakeLists.txt")
         message(FATAL_ERROR "third_party/pxs-core is empty. It is a submodule of this repository's own submodule: run\n"
@@ -415,6 +418,9 @@ if(PXS_BUILD_TESTS)
     add_executable(pxs_sequence_test test/sequence_test.cpp)
     target_link_libraries(pxs_sequence_test PRIVATE pxs::sequence)
     add_test(NAME sequence COMMAND pxs_sequence_test)
+    add_executable(pxs_sequence_threads_test test/sequence_threads_test.cpp)
+    target_link_libraries(pxs_sequence_threads_test PRIVATE pxs::sequence)
+    add_test(NAME sequence_threads COMMAND pxs_sequence_threads_test)
     add_executable(pxs_sequenceview_test test/sequenceview_test.cpp)
     target_link_libraries(pxs_sequenceview_test PRIVATE pxs::sequenceview)
     add_test(NAME sequenceview COMMAND pxs_sequenceview_test)
@@ -440,4 +446,20 @@ if(PXS_BUILD_TESTS)
     add_test(NAME widgets COMMAND pxs_widgets_test)
     add_test(NAME build_id COMMAND ${CMAKE_COMMAND} -DPXS_ROOT=${CMAKE_CURRENT_SOURCE_DIR}
              -P ${CMAKE_CURRENT_SOURCE_DIR}/test/build_id_test.cmake)
+endif()
+
+# Warnings, on this repository's own targets only (never pxs-core's, never an application's). GCC and Clang; MSVC keeps its defaults.
+# -Wmissing-field-initializers is off: the aggregates of this code are written with the members that matter.
+if(PXS_WARNINGS AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    get_directory_property(_pxs_targets BUILDSYSTEM_TARGETS)
+    foreach(_target IN LISTS _pxs_targets)
+        get_target_property(_type ${_target} TYPE)
+        if(_type STREQUAL "INTERFACE_LIBRARY")
+            continue()
+        endif()
+        target_compile_options(${_target} PRIVATE -Wall -Wextra -Wnon-virtual-dtor -Woverloaded-virtual -Wno-missing-field-initializers)
+        if(PXS_WERROR)
+            target_compile_options(${_target} PRIVATE -Werror)
+        endif()
+    endforeach()
 endif()

@@ -37,9 +37,8 @@
 // Sources feed events into the engine from any thread (Engine::feedInteraction); the engine runs the chains each frame
 // (its lock held) and sets the targets, as an animation does (the snapshots' fades let them go).
 
-#include "Anim.h"
-
 #include <pxs/core/filter/filter.h>
+#include <pxs/core/timeline/timeline.h>
 
 #include <QJsonArray>
 #include <QJsonObject>
@@ -120,7 +119,7 @@ struct InteractionStage {
     double setting(int which) const { return which == 0 ? a : which == 1 ? b : which == 2 ? c : d; }
     QString adsrControl;          // Envelope: the key of an ADSR control whose four numbers are its Attack, Decay, Sustain and Release ("": its own)
     MathOp op = MathOp::Multiply; // Math
-    AnimTrack curve;              // Curve: keys over 0..1 (time) to 0..1 (value)
+    std::vector<pxs::core::timeline::Key> curve; // Curve: keys over 0..1 (time) to 0..1 (value), sorted by time
     QString displayName() const { return name.isEmpty() ? interactionFilterName(kind) : name; }
     static InteractionStage made(InteractionFilter kind); // with its defaults (a Curve: straight)
     static InteractionStage remap(double inMin, double inMax, double outMin, double outMax);
@@ -230,7 +229,7 @@ struct Interaction {
     static std::vector<InteractionStage> filtersFromJson(const QJsonObject &o); // its "filters"
     static QJsonArray filtersToJson(const std::vector<InteractionStage> &filters);
     static QJsonObject merged(QJsonObject base, const QJsonObject &over); // `base` with `over`'s keys
-    static AnimTrack straightCurve(); // 0 → 0, 1 → 1
+    static std::vector<pxs::core::timeline::Key> straightCurve(); // 0 → 0, 1 → 1
     // A new one, set for its kind of source (MIDI and OSC: pick-up; a source range that suits it)
     static Interaction made(InteractionSource s);
 };

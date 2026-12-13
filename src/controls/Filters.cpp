@@ -1,4 +1,5 @@
 #include "pxs/Filters.h"
+#include "Anim.h"
 #include <pxs/InteractionCore.h>
 
 #include <QJsonDocument>
@@ -85,7 +86,7 @@ QJsonObject filterCatalog()
         a.curve = p.ease;
         b.t = 1;
         b.v = p.inverted ? 0 : 1;
-        s.curve.keys = {a, b};
+        s.curve = {a, b};
         curves.append(QJsonObject{{"name", QString::fromLatin1(p.name)}, {"curve", s.toJson().value("curve")}});
     }
     return QJsonObject{{"filters", list}, {"ops", ops}, {"curves", curves}, {"max", kFiltersMax}};

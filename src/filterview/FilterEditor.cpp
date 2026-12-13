@@ -552,7 +552,9 @@ void FilterEditor::addCard(int index)
         });
         auto *lane = new curveview::CurveLane;
         lane->setObjectName(QStringLiteral("filterCurve%1").arg(index));
-        lane->setTrack(stage.curve, 1.0, 0.0, 1.0);
+        AnimTrack curveTrack; // the lane edits a track: the stage keeps only its keys
+        curveTrack.keys = stage.curve;
+        lane->setTrack(curveTrack, 1.0, 0.0, 1.0);
         lane->setView(-0.03, 1.03, -0.08, 1.08);
         lane->setOwnView(true); // the zoom and the pan are kept by the card
         lane->setFixedHeight(200);
@@ -604,8 +606,8 @@ void FilterEditor::addCard(int index)
         curveLanes.push_back({index, lane});
         connect(lane, &curveview::CurveLane::edited, this, [this, index](const AnimTrack &t, int gesture) {
             editStage(index, [t](InteractionStage &s) {
-                s.curve.keys = t.keys;
-                for (AnimKey &key : s.curve.keys) key.t = std::clamp(key.t, 0.0, 1.0);
+                s.curve = t.keys;
+                for (AnimKey &key : s.curve) key.t = std::clamp(key.t, 0.0, 1.0);
             }, "Edit Curve", gesture ? QStringLiteral("curve%1/%2").arg(index).arg(gesture) : QString(), true);
         });
     }

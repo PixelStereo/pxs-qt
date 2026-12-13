@@ -54,7 +54,7 @@ core::Stage toCore(const InteractionStage &s)
     c.c = s.c;
     c.d = s.d;
     c.op = s.op;
-    c.curve = s.curve.keys; // AnimKey is pxs-core's timeline key
+    c.curve = s.curve; // AnimKey is pxs-core's timeline key
     c.name = toUtf8(s.name);
     c.adsrControl = toUtf8(s.adsrControl);
     return c;
@@ -70,8 +70,7 @@ InteractionStage fromCore(const core::Stage &c)
     s.c = c.c;
     s.d = c.d;
     s.op = c.op;
-    s.curve = AnimTrack{};
-    s.curve.keys = c.curve;
+    s.curve = c.curve;
     s.name = fromUtf8(c.name);
     s.adsrControl = fromUtf8(c.adsrControl);
     return s;

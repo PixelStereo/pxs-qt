@@ -90,7 +90,7 @@ void Client::get(const QString &target, std::function<void(const QJsonDocument &
     QNetworkReply *reply = m_net.get(request);
     reply->setReadBufferSize(kMaxReply);
     const int generation = m_generation;
-    connect(reply, &QNetworkReply::finished, this, [=]() {
+    connect(reply, &QNetworkReply::finished, this, [=, this]() {
         reply->deleteLater();
         if (generation != m_generation) return;
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
