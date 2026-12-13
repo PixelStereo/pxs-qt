@@ -4,7 +4,7 @@
 // Right pane: captured parameter rows, always editable (values, timing, membership) unless locked: a preset can be locked, or all of
 // them. The view is the same locked or not; a lock only takes the editing away (name, fade, update, rows, delete).
 #include <pxs/core/tree/preset.h>
-#include <pxs/core/tree/tree.h>
+#include <pxs/core/tree/model.h>
 
 #include <QWidget>
 #include <QElapsedTimer>

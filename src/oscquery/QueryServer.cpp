@@ -1,6 +1,6 @@
 #include <pxs/QueryServer.h>
 #include <pxs/Convert.h>
-#include <pxs/core/tree/oscquery_server.h>
+#include <pxs/core/oscquery/answer.h>
 #include <pxs/core/websocket/frame.h>
 
 #include <QJsonDocument>
@@ -19,7 +19,7 @@ QueryServer::QueryServer(const core::tree::Tree *tree, QObject *parent)
     : QObject(parent)
     , m_tree(tree)
     , m_server(this)
-    , m_extensions(convert::jsonObjectFromText(core::tree::defaultExtensionsJson()))
+    , m_extensions(convert::jsonObjectFromText(core::oscquery::defaultExtensionsJson()))
 {
     connect(&m_server, &QTcpServer::newConnection, this, &QueryServer::onNewConnection);
 }
@@ -147,7 +147,7 @@ oq::ServerSettings QueryServer::settings() const
 QueryServer::Response QueryServer::answer(const QString &method, const QByteArray &target) const
 {
     // What is answered is pxs-core's (the same on every platform); this server reads the request and writes the bytes
-    const core::tree::HttpAnswer a =
+    const core::oscquery::HttpAnswer a =
         oq::answer(*m_tree, settings(), method.toStdString(), std::string_view(target.constData(), std::size_t(target.size())));
     Response resp;
     resp.status = a.status;
@@ -159,7 +159,7 @@ bool QueryServer::originAllowed(const QByteArray &origin)
 {
     std::vector<std::string> own;
     for (const QHostAddress &address : QNetworkInterface::allAddresses()) own.push_back(address.toString().toStdString());
-    return core::tree::originAllowed(std::string_view(origin.constData(), std::size_t(origin.size())), own);
+    return core::oscquery::originAllowed(std::string_view(origin.constData(), std::size_t(origin.size())), own);
 }
 
 } // namespace pxs

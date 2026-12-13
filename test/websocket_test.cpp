@@ -2,6 +2,7 @@
 // LISTEN / IGNORE stream binary OSC, a binary frame is applied, PATH_CHANGED follows the address space, and a page of another
 // origin is refused.
 
+#include <pxs/core/tree/parameter.h>
 #include <pxs/OscService.h>
 
 #include <QCoreApplication>

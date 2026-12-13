@@ -9,7 +9,7 @@
 // when the address space changes (broadcast). A web page may not open one unless it comes from this machine: a socket writes.
 
 #include <pxs/core/oscquery/server.h>
-#include <pxs/core/tree/tree.h>
+#include <pxs/core/tree/model.h>
 
 #include <QJsonObject>
 

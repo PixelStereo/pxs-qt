@@ -2,8 +2,8 @@
 // What an OSCQuery device says of itself (its / answer), kept as a tree the application can browse and read: each node's address, type
 // tags, access, range, description and last value. A node that holds one argument can be seen as a ParamInfo (pxs-core), which is
 // how a control becomes a view of a remote parameter (RemoteSource.h).
+#include <pxs/core/tree/model.h>
 #include <pxs/core/tree/parameter.h>
-#include <pxs/core/tree/tree.h>
 
 #include <QJsonArray>
 #include <QJsonObject>
@@ -28,7 +28,7 @@ struct RemoteNode {
     QJsonArray defaultValue;  // DEFAULT_VALUE: what a reset writes, one entry per argument (empty: none announced)
     std::map<QString, RemoteNode> children;
 
-    // pxs-core's rule (core::tree::RemoteNode::hasValue): a type or an access is a value, whether the node holds other nodes or not
+    // pxs-core's rule (core::oscquery::RemoteNode::hasValue): a type or an access is a value, whether the node holds other nodes or not
     bool hasValue() const { return !type.isEmpty() || access != 0; }
     bool isContainer() const { return !hasValue(); }
     bool isLeaf() const { return hasValue(); }

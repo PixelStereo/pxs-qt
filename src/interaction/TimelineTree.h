@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Anim.h"
-#include <pxs/core/tree/tree.h>
+#include <pxs/core/tree/model.h>
 #include <functional>
 #include <set>
 

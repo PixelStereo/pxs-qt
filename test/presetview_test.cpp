@@ -1,5 +1,5 @@
 #include <pxs/PresetView.h>
-#include <pxs/core/tree/tree.h>
+#include <pxs/core/tree/model.h>
 #include <pxs/core/tree/parameter.h>
 
 #include <ColorPicker.h>

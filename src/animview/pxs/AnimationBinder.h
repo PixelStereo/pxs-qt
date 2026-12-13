@@ -3,7 +3,7 @@
 #include <pxs/FieldBinder.h>
 #include <pxs/core/animation/animation.h>
 #include <pxs/core/animation/registry.h>
-#include <pxs/core/tree/tree.h>
+#include <pxs/core/tree/model.h>
 
 #include <QObject>
 #include <QPointer>

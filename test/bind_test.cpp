@@ -1,6 +1,6 @@
 #include <pxs/Bind.h>
 #include <pxs/Convert.h>
-#include <pxs/core/tree/oscquery.h>
+#include <pxs/core/oscquery/description.h>
 
 #include "Fields.h"
 
@@ -24,7 +24,7 @@ int main(int argc, char **argv)
     pxs::core::tree::Tree tree;
     std::vector<pxs::core::osc::Message> out;
     tree.setOutput([&](const pxs::core::osc::Message &m) { out.push_back(m); });
-    const auto json = [&](const char *path) { return pxs::convert::jsonObjectFromText(pxs::core::tree::describeJson(tree, path)); };
+    const auto json = [&](const char *path) { return pxs::convert::jsonObjectFromText(pxs::core::oscquery::describeJson(tree, path)); };
 
     QCheckBox check;
     SliderField number;
