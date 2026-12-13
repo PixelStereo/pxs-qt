@@ -137,6 +137,13 @@ target_include_directories(pxs_oscquery PUBLIC src/oscquery)
 target_link_libraries(pxs_oscquery PUBLIC pxs::tree pxs-core::oscquery pxs-core::mdns Qt6::Network)
 
 # Widgets used by several applications: the slider field (drag, type, snap) and the color picker
+# An application in a few lines: pxs-core's app::App (its network included) run by Qt's loop
+add_library(pxs_app STATIC src/app/App.cpp src/app/pxs/App.h)
+add_library(pxs::app ALIAS pxs_app)
+set_target_properties(pxs_app PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
+target_include_directories(pxs_app PUBLIC src/app)
+target_link_libraries(pxs_app PUBLIC pxs::tree Qt6::Core pxs-core::app)
+
 add_library(pxs_widgets STATIC src/widgets/Fields.cpp src/widgets/Fields.h src/widgets/SliderField.h
     src/widgets/ColorPicker.cpp src/widgets/ColorPicker.h src/widgets/Status.cpp src/widgets/pxs/Status.h
     src/widgets/ChainCards.cpp src/widgets/pxs/ChainCards.h
@@ -402,6 +409,11 @@ if(PXS_BUILD_TESTS)
         target_link_libraries(pxs_websocket_test PRIVATE pxs::oscquery Qt6::WebSockets)
         add_test(NAME websocket COMMAND pxs_websocket_test)
     endif()
+    add_executable(pxs_app_test test/app_test.cpp)
+    target_link_libraries(pxs_app_test PRIVATE pxs::app pxs::bind)
+    add_test(NAME app COMMAND pxs_app_test)
+    add_executable(pxs_example_lights examples/lights.cpp)
+    target_link_libraries(pxs_example_lights PRIVATE pxs::app pxs::bind)
     add_executable(pxs_bind_test test/bind_test.cpp)
     target_link_libraries(pxs_bind_test PRIVATE pxs::bind pxs-core::oscquery)
     add_test(NAME bind COMMAND pxs_bind_test)
@@ -415,6 +427,9 @@ if(PXS_BUILD_TESTS)
     add_executable(pxs_anim_test test/anim_test.cpp)
     target_link_libraries(pxs_anim_test PRIVATE pxs::interaction)
     add_test(NAME anim COMMAND pxs_anim_test)
+    add_executable(pxs_anim_core_diff_test test/anim_core_diff_test.cpp)
+    target_link_libraries(pxs_anim_core_diff_test PRIVATE pxs::interaction pxs-core::animation)
+    add_test(NAME anim_core_diff COMMAND pxs_anim_core_diff_test)
     add_executable(pxs_sequence_test test/sequence_test.cpp)
     target_link_libraries(pxs_sequence_test PRIVATE pxs::sequence)
     add_test(NAME sequence COMMAND pxs_sequence_test)
