@@ -11,6 +11,17 @@ application must write to build against it is listed under **Breaking**, with wh
   `claude/exciting-dirac-g3eh9d` (PixelStereo/pxs-core#63), not yet on its `main`.
 
 ### Breaking
+- **One animation model: pxs-core's.** `Anim.h` no longer has `AnimTrack`, `Animation`, `AnimPlayer`, `AnimSink`, `AnimKey`, `AnimWave`, `AnimLoop`,
+  `AnimState`, `AnimAction`, `kAnim*`, `easeCurve`: write pxs-core's (`core::animation::Track`, `Animation`, `Player`, `Sink`; `core::timeline::Key`,
+  `Wave`, `Loop`, `State`, `Action`, `ease`). Paths are `std::string` (`Track::path`, was `param`), the holder is `Track::holder` (was `layer`), an
+  oscillator is `Track::oscillating` and `Track::oscillator.{wave, period, center, amplitude, phase, seed}`, the two booleans `interpolate` and `hold` are
+  `Track::mode` (`Interpolated`, `Steps`, `Events`; `flags()` is `isEvents()`), a track's name is `std::string`. A `Sink` has `std::string` paths and
+  `std::uint64_t` holders. The JSON functions are in `pxs::timeline` (`definitionToJson`, `definitionFromJson`, `snapshotToJson`, `snapshotFromJson`,
+  `trackToJson`, `trackFromJson`, `waveKeys`, `loopKey`, `loopFromKey`); the text is the same as before. `Animation::pinned` and `folded` are gone (the
+  application keeps them by the timeline's id). The tree of a track has `curve/mode` in place of `curve/interpolate` and `curve/hold`.
+  `TimelineHost::animationFilterSignal` takes a `Player::Key`.
+- **`InteractionStage` is `core::interaction::Stage`.** `name` and `adsrControl` are `std::string`, `setting(i)` is `value(i)`, and what only Qt does
+  with it is `interactionStageName`, `interactionStageSpan`, `interactionStageToJson`, `interactionStageFromJson`. `toCore` / `fromCore` of a stage are gone.
 - **pxs-core 0c7a608.** `pxs/core/tree/tree.h` is gone: an application that includes it includes `tree/model.h`, `tree/parameter.h` and
   `osc/codec.h` for what it uses. OSCQuery moved from `core::tree` to `core::oscquery` (`oscquery/description.h`, `answer.h`, `remote.h`); a
   target that calls it links `pxs-core::oscquery`. See pxs-core's CHANGELOG for the rest (a `Tree` used from another thread than its

@@ -552,7 +552,7 @@ void FilterEditor::addCard(int index)
         });
         auto *lane = new curveview::CurveLane;
         lane->setObjectName(QStringLiteral("filterCurve%1").arg(index));
-        AnimTrack curveTrack; // the lane edits a track: the stage keeps only its keys
+        pxs::core::animation::Track curveTrack; // the lane edits a track: the stage keeps only its keys
         curveTrack.keys = stage.curve;
         lane->setTrack(curveTrack, 1.0, 0.0, 1.0);
         lane->setView(-0.03, 1.03, -0.08, 1.08);
@@ -604,10 +604,10 @@ void FilterEditor::addCard(int index)
             showRange();
         });
         curveLanes.push_back({index, lane});
-        connect(lane, &curveview::CurveLane::edited, this, [this, index](const AnimTrack &t, int gesture) {
+        connect(lane, &curveview::CurveLane::edited, this, [this, index](const pxs::core::animation::Track &t, int gesture) {
             editStage(index, [t](pxs::core::interaction::Stage &s) {
                 s.curve = t.keys;
-                for (AnimKey &key : s.curve) key.t = std::clamp(key.t, 0.0, 1.0);
+                for (pxs::core::timeline::Key &key : s.curve) key.t = std::clamp(key.t, 0.0, 1.0);
             }, "Edit Curve", gesture ? QStringLiteral("curve%1/%2").arg(index).arg(gesture) : QString(), true);
         });
     }

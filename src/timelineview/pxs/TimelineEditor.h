@@ -51,7 +51,7 @@ class XyPathPreview : public QWidget
     Q_OBJECT
 public:
     explicit XyPathPreview(QWidget *parent = nullptr);
-    void setTrack(const AnimTrack &track, double duration,
+    void setTrack(const pxs::core::animation::Track &track, double duration,
                   const std::array<std::pair<double, double>, 2> &ranges);
     void setPlayhead(double position, double played, bool backwards, bool running);
     void setLive(const std::array<double, 2> &captured, const std::array<double, 2> &live);
@@ -69,7 +69,7 @@ private:
     void seekAt(QPointF position);
     QRectF plotRect() const;
     QPointF mapPoint(const std::array<double, 2> &value) const;
-    AnimTrack m_track;
+    pxs::core::animation::Track m_track;
     double m_duration = 4, m_position = 0, m_origin = 0;
     bool m_backwards = false, m_running = false, m_dirty = true, m_dragging = false;
     std::array<double, 2> m_live{0, 0}, m_captured{NAN, NAN};
@@ -83,13 +83,13 @@ class ColorLane : public QWidget
     Q_OBJECT
 public:
     explicit ColorLane(QWidget *parent = nullptr);
-    void setTrack(const AnimTrack &track, double duration);
+    void setTrack(const pxs::core::animation::Track &track, double duration);
     void setView(double t0, double t1);
     void setPlayhead(double position, bool shown);
     void setLive(const std::array<double, 3> &rgb);
     void setCurrentColor(std::function<std::array<double, 3>()> f) { m_current = std::move(f); }
 signals:
-    void edited(const AnimTrack &track, int gesture);
+    void edited(const pxs::core::animation::Track &track, int gesture);
     void zoomTime(double factor, double anchor);
     void panTime(double seconds);
 protected:
@@ -105,11 +105,11 @@ private:
     double xOf(double time) const;
     double tOf(double x) const;
     int keyAt(QPointF pos) const;
-    AnimTrack shown() const;
+    pxs::core::animation::Track shown() const;
     void editColor(int key, double time = 0);
     void removeKey(int key);
-    AnimTrack m_track;
-    std::array<double, 3> m_live = AnimTrack().capturedRgb;
+    pxs::core::animation::Track m_track;
+    std::array<double, 3> m_live = pxs::core::animation::Track().capturedRgb;
     double m_duration = 4, m_t0 = 0, m_t1 = 4, m_playhead = 0;
     bool m_shown = false, m_panning = false, m_add = false;
     int m_selected = -1, m_drag = -1, m_gesture = 0;
@@ -126,12 +126,12 @@ class EventLane : public QWidget
 public:
     explicit EventLane(QWidget *parent = nullptr);
     // `target`: what its flags drive — an action (fired), or a switch, a choice, a number (each flag sets its value)
-    void setTrack(const AnimTrack &track, double duration, const ParamInfo &target = ParamInfo{ {}, {}, ParamInfo::Type::Trigger, {} });
+    void setTrack(const pxs::core::animation::Track &track, double duration, const ParamInfo &target = ParamInfo{ {}, {}, ParamInfo::Type::Trigger, {} });
     void setView(double t0, double t1);
     void setPlayhead(double position, bool shown);
     QString valueText(int key) const; // what a flag sets ("On", "add", "12.5"); empty: an action
 signals:
-    void edited(const AnimTrack &track, int gesture);
+    void edited(const pxs::core::animation::Track &track, int gesture);
     void zoomTime(double factor, double anchor);
     void panTime(double seconds);
 protected:
@@ -152,7 +152,7 @@ private:
     void setKeyValue(int key, double v);
     void editArguments(int key); // the typed arguments a flag sends (a dialog)
     bool valued() const { return m_target.type != ParamInfo::Type::Trigger; }
-    AnimTrack m_track;
+    pxs::core::animation::Track m_track;
     ParamInfo m_target{{}, {}, ParamInfo::Type::Trigger, {}};
     double m_duration = 4, m_t0 = 0, m_t1 = 4, m_playhead = 0;
     bool m_shown = false, m_panning = false, m_add = false;
@@ -162,7 +162,7 @@ private:
 };
 
 // The name of a wave, of a key's curve
-QString animWaveName(AnimWave w);
+QString animWaveName(pxs::core::timeline::Wave w);
 using pxs::curveview::animCurveName;
 // Numbers by category in a menu: "Spatial › Rotation" is "Rotation" in the sub-menu "Spatial". `item` adds the entry of
 // each number (into: its menu; text: its name there).
@@ -218,10 +218,10 @@ public:
 
 protected:
     virtual void buildHeader(QGridLayout *) {} // above the common settings
-    AnimTrack &track();
-    const AnimTrack &track() const;
-    AnimTrack &editedTrack();
-    const AnimTrack &editedTrack() const;
+    pxs::core::animation::Track &track();
+    const pxs::core::animation::Track &track() const;
+    pxs::core::animation::Track &editedTrack();
+    const pxs::core::animation::Track &editedTrack() const;
     void updateLane();
     void changed(bool lane = true, const QString &mergeKey = {}); // the track edited: to the engine
     std::pair<double, double> range() const;
@@ -290,7 +290,7 @@ public:
     int headerWidth() const { return m_layout == Layout::Side ? kHeader : 0; }
     // The numbers a track can drive on its layer, and the range of its number
     const std::vector<ParamInfo> &paramsOf(quint64 layer);
-    std::pair<double, double> rangeOf(const AnimTrack &t);
+    std::pair<double, double> rangeOf(const pxs::core::animation::Track &t);
     double valueDuration() const { return m_edit.duration; }
 
 signals:
@@ -302,12 +302,12 @@ protected:
     static constexpr int kHeader = 300; // width of a track's settings, left of its lane (Side)
     // Where the animation lives
     virtual bool fetchPlayback(AnimationPlayback *a) const = 0;
-    virtual bool fetch(Animation *a) const = 0; // as the engine has it now (false: none)
+    virtual bool fetch(pxs::core::animation::Animation *a) const = 0; // as the engine has it now (false: none)
     // m_edit replacing `before`, as an undo step. Edits with the same non-empty key that follow one another (a drag,
     // the arrows of a number) form one step.
-    virtual void store(const Animation &before, const Animation &after, const QString &text, const QString &mergeKey) = 0;
-    virtual void control(AnimAction action, double time = 0) = 0;
-    virtual QString trackLabel(const AnimTrack &track) const { return track.param; }
+    virtual void store(const pxs::core::animation::Animation &before, const pxs::core::animation::Animation &after, const QString &text, const QString &mergeKey) = 0;
+    virtual void control(pxs::core::timeline::Action action, double time = 0) = 0;
+    virtual QString trackLabel(const pxs::core::animation::Track &track) const { return QString::fromStdString(track.path); }
     virtual TrackRow *makeRow(int index) { return new TrackRow(this, index); }
     virtual void bindDriverWidget(QWidget *, int, const QString &) {}
     virtual void syncDrivenValues() {}
@@ -339,7 +339,7 @@ protected:
     TimelineHost *m_host;
     QUndoStack *m_undo;
     Layout m_layout;
-    Animation m_edit;
+    pxs::core::animation::Animation m_edit;
     bool m_has = false; // there is an animation to edit
     bool m_filling = false, m_committing = false;
     double m_t0 = 0, m_t1 = 4; // seconds shown
@@ -376,6 +376,6 @@ private:
 };
 
 // Is `a` the same animation as `b`, as edited (its transport where it is left out)?
-bool sameAnimation(const Animation &a, const Animation &b);
+bool sameAnimation(const pxs::core::animation::Animation &a, const pxs::core::animation::Animation &b);
 
 } // namespace pxs::timelineview

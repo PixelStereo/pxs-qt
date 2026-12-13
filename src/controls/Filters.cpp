@@ -80,7 +80,7 @@ QJsonObject filterCatalog()
     QJsonArray curves;
     for (const Preset &p : presets) {
         pxs::core::interaction::Stage s = pxs::core::interaction::Stage::made(InteractionFilter::Curve);
-        AnimKey a, b;
+        pxs::core::timeline::Key a, b;
         a.t = 0;
         a.v = p.inverted ? 1 : 0;
         a.curve = p.ease;

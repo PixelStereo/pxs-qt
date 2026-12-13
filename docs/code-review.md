@@ -65,22 +65,24 @@ for ("every patch has its port") was never made. It is called at the three place
 `docs/architecture.md` and `CMakeLists.txt` said "no pxs-core type or header appears in a pxs-qt header" and "C++17": 50 public headers include
 pxs-core's, and it is C++20. Reworded by kind of type (formats converted at the boundary; the shared model appears as it is).
 
-### F9 · Two models of an animation: this layer's and pxs-core's — **blocked by pxs-core**
-`Anim.h`, `Anim.cpp` and `AnimPlayer.cpp` (about 640 lines) are a Qt copy of `core::animation` (`Track`, `Animation`, `Player`, JSON). The
-keys, curves, oscillators and the transport already are pxs-core's. The difference that stops a removal: this layer has `AnimTrack::hold` (steps:
-the last key's value is written all along, with `interpolate == false` and `hold == true`, **the default**) and saves `"hold": false`.
-pxs-core's `Track` has only `interpolate`, and "not interpolated" means *flags* (each key applied once). Read through pxs-core, every
-saved non-interpolated track of a NyxMap project would change from steps to events (`animation_json.cpp` reads no `hold`). Mapping steps to keys of
-curve `kHold` is lossy (a track kept its curves while not interpolated). So: no migration, and no workaround here. It needs a `hold` (or a
-third mode) in pxs-core's `Track` and its JSON; see the frictions.
+### F9 · Two models of an animation: this layer's and pxs-core's — **done**
+`Anim.h`, `Anim.cpp` and `AnimPlayer` (about 640 lines) were a Qt copy of `core::animation` (`Track`, `Animation`, `Player`, JSON). What kept
+them was `AnimTrack::hold` (steps) and the events of a colour and of a point's axes. pxs-core now has them: `Track::mode` (`Interpolated`, `Steps`,
+`Events`), events for every kind of track, an oscillator never events, a track alone as JSON. Before the copy was deleted, 16 timelines (curves,
+steps, events, oscillators with flags left on, colours, points, filters, every loop mode) went through both players and their writes were compared
+call for call: three differed (an oscillator left with flags, colour events, events on a point's axis) and were fixed in pxs-core first; then the
+copy went. What is here is the JSON in `QJsonObject` (`pxs::timeline::definitionToJson`…), the same text pxs-core writes; `anim_test` keeps
+the keys of NyxMap's projects as expectations. The tree of a track exposes `curve/mode` ("interpolate", "steps", "events") in place of the two
+booleans `curve/interpolate` and `curve/hold`. `InteractionStage` is pxs-core's `interaction::Stage` too.
 
-### F10 · Aliases and names in the global namespace — **deferred**
+### F10 · Aliases and names in the global namespace — **partly done**
 `AnimWave`, `AnimLoop`, `AnimState`, `AnimAction`, `AnimKey`, `kAnim*`, `InteractionFilter`, `MathOp` are the application-facing names of
 pxs-core's enums and types; `AnimTrack`, `Animation`, `Interaction*` and seven public headers (`SequencerHost.h`, `BeatClock.h`, `Sequencer.h`,
 `TimelineHost.h`, `InteractionRunner.h`, `Parameter.h`, `ChangeFeed.h`) are in the global namespace. Counts: about 450 uses in this
 repository, about 160 in NyxMap and Synop. They are the vocabulary of the layer, not a shim hiding a rename. A change would be mechanical but
 across both, and unverified without NyxMap's build. **Deferred**, and best done once with F9: when `Anim.h` goes, what stays gets `pxs::` in the
-same breaking release.
+same breaking release. Done with F9: `AnimTrack`, `Animation`, `AnimKey`, `AnimWave`, `AnimLoop`, `AnimState`, `AnimAction`, `kAnim*`, `easeCurve` and
+`InteractionStage` are gone, the code says pxs-core's names. Left: `InteractionFilter`, `MathOp`, `Interaction*` and the seven headers without a namespace.
 
 ### F11 · Very large files — **deferred**
 `TimelineEditor.cpp` 2 407 lines, `Sequencer.cpp` 1 489, `Devices.cpp` 1 406, `ControlsPage.h` 1 020 (a page of HTML and JavaScript in a C++
@@ -89,7 +91,7 @@ would be better, but resources in a *static* library need an explicit initialisa
 decision for the applications, not a hygiene change.
 
 ## Frictions with pxs-core (not corrected from here)
-1. `Track` has no *steps* (hold) mode, and its JSON no `hold` (F9). Blocks the removal of this layer's animation model.
+1. ~~`Track` has no *steps* mode~~ — done in pxs-core (`Track::mode`).
 2. `tree/model.h` declares `Parameter` but the `Tree` API needs `Parameter::Type`: the common case takes two includes.
 3. CHANGELOG's list of moved OSCQuery symbols is not complete (`HttpAnswer`, `defaultExtensionsJson`).
 4. `describeJson` moved to the `pxs-core::oscquery` target: a consumer that links only `tree` finds out at link time.

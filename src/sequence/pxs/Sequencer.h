@@ -61,9 +61,9 @@ public:
         quint64 snapshot = 0; // its id (0: none yet)
         QString description; // advance notice for the operator
         quint64 timeline = 0; // or a timeline's (an animation's) id, driven by `action`
-        AnimAction action = AnimAction::Play;
+        pxs::core::timeline::Action action = pxs::core::timeline::Action::Play;
         double seekTime = 0;            // Seek
-        AnimLoop loop = AnimLoop::Loop; // LoopMode
+        pxs::core::timeline::Loop loop = pxs::core::timeline::Loop::Loop; // LoopMode
         int repeat = 0;                 // LoopMode
         double speed = 1;               // Speed
         double fadeOverride = -1; // seconds; negative uses the preset or snapshot default

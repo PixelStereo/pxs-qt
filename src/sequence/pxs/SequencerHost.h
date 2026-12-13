@@ -92,7 +92,7 @@ public:
     virtual void finishRecalls() {}
 
     // Timelines: what a step does to one (`value`: the seek time, or the speed), and how long Play plays it (infinity: frozen)
-    virtual void controlAnimation(quint64 id, AnimAction action, double value, AnimLoop loop, int repeat) = 0;
+    virtual void controlAnimation(quint64 id, pxs::core::timeline::Action action, double value, pxs::core::timeline::Loop loop, int repeat) = 0;
     virtual double animationPlayTime(quint64 id) const = 0;
     virtual double animationRemaining(quint64 id) const = 0; // seconds left of what it plays now (0: it is not playing)
 

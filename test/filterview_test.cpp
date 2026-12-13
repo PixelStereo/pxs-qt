@@ -230,8 +230,8 @@ static void curveSelection()
     // A lane 500 by 200: time 0..1 across (10 px margin), values 0..1 up (8 px)
     const auto fresh = [](CurveLane &lane) {
         lane.resize(500, 200);
-        AnimTrack t;
-        t.keys = {AnimKey{0.1, 0.2, 0}, AnimKey{0.3, 0.4, 0}, AnimKey{0.5, 0.6, 0}, AnimKey{0.9, 0.8, 0}};
+        pxs::core::animation::Track t;
+        t.keys = {pxs::core::timeline::Key{0.1, 0.2, 0}, pxs::core::timeline::Key{0.3, 0.4, 0}, pxs::core::timeline::Key{0.5, 0.6, 0}, pxs::core::timeline::Key{0.9, 0.8, 0}};
         lane.setTrack(t, 1.0, 0.0, 1.0);
         lane.setView(0.0, 1.0, 0.0, 1.0);
     };

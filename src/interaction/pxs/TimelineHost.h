@@ -17,8 +17,8 @@
 struct AnimationPlayback {
     quint64 id = 0;
     QString name;
-    AnimState state = AnimState::Stopped;
-    AnimLoop loop = AnimLoop::Once;
+    pxs::core::timeline::State state = pxs::core::timeline::State::Stopped;
+    pxs::core::timeline::Loop loop = pxs::core::timeline::Loop::Once;
     double position = 0, duration = 0, clock = 0, played = 0, speed = 1, length = 0;
     bool backwards = false;
     int tracks = 0, pass = 1;
@@ -52,6 +52,6 @@ public:
     // The declaration of what is at that address (the target of flags: an action, a switch, a choice, a number)
     virtual bool parameterInfo(quint64 holder, const QString &path, ParamInfo *info) const;
     // A track's filtered value, as last computed: what came in, then the value after each filter. The holder, the timeline (a holder's
-    // own animation: 0) and the track's key (AnimPlayer::filterKey: its index, and a point's axis). false: none
-    virtual bool animationFilterSignal(quint64, quint64, const QString &, double *, std::vector<double> *) const { return false; }
+    // own animation: 0) and the track (Player::Key: its index, and a point's axis). false: none
+    virtual bool animationFilterSignal(const pxs::core::animation::Player::Key &, double *, std::vector<double> *) const { return false; }
 };

@@ -64,7 +64,7 @@ public:
         note("snapshotDuration");
         return 0;
     }
-    void controlAnimation(quint64, AnimAction, double, AnimLoop, int) override { note("controlAnimation"); }
+    void controlAnimation(quint64, pxs::core::timeline::Action, double, pxs::core::timeline::Loop, int) override { note("controlAnimation"); }
     double animationPlayTime(quint64) const override { return 0; }
     double animationRemaining(quint64) const override { return 0; }
     const BeatClock &beatClock() const override { return clock; }

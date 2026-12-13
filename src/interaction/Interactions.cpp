@@ -203,10 +203,10 @@ void Interaction::applyState(const QJsonObject &state)
 // ---------------------------------------------------------------------------
 // The filters
 // ---------------------------------------------------------------------------
-static QJsonArray curveToJson(const std::vector<AnimKey> &curve)
+static QJsonArray curveToJson(const std::vector<pxs::core::timeline::Key> &curve)
 {
     QJsonArray keys;
-    for (const AnimKey &k : curve) {
+    for (const pxs::core::timeline::Key &k : curve) {
         QJsonObject kj{{"t", k.t}, {"v", k.v}, {"curve", k.curve}};
         if (k.hasIn()) kj["in"] = QJsonArray{k.inDt, k.inDv};
         if (k.hasOut()) kj["out"] = QJsonArray{k.outDt, k.outDv};
@@ -215,12 +215,12 @@ static QJsonArray curveToJson(const std::vector<AnimKey> &curve)
     return keys;
 }
 
-static std::vector<AnimKey> curveFromJson(const QJsonArray &a)
+static std::vector<pxs::core::timeline::Key> curveFromJson(const QJsonArray &a)
 {
-    std::vector<AnimKey> curve;
+    std::vector<pxs::core::timeline::Key> curve;
     for (const QJsonValue &v : a) {
         const QJsonObject kj = v.toObject();
-        AnimKey k;
+        pxs::core::timeline::Key k;
         k.t = std::clamp(kj.value("t").toDouble(), 0.0, 1.0);
         k.v = kj.value("v").toDouble();
         k.curve = kj.value("curve").toInt(0);
@@ -231,7 +231,7 @@ static std::vector<AnimKey> curveFromJson(const QJsonArray &a)
         k.outDv = out.at(1).toDouble(0);
         curve.push_back(k);
     }
-    std::sort(curve.begin(), curve.end(), [](const AnimKey &x, const AnimKey &y) { return x.t < y.t; });
+    std::sort(curve.begin(), curve.end(), [](const pxs::core::timeline::Key &x, const pxs::core::timeline::Key &y) { return x.t < y.t; });
     if (curve.empty()) curve = Interaction::straightCurve();
     return curve;
 }
@@ -308,9 +308,9 @@ QJsonObject Interaction::merged(QJsonObject base, const QJsonObject &over)
     return base;
 }
 
-std::vector<AnimKey> Interaction::straightCurve()
+std::vector<pxs::core::timeline::Key> Interaction::straightCurve()
 {
-    AnimKey a, b;
+    pxs::core::timeline::Key a, b;
     a.t = 0;
     a.v = 0;
     b.t = 1;

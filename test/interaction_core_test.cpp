@@ -56,7 +56,7 @@ std::vector<Interaction> sample()
     midi.enabled = false;
     midi.sharedFilters = {times(2), pxs::core::interaction::Stage::remap(0, 1, 0.2, 0.9)};
     auto curve = pxs::core::interaction::Stage::made(InteractionFilter::Curve);
-    curve.curve[0].curve = kAnimBezier;
+    curve.curve[0].curve = pxs::core::timeline::kBezier;
     curve.curve[0].outDt = 0.25;
     curve.curve[0].outDv = 0.1;
     curve.curve[1].inDt = -0.2;

@@ -494,7 +494,7 @@ void Sequencer::playAtOnce(const std::vector<Step> &steps)
         }
         if (st.sequence) continue; // a jump does not start other sequences
         if (st.timeline) {
-            m_engine.controlAnimation(st.timeline, st.action, st.action == AnimAction::Speed ? st.speed : st.seekTime, st.loop, st.repeat);
+            m_engine.controlAnimation(st.timeline, st.action, st.action == pxs::core::timeline::Action::Speed ? st.speed : st.seekTime, st.loop, st.repeat);
             continue;
         }
         const int index = st.preset ? m_engine.indexOfPreset(st.preset) : m_engine.indexOfSnapshot(st.snapshot);
@@ -858,7 +858,7 @@ void Sequencer::fireSnapshot(quint64 snapshotId, const StepFade &fade)
 static bool tracksTimeline(const Sequencer::Step &step)
 {
     if (step.actions.empty())
-        return step.timeline && step.action == AnimAction::Play;
+        return step.timeline && step.action == pxs::core::timeline::Action::Play;
     return std::any_of(step.actions.begin(), step.actions.end(), tracksTimeline);
 }
 static double timelineRemaining(SequencerHost &engine, const Sequencer::Step &step)
@@ -911,7 +911,7 @@ void Sequencer::advance(double dt)
                         r.duration = stepDuration(r.target); // where the timeline is now
                         // A late Play starts now, not at the missed pre-wait deadline.
                         // Keep its full remaining duration before AutoFollow can run.
-                        if (r.target.action == AnimAction::Play) r.duration += r.elapsed - r.preWait;
+                        if (r.target.action == pxs::core::timeline::Action::Play) r.duration += r.elapsed - r.preWait;
                     }
                     if (!r.target.actions.empty()) {
                         const double late = r.elapsed - r.preWait;
@@ -1038,7 +1038,7 @@ void Sequencer::advance(double dt)
                 continue;
             }
             if (st.timeline) {
-                m_engine.controlAnimation(st.timeline, st.action, st.action == AnimAction::Speed ? st.speed : st.seekTime, st.loop, st.repeat);
+                m_engine.controlAnimation(st.timeline, st.action, st.action == pxs::core::timeline::Action::Speed ? st.speed : st.seekTime, st.loop, st.repeat);
                 continue;
             }
             fireSnapshot(st.snapshot, resolvedFade(st)); // a step without its snapshot (gone): the position moves, nothing else
@@ -1119,12 +1119,12 @@ QJsonObject Sequencer::stepToJson(const Step &st)
         static const char *const actions[] = {"play", "pause", "stop", "rewind", "seek", "loop_mode", "speed"};
         o["timeline"] = QString::number(st.timeline);
         o["action"] = QString::fromLatin1(actions[std::clamp(int(st.action), 0, 6)]);
-        if (st.action == AnimAction::Seek)
+        if (st.action == pxs::core::timeline::Action::Seek)
             o["time"] = st.seekTime;
-        if (st.action == AnimAction::Speed)
+        if (st.action == pxs::core::timeline::Action::Speed)
             o["speed"] = st.speed;
-        if (st.action == AnimAction::LoopMode) {
-            o["loop"] = animLoopKey(st.loop);
+        if (st.action == pxs::core::timeline::Action::LoopMode) {
+            o["loop"] = pxs::timeline::loopKey(st.loop);
             if (st.repeat > 0)
                 o["repeat"] = st.repeat;
         }
@@ -1180,16 +1180,16 @@ Sequencer::Step Sequencer::stepFromJson(const QJsonObject &so)
         st.snapshot = st.timeline = 0;
     if (st.timeline) {
         const QString a = so.value("action").toString();
-        st.action = a == "pause"       ? AnimAction::Pause
-                    : a == "stop"      ? AnimAction::Stop
-                    : a == "rewind"    ? AnimAction::Rewind
-                    : a == "seek"      ? AnimAction::Seek
-                    : a == "loop_mode" ? AnimAction::LoopMode
-                    : a == "speed"     ? AnimAction::Speed
-                                       : AnimAction::Play;
+        st.action = a == "pause"       ? pxs::core::timeline::Action::Pause
+                    : a == "stop"      ? pxs::core::timeline::Action::Stop
+                    : a == "rewind"    ? pxs::core::timeline::Action::Rewind
+                    : a == "seek"      ? pxs::core::timeline::Action::Seek
+                    : a == "loop_mode" ? pxs::core::timeline::Action::LoopMode
+                    : a == "speed"     ? pxs::core::timeline::Action::Speed
+                                       : pxs::core::timeline::Action::Play;
         st.speed = std::clamp(so.value("speed").toDouble(1), 0.0, 10.0);
         st.seekTime = std::max(0.0, so.value("time").toDouble(0));
-        st.loop = animLoopFromKey(so.value("loop").toString());
+        st.loop = pxs::timeline::loopFromKey(so.value("loop").toString());
         st.repeat = std::clamp(so.value("repeat").toInt(0), 0, 100000);
         st.snapshot = 0;
     }
@@ -1441,7 +1441,7 @@ double Sequencer::stepDuration(const Step &st, double unit) const
     if (st.sequence) return 0; // starts an independent sequence, which owns its waits and follows
     if (st.preset) return m_engine.presetDuration(st.preset, resolvedFade(st), st.presetOverrides);
     if (!st.timeline) return m_engine.snapshotDuration(st.snapshot, resolvedFade(st));
-    return st.action == AnimAction::Play ? m_engine.animationPlayTime(st.timeline) : 0;
+    return st.action == pxs::core::timeline::Action::Play ? m_engine.animationPlayTime(st.timeline) : 0;
 }
 
 #include "Sequencer.moc"

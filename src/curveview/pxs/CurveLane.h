@@ -22,13 +22,13 @@ class CurveLane : public QWidget
 public:
     explicit CurveLane(QWidget *parent = nullptr);
     // The track, the duration and the range of its number (widened to the keys)
-    void setTrack(const AnimTrack &t, double duration, double lo, double hi);
+    void setTrack(const pxs::core::animation::Track &t, double duration, double lo, double hi);
     // What is shown: seconds t0..t1, values vlo..vhi (the zoom)
     void setView(double t0, double t1, double vlo, double vhi);
     void setPlayhead(double position, bool shown, double played = NAN, bool backwards = false);
     // The value the curve gives for the signal at the playhead (`shown`: false hides it): a dot on the curve with a guide to the value axis
     void setProbe(double value, bool shown);
-    struct Overlay { int index; AnimTrack track; QColor color; };
+    struct Overlay { int index; pxs::core::animation::Track track; QColor color; };
     void setOverlays(std::vector<Overlay> overlays, bool selectOnClick);
     void setCurrentValue(std::function<double()> f) { m_current = std::move(f); }
     // The keys selected (their indices). Click: one key; Ctrl/⌘+click: add or remove one; Shift+drag over the empty place: a
@@ -47,14 +47,14 @@ public:
     std::pair<double, double> signalSpan(std::pair<double, double> fallback) const;
     double fullLo() const { return m_lo; }
     double fullHi() const { return m_hi; }
-    const AnimTrack &track() const { return m_track; }
+    const pxs::core::animation::Track &track() const { return m_track; }
     static constexpr int kMargin = 10; // left and right: the ruler uses the same
     QSize sizeHint() const override { return QSize(500, 96); }
 
 signals:
     // gesture: the edits of one drag share a number, counted in this lane (the application joins it to what names the lane, for one undo step); 0: an edit on its own
     void overlaySelected(int index);
-    void edited(const AnimTrack &t, int gesture);
+    void edited(const pxs::core::animation::Track &t, int gesture);
     void zoomTime(double factor, double anchor); // ⌘/Ctrl + wheel
     void panTime(double seconds);                // Shift + wheel, horizontal wheel, middle drag
     void zoomValue(double factor, double anchor); // Alt + wheel
@@ -77,7 +77,7 @@ private:
     double tOf(double x) const;
     double vOf(double y) const;
     double shownValue(size_t k) const; // a key's value as drawn
-    AnimTrack shown() const;           // the track as drawn (a "current value" key at the live value)
+    pxs::core::animation::Track shown() const;           // the track as drawn (a "current value" key at the live value)
     int keyAt(QPointF p) const;
     // A Bézier handle under p: its key, and which side (true: out, towards the next key)
     bool handleAt(QPointF p, int *key, bool *out) const;
@@ -94,14 +94,14 @@ private:
     void panValueWindow(double dv);
     std::vector<int> m_selection;
     std::vector<int> m_dragKeys;            // the selected keys moved by the drag going on
-    std::vector<AnimKey> m_pressKeys;       // the keys when that drag started
+    std::vector<pxs::core::timeline::Key> m_pressKeys;       // the keys when that drag started
     bool m_ownView = false;
     bool m_band = false;
     QPointF m_bandFrom, m_bandTo;
     std::vector<int> m_bandBase;            // the selection the rectangle adds to (Ctrl/⌘)
     std::vector<Overlay> m_overlays;
     bool m_selectOverlay = false;
-    AnimTrack m_track;
+    pxs::core::animation::Track m_track;
     double m_duration = 4, m_lo = 0, m_hi = 1;    // the whole
     double m_t0 = 0, m_t1 = 4, m_vlo = 0, m_vhi = 1; // what is shown
     double m_playhead = 0, m_played = 0;
@@ -119,7 +119,7 @@ private:
     bool m_panning = false;
     QPointF m_panFrom;
     double m_lastDrawX = 0;
-    std::vector<AnimKey> m_base, m_stroke; // drawing: the keys before, and the ones drawn
+    std::vector<pxs::core::timeline::Key> m_base, m_stroke; // drawing: the keys before, and the ones drawn
     std::function<double()> m_current;
 };
 

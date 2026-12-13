@@ -25,7 +25,7 @@ class Host : public TimelineHost
 {
 public:
     std::vector<double> filterValues;
-    bool animationFilterSignal(quint64, quint64, const QString &, double *input, std::vector<double> *after) const override
+    bool animationFilterSignal(const pxs::core::animation::Player::Key &, double *input, std::vector<double> *after) const override
     {
         if (filterValues.empty()) return false;
         *input = 0.5;
@@ -54,9 +54,9 @@ public:
 class Editor : public AnimEditor
 {
 public:
-    Editor(TimelineHost *host, Animation *timeline) : AnimEditor(host, nullptr, Layout::Side, false), m_timeline(timeline) {}
+    Editor(TimelineHost *host, pxs::core::animation::Animation *timeline) : AnimEditor(host, nullptr, Layout::Side, false), m_timeline(timeline) {}
     int stores = 0;
-    std::vector<AnimAction> actions;
+    std::vector<pxs::core::timeline::Action> actions;
     double lastTime = 0;
 
 protected:
@@ -72,24 +72,24 @@ protected:
         a->tracks = int(m_timeline->tracks.size());
         return true;
     }
-    bool fetch(Animation *a) const override
+    bool fetch(pxs::core::animation::Animation *a) const override
     {
         *a = *m_timeline;
         return true;
     }
-    void store(const Animation &, const Animation &after, const QString &, const QString &) override
+    void store(const pxs::core::animation::Animation &, const pxs::core::animation::Animation &after, const QString &, const QString &) override
     {
         *m_timeline = after;
         ++stores;
     }
-    void control(AnimAction action, double time) override
+    void control(pxs::core::timeline::Action action, double time) override
     {
         actions.push_back(action);
         lastTime = time;
     }
 
 private:
-    Animation *m_timeline;
+    pxs::core::animation::Animation *m_timeline;
 };
 
 } // namespace
@@ -98,12 +98,12 @@ int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
     Host host;
-    Animation timeline;
+    pxs::core::animation::Animation timeline;
     timeline.id = 1;
-    AnimTrack t;
-    t.param = "level";
-    t.oscillator = true;
-    t.wave = AnimWave::Sine;
+    pxs::core::animation::Track t;
+    t.path = "level";
+    t.oscillating = true;
+    t.oscillator.wave = pxs::core::timeline::Wave::Sine;
     timeline.tracks.push_back(t);
 
     Editor editor(&host, &timeline);
@@ -117,25 +117,25 @@ int main(int argc, char **argv)
     const auto waveMenu = [&] {
         QComboBox *found = nullptr;
         for (QComboBox *box : editor.findChildren<QComboBox *>())
-            if (box->isVisibleTo(&editor) && box->count() == kAnimWaveCount && box->itemText(1) == animWaveName(AnimWave::Triangle)) found = box;
+            if (box->isVisibleTo(&editor) && box->count() == pxs::core::timeline::kWaveCount && box->itemText(1) == animWaveName(pxs::core::timeline::Wave::Triangle)) found = box;
         return found;
     };
     QComboBox *waves = waveMenu();
     CHECK(waves);
     if (waves) {
-        CHECK(waves->currentIndex() == int(AnimWave::Sine));
-        emit waves->activated(int(AnimWave::Saw));
-        CHECK(timeline.tracks.front().wave == AnimWave::Saw);
+        CHECK(waves->currentIndex() == int(pxs::core::timeline::Wave::Sine));
+        emit waves->activated(int(pxs::core::timeline::Wave::Saw));
+        CHECK(timeline.tracks.front().oscillator.wave == pxs::core::timeline::Wave::Saw);
         CHECK(editor.stores >= 1);
     }
 
     // What the host holds now is shown when it reloads
-    timeline.tracks.front().wave = AnimWave::Square;
+    timeline.tracks.front().oscillator.wave = pxs::core::timeline::Wave::Square;
     timeline.duration = 7;
     editor.reload();
     app.processEvents(); // the rows made again: the old ones go
     waves = waveMenu();
-    CHECK(waves && waves->currentIndex() == int(AnimWave::Square));
+    CHECK(waves && waves->currentIndex() == int(pxs::core::timeline::Wave::Square));
     bool durationShown = false;
     for (QDoubleSpinBox *box : editor.findChildren<QDoubleSpinBox *>())
         if (box->value() == 7) durationShown = true;
@@ -144,14 +144,14 @@ int main(int argc, char **argv)
     // The menu of the numbers a track can drive, by category
     const auto params = animationMenuParams(&host, 0);
     CHECK(params.size() == 1 && params.front().path == "level");
-    CHECK(animWaveName(AnimWave::Square) == "Step (square)");
+    CHECK(animWaveName(pxs::core::timeline::Wave::Square) == "Step (square)");
 
     // Overlay selection changes the editable lane without writing to either curve.
-    t.oscillator = true;
-    t.center = 2;
-    t.amplitude = 0;
+    t.oscillating = true;
+    t.oscillator.center = 2;
+    t.oscillator.amplitude = 0;
     auto other = t;
-    other.center = 8;
+    other.oscillator.center = 8;
     timeline.tracks = {t, other};
     editor.reload();
     app.processEvents();
@@ -175,7 +175,7 @@ int main(int argc, char **argv)
             auto *lane = editorLane();
             CHECK(lane);
             if (!lane) return;
-            const double lo = t.center - 1e-6, hi = other.center + 1e-6;
+            const double lo = t.oscillator.center - 1e-6, hi = other.oscillator.center + 1e-6;
             const QPointF point(lane->width() / 2., 8 + (hi - value) / (hi - lo) * (lane->height() - 16));
             QMouseEvent event(QEvent::MouseButtonPress, point, lane->mapToGlobal(point.toPoint()),
                               Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
@@ -184,7 +184,7 @@ int main(int argc, char **argv)
         };
         const int before = editor.stores;
         picker->setCurrentIndex(1);
-        CHECK(editorLane() && editorLane()->track().center == 8);
+        CHECK(editorLane() && editorLane()->track().oscillator.center == 8);
         clickValue(2);
         CHECK(picker->currentIndex() == 0);
         clickSelect->setChecked(false);
@@ -193,8 +193,8 @@ int main(int argc, char **argv)
     }
 
     // The unfiltered meter is present without a filter, on the curve's own scale.
-    t.center = 0.5;
-    t.amplitude = 0.5;
+    t.oscillator.center = 0.5;
+    t.oscillator.amplitude = 0.5;
     timeline.tracks = {t};
     editor.reload();
     app.processEvents();
@@ -232,7 +232,7 @@ int main(int argc, char **argv)
 
     // In the rows: each track shows its own chain under its lane, the panel none, and a click on a row does not move them
     {
-        AnimTrack second = timeline.tracks[0];
+        pxs::core::animation::Track second = timeline.tracks[0];
         second.filters = {pxs::core::interaction::Stage::remap(0, 1, 0, 100)};
         timeline.tracks.push_back(second);
         editor.setFiltersInRows(true);
@@ -257,16 +257,16 @@ int main(int argc, char **argv)
     }
 
     // Navigate by timeline position even when a ping-pong pass runs backwards.
-    t.oscillator = false;
+    t.oscillating = false;
     t.keys = {{1, 2}, {4, 3}, {6, 2}};
     timeline.tracks = {t};
     timeline.duration = 7;
-    AnimTrack disabled = timeline.tracks.front();
+    pxs::core::animation::Track disabled = timeline.tracks.front();
     disabled.enabled = false;
     disabled.keys = {{3, 2}};
     timeline.tracks.push_back(disabled);
-    timeline.loop = AnimLoop::PingPong;
-    timeline.state = AnimState::Paused;
+    timeline.loop = pxs::core::timeline::Loop::PingPong;
+    timeline.state = pxs::core::timeline::State::Paused;
     timeline.clock = 12; // second pass, at 2 s of a 7 s timeline
     editor.reload();
     QPushButton *next = nullptr;
@@ -278,17 +278,17 @@ int main(int argc, char **argv)
     CHECK(next && previous);
     if (next && previous) {
         next->click();
-        CHECK(!editor.actions.empty() && editor.actions.back() == AnimAction::Seek && editor.lastTime == 10);
+        CHECK(!editor.actions.empty() && editor.actions.back() == pxs::core::timeline::Action::Seek && editor.lastTime == 10);
         previous->click();
-        CHECK(!editor.actions.empty() && editor.actions.back() == AnimAction::Seek && editor.lastTime == 13);
+        CHECK(!editor.actions.empty() && editor.actions.back() == pxs::core::timeline::Action::Seek && editor.lastTime == 13);
     }
 
     // The track's own line: on, its name, its kind, then Interpolate and Hold, which keep the target and the keys
     {
-        AnimTrack only;
-        only.param = "level";
-        only.oscillator = true;
-        only.wave = AnimWave::Sine;
+        pxs::core::animation::Track only;
+        only.path = "level";
+        only.oscillating = true;
+        only.oscillator.wave = pxs::core::timeline::Wave::Sine;
         timeline.tracks = {only};
         editor.reload();
         app.processEvents();
@@ -310,9 +310,9 @@ int main(int argc, char **argv)
             emit name->editingFinished();
             CHECK(timeline.tracks.front().name == "Pad");
             emit kind->activated(0);
-            CHECK(!timeline.tracks.front().oscillator);
+            CHECK(!timeline.tracks.front().oscillating);
             app.processEvents();
-            timeline.tracks.front().keys = {AnimKey{0, 0.25, 0}, AnimKey{1, 0.75, 0}};
+            timeline.tracks.front().keys = {pxs::core::timeline::Key{0, 0.25, 0}, pxs::core::timeline::Key{1, 0.75, 0}};
             editor.reload();
             app.processEvents();
             const auto box = [&](const char *name) -> QCheckBox * {
@@ -325,12 +325,12 @@ int main(int argc, char **argv)
             if (interpolate && hold) {
                 CHECK(interpolate->isChecked() && !hold->isEnabled());
                 interpolate->setChecked(false);
-                CHECK(!timeline.tracks.front().interpolate && timeline.tracks.front().hold && hold->isChecked());
+                CHECK(timeline.tracks.front().mode == pxs::core::animation::Mode::Steps && hold->isChecked());
                 hold->setChecked(false);
-                CHECK(timeline.tracks.front().flags() && timeline.tracks.front().param == "level" &&
+                CHECK(timeline.tracks.front().isEvents() && timeline.tracks.front().path == "level" &&
                       timeline.tracks.front().keys.size() == 2);
                 interpolate->setChecked(true);
-                CHECK(timeline.tracks.front().interpolate && timeline.tracks.front().keys.size() == 2);
+                CHECK(timeline.tracks.front().mode == pxs::core::animation::Mode::Interpolated && timeline.tracks.front().keys.size() == 2);
             }
         }
         editor.deleteTrack(0);
