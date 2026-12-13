@@ -1,5 +1,5 @@
-#include "Anim.h"
 #include "pxs/Filters.h"
+#include "Anim.h"
 #include <pxs/InteractionCore.h>
 
 #include <QJsonDocument>

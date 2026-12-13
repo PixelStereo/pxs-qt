@@ -1,9 +1,9 @@
 // The interactions of this layer and pxs-core's, field by field: what pxs-core writes of a converted interaction is what this layer writes
 // (the same JSON, compared as JSON), and converted there and back nothing is lost. Every kind of source, an XY mapping, an Action with a
 // value set and an OSC message, a Bézier curve, an Envelope following an ADSR control, shared filters, a graph with a reused Mapping.
-#include <Anim.h>
 #include <pxs/InteractionCore.h>
 #include <pxs/InteractionRunner.h>
+#include <Anim.h>
 
 #include <QJsonDocument>
 #include <QJsonObject>

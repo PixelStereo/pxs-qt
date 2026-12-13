@@ -23,12 +23,15 @@ application must write to build against it is listed under **Breaking**, with wh
   | `presetDurationTimed(quint64, const StepFade &, const Preset &)` | `presetDuration(quint64, const StepFade &, const Preset &)` |
 
   The sequencer called only the `…Timed` ones; the others were a fallback chain (and `-Woverloaded-virtual` found them hidden in hosts).
+  The new virtuals have defaults (no snapshots, no presets), so a host still written on the old signatures compiles and recalls nothing
+  unless its overrides say `override`: **mark every override `override`** and the compiler lists what is left to change. NyxMap's
+  `EngineSequencerHost` (`Engine.cpp`) is the one to port.
 - **`Sequencer::setRecaller` and `setPresetRecaller` take a `std::function<void(int, const StepFade &)>`** (they took the fade in
   seconds); `setTimedRecaller` and `setTimedPresetRecaller` are gone. An application that called `setTimedRecaller(f)` calls `setRecaller(f)`.
 
 - **`InteractionStage::curve` is `std::vector<AnimKey>`, not an `AnimTrack`** (only its keys were ever read). `stage.curve.keys` becomes `stage.curve`;
   `Interaction::straightCurve()` returns the keys. `Interactions.h` no longer includes `Anim.h` (it was a cycle, resolved by an include at the
-  bottom of `Anim.h`): `Anim.h` includes `Interactions.h`. Include `Anim.h` where you use `AnimKey` or `AnimTrack`.
+  bottom of `Anim.h`): `Anim.h` includes `Interactions.h`. Include `Anim.h` where you use `AnimKey` or `AnimTrack` (read in NyxMap: 2 files include `Interactions.h` and use the `Anim*` names without `Anim.h`; none in Synop; read, not built).
 
 ### Changed
 - The build declares C++20 (pxs-core's headers need it) and turns on `-Wall -Wextra -Woverloaded-virtual` on this repository's own
