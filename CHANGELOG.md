@@ -5,6 +5,11 @@ application must write to build against it is listed under **Breaking**, with wh
 
 ## Unreleased
 
+### Added
+- `pxs::App` (`pxs/App.h`, target `pxs::app`, `examples/lights.cpp`): pxs-core's `app::App` (parameters, animations, presets, project file and its
+  network) run by Qt's loop. A timer rings `App::pump()` at the cadence the App gives (`drive`). The submodule is pinned on pxs-core's
+  `claude/exciting-dirac-g3eh9d` (PixelStereo/pxs-core#63), not yet on its `main`.
+
 ### Breaking
 - **pxs-core 0c7a608.** `pxs/core/tree/tree.h` is gone: an application that includes it includes `tree/model.h`, `tree/parameter.h` and
   `osc/codec.h` for what it uses. OSCQuery moved from `core::tree` to `core::oscquery` (`oscquery/description.h`, `answer.h`, `remote.h`); a
