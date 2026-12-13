@@ -57,6 +57,15 @@ struct StepFade {
     bool operator!=(const StepFade &o) const { return !(*this == o); }
 };
 
+// Threads (sequence_threads_test checks them). The sequencer has a clock thread of its own unless `fadesManual()`; then every call below
+// comes from the thread that calls advance(). Otherwise:
+//  - on the CALLER's thread (the one that calls go(), goTo(), the setters): `snapshotDuration` and `presetDuration` for a GO, the
+//    recall set with Sequencer::setRecaller (the interface's own recall, with its undo), `indexOf…`, `captureBeforeRecall`;
+//  - on the CLOCK's thread, under the shared lock the sequencer was built with: `timeScale` at every tick (about every 2 ms), and what a
+//    wait releases: `recallSnapshot`, `recallSnapshotById`, `recallPreset`, `controlAnimation`, `finishRecalls`, `noteCueInput`,
+//    `resumeAfterStop`; `animationPlayTime`, `animationRemaining`, `beatClock` and the durations are read from either.
+// A host that touches something owned by one thread (a pxs::core::tree::Tree aborts when used from another) moves these calls there
+// itself; the sequencer never does it for it.
 class SequencerHost
 {
 public:
