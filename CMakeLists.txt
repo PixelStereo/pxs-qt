@@ -58,8 +58,9 @@ target_link_libraries(pxs_devicemanager PUBLIC pxs::devices pxs::oscclient pxs::
 find_package(Qt6 6.4 QUIET COMPONENTS Multimedia)
 
 # The portable wire formats (OSC, DMX, WebSocket frames) live in pxs-core, a submodule of this repository. This repository
-# keeps the Qt-facing API; each target below is an adapter over a pxs-core module, and nothing of pxs-core leaks into its
-# headers. An application that already added pxs-core itself shares that one (a second copy would define the targets twice).
+# keeps the Qt-facing API; each target below is an adapter over a pxs-core module. The wire formats are converted at its boundary; the shared
+# model (Tree, Parameter, Preset, the interaction and timeline types) is pxs-core's own and appears in its headers.
+# An application that already added pxs-core itself shares that one (a second copy would define the targets twice).
 if(NOT TARGET pxs-core::osc)
     if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/pxs-core/CMakeLists.txt")
         message(FATAL_ERROR "third_party/pxs-core is empty. It is a submodule of this repository's own submodule: run\n"
