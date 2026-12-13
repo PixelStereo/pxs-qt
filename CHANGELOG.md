@@ -26,6 +26,10 @@ application must write to build against it is listed under **Breaking**, with wh
 - **`Sequencer::setRecaller` and `setPresetRecaller` take a `std::function<void(int, const StepFade &)>`** (they took the fade in
   seconds); `setTimedRecaller` and `setTimedPresetRecaller` are gone. An application that called `setTimedRecaller(f)` calls `setRecaller(f)`.
 
+- **`InteractionStage::curve` is `std::vector<AnimKey>`, not an `AnimTrack`** (only its keys were ever read). `stage.curve.keys` becomes `stage.curve`;
+  `Interaction::straightCurve()` returns the keys. `Interactions.h` no longer includes `Anim.h` (it was a cycle, resolved by an include at the
+  bottom of `Anim.h`): `Anim.h` includes `Interactions.h`. Include `Anim.h` where you use `AnimKey` or `AnimTrack`.
+
 ### Changed
 - The build declares C++20 (pxs-core's headers need it) and turns on `-Wall -Wextra -Woverloaded-virtual` on this repository's own
   targets (`PXS_WARNINGS`, on at the top level; `PXS_WERROR` makes them errors).

@@ -11,6 +11,8 @@
 // written all along) or flags (each key is sent once, as the playhead reaches it: it fires an action, a Trigger parameter such
 // as Source › Rewind or Show › GO, or sets a value that is then let alone).
 
+#include "Interactions.h"
+
 #include <pxs/core/timeline/timeline.h>
 
 #include <QJsonArray>
@@ -38,9 +40,6 @@ using AnimKey = pxs::core::timeline::Key;
 
 // The easing of normalized time 0..1: 0 linear, 1 in, 2 out, 3 in-out, 4 in cubic, 5 out cubic
 inline double easeCurve(double t, int curve) { return pxs::core::timeline::ease(t, curve); }
-
-// A filter of a chain (Interactions.h, which includes this header: a track holds them, and a Curve filter holds a track's keys)
-struct InteractionStage;
 
 struct AnimTrack {
     QString name;     // display name, independent of the destination
@@ -140,5 +139,3 @@ std::optional<Animation> animationDefinitionFromJson(const QJsonObject &definiti
 QJsonObject animationSnapshotToJson(const Animation &animation);
 std::optional<Animation> animationSnapshotFromJson(const QJsonObject &snapshot);
 
-// A track holds its filters (InteractionStage), and a Curve filter holds keys as a track does: whoever includes one has both, complete
-#include "Interactions.h"
