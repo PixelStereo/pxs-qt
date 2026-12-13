@@ -11,7 +11,7 @@
 //
 // All on the GUI thread (the OscService runs there). A widget destroyed before the tree is simply no longer exposed.
 
-#include <pxs/core/tree/tree.h>
+#include <pxs/core/tree/model.h>
 
 #include <QString>
 

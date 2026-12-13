@@ -19,9 +19,9 @@ namespace oq = core::oscquery;
 constexpr int kMaxReply = int(oq::kMaxReply);
 
 // What a node is for a write: pxs-core's shape of it, with what the decision looks at
-core::tree::RemoteNode portable(const RemoteNode &n)
+core::oscquery::RemoteNode portable(const RemoteNode &n)
 {
-    core::tree::RemoteNode c;
+    core::oscquery::RemoteNode c;
     c.path = convert::toUtf8(n.path);
     c.type = n.type.toLatin1().toStdString();
     c.access = n.access;

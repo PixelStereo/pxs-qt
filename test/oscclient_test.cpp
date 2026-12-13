@@ -1,7 +1,7 @@
 // The OSCQuery client: the tree of a device, its values (polled: this server does not push), writes over OSC, discovery's packets,
 // and a control that is a view of a remote parameter.
 #include <pxs/Convert.h>
-#include <pxs/core/tree/oscquery.h>
+#include <pxs/core/oscquery/description.h>
 #include <pxs/Client.h>
 #include <pxs/Discovery.h>
 #include <pxs/MdnsResponder.h>
@@ -71,7 +71,7 @@ int main(int argc, char **argv)
     // RemoteTree reads what Tree says
     RemoteTree remote;
     CHECK(!remote.load(QJsonObject{{"nope", 1}}));
-    CHECK(remote.load(convert::jsonObjectFromText(core::tree::describeJson(tree))));
+    CHECK(remote.load(convert::jsonObjectFromText(core::oscquery::describeJson(tree))));
     { // a value that holds a node is a parameter (pxs-core's rule), and a reset is writing its DEFAULT_VALUE
         pxs::oscquery::RemoteTree holds;
         const QJsonObject doc{{"FULL_PATH", "/"}, {"CONTENTS", QJsonObject{{"a", QJsonObject{{"FULL_PATH", "/a"}, {"TYPE", "f"}, {"ACCESS", 3}, {"VALUE", QJsonArray{0.5}},

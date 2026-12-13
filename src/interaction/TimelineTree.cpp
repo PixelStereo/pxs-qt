@@ -1,6 +1,7 @@
 #include "TimelineTree.h"
 #include "Interactions.h"
 
+#include <pxs/core/tree/parameter.h>
 #include <pxs/core/device/device.h>
 #include <QJsonDocument>
 #include <cmath>

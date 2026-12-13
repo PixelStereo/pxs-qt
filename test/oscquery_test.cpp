@@ -1,3 +1,4 @@
+#include <pxs/core/tree/parameter.h>
 #include <pxs/OscService.h>
 
 #include <QCoreApplication>

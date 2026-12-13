@@ -1,8 +1,8 @@
 #include "pxs/RemoteTree.h"
 
 #include <pxs/Convert.h>
-#include <pxs/core/tree/oscquery.h>
-#include <pxs/core/tree/remote.h>
+#include <pxs/core/oscquery/description.h>
+#include <pxs/core/oscquery/remote.h>
 
 #include <QJsonDocument>
 #include <algorithm>
@@ -10,7 +10,7 @@
 
 namespace pxs::oscquery {
 
-// What a device says of itself is read by pxs-core (core::tree::RemoteTree): what a node is, what a parameter's range and default are, is decided
+// What a device says of itself is read by pxs-core (core::oscquery::RemoteTree): what a node is, what a parameter's range and default are, is decided
 // there, once, for every application. This keeps the Qt shape of it (QString, QJsonArray) for the applications that browse it.
 namespace {
 
@@ -43,7 +43,7 @@ QStringList strings(const std::vector<std::string> &in)
     return out;
 }
 
-void fill(const core::tree::RemoteNode &c, RemoteNode *out)
+void fill(const core::oscquery::RemoteNode &c, RemoteNode *out)
 {
     out->name = convert::fromUtf8(c.name);
     out->path = convert::fromUtf8(c.path);
@@ -80,7 +80,7 @@ std::vector<std::string> utf8(const QStringList &in)
 
 bool RemoteTree::load(const QJsonObject &root)
 {
-    core::tree::RemoteTree parsed;
+    core::oscquery::RemoteTree parsed;
     if (!parsed.load(convert::toJsonText(root))) return false;
     RemoteNode node;
     fill(parsed.root(), &node);
@@ -140,12 +140,12 @@ bool RemoteNode::isMomentaryAction() const
 {
     // A writable node with no TYPE and nothing under it takes no arguments either (Millumin's /millumin/action/launchNextColumn)
     if (type.isEmpty()) return (access & 2) && children.empty();
-    return core::tree::isMomentaryAction(convert::toUtf8(type), access);
+    return core::oscquery::isMomentaryAction(convert::toUtf8(type), access);
 }
 
 bool describe(const core::tree::Tree &tree, const QString &path, RemoteNode *out)
 {
-    const QJsonObject json = QJsonDocument::fromJson(QByteArray::fromStdString(core::tree::describeJson(tree, path.toStdString()))).object();
+    const QJsonObject json = QJsonDocument::fromJson(QByteArray::fromStdString(core::oscquery::describeJson(tree, path.toStdString()))).object();
     if (json.isEmpty()) return false;
     RemoteTree remote;
     // As a device's answer to GET / : the node is the root, its address the one asked
@@ -168,7 +168,7 @@ bool RemoteNode::toParamInfo(core::tree::ParamInfo *out) const
         *out = info;
         return true;
     }
-    core::tree::RemoteNode c;
+    core::oscquery::RemoteNode c;
     c.name = convert::toUtf8(name);
     c.path = convert::toUtf8(path);
     c.type = convert::toUtf8(type);

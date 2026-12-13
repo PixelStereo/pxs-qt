@@ -22,7 +22,7 @@
 #include <pxs/ValueFields.h>
 #include <OscCodec.h>
 #include <pxs/OscService.h>
-#include <pxs/core/tree/oscquery.h>
+#include <pxs/core/oscquery/description.h>
 
 #include <QApplication>
 #include <QCheckBox>

@@ -15,7 +15,8 @@
 #include <pxs/QueryServer.h>
 #include <pxs/core/osc/codec.h>
 #include <pxs/core/oscquery/server.h>
-#include <pxs/core/tree/tree.h>
+#include <pxs/core/osc/codec.h>
+#include <pxs/core/tree/model.h>
 
 #include <OscCodec.h>
 
