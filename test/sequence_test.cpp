@@ -31,15 +31,15 @@ public:
     BeatClock clock;
 
     int indexOfSnapshot(quint64 id) const override { return id == 10 ? 0 : id == 11 ? 1 : -1; }
-    void recallSnapshot(int index, double) override { recalled.push_back(index == 0 ? 10 : 11); }
-    bool recallSnapshotById(quint64 id, double) override
+    void recallSnapshot(int index, const StepFade &) override { recalled.push_back(index == 0 ? 10 : 11); }
+    bool recallSnapshotById(quint64 id, const StepFade &) override
     {
         if (indexOfSnapshot(id) < 0) return false;
         recalled.push_back(id);
         return true;
     }
     int indexOfPreset(quint64 id) const override { return id == 20 ? 0 : -1; }
-    void recallPreset(int, double) override { presets.push_back(20); }
+    void recallPreset(int, const StepFade &, const pxs::core::tree::Preset &) override { presets.push_back(20); }
     void controlAnimation(quint64 id, AnimAction action, double, AnimLoop, int) override
     {
         controlled.emplace_back(id, action);
@@ -174,12 +174,12 @@ class TimedHost : public Host
 {
 public:
     std::vector<StepFade> fades;
-    void recallSnapshotTimed(int index, const StepFade &fade) override
+    void recallSnapshot(int index, const StepFade &fade) override
     {
         fades.push_back(fade);
-        Host::recallSnapshot(index, fade.seconds);
+        Host::recallSnapshot(index, fade);
     }
-    double snapshotDurationTimed(quint64, const StepFade &fade) const override
+    double snapshotDuration(quint64, const StepFade &fade) const override
     {
         return fade.mode == StepFade::Mode::Scale ? 3 : 1; // what the host makes of it: the sequencer only follows it
     }

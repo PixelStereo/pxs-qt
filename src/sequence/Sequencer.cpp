@@ -42,25 +42,13 @@ void Sequencer::shutdownClock()
     m_ticking = false;
 }
 
-void Sequencer::setRecaller(std::function<void(int snapshotIndex, double fadeOverride)> f)
-{
-    if (f) setTimedRecaller([f = std::move(f)](int index, const StepFade &fade) { f(index, fade.seconds); });
-    else setTimedRecaller(nullptr);
-}
-
-void Sequencer::setPresetRecaller(std::function<void(int, double)> f)
-{
-    if (f) setTimedPresetRecaller([f = std::move(f)](int index, const StepFade &fade) { f(index, fade.seconds); });
-    else setTimedPresetRecaller(nullptr);
-}
-
-void Sequencer::setTimedRecaller(std::function<void(int, const StepFade &)> f)
+void Sequencer::setRecaller(std::function<void(int, const StepFade &)> f)
 {
     QMutexLocker lk(&m_mutex);
     m_recaller = std::move(f);
 }
 
-void Sequencer::setTimedPresetRecaller(std::function<void(int, const StepFade &)> f)
+void Sequencer::setPresetRecaller(std::function<void(int, const StepFade &)> f)
 {
     QMutexLocker lk(&m_mutex);
     m_presetRecaller = std::move(f);
@@ -511,8 +499,8 @@ void Sequencer::playAtOnce(const std::vector<Step> &steps)
         }
         const int index = st.preset ? m_engine.indexOfPreset(st.preset) : m_engine.indexOfSnapshot(st.snapshot);
         if (index < 0) continue;
-        if (st.preset) m_engine.recallPresetTimed(index, resolvedFade(st), st.presetOverrides);
-        else m_engine.recallSnapshotTimed(index, resolvedFade(st));
+        if (st.preset) m_engine.recallPreset(index, resolvedFade(st), st.presetOverrides);
+        else m_engine.recallSnapshot(index, resolvedFade(st));
         m_engine.finishRecalls();
     }
 }
@@ -829,7 +817,7 @@ void Sequencer::fireSnapshot(quint64 snapshotId, const StepFade &fade)
         const int mi = m_engine.indexOfSnapshot(snapshotId);
         if (mi < 0) return;
         if (recaller) recaller(mi, fade);
-        else m_engine.recallSnapshotTimed(mi, fade);
+        else m_engine.recallSnapshot(mi, fade);
         return;
     }
     // The cue clock: by id only, the interface may add or remove a snapshot meanwhile (an index would then recall
@@ -846,14 +834,14 @@ void Sequencer::fireSnapshot(quint64 snapshotId, const StepFade &fade)
         m_workTiming.total.add(double(applied - start) / 1e6);
     };
     if (!recorder) {
-        if (!m_engine.recallSnapshotByIdTimed(snapshotId, fade)) return;
+        if (!m_engine.recallSnapshotById(snapshotId, fade)) return;
         const qint64 done = pxs::TimingHistogram::nowNs();
         recordWork(start, done); // no UI Undo recording, so capture time is zero
         return;
     }
     RecallBefore before = m_engine.captureBeforeRecall(snapshotId);
     const qint64 captured = pxs::TimingHistogram::nowNs();
-    if (!m_engine.recallSnapshotByIdTimed(snapshotId, fade)) return;
+    if (!m_engine.recallSnapshotById(snapshotId, fade)) return;
     recordWork(captured, pxs::TimingHistogram::nowNs());
     {
         QMutexLocker lock(&m_mutex);
@@ -1046,7 +1034,7 @@ void Sequencer::advance(double dt)
                 std::function<void(int, const StepFade &)> recaller;
                 { QMutexLocker lk(&m_mutex); recaller = m_presetRecaller; }
                 if (QThread::currentThread() == thread() && recaller) recaller(index, resolvedFade(st));
-                else m_engine.recallPresetTimed(index, resolvedFade(st), st.presetOverrides);
+                else m_engine.recallPreset(index, resolvedFade(st), st.presetOverrides);
                 continue;
             }
             if (st.timeline) {
@@ -1451,8 +1439,8 @@ double Sequencer::stepDuration(const Step &st, double unit) const
         return duration;
     }
     if (st.sequence) return 0; // starts an independent sequence, which owns its waits and follows
-    if (st.preset) return m_engine.presetDurationTimed(st.preset, resolvedFade(st), st.presetOverrides);
-    if (!st.timeline) return m_engine.snapshotDurationTimed(st.snapshot, resolvedFade(st));
+    if (st.preset) return m_engine.presetDuration(st.preset, resolvedFade(st), st.presetOverrides);
+    if (!st.timeline) return m_engine.snapshotDuration(st.snapshot, resolvedFade(st));
     return st.action == AnimAction::Play ? m_engine.animationPlayTime(st.timeline) : 0;
 }
 

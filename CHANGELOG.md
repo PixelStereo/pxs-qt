@@ -1,0 +1,31 @@
+# Changelog
+
+pxs-qt is the Qt face of [pxs-core](https://github.com/PixelStereo/pxs-core): applications pin it as a submodule. A change of what an
+application must write to build against it is listed under **Breaking**, with what to write instead.
+
+## Unreleased
+
+### Breaking
+- **pxs-core 0c7a608.** `pxs/core/tree/tree.h` is gone: an application that includes it includes `tree/model.h`, `tree/parameter.h` and
+  `osc/codec.h` for what it uses. OSCQuery moved from `core::tree` to `core::oscquery` (`oscquery/description.h`, `answer.h`, `remote.h`); a
+  target that calls it links `pxs-core::oscquery`. See pxs-core's CHANGELOG for the rest (a `Tree` used from another thread than its
+  owner's aborts; `Runner` and `animation::Registry` take a change asked from a step callback at the end of the step).
+- **`SequencerHost`: one virtual per operation, taking the step's `StepFade`.** The recall and duration calls that took a bare fade in
+  seconds are gone (`recallSnapshot(int, double)`, `recallSnapshotById(quint64, double)`, `snapshotDuration(quint64, double)`,
+  `recallPreset(int, double)`, `presetDuration(quint64, double)` and the overloads with a `Preset`), and the `…Timed` ones took their names:
+
+  | before | now |
+  |---|---|
+  | `recallSnapshotTimed(int, const StepFade &)` | `recallSnapshot(int, const StepFade &)` |
+  | `recallSnapshotByIdTimed(quint64, const StepFade &)` | `recallSnapshotById(quint64, const StepFade &)` |
+  | `snapshotDurationTimed(quint64, const StepFade &)` | `snapshotDuration(quint64, const StepFade &)` |
+  | `recallPresetTimed(int, const StepFade &, const Preset &)` | `recallPreset(int, const StepFade &, const Preset &)` |
+  | `presetDurationTimed(quint64, const StepFade &, const Preset &)` | `presetDuration(quint64, const StepFade &, const Preset &)` |
+
+  The sequencer called only the `…Timed` ones; the others were a fallback chain (and `-Woverloaded-virtual` found them hidden in hosts).
+- **`Sequencer::setRecaller` and `setPresetRecaller` take a `std::function<void(int, const StepFade &)>`** (they took the fade in
+  seconds); `setTimedRecaller` and `setTimedPresetRecaller` are gone. An application that called `setTimedRecaller(f)` calls `setRecaller(f)`.
+
+### Changed
+- The build declares C++20 (pxs-core's headers need it) and turns on `-Wall -Wextra -Woverloaded-virtual` on this repository's own
+  targets (`PXS_WARNINGS`, on at the top level; `PXS_WERROR` makes them errors).
