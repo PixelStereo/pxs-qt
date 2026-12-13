@@ -1505,7 +1505,6 @@ void TrackRow::rebuildFilters()
 void TrackRow::showSignals()
 {
     if (!isVisible() || track().color || editedTrack().flags()) return;
-    const AnimTrack &t = editedTrack();
     double input = m_lane->sampleAtPlayhead();
     // The key the player keeps this track's filters under (a point's axis: its own)
     const QString key = AnimPlayer::filterKey(size_t(m_i), track().isPoint() ? (m_axisIndex ? QStringLiteral("y") : QStringLiteral("x")) : QString());

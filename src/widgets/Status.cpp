@@ -10,18 +10,6 @@
 namespace pxs {
 
 namespace {
-// The colour a state takes, from the palette last applied (the shared tokens)
-QColor stateColor(const QString &state)
-{
-    const Palette p = current();
-    if (state == QLatin1String("in")) return p.in;
-    if (state == QLatin1String("out")) return p.out;
-    if (state == QLatin1String("ok")) return p.ok;
-    if (state == QLatin1String("warn")) return p.warn;
-    if (state == QLatin1String("bad")) return p.bad;
-    return p.muted;
-}
-
 void repolish(QWidget *widget)
 {
     widget->style()->unpolish(widget);

@@ -1,9 +1,11 @@
 cmake_minimum_required(VERSION 3.21)
 project(pxs VERSION 0.1.0 LANGUAGES CXX)
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20) # pxs-core is C++20 (its headers use operator<=>): say so here instead of relying on its targets' requirement
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 option(PXS_BUILD_TESTS "Build the pxs tests" ${PROJECT_IS_TOP_LEVEL})
+option(PXS_WARNINGS "Compile this repository's own targets with -Wall -Wextra and the checks of -Woverloaded-virtual" ${PROJECT_IS_TOP_LEVEL})
+option(PXS_WERROR "Make those warnings errors" OFF)
 
 # Build identity helpers (pxs_build_suffix, pxs_nearest_release): include(<pxs>/cmake/PixelStereoBuildId.cmake)
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
@@ -440,4 +442,20 @@ if(PXS_BUILD_TESTS)
     add_test(NAME widgets COMMAND pxs_widgets_test)
     add_test(NAME build_id COMMAND ${CMAKE_COMMAND} -DPXS_ROOT=${CMAKE_CURRENT_SOURCE_DIR}
              -P ${CMAKE_CURRENT_SOURCE_DIR}/test/build_id_test.cmake)
+endif()
+
+# Warnings, on this repository's own targets only (never pxs-core's, never an application's). GCC and Clang; MSVC keeps its defaults.
+# -Wmissing-field-initializers is off: the aggregates of this code are written with the members that matter.
+if(PXS_WARNINGS AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    get_directory_property(_pxs_targets BUILDSYSTEM_TARGETS)
+    foreach(_target IN LISTS _pxs_targets)
+        get_target_property(_type ${_target} TYPE)
+        if(_type STREQUAL "INTERFACE_LIBRARY")
+            continue()
+        endif()
+        target_compile_options(${_target} PRIVATE -Wall -Wextra -Wnon-virtual-dtor -Woverloaded-virtual -Wno-missing-field-initializers)
+        if(PXS_WERROR)
+            target_compile_options(${_target} PRIVATE -Werror)
+        endif()
+    endforeach()
 endif()
