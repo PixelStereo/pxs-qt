@@ -22,7 +22,11 @@
 
 namespace pxs::devices {
 
-pxs::dmx::AppUniverses Devices::dmxUniverses() const { return m_dmx; }
+pxs::dmx::AppUniverses Devices::dmxUniverses() const
+{
+    computeDmx();
+    return m_dmx;
+}
 
 void Devices::setDmxOutputs(const std::vector<pxs::dmx::Output> &given)
 {
@@ -59,6 +63,37 @@ void Devices::setDmxOutputs(const std::vector<pxs::dmx::Output> &given)
 
 void Devices::rebuildDmx()
 {
+    m_dmxStale = true;
+    computeDmx();
+    sayDmx();
+}
+
+// The values sent in one turn of the event loop make one rebuild and one signal: a rebuild goes through every circuit, so one for each
+// value sent made a frame cost the square of the circuits
+void Devices::rebuildDmxLater()
+{
+    m_dmxStale = true;
+    if (m_dmxQueued) return;
+    m_dmxQueued = true;
+    QMetaObject::invokeMethod(this, [this] {
+        m_dmxQueued = false;
+        computeDmx();
+        sayDmx();
+    }, Qt::QueuedConnection);
+}
+
+void Devices::sayDmx()
+{
+    if (!m_dmxUnsaid) return;
+    m_dmxUnsaid = false;
+    emit dmxChanged();
+}
+
+// What is read is what was sent, whether the signal has gone or not
+void Devices::computeDmx() const
+{
+    if (!m_dmxStale) return;
+    m_dmxStale = false;
     // Every universe a fixture is patched in exists (it is sent, at zero); each circuit that has a value is written in each of its
     // patches. Two circuits on one channel: the one written last holds it, and the editor shows the overlap.
     pxs::dmx::AppUniverses next;
@@ -82,7 +117,7 @@ void Devices::rebuildDmx()
     }
     if (next != m_dmx) {
         m_dmx = std::move(next);
-        emit dmxChanged();
+        m_dmxUnsaid = true;
     }
 }
 
@@ -95,7 +130,7 @@ bool Devices::send(quint64 id, const QString &path, double value, bool always)
     if (d->kind == Kind::Dmx) {
         if (!address || d->patches.empty()) return false;
         m_values[{id, path}] = value;
-        rebuildDmx();
+        rebuildDmxLater();
         return true;
     }
     if (const auto last = m_registry.last(id, p); !always && d->kind != Kind::Midi && last && std::abs(*last - value) < 1e-9) return true; // the same: not again

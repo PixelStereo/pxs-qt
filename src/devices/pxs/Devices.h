@@ -197,7 +197,7 @@ public:
 signals:
     void muteChanged();
     void changed();    // a device or an endpoint came, went, was read or edited
-    void dmxChanged();     // a universe changed: the outputs have something new to send
+    void dmxChanged();     // a universe changed: the outputs have something new to send (values sent: once per turn of the event loop)
     void outputsChanged(); // the DMX outputs themselves changed (set, or read from a file)
     void received(quint64 device, const QString &path, double value);
 
@@ -211,7 +211,10 @@ private:
     void found(const pxs::core::mdns::Device &device);
     bool announced(const QString &name) const;
     QString uniqueName(const Device &device) const;
-    void rebuildDmx(); // the universes from the values of every fixture
+    void rebuildDmx();         // the universes from the values of every fixture, now
+    void rebuildDmxLater();    // the same, once for all that changes in this turn of the event loop
+    void computeDmx() const;   // the universes brought up to date, if they are not
+    void sayDmx();             // dmxChanged, if they changed since it was last said
     const Endpoint *endpointAt(quint64 id) const; // any endpoint, the DMX outputs' too
     const Patch *firstOut(const Device &device) const; // the first patch on an output: what a value is sent on
     std::vector<const Endpoint *> endpointList() const;
@@ -251,7 +254,10 @@ private:
     std::set<quint64> m_referenced;                      // found devices kept while absent
     std::map<std::pair<quint64, QString>, double> m_values; // a fixture's circuit: its last value
     std::map<std::pair<quint64, std::string>, pxs::core::midi::Bytes> m_midiSent; // by device and path
-    pxs::dmx::AppUniverses m_dmx;                        // (output, universe) → levels
+    mutable pxs::dmx::AppUniverses m_dmx;                // (output, universe) → levels
+    mutable bool m_dmxStale = false;                     // a value was sent since they were computed
+    mutable bool m_dmxUnsaid = false;                    // they changed since dmxChanged was emitted
+    bool m_dmxQueued = false;                            // rebuildDmxLater is on its way
     std::vector<pxs::dmx::Output> m_outputs;             // the DMX outputs, as the application has them
     std::map<quint64, Endpoint> m_dmxEndpoints;          // the DMX outputs as endpoints, by dmxEndpointOf
     std::unique_ptr<pxs::core::net::Discovery> m_discovery; // from startDiscovery()

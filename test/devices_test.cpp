@@ -275,8 +275,18 @@ static void dmxDevices()
         const QByteArray u = universes.at({7, 2});
         CHECK(quint8(u[100]) == 255 && quint8(u[101]) == 128 && quint8(u[102]) == 0 && quint8(u[99]) == 0);
     }
+    QCoreApplication::processEvents(); // what was sent is said on the next turn
     CHECK(told >= 2);
     CHECK(devices.send(id, "/dimmer", 1) && devices.dmxLevel(id, "/dimmer") == 1);
+
+    // The values sent in one turn of the event loop are one signal, and are read before it goes
+    QCoreApplication::processEvents();
+    told = 0;
+    CHECK(devices.send(id, "/dimmer", 10) && devices.send(id, "/pan", 100) && devices.send(id, "/dimmer", 11));
+    CHECK(told == 0 && devices.dmxLevel(id, "/dimmer") == 11 && devices.dmxLevel(id, "/pan") == 100);
+    QCoreApplication::processEvents();
+    CHECK(told == 1);
+    CHECK(devices.send(id, "/dimmer", 1) && devices.send(id, "/pan", 32768));
 
     // Moved to another start address: what it took is let go, and taken where it is now
     Device moved = *devices.find(id);
