@@ -255,6 +255,7 @@ public:
     static QJsonObject stepToJson(const Step &step);
     static Step stepFromJson(const QJsonObject &json);
     QJsonArray toJson() const;
+    // Replaces the sequences. Like clear(), it drops the timing profiles too: read them (profilesFromJson) after the sequences, not before
     void fromJson(const QJsonArray &a, int current);
     void clear();
 
