@@ -3,9 +3,7 @@
 #include <pxs/Convert.h>
 #include <pxs/core/oscquery/description.h>
 #include <pxs/Client.h>
-#include <pxs/Discovery.h>
 #include <pxs/App.h>
-#include <MdnsResponse.h>
 #include <pxs/RemoteSource.h>
 
 #include <QCoreApplication>
@@ -106,7 +104,7 @@ int main(int argc, char **argv)
     CHECK(remote.leaves() == QStringList({"/mix/level", "/mix/on", "/show/go", "/show/infinitum", "/show/nil"}));
 
     // The client: tree, polled values, writes
-    Client client;
+    Client client(host.core().loop());
     bool ready = false;
     QString failure;
     QObject::connect(&client, &Client::ready, [&] { ready = true; });
@@ -213,7 +211,7 @@ int main(int argc, char **argv)
         says.extensionsJson = R"({"ACCESS":true,"VALUE":true,"RANGE":true,"LISTEN":true})";
         says.moreJson = "{\"WS_PORT\":" + std::to_string(wss.serverPort()) + "}";
         CHECK(service.start(says));
-        Client pushed;
+        Client pushed(host.core().loop());
         bool up = false;
         QObject::connect(&pushed, &Client::ready, [&] { up = true; });
         pushed.open("127.0.0.1", service.httpPort());
@@ -242,7 +240,7 @@ int main(int argc, char **argv)
 
     // A device by its name, not its number
     {
-        Client named;
+        Client named(host.core().loop());
         bool up = false;
         QObject::connect(&named, &Client::ready, [&] { up = true; });
         named.open("localhost", service.httpPort());
@@ -251,7 +249,7 @@ int main(int argc, char **argv)
     }
 
     // An unreachable device fails, once
-    Client nobody;
+    Client nobody(host.core().loop());
     QString why;
     QObject::connect(&nobody, &Client::failed, [&](const QString &r) { why = r; });
     nobody.open("127.0.0.1", 1);
@@ -280,53 +278,6 @@ int main(int argc, char **argv)
         CHECK(Client::toMessage(*next, {}).types.isEmpty() && Client::toMessage(*next, {}).args.isEmpty());
         CHECK(!t.find("/group")->isMomentaryAction());
     }
-
-    // Discovery reads an announcement, and a goodbye
-    Discovery discovery;
-    QList<Device> found, lost;
-    QObject::connect(&discovery, &Discovery::deviceFound, [&](const Device &d) { found << d; });
-    QObject::connect(&discovery, &Discovery::deviceLost, [&](const Device &d) { lost << d; });
-    { // an instance name with dots stays one label (it is not a domain name), and the host is not the operating system's own
-        const QByteArray dotted = testing::buildResponse("My.App 1.2", "studio", {{"_oscjson._tcp", 5678}}, {}, 120);
-        CHECK(dotted.contains(QByteArray("\x0aMy.App 1.2\x08_oscjson", 19)));
-    }
-    const QByteArray hello = testing::buildResponse("Fake (studio)", "studio", {{"_oscjson._tcp", 5678}}, {QHostAddress("192.168.1.20")}, 120);
-    discovery.handle(hello);
-    CHECK(found.size() == 1 && found[0].name == "Fake (studio)" && found[0].port == 5678 && found[0].address == QHostAddress("192.168.1.20"));
-    discovery.handle(hello);
-    CHECK(found.size() == 1); // the same again: nothing new
-    CHECK(discovery.devices().size() == 1);
-    discovery.handle(testing::buildResponse("Fake (studio)", "studio", {{"_oscjson._tcp", 5678}}, {}, 0));
-    CHECK(lost.size() == 1 && discovery.devices().isEmpty());
-    { // a host heard on several interfaces (a phone on USB adds a 169.254 one): the routable address wins, in either order, and holds
-        for (const bool linkLocalFirst : {true, false}) {
-            Discovery d2;
-            QList<Device> seen;
-            QObject::connect(&d2, &Discovery::deviceFound, [&](const Device &x) { seen << x; });
-            const QList<QHostAddress> one = {QHostAddress("169.254.118.201")}, two = {QHostAddress("192.168.1.13")};
-            const auto answer = [](const QList<QHostAddress> &a) {
-                return testing::buildResponse("Multi (studio)", "studio", {{"_oscjson._tcp", 5001}}, a, 120);
-            };
-            d2.handle(answer(linkLocalFirst ? one : two));
-            d2.handle(answer(linkLocalFirst ? two : one));
-            d2.handle(answer(linkLocalFirst ? one : two)); // and the answers keep coming
-            d2.handle(answer(linkLocalFirst ? two : one));
-            CHECK(d2.devices().size() == 1 && d2.devices().first().address == QHostAddress("192.168.1.13"));
-            CHECK(!seen.isEmpty() && seen.last().address == QHostAddress("192.168.1.13"));
-            // it never goes back to the link-local address once the routable one is known
-            bool back = false;
-            for (int i = 1; i < seen.size(); ++i)
-                if (seen[i - 1].address == QHostAddress("192.168.1.13") && seen[i].address != QHostAddress("192.168.1.13")) back = true;
-            CHECK(!back);
-        }
-        Discovery d3; // only a link-local address is known: better than nothing
-        d3.handle(testing::buildResponse("Alone (studio)", "studio", {{"_oscjson._tcp", 5001}}, {QHostAddress("169.254.1.2")}, 120));
-        CHECK(d3.devices().size() == 1 && d3.devices().first().address == QHostAddress("169.254.1.2"));
-    }
-    CHECK(Discovery::parse(QByteArray(7, 'x')).isEmpty() && Discovery::parse(Discovery::query("_oscjson._tcp")).isEmpty());
-    QByteArray junk = hello;
-    for (int i = 12; i < junk.size(); i += 7) junk[i] = char(0xC0); // pointers into nowhere: refused, no hang
-    Discovery::parse(junk);
 
     if (!failures) std::printf("oscclient: ok\n");
     return failures ? 1 : 0;

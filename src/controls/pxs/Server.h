@@ -110,6 +110,8 @@ public:
     void setCurrentPage(quint64 id);
     // The largest message a client may send (4 KB: a control's settings). An application that takes a whole document raises it
     void setMaxFrame(quint64 bytes) { m_maxFrame = bytes; }
+    // How long a connection may stay without having become a WebSocket (or a request answered): a socket that says nothing is dropped
+    void setIdleTimeout(int ms) { m_idleMs = ms; }
 
     // The controls page as served, and the policy that lets only its code run
     static QByteArray page(const QString &title);
@@ -186,6 +188,7 @@ private:
     std::vector<Control> m_clipboard; // copied or cut tiles (with what a section holds), for every client
     void pasteClipboard(quint64 page);
     quint64 m_maxFrame = 4096;
+    int m_idleMs = 10000;
     QHash<QString, Attempts> m_attempts; // by address
 };
 

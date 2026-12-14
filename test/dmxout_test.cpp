@@ -4,8 +4,30 @@
 #include <QElapsedTimer>
 #include <QNetworkDatagram>
 #include <QUdpSocket>
+#include <cstdint>
 #include <cstdio>
+#include <ctime>
 #include <thread>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
+// The CPU time this process has used (std::clock() is the wall time on Windows)
+static double processCpuSeconds()
+{
+#ifdef _WIN32
+    FILETIME created, exited, kernel, user;
+    GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user);
+    const auto seconds = [](const FILETIME &t) { return double((std::uint64_t(t.dwHighDateTime) << 32) | t.dwLowDateTime) * 1e-7; };
+    return seconds(kernel) + seconds(user);
+#else
+    return double(std::clock()) / CLOCKS_PER_SEC;
+#endif
+}
+
 
 using namespace pxs::dmx;
 
@@ -201,6 +223,56 @@ int main(int argc, char **argv)
             if (decode(packet, true, f) && f.terminated) ++terminated;
         }
         CHECK(terminated >= 3);
+        sender.stop();
+    }
+
+    // An sACN output that has nothing to send yet waits; it does not spin on the priorities it has not got
+    {
+        Output o = Output::defaults(Protocol::Sacn);
+        o.id = 7;
+        o.delivery = Delivery::Unicast;
+        o.destinations = {"127.0.0.1"};
+        o.interfaceAddress = "127.0.0.1";
+        o.port = 46467;
+        Sender sender;
+        sender.follow({o});
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        const double from = processCpuSeconds();
+        std::this_thread::sleep_for(std::chrono::milliseconds(600));
+        const double cpu = processCpuSeconds() - from;
+        CHECK(cpu < 0.15); // it was the whole 0.6 s while it spun
+        sender.stop();
+    }
+
+    // A new identity set while the stream runs is the one that goes out, and the one that is known as ours
+    {
+        QUdpSocket receiver;
+        CHECK(receiver.bind(QHostAddress::LocalHost, 46466));
+        Output o = Output::defaults(Protocol::Sacn);
+        o.id = 6;
+        o.delivery = Delivery::Unicast;
+        o.destinations = {"127.0.0.1"};
+        o.interfaceAddress = "127.0.0.1";
+        o.port = 46466;
+        o.rate = 20;
+        Sender sender;
+        QByteArray levels(512, 0);
+        sender.follow({o});
+        sender.submit({{{6, 1}, levels}}, {});
+        CHECK(!listen(receiver, 1500, 1).isEmpty()); // the stream runs, with the identity it was born with
+        const QUuid later = QUuid::createUuid();
+        sender.setCid(later);
+        while (receiver.hasPendingDatagrams()) receiver.receiveDatagram();
+        const QList<QByteArray> got = listen(receiver, 1500, 6);
+        int seen = 0;
+        for (const QByteArray &packet : got) {
+            Frame f;
+            if (decode(packet, true, f) && !f.terminated && f.universe == 1) {
+                CHECK(f.cid == later.toRfc4122());
+                ++seen;
+            }
+        }
+        CHECK(seen >= 3);
         sender.stop();
     }
 

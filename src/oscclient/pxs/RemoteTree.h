@@ -2,6 +2,7 @@
 // What an OSCQuery device says of itself (its / answer), kept as a tree the application can browse and read: each node's address, type
 // tags, access, range, description and last value. A node that holds one argument can be seen as a ParamInfo (pxs-core), which is
 // how a control becomes a view of a remote parameter (RemoteSource.h).
+#include <pxs/core/oscquery/remote.h>
 #include <pxs/core/tree/model.h>
 #include <pxs/core/tree/parameter.h>
 
@@ -45,6 +46,8 @@ class RemoteTree {
 public:
     // Replaces everything with a device's answer to GET /; false when it is not a node
     bool load(const QJsonObject &root);
+    // Replaces everything with pxs-core's tree of a device, converted to Qt's types
+    void assign(const core::oscquery::RemoteTree &tree);
     void clear() { m_root = RemoteNode(); m_loaded = false; }
     bool loaded() const { return m_loaded; }
     const RemoteNode &root() const { return m_root; }

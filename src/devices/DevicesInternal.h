@@ -6,6 +6,7 @@
 
 #include <pxs/Client.h>
 #include <pxs/Midi.h>
+#include <pxs/core/net/discovery.h>
 #include <pxs/core/dmx/frame.h>
 
 #include <QHostInfo>

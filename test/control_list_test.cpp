@@ -54,6 +54,17 @@ int main()
     check(a == 1 && b == 2, "ids are given in order");
     check(list[0].key == "gain" && list[1].key == "gain_2", "keys are unique");
     check(list[0].value == 10, "a new value is clamped");
+    { // a range without width, a default outside it: the same as a change would make of them
+        Control flat;
+        flat.name = "Flat";
+        flat.min = 5;
+        flat.max = 5;
+        flat.def = 99;
+        const quint64 id = add(list, next, flat, keyOf);
+        const auto made = std::find_if(list.begin(), list.end(), [id](const Control &c) { return c.id == id; });
+        check(made != list.end() && made->max > made->min && made->def >= made->min && made->def <= made->max, "a new slider has a range and a default in it");
+        list.erase(made);
+    }
 
     Control g;
     g.kind = Control::Kind::Group;
@@ -172,6 +183,16 @@ int main()
     Control cview = *choice;
     check(setBound(cview, fake, 2) && fake.values["mode"].toString() == "c", "a choice view sets by index");
     check(setBound(cview, fake, 99) && fake.values["mode"].toString() == "c", "an index past the end is the last");
+    { // a choice that has no choices yet (a namespace not read): nothing is set, and nothing is asked of an empty range
+        ParamInfo none;
+        none.path = "none";
+        none.type = ParamInfo::Type::Choice;
+        fake.infos["none"] = none;
+        fake.values["none"] = "";
+        Control empty = cview;
+        empty.boundParam = "none";
+        check(!setBound(empty, fake, 1) && fake.values["none"].toString().isEmpty(), "a choice without choices is not set");
+    }
     check(setBoundColor(*color, fake, 0.1, 2, 0.3) && fake.values["tint/g"].toDouble() == 1, "a color view sets its channels, clamped");
     Control rview = *slider;
     rview.boundParam = "ro";

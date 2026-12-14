@@ -13,6 +13,14 @@ application must write to build against it is listed under **Breaking**, with wh
   `claude/exciting-dirac-g3eh9d` (PixelStereo/pxs-core#63), not yet on its `main`.
 
 ### Breaking
+- **`Devices` takes pxs-core's network loop, and finds devices through it.** `Devices(core::net::Loop &loop, selfName = {}, selfPort = 0, parent = nullptr)`: the loop
+  is the one the application already runs (`pxs::LoopPump`, or `pxs::App`'s); it outlives the `Devices`. `startDiscovery()` uses `core::net::Discovery` on it
+  (`Devices::discovery()` gives it), and `pxs::oscquery::Discovery` (`pxs/Discovery.h`) is gone with its `Device` and `DnsRecord`: write `pxs::core::net::Discovery` and
+  `pxs::core::mdns::Device` (name and host as UTF-8, `address` an IPv4 in host order, 0 for none). The announcements' parsing and the choice of the routable address
+  are pxs-core's own (its mdns tests).
+- **`pxs::oscquery::Client` runs on pxs-core's loop.** `Client(core::net::Loop &loop, parent = nullptr)`: the transport (HTTP, WebSocket, OSC over UDP) is
+  `core::net::OscQueryClient`'s, so `pxs_oscclient` no longer links `Qt6::Network` or `Qt6::WebSockets` and no longer defines `PXS_HAS_WEBSOCKETS`. The public API
+  (`open`, `close`, `listen`, `ignore`, `write`, `refresh`, the four signals, `toMessage`/`toJson`) is unchanged; the loop must be run (`pxs::LoopPump` or `pxs::App`).
 - **One interaction model: pxs-core's.** `Interaction`, `InteractionGraph`, `InteractionEvent`, `InteractionCondition`, `InteractionConsequence`, `InteractionGroup`,
   `InteractionTelemetry` and the enumerations (`InteractionSource`, `MidiMessageKind`, `Takeover`, `InteractionMode`, `ConditionOp`, `Interaction::AudioFeature`)
   are aliases of `pxs::core::interaction`'s: no second copy, no `toCore` / `fromCore`. Their texts are UTF-8 `std::string`, and some fields are renamed:
@@ -21,6 +29,10 @@ application must write to build against it is listed under **Breaking**, with wh
   `interactionStateJson` / `applyInteractionState`, `interactionFiltersToJson` / `interactionFiltersFromJson`, `mergedJson`, `straightCurve`,
   `describeEvent`, `interactionGroupToJson` / `interactionGroupFromJson`, `interactionGraphToJson` / `interactionGraphFromJson` (a graph's `compile` and `connect` are
   pxs-core's); `Interaction::made(source)` is pxs-core's, as is `matches`. The JSON is pxs-core's (read through its limits).
+  Compared with the Qt code it replaces: `matches`, `conditionsMet` (a millionth of tolerance), `movesOverTime` and `made` (pick-up for MIDI and OSC, jump
+  otherwise) are the same rules line for line. Two differences: a key is compared case-insensitively over ASCII only (Qt folded the case of any character),
+  and `interactionFromJson(o, fallback)` returns `fallback` when pxs-core refuses the document (more conditions than its limit, a filter it cannot read,
+  nesting too deep); the Qt reader kept what it could. Out-of-range numbers are still clamped, as before.
 - **No header of this repository declares a name in the global namespace any more.** `ParamInfo`, `Parameter`, `ChangeFeed`, `changeFeed()`, `Published`,
   `BeatClock`, `Sequencer`, `SequencerHost`, `SliderField`, `RangeField`, `NumberBox`, `IntBox`, `ColorPicker`, the onset analysis are in `pxs`; the interaction
   model (`Interaction`, `InteractionGraph`, `InteractionEvent`, `InteractionFilter`, `MathOp`, `InteractionRunner`, `InteractionHost`…) is in `pxs::interaction`;

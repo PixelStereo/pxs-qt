@@ -164,7 +164,7 @@ protected:
     void leaveEvent(QEvent *) override { hover(-1); }
     void keyPressEvent(QKeyEvent *e) override
     {
-        if (e->key() == Qt::Key_Down || e->key() == Qt::Key_Up) setCurrent(std::clamp(m_current + (e->key() == Qt::Key_Down ? 1 : -1), 0, count() - 1));
+        if ((e->key() == Qt::Key_Down || e->key() == Qt::Key_Up) && count() > 0) setCurrent(std::clamp(m_current + (e->key() == Qt::Key_Down ? 1 : -1), 0, count() - 1));
         else QWidget::keyPressEvent(e);
     }
     bool event(QEvent *e) override

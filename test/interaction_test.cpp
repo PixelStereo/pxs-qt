@@ -114,5 +114,6 @@ int main()
     const Interaction back = interactionFromJson(interactionToJson(it));
     CHECK(back.oscAddress == "/fader/1" && back.holder == 7 && back.path == "opacity" && back.filters.size() == 1);
     CHECK(back.filters[0].kind == InteractionFilter::Remap && near(back.master, 0.5));
+
     return failures ? 1 : 0;
 }

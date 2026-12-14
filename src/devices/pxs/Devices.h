@@ -35,9 +35,15 @@
 
 namespace pxs::oscquery {
 class Client;
-class Discovery;
-struct Device;
 } // namespace pxs::oscquery
+
+namespace pxs::core::mdns {
+struct Device;
+}
+namespace pxs::core::net {
+class Discovery;
+class Loop;
+} // namespace pxs::core::net
 
 namespace pxs::midi {
 class Output;
@@ -58,8 +64,9 @@ class Devices : public QObject
 {
     Q_OBJECT
 public:
-    // `selfName`, `selfPort`: the application's own OSCQuery announcement, never offered as a server
-    explicit Devices(const QString &selfName = {}, quint16 selfPort = 0, QObject *parent = nullptr);
+    // `loop`: pxs-core's network loop, which the application runs (pxs::LoopPump, or pxs::App's own): what is found on the network arrives
+    // through it, and it outlives the Devices. `selfName`, `selfPort`: the application's own OSCQuery announcement, never offered as a server
+    explicit Devices(pxs::core::net::Loop &loop, const QString &selfName = {}, quint16 selfPort = 0, QObject *parent = nullptr);
     ~Devices() override;
 
     // The devices and the endpoints as pxs-core's patching and routing see them: every change they make is made here, with its transport
@@ -71,6 +78,8 @@ public:
     void setMuted(Kind kind, bool muted);
 
     void startDiscovery(); // the OSCQuery servers of the network come and go
+    pxs::core::net::Loop &loop() const { return m_loop; } // the one it was given: what else wants a client of a device takes it too
+    pxs::core::net::Discovery *discovery() const { return m_discovery.get(); } // null before startDiscovery(); its found / lost are what tests call
     void setOwnOscPort(quint16 port); // reserve the application's UDP port for its OSC server
 
     // The application's own MIDI: a virtual endpoint "<name> Midi" (its ports "<name> Midi In" and "<name> Midi Out") and a MIDI device
@@ -78,7 +87,9 @@ public:
     // removed). Call it at start; a show read afterwards gets them if it never had them. Its id, 0: none
     quint64 setApplicationMidi(const QString &name);
     quint64 applicationMidiDevice() const;
-    void setReferencedDevices(std::set<quint64> ids); // keep these found devices visible while absent
+    // Keep these found devices visible while absent: the holders the application still uses, which pxs-core collects
+    // (interaction::referencedHolders of its interactions and graph, animation::referencedHolders of its animations)
+    void setReferencedDevices(std::set<quint64> ids);
 
     // ---- endpoints: IN then OUT, by kind and name
     std::vector<const Endpoint *> endpoints() const;
@@ -193,7 +204,7 @@ private:
     void openClient(quint64 endpoint);
     void resolve(quint64 endpoint);
     void connectEndpoint(quint64 endpoint); // its transport, as it is now
-    void found(const pxs::oscquery::Device &device);
+    void found(const pxs::core::mdns::Device &device);
     bool announced(const QString &name) const;
     QString uniqueName(const Device &device) const;
     void rebuildDmx(); // the universes from the values of every fixture
@@ -218,6 +229,7 @@ private:
     const pxs::dmx::Sender *m_dmxSender = nullptr;
     std::map<std::pair<quint64, QString>, double> m_received;
 
+    pxs::core::net::Loop &m_loop;
     QString m_selfName;
     quint16 m_selfPort;
     quint16 m_selfOscPort = 0;
@@ -238,7 +250,7 @@ private:
     pxs::dmx::AppUniverses m_dmx;                        // (output, universe) → levels
     std::vector<pxs::dmx::Output> m_outputs;             // the DMX outputs, as the application has them
     std::map<quint64, Endpoint> m_dmxEndpoints;          // the DMX outputs as endpoints, by dmxEndpointOf
-    pxs::oscquery::Discovery *m_discovery = nullptr;
+    std::unique_ptr<pxs::core::net::Discovery> m_discovery; // from startDiscovery()
     QUdpSocket m_udp;
     AudioLister m_audioLister;
     DmxStateSource m_dmxState;
