@@ -4,9 +4,30 @@
 #include <QElapsedTimer>
 #include <QNetworkDatagram>
 #include <QUdpSocket>
+#include <cstdint>
 #include <cstdio>
 #include <ctime>
 #include <thread>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
+// The CPU time this process has used (std::clock() is the wall time on Windows)
+static double processCpuSeconds()
+{
+#ifdef _WIN32
+    FILETIME created, exited, kernel, user;
+    GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user);
+    const auto seconds = [](const FILETIME &t) { return double((std::uint64_t(t.dwHighDateTime) << 32) | t.dwLowDateTime) * 1e-7; };
+    return seconds(kernel) + seconds(user);
+#else
+    return double(std::clock()) / CLOCKS_PER_SEC;
+#endif
+}
+
 
 using namespace pxs::dmx;
 
@@ -216,9 +237,9 @@ int main(int argc, char **argv)
         Sender sender;
         sender.follow({o});
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
-        const std::clock_t from = std::clock();
+        const double from = processCpuSeconds();
         std::this_thread::sleep_for(std::chrono::milliseconds(600));
-        const double cpu = double(std::clock() - from) / CLOCKS_PER_SEC;
+        const double cpu = processCpuSeconds() - from;
         CHECK(cpu < 0.15); // it was the whole 0.6 s while it spun
         sender.stop();
     }
