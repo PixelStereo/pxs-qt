@@ -11,24 +11,6 @@ using pxs::convert::fromUtf8;
 using pxs::convert::toUtf8;
 
 // The same numbers on both sides: a change on one side breaks the build here, never a file
-static_assert(int(InteractionSource::Keyboard) == int(core::Source::Keyboard) && int(InteractionSource::Midi) == int(core::Source::Midi) &&
-              int(InteractionSource::Osc) == int(core::Source::Osc) && int(InteractionSource::Internal) == int(core::Source::Internal) &&
-              int(InteractionSource::Audio) == int(core::Source::Audio) && int(InteractionSource::Device) == int(core::Source::Device) &&
-              kInteractionSourceCount == core::kSourceCount);
-static_assert(int(MidiMessageKind::ControlChange) == int(core::MidiKind::ControlChange) && int(MidiMessageKind::Note) == int(core::MidiKind::Note) &&
-              int(MidiMessageKind::PitchBend) == int(core::MidiKind::PitchBend) &&
-              int(MidiMessageKind::ProgramChange) == int(core::MidiKind::ProgramChange));
-static_assert(int(Takeover::PickUp) == int(core::Takeover::PickUp) && int(Takeover::Jump) == int(core::Takeover::Jump));
-static_assert(int(InteractionMode::Mapping) == int(core::Mode::Mapping) && int(InteractionMode::Action) == int(core::Mode::Action));
-static_assert(int(ConditionOp::Equal) == int(core::ConditionOp::Equal) && int(ConditionOp::NotEqual) == int(core::ConditionOp::NotEqual) &&
-              int(ConditionOp::Greater) == int(core::ConditionOp::Greater) &&
-              int(ConditionOp::GreaterOrEqual) == int(core::ConditionOp::GreaterOrEqual) && int(ConditionOp::Less) == int(core::ConditionOp::Less) &&
-              int(ConditionOp::LessOrEqual) == int(core::ConditionOp::LessOrEqual) && int(ConditionOp::InRange) == int(core::ConditionOp::InRange) &&
-              int(ConditionOp::OutOfRange) == int(core::ConditionOp::OutOfRange) && kConditionOpCount == core::kConditionOpCount);
-static_assert(int(Interaction::AudioFeature::Band) == int(core::AudioFeature::Band) &&
-              int(Interaction::AudioFeature::Level) == int(core::AudioFeature::Level) &&
-              int(Interaction::AudioFeature::Onset) == int(core::AudioFeature::Onset) &&
-              int(Interaction::AudioFeature::Hit) == int(core::AudioFeature::Hit));
 static_assert(int(InteractionGraph::Kind::Source) == int(core::Graph::Kind::Source) &&
               int(InteractionGraph::Kind::Filter) == int(core::Graph::Kind::Filter) &&
               int(InteractionGraph::Kind::Destination) == int(core::Graph::Kind::Destination) &&
@@ -72,8 +54,6 @@ InteractionConsequence fromCore(const core::Consequence &c)
     return q;
 }
 
-core::Condition toCore(const InteractionCondition &c) { return {core::ConditionOp(int(c.op)), c.a, c.b}; }
-InteractionCondition fromCore(const core::Condition &c) { return {ConditionOp(int(c.op)), c.a, c.b}; }
 
 // ---- an interaction
 
@@ -84,11 +64,11 @@ core::Interaction toCore(const Interaction &it)
     c.name = toUtf8(it.name);
     c.group = it.group;
     c.enabled = it.enabled;
-    c.source = core::Source(int(it.source));
+    c.source = it.source;
     c.key = toUtf8(it.key);
     c.midiPort = toUtf8(it.midiPort);
     c.midiChannel = it.midiChannel;
-    c.midiMessage = core::MidiKind(int(it.midiMessage));
+    c.midiMessage = it.midiMessage;
     c.midiNumber = it.midiNumber;
     c.oscAddress = toUtf8(it.oscAddress);
     c.oscArgument = it.oscArgument;
@@ -96,7 +76,7 @@ core::Interaction toCore(const Interaction &it)
     c.sourcePath = toUtf8(it.sourceParam);
     c.audioLow = it.audioLow;
     c.audioHigh = it.audioHigh;
-    c.audioFeature = core::AudioFeature(int(it.audioFeature));
+    c.audioFeature = it.audioFeature;
     c.audioSensitivity = it.audioSensitivity;
     c.audioGap = it.audioGap;
     c.audioInput = it.audioInput;
@@ -104,15 +84,15 @@ core::Interaction toCore(const Interaction &it)
     c.path = toUtf8(it.param);
     c.colorMapAlpha = it.colorMapAlpha;
     for (const Interaction &y : it.xyInputs) c.xyInputs.push_back(toCore(y));
-    c.mode = core::Mode(int(it.mode));
-    for (const InteractionCondition &k : it.conditions) c.conditions.push_back(toCore(k));
+    c.mode = it.mode;
+    c.conditions = it.conditions;
     c.conditionsAll = it.conditionsAll;
     for (const InteractionConsequence &q : it.onTrue) c.onTrue.push_back(toCore(q));
     for (const InteractionConsequence &q : it.onFalse) c.onFalse.push_back(toCore(q));
     c.master = it.master;
     c.sharedFilters = it.sharedFilters;
     c.filters = it.filters;
-    c.takeover = core::Takeover(int(it.takeover));
+    c.takeover = it.takeover;
     return c;
 }
 
@@ -123,11 +103,11 @@ Interaction fromCore(const core::Interaction &c)
     it.name = fromUtf8(c.name);
     it.group = c.group;
     it.enabled = c.enabled;
-    it.source = InteractionSource(int(c.source));
+    it.source = c.source;
     it.key = fromUtf8(c.key);
     it.midiPort = fromUtf8(c.midiPort);
     it.midiChannel = c.midiChannel;
-    it.midiMessage = MidiMessageKind(int(c.midiMessage));
+    it.midiMessage = c.midiMessage;
     it.midiNumber = c.midiNumber;
     it.oscAddress = fromUtf8(c.oscAddress);
     it.oscArgument = c.oscArgument;
@@ -135,7 +115,7 @@ Interaction fromCore(const core::Interaction &c)
     it.sourceParam = fromUtf8(c.sourcePath);
     it.audioLow = c.audioLow;
     it.audioHigh = c.audioHigh;
-    it.audioFeature = Interaction::AudioFeature(int(c.audioFeature));
+    it.audioFeature = c.audioFeature;
     it.audioSensitivity = c.audioSensitivity;
     it.audioGap = c.audioGap;
     it.audioInput = c.audioInput;
@@ -143,15 +123,15 @@ Interaction fromCore(const core::Interaction &c)
     it.param = fromUtf8(c.path);
     it.colorMapAlpha = c.colorMapAlpha;
     for (const core::Interaction &y : c.xyInputs) it.xyInputs.push_back(fromCore(y));
-    it.mode = InteractionMode(int(c.mode));
-    for (const core::Condition &k : c.conditions) it.conditions.push_back(fromCore(k));
+    it.mode = c.mode;
+    it.conditions = c.conditions;
     it.conditionsAll = c.conditionsAll;
     for (const core::Consequence &q : c.onTrue) it.onTrue.push_back(fromCore(q));
     for (const core::Consequence &q : c.onFalse) it.onFalse.push_back(fromCore(q));
     it.master = c.master;
     it.sharedFilters = c.sharedFilters;
     it.filters = c.filters;
-    it.takeover = Takeover(int(c.takeover));
+    it.takeover = c.takeover;
     return it;
 }
 
@@ -160,11 +140,11 @@ Interaction fromCore(const core::Interaction &c)
 core::Event toCore(const InteractionEvent &e)
 {
     core::Event c;
-    c.source = core::Source(int(e.source));
+    c.source = e.source;
     c.address = toUtf8(e.address);
     c.port = toUtf8(e.port);
     c.channel = e.channel;
-    c.message = core::MidiKind(int(e.message));
+    c.message = e.message;
     c.number = e.number;
     c.argument = e.argument;
     c.value = e.value;
@@ -177,11 +157,11 @@ core::Event toCore(const InteractionEvent &e)
 InteractionEvent fromCore(const core::Event &c)
 {
     InteractionEvent e;
-    e.source = InteractionSource(int(c.source));
+    e.source = c.source;
     e.address = fromUtf8(c.address);
     e.port = fromUtf8(c.port);
     e.channel = c.channel;
-    e.message = MidiMessageKind(int(c.message));
+    e.message = c.message;
     e.number = c.number;
     e.argument = c.argument;
     e.value = c.value;

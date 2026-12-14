@@ -36,22 +36,6 @@ QString conditionOpName(ConditionOp op)
     return QString();
 }
 
-bool InteractionCondition::test(double x) const
-{
-    const bool same = std::abs(x - a) <= 1e-6 * std::max(1.0, std::abs(a));
-    const double lo = std::min(a, b), hi = std::max(a, b);
-    switch (op) {
-    case ConditionOp::Equal: return same;
-    case ConditionOp::NotEqual: return !same;
-    case ConditionOp::Greater: return x > a && !same;
-    case ConditionOp::GreaterOrEqual: return x >= a || same;
-    case ConditionOp::Less: return x < a && !same;
-    case ConditionOp::LessOrEqual: return x <= a || same;
-    case ConditionOp::InRange: return x >= lo && x <= hi;
-    case ConditionOp::OutOfRange: return x < lo || x > hi;
-    }
-    return false;
-}
 
 bool Interaction::movesOverTime() const
 {

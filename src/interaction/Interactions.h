@@ -51,8 +51,9 @@
 
 namespace pxs::interaction {
 
-enum class InteractionSource { Keyboard = 0, Midi, Osc, Internal, Audio, Device };
-inline constexpr int kInteractionSourceCount = 6;
+// The enumerations and the condition are pxs-core's own (pxs/core/interaction/interaction.h), under the names of this layer
+using InteractionSource = pxs::core::interaction::Source;
+inline constexpr int kInteractionSourceCount = pxs::core::interaction::kSourceCount;
 // The filters and their operations are pxs-core's (pxs/core/filter/filter.h): the chain is run there; this is their Qt face
 using InteractionFilter = pxs::core::filter::Kind;
 inline constexpr int kInteractionFilterCount = pxs::core::filter::kKindCount;
@@ -63,21 +64,16 @@ inline constexpr int kMathOpCount = pxs::core::filter::kMathOpCount;
 QString mathOpName(MathOp op); // "x + a", "x − a"…
 bool mathOpUsesValue(MathOp op);
 double applyMathOp(MathOp op, double x, double a);
-enum class MidiMessageKind { ControlChange = 0, Note, PitchBend, ProgramChange };
-enum class Takeover { PickUp = 0, Jump };
-enum class InteractionMode { Mapping = 0, Action };
+using MidiMessageKind = pxs::core::interaction::MidiKind;
+using Takeover = pxs::core::interaction::Takeover;
+using InteractionMode = pxs::core::interaction::Mode;
 // A test of the source's value: Equal (within a millionth), Not Equal, Greater, Greater or Equal, Less, Less or Equal,
 // In Range [a, b], Out of Range
-enum class ConditionOp { Equal = 0, NotEqual, Greater, GreaterOrEqual, Less, LessOrEqual, InRange, OutOfRange };
-inline constexpr int kConditionOpCount = 8;
+using ConditionOp = pxs::core::interaction::ConditionOp;
+inline constexpr int kConditionOpCount = pxs::core::interaction::kConditionOpCount;
 QString conditionOpName(ConditionOp op); // "=", "≠", ">", "≥", "<", "≤", "in range", "out of range"
 
-struct InteractionCondition {
-    ConditionOp op = ConditionOp::GreaterOrEqual;
-    double a = 0.5, b = 1; // b: the range's upper end
-    bool test(double x) const;
-    bool operator==(const InteractionCondition &o) const { return op == o.op && a == o.a && b == o.b; }
-};
+using InteractionCondition = pxs::core::interaction::Condition;
 
 // What an Action does: sets a value of the show (a layer's id, 0: the composition) — fires an action, sets a switch
 // (0 / 1), a choice (its index) or a number. A number goes there over its time (seconds; 0: at once), from where it
@@ -169,7 +165,7 @@ struct Interaction {
     double audioLow = 20, audioHigh = 20000;
     // Band: the level of the frequency region; Level: overall; Onset: how much attack there is (a smooth amount); Hit: a
     // trigger at each hit in the frequency region, with its velocity (OnsetAnalysis.h), for an Envelope or an Action
-    enum class AudioFeature { Band = 0, Level, Onset, Hit };
+    using AudioFeature = pxs::core::interaction::AudioFeature;
     AudioFeature audioFeature = AudioFeature::Band;
     double audioSensitivity = 0.5; // Hit: how faint a hit it hears (0..1)
     double audioGap = 0.08;        // Hit: the shortest time between two hits (seconds)
