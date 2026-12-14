@@ -40,8 +40,6 @@ QString mathOpName(MathOp op) { return QString::fromUtf8(pxs::core::filter::name
 
 bool mathOpUsesValue(MathOp op) { return pxs::core::filter::usesValue(op); }
 
-double applyMathOp(MathOp op, double x, double a) { return pxs::core::filter::apply(op, x, a); }
-
 QString midiMessageName(MidiMessageKind k)
 {
     return QString::fromStdString(pxs::core::interaction::midiKindName(k));
@@ -54,45 +52,12 @@ FilterSetting interactionFilterSetting(InteractionFilter f, int which)
     return FilterSetting{QString::fromUtf8(c.name), QString::fromUtf8(c.suffix), c.min, c.max, c.def};
 }
 
-QString describeEvent(const InteractionEvent &e)
-{
-    return QString::fromStdString(pxs::core::interaction::describe(e));
-}
-
 // ---------------------------------------------------------------------------
 // Model
 // ---------------------------------------------------------------------------
 QString interactionLabel(const Interaction &it)
 {
     return QString::fromStdString(pxs::core::interaction::label(it));
-}
-
-static const char *const kNotState[] = {
-    "id",           "name",           "source",          "key",         "port",         "channel",
-    "message",      "number",         "address",         "argument",    "source_layer", "source_param", "source_device",
-    "audio_low",    "audio_high",     "audio_feature",   "audio_input",
-    "layer",       "param",        "mode",
-    "conditions",   "conditions_all", "if_true",         "if_false"}; // an Action's: its definition
-
-QJsonObject interactionStateJson(const Interaction &it)
-{
-    QJsonObject o = interactionToJson(it);
-    for (const char *k : kNotState) o.remove(QLatin1String(k));
-    o.remove("xy_y"); // source definitions remain unchanged during snapshot recall
-    if (!it.xyInputs.empty()) o["xy_y_state"] = interactionStateJson(it.xyInputs.front());
-    return o;
-}
-
-void applyInteractionState(Interaction &it, const QJsonObject &state)
-{
-    QJsonObject kept;
-    for (auto k = state.begin(); k != state.end(); ++k) {
-        bool keep = true;
-        for (const char *n : kNotState) keep = keep && k.key() != QLatin1String(n);
-        if (keep && k.key() != QLatin1String("xy_y") && k.key() != QLatin1String("xy_y_state")) kept[k.key()] = k.value();
-    }
-    it = interactionFromJson(mergedJson(interactionToJson(it), kept), it);
-    if (!it.xyInputs.empty() && state.contains("xy_y_state")) applyInteractionState(it.xyInputs.front(), state.value("xy_y_state").toObject());
 }
 
 // ---------------------------------------------------------------------------
@@ -184,12 +149,6 @@ std::vector<pxs::core::interaction::Stage> interactionFiltersFromJson(const QJso
     return out;
 }
 
-QJsonObject mergedJson(QJsonObject base, const QJsonObject &over)
-{
-    for (auto it = over.begin(); it != over.end(); ++it) base[it.key()] = it.value();
-    return base;
-}
-
 std::vector<pxs::core::timeline::Key> straightCurve()
 {
     pxs::core::timeline::Key a, b;
@@ -198,22 +157,6 @@ std::vector<pxs::core::timeline::Key> straightCurve()
     b.t = 1;
     b.v = 1;
     return {a, b};
-}
-
-QJsonObject interactionGroupToJson(const InteractionGroup &g)
-{
-    QJsonObject o{{"id", QString::number(g.id)}, {"name", pxs::convert::fromUtf8(g.name)}};
-    if (g.parent) o["parent"] = QString::number(g.parent);
-    return o;
-}
-
-InteractionGroup interactionGroupFromJson(const QJsonObject &o)
-{
-    InteractionGroup g;
-    g.id = o.value("id").toString().toULongLong();
-    g.name = pxs::convert::toUtf8(o.value("name").toString());
-    g.parent = o.value("parent").toString().toULongLong();
-    return g;
 }
 
 QJsonObject interactionToJson(const Interaction &it)

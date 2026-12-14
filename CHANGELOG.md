@@ -16,6 +16,7 @@ application must write to build against it is listed under **Breaking**, with wh
   `claude/exciting-dirac-g3eh9d` (PixelStereo/pxs-core#63), not yet on its `main`.
 
 ### Breaking
+- Removed what no application and no test used: `interactionStateJson`, `applyInteractionState`, `describeEvent`, `applyMathOp`, `mergedJson`, `interactionGroupToJson` and `interactionGroupFromJson`. For the words of an event, call `pxs::core::interaction::describe`; for a math operation, `pxs::core::filter::apply`.
 - The words of an interaction (`interactionLabel`, `describeEvent`, `interactionSourceName`, `midiMessageName`, `conditionOpName`, `interactionStageName`, `interactionStageSpan`) are written once, in pxs-core (`pxs/core/interaction/describe.h`, UTF-8 `std::string`); the `QString` functions are one-line conversions.
 - The MIDI message builders (`pxs::midi::controlChange`, `noteOn`, `noteOff`, `pitchBend`, `programChange`) are now using-declarations of pxs-core's `pxs::core::midi` functions (same arguments, same bytes); there is no second implementation.
 - DMX frames are pxs-core's: `pxs::dmx::Frame` is `pxs::core::dmx::Frame` (levels and CID as `std::vector<std::uint8_t>`, name UTF-8) and `encode`/`decode` are the core's (bytes, not `QByteArray`); the Qt codec and its test are gone. `dmx::Monitor` keeps its sockets and signals, and the streams, the packets that come late and the HTP/LTP/priority merge are `pxs::core::dmx::Sources`: `Monitor::streams()` is a `std::map<std::string, Stream>` and `Stream` is the core's. `pxs::dmx` is headers only.
