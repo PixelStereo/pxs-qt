@@ -7,8 +7,8 @@ application must write to build against it is listed under **Breaking**, with wh
 
 ### Added
 - `pxs::App` (`pxs/App.h`, target `pxs::app`, `examples/lights.cpp`): pxs-core's `app::App` (parameters, animations, presets, project file and its
-  network) run by Qt's loop. Qt only lends its wait: a `QSocketNotifier` per socket and one timer sleep on what the core says (`waitingOn()`, `nextDueMs()`), and `App::pump(0)` does what is ready; nothing polls. The submodule is pinned on pxs-core's
-  `claude/exciting-dirac-g3eh9d` (PixelStereo/pxs-core#63), not yet on its `main`.
+  network) run by Qt's loop. Qt only lends its wait: a `QSocketNotifier` per socket and one timer sleep on what the core says (`waitingOn()`, `nextDueMs()`), and `App::pump(0)` does what is ready; nothing polls. The submodule is pinned on pxs-core's `main`
+  (252d853, PixelStereo/pxs-core#63 merged).
 
 ### Breaking
 - **The commands of a `SequencerHost` always arrive on the sequencer's thread.** The clock thread decides when and queues each command
