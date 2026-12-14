@@ -21,6 +21,10 @@ application must write to build against it is listed under **Breaking**, with wh
   `interactionStateJson` / `applyInteractionState`, `interactionFiltersToJson` / `interactionFiltersFromJson`, `mergedJson`, `straightCurve`,
   `describeEvent`, `interactionGroupToJson` / `interactionGroupFromJson`, `interactionGraphToJson` / `interactionGraphFromJson` (a graph's `compile` and `connect` are
   pxs-core's); `Interaction::made(source)` is pxs-core's, as is `matches`. The JSON is pxs-core's (read through its limits).
+  Compared with the Qt code it replaces: `matches`, `conditionsMet` (a millionth of tolerance), `movesOverTime` and `made` (pick-up for MIDI and OSC, jump
+  otherwise) are the same rules line for line. Two differences: a key is compared case-insensitively over ASCII only (Qt folded the case of any character),
+  and `interactionFromJson(o, fallback)` returns `fallback` when pxs-core refuses the document (more conditions than its limit, a filter it cannot read,
+  nesting too deep); the Qt reader kept what it could. Out-of-range numbers are still clamped, as before.
 - **No header of this repository declares a name in the global namespace any more.** `ParamInfo`, `Parameter`, `ChangeFeed`, `changeFeed()`, `Published`,
   `BeatClock`, `Sequencer`, `SequencerHost`, `SliderField`, `RangeField`, `NumberBox`, `IntBox`, `ColorPicker`, the onset analysis are in `pxs`; the interaction
   model (`Interaction`, `InteractionGraph`, `InteractionEvent`, `InteractionFilter`, `MathOp`, `InteractionRunner`, `InteractionHost`…) is in `pxs::interaction`;
