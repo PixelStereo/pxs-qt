@@ -15,7 +15,7 @@ QString animWaveName(pxs::core::timeline::Wave w)
     return {};
 }
 
-std::vector<ParamInfo> animationMenuParams(const TimelineHost *host, quint64 layer)
+std::vector<ParamInfo> animationMenuParams(const pxs::core::animation::Host *host, quint64 layer)
 {
     const auto colors = host->animatableColors(layer);
     const auto points = host->animatablePoints(layer);

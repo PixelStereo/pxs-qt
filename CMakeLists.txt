@@ -183,7 +183,7 @@ target_link_libraries(pxs_animview PUBLIC pxs::widgets pxs-core::animation pxs-c
 # Interactions: a value driven from outside (a key, a MIDI controller, an OSC message, a signal) through a chain of
 # filters (remap, average, attack-release, curve, threshold, toggle, envelope…), with pick-up and an Action mode; the
 # graph of them. From NyxMap, where it is the Interaction panel's model. Qt Core only.
-add_library(pxs_interaction STATIC src/interaction/Interactions.cpp src/interaction/Anim.cpp src/interaction/TimelineHost.cpp src/interaction/TimelineTree.cpp src/interaction/TimelineTree.h src/interaction/pxs/TimelineHost.h src/interaction/Interactions.h
+add_library(pxs_interaction STATIC src/interaction/Interactions.cpp src/interaction/Anim.cpp src/interaction/TimelineTree.cpp src/interaction/TimelineTree.h src/interaction/Interactions.h
     src/interaction/InteractionGraph.h src/interaction/Anim.h)
 add_library(pxs::interaction ALIAS pxs_interaction)
 target_include_directories(pxs_interaction PUBLIC src/interaction)
@@ -272,7 +272,7 @@ target_include_directories(pxs_filterview PUBLIC src/filterview)
 target_link_libraries(pxs_filterview PUBLIC pxs::interaction pxs::widgets pxs::curveview Qt6::Widgets)
 
 # The editor of a timeline (from NyxMap): its transport, its ruler and zoom, and a row per track (keys or a wave, colours, events, points,
-# filters), on what an application tells it through a TimelineHost. Qt Widgets.
+# filters), on what an application tells it through a Host. Qt Widgets.
 add_library(pxs_timelineview STATIC src/timelineview/AnimEditor.cpp src/timelineview/TrackRow.cpp src/timelineview/EventLane.cpp src/timelineview/ColorLane.cpp src/timelineview/TimeRuler.cpp src/timelineview/XyPathPreview.cpp src/timelineview/Menus.cpp src/timelineview/TimelineInternal.h src/timelineview/pxs/TimelineEditor.h)
 add_library(pxs::timelineview ALIAS pxs_timelineview)
 set_target_properties(pxs_timelineview PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
