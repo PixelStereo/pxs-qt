@@ -323,7 +323,7 @@ void Sender::run()
                     else l.error = error;
                 }
             }
-            wake = std::min(wake, std::min(l.next, l.settings.protocol == Protocol::Sacn ? l.nextPriority : l.next));
+            wake = std::min(wake, std::min(l.next, l.settings.protocol == Protocol::Sacn && owned ? l.nextPriority : l.next)); // no priorities to send before something is owned
         }
         lk.lock();
         for (auto &[id, l] : links) {

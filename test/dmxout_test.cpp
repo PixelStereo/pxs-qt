@@ -5,6 +5,7 @@
 #include <QNetworkDatagram>
 #include <QUdpSocket>
 #include <cstdio>
+#include <ctime>
 #include <thread>
 
 using namespace pxs::dmx;
@@ -201,6 +202,24 @@ int main(int argc, char **argv)
             if (decode(packet, true, f) && f.terminated) ++terminated;
         }
         CHECK(terminated >= 3);
+        sender.stop();
+    }
+
+    // An sACN output that has nothing to send yet waits; it does not spin on the priorities it has not got
+    {
+        Output o = Output::defaults(Protocol::Sacn);
+        o.id = 7;
+        o.delivery = Delivery::Unicast;
+        o.destinations = {"127.0.0.1"};
+        o.interfaceAddress = "127.0.0.1";
+        o.port = 46467;
+        Sender sender;
+        sender.follow({o});
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        const std::clock_t from = std::clock();
+        std::this_thread::sleep_for(std::chrono::milliseconds(600));
+        const double cpu = double(std::clock() - from) / CLOCKS_PER_SEC;
+        CHECK(cpu < 0.15); // it was the whole 0.6 s while it spun
         sender.stop();
     }
 
