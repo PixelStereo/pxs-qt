@@ -95,11 +95,12 @@ static void tidyArrays(Control &c)
 void sanitizeNew(Control &c)
 {
     if (c.name.trimmed().isEmpty()) c.name = Control::kindName(c.kind);
-    c.value = c.kind == Kind::Slider ? std::clamp(c.value, std::min(c.min, c.max), std::max(c.min, c.max)) : c.clamped(c.value);
-    if (c.kind == Kind::Pad) {
-        c.value2 = c.clamped(c.value2);
+    if (c.kind == Kind::Slider || c.kind == Kind::Pad) { // as a change does: a range that has a width, a default inside it
+        if (!(c.max > c.min)) c.max = c.min + 1;
         c.def = std::clamp(c.def, c.min, c.max);
     }
+    c.value = c.kind == Kind::Slider ? std::clamp(c.value, std::min(c.min, c.max), std::max(c.min, c.max)) : c.clamped(c.value);
+    if (c.kind == Kind::Pad) c.value2 = c.clamped(c.value2);
     if (c.kind == Kind::Choice && c.choices.isEmpty()) c.choices = {QStringLiteral("A"), QStringLiteral("B")};
     if (c.kind == Kind::Adsr) {
         c.min = 0;
