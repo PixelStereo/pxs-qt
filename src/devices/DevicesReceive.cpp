@@ -52,6 +52,7 @@ Devices::Devices(pxs::core::net::Loop &loop, const QString &selfName, quint16 se
     : QObject(parent), m_loop(loop), m_selfName(selfName), m_selfPort(selfPort), m_store(std::make_unique<DevicesStore>(*this))
 {
     m_udp.bind(QHostAddress::AnyIPv4, 0);
+    m_udp6.bind(QHostAddress::AnyIPv6, 0);
     connect(this, &Devices::changed, this, &Devices::syncReceivers, Qt::DirectConnection);
 }
 
@@ -257,8 +258,9 @@ void Devices::receiveOsc(QUdpSocket &socket)
     while (socket.hasPendingDatagrams() && budget--) {
         const auto datagram = socket.receiveDatagram();
         const QByteArray data = datagram.data();
-        if (datagram.senderPort() == m_udp.localPort() &&
-            (datagram.senderAddress().isLoopback() || QNetworkInterface::allAddresses().contains(datagram.senderAddress()))) continue;
+        if ((datagram.senderPort() == m_udp.localPort() || datagram.senderPort() == m_udp6.localPort()) &&
+            (datagram.senderAddress().isLoopback() || QNetworkInterface::allAddresses().contains(datagram.senderAddress())))
+            continue;
         pxs::core::osc::decode(reinterpret_cast<const uint8_t *>(data.constData()), size_t(data.size()), messages);
     }
     if (socket.hasPendingDatagrams()) {

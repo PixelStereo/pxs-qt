@@ -132,6 +132,7 @@ void ColorLane::editColor(int key, double time)
     const QColor color = ColorPicker::getColor(rgbColor(rgb), window(), QStringLiteral("Color Key"),
                                                QStringLiteral("ui/colorPickerMode/timeline"), false);
     if (!guard || !color.isValid()) return;
+    if (existing && key >= int(m_track.keys.size())) return; // reloaded meanwhile
     if (!existing) {
         pxs::core::timeline::Key added{time, 0, 0};
         auto it = std::lower_bound(m_track.keys.begin(), m_track.keys.end(), time, [](const pxs::core::timeline::Key &k, double t) { return k.t < t; });

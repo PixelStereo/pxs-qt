@@ -22,7 +22,11 @@
 
 namespace pxs::devices {
 
-pxs::dmx::AppUniverses Devices::dmxUniverses() const { return m_dmx; }
+pxs::dmx::AppUniverses Devices::dmxUniverses() const
+{
+    computeDmx();
+    return m_dmx;
+}
 
 void Devices::setDmxOutputs(const std::vector<pxs::dmx::Output> &given)
 {
@@ -59,6 +63,40 @@ void Devices::setDmxOutputs(const std::vector<pxs::dmx::Output> &given)
 
 void Devices::rebuildDmx()
 {
+    m_dmxStale = true;
+    computeDmx();
+    sayDmx();
+}
+
+// The values sent in one turn of the event loop make one rebuild and one signal: a rebuild goes through every circuit, so one for each
+// value sent made a frame cost the square of the circuits
+void Devices::rebuildDmxLater()
+{
+    m_dmxStale = true;
+    if (m_dmxQueued) return;
+    m_dmxQueued = true;
+    QMetaObject::invokeMethod(
+        this,
+        [this] {
+            m_dmxQueued = false;
+            computeDmx();
+            sayDmx();
+        },
+        Qt::QueuedConnection);
+}
+
+void Devices::sayDmx()
+{
+    if (!m_dmxUnsaid) return;
+    m_dmxUnsaid = false;
+    emit dmxChanged();
+}
+
+// What is read is what was sent, whether the signal has gone or not
+void Devices::computeDmx() const
+{
+    if (!m_dmxStale) return;
+    m_dmxStale = false;
     // Every universe a fixture is patched in exists (it is sent, at zero); each circuit that has a value is written in each of its
     // patches. Two circuits on one channel: the one written last holds it, and the editor shows the overlap.
     pxs::dmx::AppUniverses next;
@@ -82,7 +120,7 @@ void Devices::rebuildDmx()
     }
     if (next != m_dmx) {
         m_dmx = std::move(next);
-        emit dmxChanged();
+        m_dmxUnsaid = true;
     }
 }
 
@@ -95,7 +133,7 @@ bool Devices::send(quint64 id, const QString &path, double value, bool always)
     if (d->kind == Kind::Dmx) {
         if (!address || d->patches.empty()) return false;
         m_values[{id, path}] = value;
-        rebuildDmx();
+        rebuildDmxLater();
         return true;
     }
     if (const auto last = m_registry.last(id, p); !always && d->kind != Kind::Midi && last && std::abs(*last - value) < 1e-9) return true; // the same: not again
@@ -136,7 +174,10 @@ bool Devices::send(quint64 id, const QString &path, double value, bool always)
                 done = l->client->write(path, {arg}) || done;
             } else if (d->kind == Kind::Osc) {
                 if (!address || !e) return false;
-                done = m_udp.writeDatagram(bytes(pxs::core::osc::encode(core::oscMessage(*address, value))), linkOf(endpoint)->address, e->port) > 0 || done;
+                done = udpFor(linkOf(endpoint)->address)
+                               .writeDatagram(bytes(pxs::core::osc::encode(core::oscMessage(*address, value))), linkOf(endpoint)->address,
+                                              e->port) > 0 ||
+                       done;
             }
         }
     }
@@ -150,7 +191,10 @@ bool Devices::sendTo(quint64 endpoint, const QString &path, char type, double va
 {
     const Endpoint *e = endpointAt(endpoint);
     if (!e || e->kind != Kind::Osc || m_mute.muted(Kind::Osc) || !endpointOnline(endpoint, Direction::Out) || !std::isfinite(value)) return false;
-    if (m_udp.writeDatagram(bytes(pxs::core::osc::encode(core::oscMessage(utf8(path), type, value))), linkOf(endpoint)->address, e->port) <= 0) return false;
+    if (udpFor(linkOf(endpoint)->address)
+            .writeDatagram(bytes(pxs::core::osc::encode(core::oscMessage(utf8(path), type, value))), linkOf(endpoint)->address, e->port) <=
+        0)
+        return false;
     ++m_sent;
     return true;
 }
@@ -200,7 +244,10 @@ bool Devices::sendEvent(quint64 id, const QString &path, const std::vector<pxs::
         } else {
             const Endpoint *e = endpointAt(endpoint);
             if (!e) continue;
-            done = m_udp.writeDatagram(bytes(pxs::core::osc::encode(eventMessage(utf8(path), args))), linkOf(endpoint)->address, e->port) > 0 || done;
+            done = udpFor(linkOf(endpoint)->address)
+                           .writeDatagram(bytes(pxs::core::osc::encode(eventMessage(utf8(path), args))), linkOf(endpoint)->address,
+                                          e->port) > 0 ||
+                   done;
         }
     }
     if (done) ++m_sent;

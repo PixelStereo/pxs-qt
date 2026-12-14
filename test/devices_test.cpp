@@ -57,6 +57,22 @@ static std::vector<Heard> received(QUdpSocket &socket, size_t count)
     return out;
 }
 
+// An OSC endpoint given as an IPv6 address: "Connected" means its messages arrive
+static void oscOverIpv6()
+{
+    QUdpSocket receiver;
+    if (!receiver.bind(QHostAddress::LocalHostIPv6, 0)) return; // a machine without IPv6
+    Devices devices(pxs::testing::testLoop(), QStringLiteral("Test"));
+    pxs::core::device::Endpoint out = *pxs::core::device::defaultEndpoint(Kind::Osc);
+    out.host = "::1";
+    out.port = receiver.localPort();
+    const quint64 endpoint = devices.addEndpoint(out);
+    CHECK(devices.endpointOnline(endpoint));
+    CHECK(devices.sendTo(endpoint, "/six", 'f', 6.0));
+    const auto got = received(receiver, 1);
+    CHECK(got.size() == 1 && got[0].address == "/six");
+}
+
 // A DMX output as the application makes it: its id is the endpoint's
 static pxs::dmx::Output dmxOutput(quint64 id, const QString &name)
 {
@@ -275,8 +291,18 @@ static void dmxDevices()
         const QByteArray u = universes.at({7, 2});
         CHECK(quint8(u[100]) == 255 && quint8(u[101]) == 128 && quint8(u[102]) == 0 && quint8(u[99]) == 0);
     }
+    QCoreApplication::processEvents(); // what was sent is said on the next turn
     CHECK(told >= 2);
     CHECK(devices.send(id, "/dimmer", 1) && devices.dmxLevel(id, "/dimmer") == 1);
+
+    // The values sent in one turn of the event loop are one signal, and are read before it goes
+    QCoreApplication::processEvents();
+    told = 0;
+    CHECK(devices.send(id, "/dimmer", 10) && devices.send(id, "/pan", 100) && devices.send(id, "/dimmer", 11));
+    CHECK(told == 0 && devices.dmxLevel(id, "/dimmer") == 11 && devices.dmxLevel(id, "/pan") == 100);
+    QCoreApplication::processEvents();
+    CHECK(told == 1);
+    CHECK(devices.send(id, "/dimmer", 1) && devices.send(id, "/pan", 32768));
 
     // Moved to another start address: what it took is let go, and taken where it is now
     Device moved = *devices.find(id);
@@ -695,6 +721,7 @@ int main(int argc, char **argv)
     parameterMenu();
     declareAddress();
     oscDevices();
+    oscOverIpv6();
     dmxDevices();
     saved();
     applicationMidi();

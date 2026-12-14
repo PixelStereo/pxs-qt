@@ -10,6 +10,8 @@
 #include <QSlider>
 #include <QDoubleSpinBox>
 #include <QPushButton>
+#include <QDialog>
+#include <QTimer>
 
 #include <cstdio>
 
@@ -97,6 +99,46 @@ protected:
 private:
     pxs::core::animation::Animation *m_timeline;
 };
+
+// The keys change (an undo, a remote message) while the color of one is being picked: it is not written past the end
+static void colorKeyGoneWhilePicking()
+{
+    pxs::core::animation::Track track;
+    track.color = true;
+    for (int i = 0; i < 3; ++i) {
+        pxs::core::timeline::Key key{double(i), 0, 0};
+        key.rgb = {1, 0, 0};
+        track.keys.push_back(key);
+    }
+    ColorLane lane;
+    lane.setTrack(track, 4);
+    lane.setView(0, 4);
+    lane.resize(600, 40);
+    lane.show();
+    int edits = 0;
+    QObject::connect(&lane, &ColorLane::edited, &lane, [&edits] { ++edits; });
+    bool opened = false;
+    QTimer timer;
+    QObject::connect(&timer, &QTimer::timeout, &lane, [&] {
+        auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+        if (!dialog) return;
+        opened = true;
+        timer.stop();
+        auto shorter = track;
+        shorter.keys.resize(1);
+        shorter.keys.shrink_to_fit();
+        lane.setTrack(shorter, 4);
+        dialog->accept();
+    });
+    timer.start(10);
+    for (int x = lane.width() - 1; x >= 0 && !opened; --x) { // a double click on the last key
+        const QPointF at(x, lane.height() / 2.0);
+        QMouseEvent click(QEvent::MouseButtonDblClick, at, lane.mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(&lane, &click);
+    }
+    CHECK(opened);
+    CHECK(edits == 0);
+}
 
 } // namespace
 
@@ -342,6 +384,8 @@ int main(int argc, char **argv)
         editor.deleteTrack(0);
         CHECK(timeline.tracks.empty());
     }
+
+    colorKeyGoneWhilePicking();
 
     if (failures) std::fprintf(stderr, "timelineview: %d check(s) failed\n", failures);
     else std::printf("timelineview: ok\n");

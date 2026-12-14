@@ -67,6 +67,109 @@ public:
     }
 };
 
+// The "Time" field of the preset shown, being typed in: what is written is not entered yet
+QLineEdit *typeTime(pxs::presetview::PresetView &view, const char *text)
+{
+    view.resize(900, 600);
+    view.show();
+    view.activateWindow();
+    QApplication::processEvents();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete); // the editors of rows shown before
+    auto *details = view.inspector()->findChild<QTreeWidget *>();
+    for (auto *edit : details->findChildren<QLineEdit *>()) {
+        if (!edit->placeholderText().contains(QStringLiteral("inherited"))) continue;
+        edit->setFocus();
+        QApplication::processEvents();
+        check(edit->hasFocus(), "the field being typed in has the focus");
+        edit->selectAll();
+        edit->insert(QString::fromUtf8(text));
+        return edit;
+    }
+    check(false, "a time field");
+    return nullptr;
+}
+
+double timeOf(const Preset &preset, const std::string &path)
+{
+    const auto at = preset.times.find(path);
+    return at == preset.times.end() ? -1 : at->second;
+}
+
+// The library changes, or the view goes, under an editor that is still being typed in: what was typed goes to its preset, if it is still there
+void editorsOutliveNothing()
+{
+    Tree tree;
+    Cell level{Value(1.0)};
+    tree.add("/level", makeParam(level, "Level", Type::Float));
+    {
+        pxs::presetview::PresetView view(tree);
+        view.captureCurrent(QStringLiteral("one"));
+        typeTime(view, "2");
+        view.captureCurrent(QStringLiteral("two")); // the presets move in memory
+        check(view.presets().size() == 2 && timeOf(view.presets()[0], "/level") == 2, "typed before a capture: kept in its preset");
+        check(timeOf(view.presets()[1], "/level") == -1, "and only there");
+    }
+    {
+        auto view = std::make_unique<pxs::presetview::PresetView>(tree);
+        view->captureCurrent(QStringLiteral("one"));
+        typeTime(*view, "3");
+        view.reset(); // closed while typing
+    }
+    {
+        PresetLibrary library;
+        library.capture(tree, "/", "one");
+        auto view = std::make_unique<pxs::presetview::PresetView>(tree, library);
+        typeTime(*view, "4");
+        library.capture(tree, "/", "stored by the application");
+        view->refresh();
+        check(timeOf(library.presets()[0], "/level") == 4, "typed before the application stored a preset: kept");
+
+        view->selectPreset(1);
+        typeTime(*view, "5");
+        library.remove(1); // the preset being typed in goes
+        view->refresh();
+        check(library.size() == 1 && timeOf(library.presets()[0], "/level") == 4, "typed in a removed preset: dropped");
+
+        typeTime(*view, "6");
+        view.reset();
+        check(timeOf(library.presets()[0], "/level") == 6, "typed before the view closed: kept in the application's library");
+    }
+    {
+        PresetLibrary library;
+        library.capture(tree, "/", "one");
+        auto view = std::make_unique<pxs::presetview::PresetView>(tree, library);
+        view->resize(900, 600);
+        view->show();
+        view->activateWindow();
+        QApplication::processEvents();
+        auto *details = view->inspector()->findChild<QTreeWidget *>();
+        QDoubleSpinBox *fade = nullptr;
+        for (auto *box : view->inspector()->findChildren<QDoubleSpinBox *>())
+            if (box->accessibleName() == QStringLiteral("Fade time") && !details->isAncestorOf(box)) fade = box;
+        check(fade, "the fade of the preset");
+        if (fade) {
+            fade->setFocus();
+            QApplication::processEvents();
+            fade->selectAll();
+            fade->findChild<QLineEdit *>()->insert(QStringLiteral("7"));
+        }
+        view.reset();
+        check(library.presets()[0].fade == 7, "a fade typed before the view closed is kept");
+    }
+    {
+        pxs::presetview::PresetView view(tree);
+        view.captureCurrent(QStringLiteral("one"));
+        auto copies = view.presets();
+        copies.push_back(copies[0]); // what an application gives may repeat an id
+        view.setPresets(copies);
+        view.selectPreset(1);
+        auto *edit = typeTime(view, "8");
+        if (edit) emit edit->editingFinished();
+        check(timeOf(view.presets()[1], "/level") == 8 && timeOf(view.presets()[0], "/level") == -1,
+              "typed in the second of two presets with one id: written there only");
+    }
+}
+
 void answerUnlink(QMessageBox::StandardButton answer)
 {
     QTimer::singleShot(0, [answer] {
@@ -349,6 +452,8 @@ int main(int argc, char **argv)
         libraryView.setLocked(0, true);
         check(library.isLocked(0), "and so is a lock");
     }
+
+    editorsOutliveNothing();
 
     if (failures) std::fprintf(stderr, "presetview: %d failure(s)\n", failures);
     else std::puts("presetview: ok");

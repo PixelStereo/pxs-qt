@@ -5,6 +5,11 @@ application must write to build against it is listed under **Breaking**, with wh
 
 ## Unreleased
 
+### Fixed
+- `PresetView`: typing in a row, then creating, duplicating or loading presets, or closing the view, wrote in freed memory. What is typed now goes to its preset, or is dropped if that preset is gone.
+- Picking the color of a timeline key that is removed meanwhile (an undo, a remote change) wrote past the end of the track.
+- An OSC endpoint with an IPv6 address said "Connected" and sent nothing: it is sent to, and a host name with no IPv4 address is reached by IPv6.
+
 ### Added
 - Tooling: `.clang-format` (CI's `format` job checks only the lines a change touches, the code was not formatted by the tool), a `strict` CI job (`-DPXS_STRICT=ON`:
   `-Wshadow -Wconversion -Wsign-conversion`, the flags pxs-core is built with, as errors on GCC) and a `sanitizers` job (the whole suite under ASan and UBSan). The
@@ -16,6 +21,8 @@ application must write to build against it is listed under **Breaking**, with wh
   `claude/exciting-dirac-g3eh9d` (PixelStereo/pxs-core#63), not yet on its `main`.
 
 ### Breaking
+- **`devices::Devices::dmxChanged` is emitted once per turn of the event loop for the values sent**, no longer inside each `send()`: an application that needs the signal before `send()` returns reads `dmxUniverses()` or `dmxLevel()`, which are up to date at once. Before, every value sent rebuilt every universe, and a frame of 512 circuits took 30 ms.
+- `presetview::addParameterEditors` takes `edits` as a function that gives the preset to write in (`const std::function<tree::Preset *()> &`), not a reference: what is typed is entered later, and the preset may have moved or gone meanwhile. For a preset that stays put, write `[&preset] { return &preset; }`; else find it each time (by its id) and give null when it is gone.
 - **The controls model and server are pxs-core's** (`pxs-core::controls`: `Control`, the list functions, `Filters`, `Physics`, and the protocol in `Hub`). `pxs::controls::Control`, `ControlList.h`, `Filters.h`, `Physics.h` and `src/osc` (`WebSocketFrame`) are gone: write `pxs::core::controls::Control` (UTF-8 `std::string`, `Value`, no `QString`/`QJson`) and its list functions. `pxs::controls::Server` is a thin Qt transport over the hub (`QTcpServer`, a 50 ms timer, a 16 ms one while physics moves); its hooks take a `ClientId` instead of a `QTcpSocket *` (`message(ClientId, type, object)`, `clientGone(ClientId)`), and a `Backend` is pxs-core's, with `std::string` and `std::uint64_t`. `oscquery::RemoteSource` and `NodeEditor` speak `core::controls::ParameterSource` (UTF-8 paths, `core::Value`). Toggle views now read any non-zero number as on. Projects and pages saved by the former model are not read.
 - **`TimelineHost` is pxs-core's `animation::Host`** (`pxs/core/animation/host.h`): the editor asks it with UTF-8 `std::string` paths (`animatableParams(holder)`, `animParamValue(holder, path, &value)`, `trackModes`, `waveAround`, `parameterInfo`, …) and the defaults live there. `pxs/TimelineHost.h` and `timeline::TrackModes` are gone (`animation::TrackModes`); `timeline::AnimationPlayback` moved to `pxs/TimelineEditor.h`.
 - **The MIDI ports are pxs-core's** (`pxs/core/midi/ports.h`, `pxs-core::midi_ports`): `pxs::midi::Output`, `Input`, `SharedInput`, `virtualOutput`, `virtualInput`, `openInput`, `openVirtualInputs`, `isOwnPort`, `setClientName`, `available`, `virtualPorts` are now `using` of the core's, so port names are UTF-8 `std::string` (`inputNames()` and `outputNames()` return `std::vector<std::string>`, `open(...)` and `virtualOutput(...)` report errors in a `std::string`); `pxs::midi::qtNames()` makes a `QStringList` of a list for a widget. `Midi.cpp` is gone: `pxs::midi::Inputs` keeps the interaction events and a `QTimer` over the core's `Listener`. The RtMidi is chosen as before (`PXS_RTMIDI_TARGET` or `PXS_CORE_BUILD_RTMIDI`), and passed to pxs-core as `PXS_CORE_RTMIDI_TARGET`.

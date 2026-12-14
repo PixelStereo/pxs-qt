@@ -1,97 +1,85 @@
 # pxs-qt
 
-**One address space, every protocol, one look.** The Qt library shared by the Pixel Stereo applications: NyxMap, AtemRemoteOSC,
-ISFLab, DMXPulse, Cold-Flame, MpOsc. Declare a parameter once, and it is on the network (OSC, OSCQuery), in the
-interface, in the presets, under the mappings. Qt 6.4+, C++17, AGPL-3.0.
+**Put a Qt application on the network in a few lines of C++20.**
+
+Expose your widgets over OSC and OSCQuery, drive DMX, MIDI and timecode, and get the panels a show application needs:
+a device manager, a timeline editor, presets, mappings and filters. pxs-qt is the Qt face of
+[pxs-core](https://github.com/PixelStereo/pxs-core). It needs Qt 6.4 or later and runs on macOS, Linux and Windows.
+
+## Expose two widgets
+
+Link `pxs::app`, `pxs::bind` and `pxs::widgets`, and run this program. Send an OSC float to `/mix/level` or a boolean to
+`/mix/on`. OSCQuery clients can discover the app, read its tree, listen to its changes and drive it.
 
 ```cpp
-pxs::App app("MyApp");                  // pxs-core's application on Qt's loop: OSC over UDP, OSCQuery over HTTP and WebSocket, mDNS
-pxs::core::tree::Tree &tree = app.tree();   // pxs-core: the address space has no Qt in it
-auto opacity = std::make_unique<pxs::core::tree::Parameter>("opacity", "Opacity", pxs::core::tree::Parameter::Type::Float);
-opacity->range(0, 1).bind(get, set);   // get: () -> pxs::core::Value, set: (const Value &) -> void
-tree.add("/layer/1/opacity", std::move(opacity)).description = "How opaque the layer is";
+// A Qt application that every other one can see and drive over OSC and OSCQuery: two widgets, exposed by their address.
+#include <pxs/App.h>
+#include <pxs/Bind.h>
 
-app.serve();   // the ports are any free ones (core::app::Options to choose); announced on the network
+#include <SliderField.h>
+
+#include <QApplication>
+#include <QCheckBox>
+#include <QVBoxLayout>
+#include <QWidget>
+
+int main(int argc, char **argv)
+{
+    QApplication qt(argc, argv);
+    pxs::App app("Lights");
+    pxs::SliderField level;
+    level.setRange(0, 1);
+    QCheckBox on("On");
+    pxs::bindNumber(app.tree(), "/mix/level", &level);
+    pxs::bindToggle(app.tree(), "/mix/on", &on);
+    app.serve();
+    QWidget window;
+    auto *column = new QVBoxLayout(&window);
+    column->addWidget(&level);
+    column->addWidget(&on);
+    window.show();
+    return qt.exec();
+}
 ```
 
-That is all it takes for any OSCQuery client to find the app, read its tree, listen to its changes and drive it.
+This is [lights.cpp](examples/lights.cpp).
 
-## What is in the box
+## Animate a value
 
-**Expose**
+A parameter can also be declared without a widget. The core's frames run only while something moves.
 
-| Module | What it gives you |
-|---|---|
-| `pxs::params` | how a parameter is declared (type, range, unit, default) and how the others are told it changed |
-| `pxs::tree` | the address space: nodes, parameters, **actions** (received, stateless) and **signals** (emitted, stateless), OSC applied to it, **presets by address** |
-| `pxs::osc` | Qt-facing OSC API (and the WebSocket frames); implemented over [pxs-core](https://github.com/PixelStereo/pxs-core) |
-| `pxs::oscquery` | OSCQuery server on the proposal's terms, with WebSocket `LISTEN`, `PATH_ADDED`/`REMOVED`/`CHANGED`, `EXTENDED_TYPE`, `UNIT`, mDNS |
-| `pxs::oscclient` | the other way round: find devices, read their tree, follow their values, write to them |
+```cpp
+#include <pxs/App.h>
 
-**Control**
+#include <QCoreApplication>
 
-| Module | What it gives you |
-|---|---|
-| `pxs::interaction` | a value driven from outside (key, MIDI, OSC, signal, audio) through a chain of filters, with pick-up and an Action mode (NyxMap's Interaction panel, for everyone) |
-| `pxs::midi` | MIDI messages as events (parse, build, **learn**), the ports, the inputs to listen to; bring your own RtMidi (`PXS_RTMIDI_TARGET`) or use the system one |
-| `pxs::dmx` | Art-Net and sACN frames, encoded and decoded, strictly checked; Qt Core only |
-| `pxs::dmxout` | the **DMX outputs** of an application, the same everywhere: an `Output` (Art-Net or sACN, unicast or the protocol's group, network card, port, rate, sACN priority and source name, full or partial frames, a map from your universes to the network's; validated, saved as JSON), `route()` to apply it, and a `Sender` that streams the universes on a thread of its own with a sequence per universe, per-channel sACN priorities and clean end of stream |
-| `pxs::devices` | the **devices an application drives**, the same everywhere (pxs-core's device model with its transport): OSCQuery devices found on the network or added by address, plain OSC receivers (with declared addresses, or open to any path), **DMX fixtures** on 8 or 16 bits (coarse then fine) in your universes, ready for `pxs::dmxout`, and **MIDI** instruments (CC, notes, pitch bend, program change); ids kept across launches, saved as JSON where you like |
-| `pxs::dmxnet` | a **Monitor** (what every source sends, the HTP / LTP / sACN priority merge) and a **Transmitter** that recognises its own frames |
-| `pxs::bind` | expose an interface's own widgets as parameters and actions |
-| `pxs::controls` | a web page of controls (free grid, pages, edit mode, SVG widgets) and the server behind it |
-
-**Look**
-
-| Module | What it gives you |
-|---|---|
-| `pxs::timelineview` | the editor of a timeline (from NyxMap): transport, ruler and zoom, a row per track (keys or a wave, colours, events, points, filters), on what the application says through a `pxs::core::animation::Host` |
-| `pxs::theme` | colour tokens (a colour for each protocol too), the `graphite` and `nyxmap` dark palettes, the shared style sheet |
-| `pxs::devicesview` | what an application needs around the manager: the **Device Manager window** (a tool window that holds the manager, opened from the Window menu, keeping its place) and the **menus of targets and sources** (the devices' addresses, with "New address…") |
-| `pxs::devicemanager` | the **device manager**, the same everywhere: a rail of pages (OSC, OSCQuery, MIDI, DMX outputs and inputs, DMX fixtures, Ports, and the host's own), each the list of what there is of a kind with the page of the selected one. A device is connected to an address, a port of the machine or an audio device, and its port is made for it (the MIDI ports of a device are switched on in a popup, as the outputs of a timecode are); the router knows what is muted; every change is one step of a history, on its own stack or the application's. Ports from Synop; its DMX outputs are edited there too (the list, the settings of the selected one, what it is doing). It replaces the Devices panel and the DMX outputs panel |
-| `pxs::devicemanager_media` | the **Timecode and Audio pages** of the device manager: clocks sent as MTC on MIDI ports or LTC on audio outputs (one line each, its outputs switched on in a popup), what an application adds (NDI for one), and the audio devices with their level. Built only where Qt Multimedia and `pxs-core::audio` are available (enable `PXS_CORE_BUILD_AUDIO` if adding pxs-core yourself) |
-| `pxs::atc` | **ATC over NDI and OMT** as outputs of those clocks (`atcOutputs()`), through [pxs-av](https://github.com/PixelStereo/pxs-av), which loads the runtimes when an output is switched on. Available with `pxs::devicemanager_media` when the parent project provides the `pxs-av::core`, `pxs-av::ndi` and `pxs-av::omt` targets |
-| `pxs::filterview` | the **filter chain of a signal**: a card per filter to fold, rename, set and drag to another place (its curve drawn for a Curve, its ADSR in the hand for an Envelope), one bar for the signal coming in and one for the signal going out, whose range follows the chain (a Remap's Out, a Clamp's ends); hooks for presets and undo |
-| `pxs::curveview` | **curves on screen**: the keys of an animation track (click, drag, draw over, easings, Bézier handles, hold) and the ADSR envelope to take in the hand |
-| `pxs::widgets` | number fields (drag, type, snap), the colour picker, and the fields of what is not a number: XY pad, text, MIDI message, time tag, binary data; `RowWidgets`, the widgets in the rows of a tree, made for the rows on screen |
-| `pxs::remoteview` | the **widgets of a node of an OSCQuery device**, for every type tag it can announce (`NodeEditor`): slider, number, switch, menu, button, text, colour, XY pad, MIDI, character, binary data, time tag, several arguments at once. A colour picker is shown for an `r`, or for numbers whose `EXTENDED_TYPE` says `color.rgb`, whether they come as one node (`fff`, `ffff`) or one node per channel. In the OSCQuery tree of the device manager the picker stands for its channels, which are not listed. In its **compact** form (a button above the tree; the default of the preset view) each value is one line: a number is dragged sideways or double-clicked to type, a colour is a square that opens the picker and copies and pastes as `#RRGGBB[AA]` (`ColorChip`) |
-| `pxs::dmxview` | the **512-channel grid** of a DMX universe with its editor: click a channel (or several) and see the network's level above the level to send, set it by click, drag, wheel or typing; or read-only, as a monitor |
-
-**Ship**
-
-| | |
-|---|---|
-| `cmake/PixelStereoBuildId.cmake`, `scripts/build_id.py` | the version in the name: `0.2.1`, `0.2.1+3`, `0.2.1+3+` |
-| `packaging/windows.nsi`, `scripts/package-macos.sh` | the Windows installer, the signed macOS zip |
-| `docs/conventions.md` | how the applications are named, built, packaged and released |
-
-Control protocols live here; **media transport** (OMT, NDI, capture) does not: it stays in the applications that draw or
-play. See `docs/architecture.md` for the reasoning, the vocabulary and what comes next.
-
-## Using it
-
-Lock a commit from `main` that passed CI. After a successful CI run on `main`, the upstream PixelStereo repository triggers a workflow that proposes a PR updating the recorded SHA. The checkout uses that SHA.
-
-```cmake
-include(FetchContent)
-FetchContent_Declare(pxs
-  GIT_REPOSITORY https://github.com/PixelStereo/pxs-qt.git
-  GIT_TAG e2fbe2492c1552e828b8f9f147c8cdb9c4382df6
-  GIT_SUBMODULES_RECURSE TRUE
-)
-FetchContent_MakeAvailable(pxs)
-include(${pxs_SOURCE_DIR}/cmake/PixelStereoBuildId.cmake)
-target_link_libraries(MyApp PRIVATE pxs::tree pxs::oscquery pxs::theme pxs::widgets)
+int main(int argc, char **argv)
+{
+    QCoreApplication qt(argc, argv);
+    pxs::App app("Lights");
+    app.core().number("/mix/level", 0.5, 0, 1);
+    app.core().oscillate("/mix/level", 4, 0.2, 0.8);
+    app.serve();
+    return qt.exec();
+}
 ```
 
-Every module is its own target: link only what the application needs. The Qt modules link `pxs-core` internally;
-`pxs-core::osc` itself has no Qt dependency. Initialize nested modules when cloning `pxs-qt`:
+## Add it to your project
+
+Pin a commit of `main` that passed CI, as a submodule:
 
 ```sh
-git clone --recurse-submodules https://github.com/PixelStereo/pxs-qt.git
+git submodule add https://github.com/PixelStereo/pxs-qt.git third_party/pxs-qt
+git submodule update --init --recursive
 ```
 
-Applications using ATC over NDI or OMT should check out `pxs-av` alongside `pxs-qt`, then add it first:
+```cmake
+add_subdirectory(third_party/pxs-qt EXCLUDE_FROM_ALL)
+target_link_libraries(MyApp PRIVATE pxs::app pxs::bind pxs::widgets)
+```
+
+Every module is its own target: link only what the application needs. ATC over NDI or OMT also needs
+[pxs-av](https://github.com/PixelStereo/pxs-av), added first:
 
 ```cmake
 add_subdirectory(third_party/pxs-av EXCLUDE_FROM_ALL)
@@ -99,16 +87,100 @@ add_subdirectory(third_party/pxs-qt EXCLUDE_FROM_ALL)
 target_link_libraries(MyApp PRIVATE pxs::atc)
 ```
 
-## Read on
+## Guides
 
-| | |
+Use [pxs-core](https://github.com/PixelStereo/pxs-core) alone for an application without Qt, or
+[pxs-flutter](https://github.com/PixelStereo/pxs-flutter) for Flutter.
+
+| Guide | What it covers |
 |---|---|
-| `docs/architecture.md` | the contract: parameter, action, signal; mapping; presets; which protocols belong here |
-| `docs/parameters.md` | declaring a parameter |
-| `docs/oscquery.md` | what the server answers, the WebSocket, the attributes, who can reach it |
-| `docs/conventions.md` | names, builds, downloads |
+| [docs/architecture.md](docs/architecture.md) | the contract: parameter, action, signal; mapping; presets; which protocols belong here |
+| [docs/parameters.md](docs/parameters.md) | declaring a parameter |
+| [docs/oscquery.md](docs/oscquery.md) | what the server answers, the WebSocket, the attributes, who can reach it |
+| [docs/conventions.md](docs/conventions.md) | how the applications are named, built, packaged and released |
+| [pxs-core's guides](https://github.com/PixelStereo/pxs-core#guides) | the protocols, the address space, devices and timecode |
 
-## Migrating an application
+## Targets
 
-An application migrates by removing its own copy of a module and linking the pxs one. OSC is pxs-core's (`pxs/core/osc/codec.h`, `pxs::core::osc`):
-the Qt codec (`OscCodec.h`, namespace `osc::`) is gone, so an application that carried it uses the core's messages, with `std::string` addresses.
+### Application and network
+
+| Target | Header | What it does |
+|---|---|---|
+| `pxs::app` | `pxs/App.h`, `pxs/LoopPump.h` | pxs-core's application (parameters, animations, presets, project file, OSC, OSCQuery, mDNS) run by Qt's loop |
+| `pxs::tree` | `pxs/Parameter.h` | what a module links to declare parameters in pxs-core's address space |
+| `pxs::params` | `pxs/Parameter.h`, `pxs/ChangeFeed.h` | how a parameter is declared (type, range, unit, default) and how the others are told it changed |
+| `pxs::bind` | `pxs/Bind.h` | an interface's own widgets as parameters and actions |
+| `pxs::convert` | `pxs/Convert.h` | Qt types to pxs-core's and back: `QVariant`, `QString`, `QJson`, OSC messages |
+| `pxs::oscclient` | `pxs/Client.h`, `pxs/RemoteSource.h` | OSCQuery devices: find them, read their tree, follow their values, write to them |
+| `pxs::controls` | `pxs/Server.h`, `pxs/ControlsPage.h` | a web page of controls (free grid, pages, edit mode, SVG widgets) and the server behind it |
+
+### Devices, DMX, MIDI and timecode
+
+| Target | Header | What it does |
+|---|---|---|
+| `pxs::devices` | `pxs/Devices.h` | the devices an application drives: OSCQuery, plain OSC, DMX fixtures on 8 or 16 bits, MIDI; ids kept across launches, JSON |
+| `pxs::devicesview` | `pxs/DeviceManagerWindow.h`, `pxs/DeviceTargetMenu.h` | the Device Manager window and the menus of targets and sources |
+| `pxs::devicemanager` | `pxs/devicemanager/Manager.h` | the device manager: one page per kind (OSC, OSCQuery, MIDI, DMX outputs and inputs, fixtures, ports, and the host's own), with undo |
+| `pxs::devicemanager_media` | `pxs/devicemanager/MediaPages.h` | the Timecode and Audio pages: MTC on MIDI ports, LTC on audio outputs. Needs Qt Multimedia and `pxs-core::audio` |
+| `pxs::atc` | `pxs/devicemanager/AtcOutputs.h` | ATC over NDI and OMT as outputs of those clocks. Needs `pxs::devicemanager_media` and pxs-av |
+| `pxs::timecode` | `pxs/TimecodeOutputs.h` | named timecode outputs, patched to MIDI (MTC), audio (LTC) or video (ATC) |
+| `pxs::midi` | `pxs/Midi.h` | MIDI messages as events (parse, build, learn), the ports and the inputs |
+| `pxs::dmx` | `pxs/Dmx.h` | the names of pxs-core's Art-Net and sACN frames, for Qt |
+| `pxs::dmxnet` | `pxs/DmxNet.h` | a monitor of every source (HTP, LTP, sACN priority) and a transmitter that recognises its own frames |
+| `pxs::dmxout` | `pxs/DmxOut.h` | the DMX outputs of an application: protocol, destination, rate, universe map, and a sender on its own thread |
+| `pxs::dmxview` | `pxs/ChannelGrid.h`, `pxs/LevelControl.h` | the 512-channel grid of a universe, to edit or to watch |
+
+### Shows: sequences, presets, mappings and curves
+
+| Target | Header | What it does |
+|---|---|---|
+| `pxs::sequence` | `pxs/Sequencer.h`, `pxs/BeatClock.h` | cue lists and the musical clock, with the application's change feed |
+| `pxs::sequenceview` | `pxs/SequenceView.h` | the cue list on screen: GO, GO BACK, Stop, one row per step |
+| `pxs::presetview` | `pxs/PresetView.h` | presets to capture, edit, lock and recall |
+| `pxs::interaction` | `Interactions.h` | a value driven from outside (key, MIDI, OSC, signal, audio) through a chain of filters |
+| `pxs::filterview` | `pxs/FilterEditor.h` | the filter chain of a signal, one card per filter |
+| `pxs::curveview` | `pxs/CurveLane.h`, `pxs/AdsrCurve.h` | the keys of an animation track and the ADSR envelope |
+| `pxs::timelineview` | `pxs/TimelineEditor.h` | the timeline editor: transport, ruler, one row per track |
+| `pxs::animview` | `pxs/AnimationBinder.h` | a right-click menu to animate any number on screen |
+
+### Widgets and theme
+
+| Target | Header | What it does |
+|---|---|---|
+| `pxs::widgets` | `SliderField.h`, `ColorPicker.h`, `Fields.h` | number fields, colour picker, XY pad, text, MIDI message, time tag and binary data |
+| `pxs::remoteview` | `pxs/NodeEditor.h`, `pxs/ArgumentsEditor.h` | the widgets of an OSCQuery node, for every type tag it can announce |
+| `pxs::effectsview` | `pxs/EffectsView.h` | a chain of effects the application hosts, with their fields and response curves |
+| `pxs::theme` | `pxs/Theme.h`, `pxs/ThemeColors.h` | colour tokens, the dark palettes and the shared style sheet |
+
+Media transport (OMT, NDI, capture) stays out of pxs-qt: it belongs to the applications that draw or play.
+
+## What you can rely on
+
+- **The address space has no Qt in it.** The tree, the protocols and the models are pxs-core's; `pxs::convert` is the
+  bridge at the edges.
+- **One thread owns the tree.** An application run by `pxs::App` does everything on the GUI thread, and nothing polls:
+  at rest it sleeps until a packet or one of its own timers.
+- **CI on three systems.** The tests run on Linux, macOS and Windows, and on Linux with Qt 6.4. Further jobs build with
+  `-Wshadow -Wconversion -Wsign-conversion` as errors, run the suite under AddressSanitizer and
+  UndefinedBehaviorSanitizer, and check the format of the changed lines.
+
+## Building and testing
+
+```sh
+git clone --recurse-submodules https://github.com/PixelStereo/pxs-qt.git
+cd pxs-qt
+cmake -S . -B build
+cmake --build build
+QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
+```
+
+Options: `PXS_BUILD_TESTS` and `PXS_WARNINGS` (on when top-level), `PXS_WERROR` and `PXS_STRICT` (off).
+
+## Versions
+
+pxs-qt is before 1.0: the API changes without compatibility layers. Applications pin a commit of `main`. A change of
+what an application must write is listed under **Breaking** in [CHANGELOG.md](CHANGELOG.md), with what to write instead.
+
+## License
+
+GNU Affero General Public License, version 3 ([LICENSE](LICENSE)).

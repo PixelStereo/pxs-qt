@@ -291,6 +291,7 @@ std::optional<int> Devices::dmxLevel(quint64 id, const QString &path) const
     if (!address) return std::nullopt;
     const Patch &patch = *out;
     const auto [channel, width] = core::dmxChannels(*device, patch, *address);
+    computeDmx();
     const auto universe = m_dmx.find({outputOf(patch.endpoint), patch.universe});
     if (!channel || universe == m_dmx.end() || int(universe->second.size()) < channel - 1 + width) return std::nullopt;
     const auto coarse = static_cast<unsigned char>(universe->second.at(channel - 1));
