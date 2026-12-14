@@ -8,12 +8,13 @@ passes its own names.
 The first rule of every Pixel Stereo application. What it does (its parameters, animations, interactions, presets, project file, devices, its
 clock, and its network: OSC, OSCQuery, mDNS) lives in pxs-core and runs with no window and no display (`pxs-core::app`, `pxs-headless`). Qt is a
 **face** on it: it shows and edits through the tree and the handles, owns no state the application needs, and does not run a network stack or decide
-a rate of its own. `pxs::App` is the way in: the core's application, network included, rung by a Qt timer at the cadence the core gives. An
+a rate of its own. `pxs::App` is the way in: the core's application, network included, run by Qt's loop on the sockets and the time the core says. An
 application has a test with no widget (it starts, answers OSCQuery, takes a write, animates) before its face is written. A feature that only works
 through a widget is not finished. The rule is written in pxs-core's `docs/design.md`.
 
-Today this repository still carries its own Qt network classes (`OscService`, `QueryServer`, `MdnsResponder`): a second stack that breaks the rule
-and is to be retired in favour of `pxs-core::net` (`pxs::App`). New code does not use them.
+This repository has no network code of its own: the Qt classes that were a second stack (`OscService`, `QueryServer`, `MdnsResponder`) are gone,
+and `pxs-core::net` (through `pxs::App`) is the only one. What a toolkit's server had that applications used (an interface of its own, its own HOST_INFO) is
+`core::net::ServiceOptions`.
 
 ## The application carries its version in its name
 

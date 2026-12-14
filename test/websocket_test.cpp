@@ -3,10 +3,12 @@
 // origin is refused.
 
 #include <pxs/core/tree/parameter.h>
-#include <pxs/OscService.h>
+#include <pxs/App.h>
+#include <OscCodec.h>
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QTcpSocket>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QWebSocket>
@@ -32,7 +34,11 @@ static QByteArray command(const char *what, const char *path)
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
-    core::tree::Tree tree;
+    // The server is pxs-core's, driven by Qt's loop; the client is Qt's own, an independent implementation of the handshake and the frames
+    core::app::Options options;
+    options.announce = false;
+    pxs::App host("WsTest", options);
+    core::tree::Tree &tree = host.tree();
     int cue = -1;
     tree.addAction("/show/go", "i", [&](const core::ValueList &a) { cue = int(a.front().number().value_or(-1)); return true; });
     tree.addSignal("/detect/peak", "f");
@@ -40,14 +46,24 @@ int main(int argc, char **argv)
     auto p = std::make_unique<core::tree::Parameter>("level", "Level", core::tree::Parameter::Type::Float);
     p->range(0, 1).bind([&] { return core::Value(level); }, [&](const core::Value &v) { level = v.number().value_or(0.0); });
     tree.add("/level", std::move(p));
-    OscService service(&tree, "WsTest");
-    CHECK(service.start(0, 0, false));
-    const QUrl url(QStringLiteral("ws://127.0.0.1:%1/").arg(service.httpPort()));
+    CHECK(host.serve());
+    core::net::OscService &service = host.core().service();
+    const QUrl url(QStringLiteral("ws://127.0.0.1:%1/").arg(host.httpPort()));
+    // A plain GET, the body of the answer
+    const auto get = [&](const char *target) {
+        QTcpSocket socket;
+        QByteArray reply;
+        QObject::connect(&socket, &QTcpSocket::connected, [&] { socket.write(QByteArray("GET ") + target + " HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"); });
+        QObject::connect(&socket, &QTcpSocket::readyRead, [&] { reply += socket.readAll(); });
+        socket.connectToHost(QHostAddress::LocalHost, host.httpPort());
+        pump(app, [&] { return socket.state() == QAbstractSocket::UnconnectedState && !reply.isEmpty(); });
+        return reply.mid(reply.indexOf("\r\n\r\n") + 4);
+    };
 
     // HOST_INFO says what the server does
-    const QJsonObject info = QJsonDocument::fromJson(service.query().answer("GET", "/?HOST_INFO").body).object();
+    const QJsonObject info = QJsonDocument::fromJson(get("/?HOST_INFO")).object();
     for (const char *key : {"LISTEN", "PATH_CHANGED", "PATH_ADDED", "PATH_REMOVED"}) CHECK(info["EXTENSIONS"].toObject()[key] == true);
-    CHECK(info["WS_PORT"].toInt() == int(service.httpPort()));
+    CHECK(info["WS_PORT"].toInt() == int(host.httpPort()));
 
     QWebSocket ws;
     std::vector<osc::Message> heard;
@@ -117,44 +133,43 @@ int main(int argc, char **argv)
     QWebSocket evil(QStringLiteral("http://evil.example"));
     evil.open(url);
     pump(app, [&] { return evil.state() == QAbstractSocket::ConnectedState; }, 1000); // refused: it never gets in
-    CHECK(evil.state() != QAbstractSocket::ConnectedState && service.query().webSocketCount() == 1);
+    CHECK(evil.state() != QAbstractSocket::ConnectedState && service.webSocketCount() == 1);
     QWebSocket local(QStringLiteral("http://localhost:8080"));
     local.open(url);
     pump(app, [&] { return local.state() == QAbstractSocket::ConnectedState; });
     CHECK(local.state() == QAbstractSocket::ConnectedState);
-    CHECK(service.query().webSocketCount() == 2);
+    CHECK(service.webSocketCount() == 2);
     // A tree backed by external state is sampled without requiring a Tree notification.
-    QueryServer &query = service.query();
     std::vector<osc::Message> second;
     QObject::connect(&local, &QWebSocket::binaryMessageReceived, [&](const QByteArray &d) { osc::decode(d, second); });
     heard.clear();
     ws.sendTextMessage(QString::fromUtf8(command("LISTEN", "/level")));
-    pump(app, [&] { return !query.pollSubscriptions().isEmpty(); });
+    pump(app, [&] { return !service.pollSubscriptions().empty(); });
     pump(app, [&] { return !heard.empty(); });
     CHECK(heard.size() == 1 && std::abs(heard.front().args.value(0).toDouble() - 0.9) < 1e-6);
 
     local.sendTextMessage(QString::fromUtf8(command("LISTEN", "/level")));
-    pump(app, [&] { return !query.pollSubscriptions().isEmpty(); });
+    pump(app, [&] { return !service.pollSubscriptions().empty(); });
     pump(app, [&] { return !second.empty(); });
     CHECK(heard.size() == 1 && second.size() == 1);
-    CHECK(query.pollSubscriptions().isEmpty());
+    CHECK(service.pollSubscriptions().empty());
 
     level = 0.6;
-    CHECK(query.pollSubscriptions() == QStringList{QStringLiteral("/level")});
+    CHECK(service.pollSubscriptions() == std::vector<std::string>{"/level"});
     pump(app, [&] { return heard.size() == 2 && second.size() == 2; });
     CHECK(heard.size() == 2 && second.size() == 2 &&
           std::abs(heard.back().args.value(0).toDouble() - 0.6) < 1e-6 &&
           std::abs(second.back().args.value(0).toDouble() - 0.6) < 1e-6);
 
     // A delegated HTTP answer can materialize a path synchronously.
-    query.setBeforeAnswer([&] { tree.add("/live"); });
-    CHECK(query.answer("GET", "/live").status == 200);
-    query.setBeforeAnswer({});
+    service.setBeforeAnswer([&] { tree.add("/live"); });
+    CHECK(get("/live").contains("FULL_PATH"));
+    service.setBeforeAnswer({});
     local.close();
     ws.close();
-    pump(app, [&] { return service.query().webSocketCount() == 0; });
-    CHECK(service.query().webSocketCount() == 0);
+    pump(app, [&] { return service.webSocketCount() == 0; });
+    CHECK(service.webSocketCount() == 0);
 
-    service.stop();
+    host.core().shutdown();
     return failures ? 1 : 0;
 }
