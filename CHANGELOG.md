@@ -6,11 +6,17 @@ application must write to build against it is listed under **Breaking**, with wh
 ## Unreleased
 
 ### Added
+- `pxs::LoopPump` (`pxs/LoopPump.h`, in `pxs::app`): any pxs-core `net::Loop` run by Qt's loop; `pxs::App` is built on it. An application at rest sleeps until a
+  packet or a timer of its own (pxs-core's frames run only while something moves).
 - `pxs::App` (`pxs/App.h`, target `pxs::app`, `examples/lights.cpp`): pxs-core's `app::App` (parameters, animations, presets, project file and its
   network) run by Qt's loop. Qt only lends its wait: a `QSocketNotifier` per socket and one timer sleep on what the core says (`waitingOn()`, `nextDueMs()`), and `App::pump(0)` does what is ready; nothing polls. The submodule is pinned on pxs-core's
   `claude/exciting-dirac-g3eh9d` (PixelStereo/pxs-core#63), not yet on its `main`.
 
 ### Breaking
+- **`pxs::OscService`, `pxs::QueryServer` and `pxs::MdnsResponder`, and the target `pxs::oscquery`, are gone**: the network is pxs-core's. An application
+  that served its tree writes `pxs::App` (its own parameters) or, for a `core::tree::Tree` of its own, `core::net::Loop`, `pxs::LoopPump(loop)` and
+  `core::net::OscService(loop, tree, name).start(options)` (`ServiceOptions::localOnly` for `setLocalOnly(true)`; `addTarget("127.0.0.1", port)`).
+  The clients (`pxs::oscquery::Client`, `Discovery`) stay.
 - **The commands of a `SequencerHost` always arrive on the sequencer's thread.** The clock thread decides when and queues each command
   (recall, control of a timeline, `noteCueInput`, the recaller) in order to the thread the sequencer was built on, which owns the Tree it
   drives: a host no longer moves them itself, and the sequencer's thread must run its event loop. Questions (`timeScale`, durations,

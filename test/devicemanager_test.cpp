@@ -21,7 +21,8 @@
 #include <Fields.h>
 #include <pxs/ValueFields.h>
 #include <OscCodec.h>
-#include <pxs/OscService.h>
+#include <pxs/LoopPump.h>
+#include <pxs/core/net/server.h>
 #include <pxs/core/oscquery/description.h>
 
 #include <QApplication>
@@ -757,8 +758,12 @@ static void oscQuery()
                                 [&others, k](const pxs::core::Value &v) { others[k] = v.number().value_or(0.0); });
         tree.add("/other/n" + std::to_string(k), std::move(other));
     }
-    pxs::OscService service(&tree, "Fake");
-    CHECK(service.start(0, 0, false));
+    pxs::core::net::Loop loop;
+    pxs::LoopPump pumped(loop);
+    pxs::core::net::OscService service(loop, tree, "Fake");
+    pxs::core::net::ServiceOptions local;
+    local.localOnly = true;
+    CHECK(service.start(local));
 
     dev::Devices devices(QStringLiteral("DeviceManagerTest"));
     Context context(devices, QStringLiteral("DeviceManagerTest"));

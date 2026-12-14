@@ -10,8 +10,10 @@ auto opacity = std::make_unique<pxs::core::tree::Parameter>("opacity", "Opacity"
 opacity->range(0, 1).bind(get, set);   // get: () -> pxs::core::Value, set: (const Value &) -> void
 tree.add("/layer/1/opacity", std::move(opacity)).description = "How opaque the layer is";
 
-pxs::OscService osc(&tree, "MyApp");
-osc.start(0, 0);   // OSC over UDP, OSCQuery over HTTP and WebSocket, announced on the network (mDNS)
+pxs::core::net::Loop loop;
+pxs::LoopPump pump(loop);                           // Qt sleeps on what the core's loop waits on
+pxs::core::net::OscService osc(loop, tree, "MyApp");
+osc.start();   // OSC over UDP, OSCQuery over HTTP and WebSocket, announced on the network (mDNS)
 ```
 
 That is all it takes for any OSCQuery client to find the app, read its tree, listen to its changes and drive it.
@@ -25,7 +27,7 @@ That is all it takes for any OSCQuery client to find the app, read its tree, lis
 | `pxs::params` | how a parameter is declared (type, range, unit, default) and how the others are told it changed |
 | `pxs::tree` | the address space: nodes, parameters, **actions** (received, stateless) and **signals** (emitted, stateless), OSC applied to it, **presets by address** |
 | `pxs::osc` | Qt-facing OSC API (and the WebSocket frames); implemented over [pxs-core](https://github.com/PixelStereo/pxs-core) |
-| `pxs::oscquery` | OSCQuery server on the proposal's terms, with WebSocket `LISTEN`, `PATH_ADDED`/`REMOVED`/`CHANGED`, `EXTENDED_TYPE`, `UNIT`, mDNS |
+| `pxs::app` | `pxs::App` (pxs-core's application, network included) and `pxs::LoopPump` (any pxs-core `net::Loop`) run by Qt's loop: OSCQuery with WebSocket `LISTEN`, `PATH_ADDED`/`REMOVED`/`CHANGED`, mDNS are pxs-core's `net` |
 | `pxs::oscclient` | the other way round: find devices, read their tree, follow their values, write to them |
 
 **Control**
@@ -81,7 +83,7 @@ FetchContent_Declare(pxs
 )
 FetchContent_MakeAvailable(pxs)
 include(${pxs_SOURCE_DIR}/cmake/PixelStereoBuildId.cmake)
-target_link_libraries(MyApp PRIVATE pxs::tree pxs::oscquery pxs::theme pxs::widgets)
+target_link_libraries(MyApp PRIVATE pxs::tree pxs::app pxs::theme pxs::widgets)
 ```
 
 Every module is its own target: link only what the application needs. The Qt modules link `pxs-core` internally;

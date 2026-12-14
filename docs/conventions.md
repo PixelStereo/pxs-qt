@@ -12,8 +12,8 @@ a rate of its own. `pxs::App` is the way in: the core's application, network inc
 application has a test with no widget (it starts, answers OSCQuery, takes a write, animates) before its face is written. A feature that only works
 through a widget is not finished. The rule is written in pxs-core's `docs/design.md`.
 
-Today this repository still carries its own Qt network classes (`OscService`, `QueryServer`, `MdnsResponder`): a second stack that breaks the rule
-and is to be retired in favour of `pxs-core::net` (`pxs::App`). New code does not use them.
+This repository has no network stack of its own: the Qt classes that were (`OscService`, `QueryServer`, `MdnsResponder`) are gone, in favour of
+`pxs-core::net`, run by `pxs::App` or, for a tree of one's own, `pxs::LoopPump`.
 
 ## The application carries its version in its name
 

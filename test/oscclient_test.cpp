@@ -4,8 +4,9 @@
 #include <pxs/core/oscquery/description.h>
 #include <pxs/Client.h>
 #include <pxs/Discovery.h>
-#include <pxs/MdnsResponder.h>
-#include <pxs/OscService.h>
+#include "Announce.h"
+#include <pxs/LoopPump.h>
+#include <pxs/core/net/server.h>
 #include <pxs/RemoteSource.h>
 
 #include <QCoreApplication>
@@ -55,8 +56,12 @@ int main(int argc, char **argv)
     };
     tree.addAction("/show/nil", "N", hit);
     tree.addAction("/show/infinitum", "I", hit);
-    OscService service(&tree, "Fake");
-    CHECK(service.start(0, 0, false));
+    core::net::Loop loop;
+    LoopPump pumped(loop);
+    core::net::OscService service(loop, tree, "Fake");
+    core::net::ServiceOptions local;
+    local.localOnly = true;
+    CHECK(service.start(local));
 
     // One node of a local tree, as a device would describe it: what is edited of a remote device is edited of a local one
     {
@@ -204,12 +209,15 @@ int main(int argc, char **argv)
                 if (o.value("COMMAND").toString() == "LISTEN") listened << o.value("DATA").toString();
             });
         });
-        service.query().setExtensions(QJsonObject{{"ACCESS", true}, {"VALUE", true}, {"RANGE", true}, {"LISTEN", true}});
-        service.query().setHostInfoMore(QJsonObject{{"WS_PORT", int(wss.serverPort())}});
+        core::net::OscService pusher(loop, tree, "Pusher"); // says LISTEN and a WS_PORT that is not its own
+        core::net::ServiceOptions options = local;
+        options.extensionsJson = R"({"ACCESS":true,"VALUE":true,"RANGE":true,"LISTEN":true})";
+        options.moreJson = "{\"WS_PORT\":" + std::to_string(wss.serverPort()) + "}";
+        CHECK(pusher.start(options));
         Client pushed;
         bool up = false;
         QObject::connect(&pushed, &Client::ready, [&] { up = true; });
-        pushed.open("127.0.0.1", service.httpPort());
+        pushed.open("127.0.0.1", pusher.httpPort());
         pump([&] { return up && peer && pushed.pushes(); });
         CHECK(up && peer && pushed.pushes());
         QJsonArray got;
@@ -280,16 +288,16 @@ int main(int argc, char **argv)
     QObject::connect(&discovery, &Discovery::deviceFound, [&](const Device &d) { found << d; });
     QObject::connect(&discovery, &Discovery::deviceLost, [&](const Device &d) { lost << d; });
     { // an instance name with dots stays one label (it is not a domain name), and the host is not the operating system's own
-        const QByteArray dotted = MdnsResponder::buildResponse("My.App 1.2", "studio", {{"_oscjson._tcp", 5678}}, {}, 120);
+        const QByteArray dotted = test::announcement("My.App 1.2", "studio", {{"_oscjson._tcp", 5678}}, {}, 120);
         CHECK(dotted.contains(QByteArray("\x0aMy.App 1.2\x08_oscjson", 19)));
     }
-    const QByteArray hello = MdnsResponder::buildResponse("Fake (studio)", "studio", {{"_oscjson._tcp", 5678}}, {QHostAddress("192.168.1.20")}, 120);
+    const QByteArray hello = test::announcement("Fake (studio)", "studio", {{"_oscjson._tcp", 5678}}, {QHostAddress("192.168.1.20")}, 120);
     discovery.handle(hello);
     CHECK(found.size() == 1 && found[0].name == "Fake (studio)" && found[0].port == 5678 && found[0].address == QHostAddress("192.168.1.20"));
     discovery.handle(hello);
     CHECK(found.size() == 1); // the same again: nothing new
     CHECK(discovery.devices().size() == 1);
-    discovery.handle(MdnsResponder::buildResponse("Fake (studio)", "studio", {{"_oscjson._tcp", 5678}}, {}, 0));
+    discovery.handle(test::announcement("Fake (studio)", "studio", {{"_oscjson._tcp", 5678}}, {}, 0));
     CHECK(lost.size() == 1 && discovery.devices().isEmpty());
     { // a host heard on several interfaces (a phone on USB adds a 169.254 one): the routable address wins, in either order, and holds
         for (const bool linkLocalFirst : {true, false}) {
@@ -298,7 +306,7 @@ int main(int argc, char **argv)
             QObject::connect(&d2, &Discovery::deviceFound, [&](const Device &x) { seen << x; });
             const QList<QHostAddress> one = {QHostAddress("169.254.118.201")}, two = {QHostAddress("192.168.1.13")};
             const auto answer = [](const QList<QHostAddress> &a) {
-                return MdnsResponder::buildResponse("Multi (studio)", "studio", {{"_oscjson._tcp", 5001}}, a, 120);
+                return test::announcement("Multi (studio)", "studio", {{"_oscjson._tcp", 5001}}, a, 120);
             };
             d2.handle(answer(linkLocalFirst ? one : two));
             d2.handle(answer(linkLocalFirst ? two : one));
@@ -313,7 +321,7 @@ int main(int argc, char **argv)
             CHECK(!back);
         }
         Discovery d3; // only a link-local address is known: better than nothing
-        d3.handle(MdnsResponder::buildResponse("Alone (studio)", "studio", {{"_oscjson._tcp", 5001}}, {QHostAddress("169.254.1.2")}, 120));
+        d3.handle(test::announcement("Alone (studio)", "studio", {{"_oscjson._tcp", 5001}}, {QHostAddress("169.254.1.2")}, 120));
         CHECK(d3.devices().size() == 1 && d3.devices().first().address == QHostAddress("169.254.1.2"));
     }
     CHECK(Discovery::parse(QByteArray(7, 'x')).isEmpty() && Discovery::parse(Discovery::query("_oscjson._tcp")).isEmpty());
