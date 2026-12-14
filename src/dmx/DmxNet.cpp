@@ -17,14 +17,17 @@ bool Transmitter::start(const QNetworkInterface &network, QString *error)
         if (error) *error = QStringLiteral("The network interface is unavailable");
         return false;
     }
-    m_network = network;
     QHostAddress local;
     for (const auto &entry : network.addressEntries())
         if (entry.ip().protocol() == QAbstractSocket::IPv4Protocol) {
             local = entry.ip();
             break;
         }
-    if (m_socket.state() == QAbstractSocket::BoundState) return true;
+    if (m_socket.state() == QAbstractSocket::BoundState) {
+        if (m_network.index() == network.index() && m_socket.localAddress() == local) return true; // already there
+        m_socket.close(); // another card: the socket leaves from the one it was bound to otherwise
+    }
+    m_network = network;
     if (local.isNull() || !m_socket.bind(local, 0)) {
         if (error) *error = QStringLiteral("Could not bind output to the selected interface");
         return false;
