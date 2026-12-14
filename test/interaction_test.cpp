@@ -1,5 +1,4 @@
 #include <pxs/InteractionCore.h>
-#include "../src/interaction/InteractionGraph.h"
 
 using pxs::interaction::toCore;
 using pxs::core::interaction::Processor;
@@ -116,28 +115,5 @@ int main()
     CHECK(back.oscAddress == "/fader/1" && back.holder == 7 && back.path == "opacity" && back.filters.size() == 1);
     CHECK(back.filters[0].kind == InteractionFilter::Remap && near(back.master, 0.5));
 
-    { // the holders the interactions point at: every place that names one, none for the application's own
-        Interaction a = Interaction::made(InteractionSource::Keyboard);
-        a.holder = 7; // its target
-        Interaction b = Interaction::made(InteractionSource::Internal);
-        b.sourceHolder = 8;
-        Interaction c = Interaction::made(InteractionSource::Osc);
-        pxs::core::interaction::Consequence act;
-        act.holder = 9;
-        c.onTrue.push_back(act);
-        Interaction xy = Interaction::made(InteractionSource::Midi);
-        Interaction y = Interaction::made(InteractionSource::Midi);
-        y.sourceHolder = 10;
-        xy.xyInputs.push_back(y);
-        const std::set<std::uint64_t> expected{7, 8, 9, 10};
-        CHECK(referencedHolders({a, b, c, xy}) == expected);
-        CHECK(referencedHolders(std::vector<Interaction>{}).empty());
-        InteractionGraph graph;
-        InteractionGraph::Node node;
-        node.id = 1;
-        node.settings = a;
-        graph.nodes.push_back(node);
-        CHECK(referencedHolders(graph) == std::set<std::uint64_t>{7});
-    }
     return failures ? 1 : 0;
 }

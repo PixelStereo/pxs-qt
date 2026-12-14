@@ -78,7 +78,9 @@ public:
     // removed). Call it at start; a show read afterwards gets them if it never had them. Its id, 0: none
     quint64 setApplicationMidi(const QString &name);
     quint64 applicationMidiDevice() const;
-    void setReferencedDevices(std::set<quint64> ids); // keep these found devices visible while absent
+    // Keep these found devices visible while absent: the holders the application still uses, which pxs-core collects
+    // (interaction::referencedHolders of its interactions and graph, animation::referencedHolders of its animations)
+    void setReferencedDevices(std::set<quint64> ids);
 
     // ---- endpoints: IN then OUT, by kind and name
     std::vector<const Endpoint *> endpoints() const;

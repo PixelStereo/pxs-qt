@@ -48,7 +48,6 @@
 #include <array>
 #include <deque>
 #include <optional>
-#include <set>
 
 namespace pxs::interaction {
 
@@ -126,12 +125,6 @@ std::vector<pxs::core::interaction::Stage> interactionFiltersFromJson(const QJso
 QJsonArray interactionFiltersToJson(const std::vector<pxs::core::interaction::Stage> &filters);
 QJsonObject mergedJson(QJsonObject base, const QJsonObject &over); // `base` with `over`'s keys
 std::vector<pxs::core::timeline::Key> straightCurve(); // 0 → 0, 1 → 1
-
-// The holders (devices, layers…) the interactions point at, by their id: their target, their Internal source, the targets of their actions,
-// their XY inputs. 0, the application's own, is not one. A holder that is absent or deleted does not take its interactions with it: they
-// stay, write nothing and are written again when it is back. This is what an application gives to Devices::setReferencedDevices() so that a
-// device it uses stays listed while it is away.
-std::set<std::uint64_t> referencedHolders(const std::vector<Interaction> &interactions);
 
 // Live scalar values for UI telemetry; independent of curves and source definitions.
 using InteractionTelemetry = pxs::core::interaction::Telemetry;
