@@ -14,6 +14,7 @@ application must write to build against it is listed under **Breaking**, with wh
 
 ### Breaking
 
+- **`PresetView` keeps no presets of its own**: the list, the custom scopes and the locks are pxs-core's `tree::PresetLibrary` (capture of a scope, duplicate, delete, update from the live values, parameters by hand, locks). `CustomScope` is the core's (`std::string` id, name and paths), and the view's own random ids are gone: the core makes them.
 - **The sequencer is pxs-core's** (`pxs-core::sequence`). `pxs::Sequencer` is now its Qt face: the `changed()` and `positionChanged()` signals plus a `QTimer` on the owner thread that runs only while something is on its way. Project files written by earlier versions do not load (profiles and sequences are one document now, steps carry an explicit `kind`).
   - `Sequencer(core::sequence::Host&)` replaces `Sequencer(SequencerHost&, Annotated<QRecursiveMutex>&)`. The host is id-based and is the core's; descriptions are `std::string`, a step's fade is `Step::fade`.
   - There is no clock thread and no lock: call it from its owner thread, or `post()` a function from another one. `setTimeScale()` slows or freezes time for tests.
