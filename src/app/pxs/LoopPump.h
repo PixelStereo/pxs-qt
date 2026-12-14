@@ -37,6 +37,7 @@ public:
 
 private:
     void pump();
+    void drop(); // the notifiers of the sockets the loop no longer watches
     void resyncLater();
 
     struct Watch {
