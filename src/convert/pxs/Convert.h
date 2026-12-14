@@ -12,8 +12,6 @@
 #include <pxs/core/tree/parameter.h>
 #include <pxs/core/value.h>
 
-#include <OscCodec.h>
-
 #include <QByteArray>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -39,11 +37,6 @@ core::Value toValue(const QVariant &v);
 QVariant toVariant(const core::Value &v);
 core::ValueList toValues(const QVariantList &list);
 QVariantList toVariants(const core::ValueList &list);
-
-// The OSC message of the Qt API and pxs-core's: the type tags decide what each argument is on the wire (what the Qt codec did too),
-// so an argument is carried as the Value of its kind and re-typed by its tag when it is encoded.
-core::osc::Message toCore(const osc::Message &m);
-osc::Message fromCore(const core::osc::Message &m);
 
 // JSON: Qt's value types and the text pxs-core reads and writes (an array or object that is not valid JSON text reads as empty).
 std::string toJsonText(const QJsonValue &v);

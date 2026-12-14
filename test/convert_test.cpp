@@ -48,17 +48,6 @@ int main(int argc, char **argv)
     CHECK(convert::fromUtf8("") == QString() && convert::toUtf8(QString()).empty());
     CHECK(convert::fromUtf8(convert::toUtf8(QStringLiteral("\U0001F600 €"))) == QStringLiteral("\U0001F600 €"));
 
-    // OSC messages: the tags decide the wire type, so the arguments only have to keep their kind
-    osc::Message m{QStringLiteral("/é/x"), QStringLiteral("ifsb"), {3, 0.5, QStringLiteral("a"), QByteArray("\x01", 1)}};
-    const core::osc::Message c = convert::toCore(m);
-    CHECK(c.address == "/\xC3\xA9/x" && c.types == "ifsb" && c.args.size() == 4);
-    const osc::Message back = convert::fromCore(c);
-    CHECK(back.address == m.address && back.types == m.types && back.args == m.args);
-    // and what is encoded by pxs-core reads back through the Qt codec
-    std::vector<osc::Message> decoded;
-    const auto bytes = core::osc::encode(core::osc::Message{"/x", "if", {std::int32_t(5), 0.5f}});
-    CHECK(osc::decode(QByteArray(reinterpret_cast<const char *>(bytes.data()), qsizetype(bytes.size())), decoded) && decoded.size() == 1);
-
     // JSON text
     const QJsonObject sample{{"b", 1}, {"a", QJsonArray{true, "z"}}};
     CHECK(convert::toJsonText(sample) == "{\"a\":[true,\"z\"],\"b\":1}");

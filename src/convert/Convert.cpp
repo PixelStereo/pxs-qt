@@ -85,64 +85,6 @@ QVariantList toVariants(const core::ValueList &list)
     return out;
 }
 
-namespace {
-
-// The wire type of an argument is its tag's; what is carried between the two APIs is the argument as the Value of its kind
-core::osc::Value wire(const core::Value &v)
-{
-    using K = core::Value::Kind;
-    switch (v.kind()) {
-    case K::Boolean: return core::osc::Value(*v.get<bool>());
-    case K::Integer32: return core::osc::Value(*v.get<std::int32_t>());
-    case K::Integer64: return core::osc::Value(*v.get<std::int64_t>());
-    case K::Float: return core::osc::Value(*v.get<float>());
-    case K::Double: return core::osc::Value(*v.get<double>());
-    case K::String: return core::osc::Value(*v.get<std::string>());
-    case K::Bytes: {
-        const auto &b = *v.get<core::Blob>();
-        return core::osc::Value(core::osc::Blob(b.begin(), b.end()));
-    }
-    default: return core::osc::Value(); // Nil, and a vector (a message carries its components one by one)
-    }
-}
-
-core::Value unwire(const core::osc::Value &a)
-{
-    struct V {
-        core::Value operator()(const std::monostate &) const { return {}; }
-        core::Value operator()(bool x) const { return core::Value(x); }
-        core::Value operator()(std::int32_t x) const { return core::Value(x); }
-        core::Value operator()(std::int64_t x) const { return core::Value(x); }
-        core::Value operator()(float x) const { return core::Value(x); }
-        core::Value operator()(double x) const { return core::Value(x); }
-        core::Value operator()(const std::string &x) const { return core::Value(x); }
-        core::Value operator()(const core::osc::Blob &x) const { return core::Value(core::Blob(x)); }
-        core::Value operator()(std::uint32_t x) const { return core::Value(static_cast<std::int64_t>(x)); }
-    };
-    return std::visit(V{}, a);
-}
-
-} // namespace
-
-core::osc::Message toCore(const osc::Message &m)
-{
-    core::osc::Message out;
-    out.address = toUtf8(m.address);
-    out.types = m.types.toLatin1().toStdString();
-    out.args.reserve(std::size_t(m.args.size()));
-    for (const QVariant &a : m.args) out.args.push_back(wire(toValue(a)));
-    return out;
-}
-
-osc::Message fromCore(const core::osc::Message &m)
-{
-    osc::Message out;
-    out.address = fromUtf8(m.address);
-    out.types = QString::fromLatin1(m.types.data(), qsizetype(m.types.size()));
-    for (const core::osc::Value &a : m.args) out.args << toVariant(unwire(a));
-    return out;
-}
-
 QJsonValue toJson(const core::Value &v)
 {
     using K = core::Value::Kind;

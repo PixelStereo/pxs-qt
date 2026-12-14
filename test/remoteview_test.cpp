@@ -8,6 +8,7 @@
 #include <ColorPicker.h>
 #include <Fields.h>
 #include <pxs/Convert.h>
+#include "OscHeard.h"
 #include <pxs/core/osc/codec.h>
 
 #include <QApplication>
@@ -26,41 +27,6 @@
 #include <QUdpSocket>
 #include <cstdio>
 #include <memory>
-
-// What the device heard, as the assertions below read it: core's OSC message with Qt values for its arguments
-struct Heard {
-    QString address;
-    QString types;
-    QVariantList args;
-};
-
-static bool decodeHeard(const QByteArray &packet, std::vector<Heard> &out)
-{
-    std::vector<pxs::core::osc::Message> messages;
-    if (!pxs::core::osc::decode(reinterpret_cast<const std::uint8_t *>(packet.constData()), static_cast<std::size_t>(packet.size()),
-                                messages))
-        return false;
-    for (const auto &m : messages) {
-        Heard h;
-        h.address = QString::fromStdString(m.address);
-        h.types = QString::fromStdString(m.types);
-        for (const auto &a : m.args)
-            h.args.append(std::visit(
-                [](const auto &v) -> QVariant {
-                    using T = std::decay_t<decltype(v)>;
-                    if constexpr (std::is_same_v<T, std::monostate>) return QVariant();
-                    else if constexpr (std::is_same_v<T, std::string>) return QString::fromStdString(v);
-                    else if constexpr (std::is_same_v<T, pxs::core::osc::Blob>)
-                        return QByteArray(reinterpret_cast<const char *>(v.data()), static_cast<qsizetype>(v.size()));
-                    else if constexpr (std::is_same_v<T, std::uint32_t> || std::is_same_v<T, std::int64_t>)
-                        return QVariant::fromValue<qlonglong>(static_cast<qlonglong>(v));
-                    else return QVariant::fromValue(v);
-                },
-                a));
-        out.push_back(std::move(h));
-    }
-    return true;
-}
 
 using namespace pxs;
 

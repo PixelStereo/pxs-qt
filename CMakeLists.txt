@@ -99,7 +99,7 @@ if(PXS_BUILD_TESTS)
 endif()
 
 # OSC 1.0 codec: messages, bundles, address patterns. Qt Core only.
-add_library(pxs_osc STATIC src/osc/OscCodec.cpp src/osc/OscCodec.h src/osc/WebSocketFrame.cpp src/osc/WebSocketFrame.h) # the codec of OSC, and the frames of a WebSocket
+add_library(pxs_osc STATIC src/osc/WebSocketFrame.cpp src/osc/WebSocketFrame.h) # the frames of a WebSocket (the controls server's)
 add_library(pxs::osc ALIAS pxs_osc)
 target_include_directories(pxs_osc PUBLIC src/osc)
 target_link_libraries(pxs_osc PUBLIC Qt6::Core PRIVATE pxs-core::osc pxs-core::websocket)
@@ -308,9 +308,6 @@ target_link_libraries(pxs_remoteview PUBLIC pxs::oscclient pxs::controls pxs::wi
 
 if(PXS_BUILD_TESTS)
     enable_testing()
-    add_executable(pxs_osc_test test/osc_test.cpp)
-    target_link_libraries(pxs_osc_test PRIVATE pxs::osc)
-    add_test(NAME osc COMMAND pxs_osc_test)
     add_executable(pxs_filters_test test/filters_test.cpp)
     target_link_libraries(pxs_filters_test PRIVATE pxs::controls)
     add_test(NAME filters COMMAND pxs_filters_test)

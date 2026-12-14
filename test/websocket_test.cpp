@@ -4,7 +4,7 @@
 
 #include <pxs/core/tree/parameter.h>
 #include <pxs/App.h>
-#include <OscCodec.h>
+#include "OscHeard.h"
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
@@ -66,9 +66,9 @@ int main(int argc, char **argv)
     CHECK(info["WS_PORT"].toInt() == int(host.httpPort()));
 
     QWebSocket ws;
-    std::vector<osc::Message> heard;
+    std::vector<Heard> heard;
     QStringList texts;
-    QObject::connect(&ws, &QWebSocket::binaryMessageReceived, [&](const QByteArray &d) { osc::decode(d, heard); });
+    QObject::connect(&ws, &QWebSocket::binaryMessageReceived, [&](const QByteArray &d) { decodeHeard(d, heard); });
     QObject::connect(&ws, &QWebSocket::textMessageReceived, [&](const QString &t) { texts << t; });
     ws.open(url);
     pump(app, [&] { return ws.state() == QAbstractSocket::ConnectedState; });
@@ -100,10 +100,10 @@ int main(int argc, char **argv)
     CHECK(heard.size() == 2);
 
     // A binary frame is an OSC packet for the application
-    ws.sendBinaryMessage(osc::encode({"/show/go", "i", {5}}));
+    ws.sendBinaryMessage(encodeHeard("/show/go", "i", {5}));
     pump(app, [&] { return cue == 5; });
     CHECK(cue == 5);
-    ws.sendBinaryMessage(osc::encode({"/level", "f", {0.9}}));
+    ws.sendBinaryMessage(encodeHeard("/level", "f", {0.9}));
     pump(app, [&] { return level > 0.85; });
     CHECK(std::abs(level - 0.9) < 1e-6);
 
@@ -140,8 +140,8 @@ int main(int argc, char **argv)
     CHECK(local.state() == QAbstractSocket::ConnectedState);
     CHECK(service.webSocketCount() == 2);
     // A tree backed by external state is sampled without requiring a Tree notification.
-    std::vector<osc::Message> second;
-    QObject::connect(&local, &QWebSocket::binaryMessageReceived, [&](const QByteArray &d) { osc::decode(d, second); });
+    std::vector<Heard> second;
+    QObject::connect(&local, &QWebSocket::binaryMessageReceived, [&](const QByteArray &d) { decodeHeard(d, second); });
     heard.clear();
     ws.sendTextMessage(QString::fromUtf8(command("LISTEN", "/level")));
     pump(app, [&] { return !service.pollSubscriptions().empty(); });

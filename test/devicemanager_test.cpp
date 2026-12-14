@@ -20,7 +20,7 @@
 #include <QWheelEvent>
 #include <Fields.h>
 #include <pxs/ValueFields.h>
-#include <OscCodec.h>
+#include "OscHeard.h"
 #include <pxs/App.h>
 #include <pxs/core/oscquery/description.h>
 
@@ -590,8 +590,9 @@ static void fanOut()
     for (QUdpSocket *s : {&first, &second}) {
         pump([s] { return s->hasPendingDatagrams(); });
         CHECK(s->hasPendingDatagrams());
-        std::vector<osc::Message> messages;
-        CHECK(osc::decode(s->receiveDatagram().data(), messages) && !messages.empty() && messages.front().address == QStringLiteral("/fan"));
+        std::vector<Heard> messages;
+        CHECK(decodeHeard(s->receiveDatagram().data(), messages) && !messages.empty() &&
+              messages.front().address == QStringLiteral("/fan"));
         while (s->hasPendingDatagrams()) s->receiveDatagram();
     }
     context.router.setMuted(Kind::Osc, true);
