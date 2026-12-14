@@ -184,7 +184,7 @@ add_library(pxs_sequence STATIC src/sequence/Sequencer.cpp src/sequence/Sequence
 add_library(pxs::sequence ALIAS pxs_sequence)
 set_target_properties(pxs_sequence PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_sequence PUBLIC src/sequence)
-target_link_libraries(pxs_sequence PUBLIC pxs-core::tree pxs::interaction pxs::params Qt6::Core)
+target_link_libraries(pxs_sequence PUBLIC pxs-core::tree pxs-core::sequence pxs::interaction pxs::params Qt6::Core)
 
 # A sequence as a cue list on screen, for an application whose steps drive timelines (OSCQlock): GO, the step on standby, the times
 # of the steps on their way in NyxMap's colours, undo steps. Qt Widgets
