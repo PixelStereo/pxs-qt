@@ -54,6 +54,17 @@ int main()
     check(a == 1 && b == 2, "ids are given in order");
     check(list[0].key == "gain" && list[1].key == "gain_2", "keys are unique");
     check(list[0].value == 10, "a new value is clamped");
+    { // a range without width, a default outside it: the same as a change would make of them
+        Control flat;
+        flat.name = "Flat";
+        flat.min = 5;
+        flat.max = 5;
+        flat.def = 99;
+        const quint64 id = add(list, next, flat, keyOf);
+        const auto made = std::find_if(list.begin(), list.end(), [id](const Control &c) { return c.id == id; });
+        check(made != list.end() && made->max > made->min && made->def >= made->min && made->def <= made->max, "a new slider has a range and a default in it");
+        list.erase(made);
+    }
 
     Control g;
     g.kind = Control::Kind::Group;
