@@ -3,6 +3,8 @@
 #include <pxs/av/ndi.h>
 #include <pxs/av/omt.h>
 
+#include <pxs/core/timecode/timecode.h>
+
 #include <QFont>
 #include <QImage>
 #include <QPainter>
@@ -15,6 +17,11 @@
 namespace pxs::devicemanager {
 
 namespace {
+
+using pxs::core::timecode::TcRate;
+using pxs::core::timecode::TcReading;
+using pxs::core::timecode::TcSequence;
+using pxs::core::timecode::Timecode;
 
 using Create = std::unique_ptr<pxs::av::VideoSender> (*)(const pxs::av::SenderOptions &, std::string *);
 
@@ -59,7 +66,7 @@ private:
                 QPainter p(&picture);
                 p.setPen(Qt::white);
                 p.setFont(font);
-                p.drawText(picture.rect(), Qt::AlignCenter, tc.toString());
+                p.drawText(picture.rect(), Qt::AlignCenter, QString::fromStdString(tc.toString()));
             }
             pxs::av::VideoFrame f;
             f.data = picture.constBits();
