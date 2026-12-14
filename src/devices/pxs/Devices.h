@@ -45,9 +45,13 @@ class Discovery;
 class Loop;
 } // namespace pxs::core::net
 
-namespace pxs::midi {
+namespace pxs::core::midi {
 class Output;
 class SharedInput;
+}
+namespace pxs::midi {
+using pxs::core::midi::Output;
+using pxs::core::midi::SharedInput;
 }
 namespace pxs::dmx { class Monitor; }
 

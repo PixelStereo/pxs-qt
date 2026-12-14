@@ -215,18 +215,18 @@ void Devices::connectEndpoint(quint64 endpoint)
         auto &out = m_midi[key];
         if (e->isVirtual()) {
             // Both made: others see the input and the output whatever is patched on them
-            QString err;
-            if (!out) out = pxs::midi::virtualOutput(text(core::virtualPortName(*e, Direction::Out)), &err);
+            std::string err;
+            if (!out) out = pxs::midi::virtualOutput(core::virtualPortName(*e, Direction::Out), &err);
             auto &in = m_virtualIn[key];
-            if (!in && out) in = pxs::midi::virtualInput(text(core::virtualPortName(*e, Direction::In)), &err);
-            if (!out || !in) l.error = err.isEmpty() ? QStringLiteral("Cannot make the virtual MIDI ports") : err;
+            if (!in && out) in = pxs::midi::virtualInput(core::virtualPortName(*e, Direction::In), &err);
+            if (!out || !in) l.error = err.empty() ? QStringLiteral("Cannot make the virtual MIDI ports") : text(err);
             break;
         }
         if (!out) {
             auto port = std::make_shared<pxs::midi::Output>();
-            QString err;
-            if (port->open(key, &err)) out = std::move(port);
-            else l.error = err.isEmpty() ? QStringLiteral("Cannot open the MIDI port") : err;
+            std::string err;
+            if (port->open(key.toStdString(), &err)) out = std::move(port);
+            else l.error = err.empty() ? QStringLiteral("Cannot open the MIDI port") : text(err);
         }
         break;
     }

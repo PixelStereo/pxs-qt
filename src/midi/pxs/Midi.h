@@ -1,11 +1,12 @@
 #pragma once
-// MIDI: the ports of the machine (RtMidi: CoreMIDI, Windows MM, ALSA), the messages that come in as an interaction's event
-// (and the ones that go out), and the inputs an application listens to while a MIDI interaction needs them or while it
-// learns. Ports exist only when the application gives pxs an RtMidi (see CMakeLists.txt: PXS_RTMIDI_TARGET); without one
-// `available()` is false, the lists are empty, and everything about messages still works.
+// MIDI: the messages that come in as an interaction's event (and the ones that go out), and the inputs an application listens
+// to while a MIDI interaction needs them or while it learns. The ports of the machine and their lists are pxs-core's
+// (pxs/core/midi/ports.h), with UTF-8 names; they exist only when pxs-core was built with an RtMidi (`available()`), and
+// without one everything about messages still works.
 #include "Interactions.h"
 
 #include <pxs/core/midi/message.h>
+#include <pxs/core/midi/ports.h>
 
 #include <QObject>
 #include <QString>
@@ -13,83 +14,27 @@
 #include <QTimer>
 #include <cstdint>
 #include <functional>
-#include <map>
-#include <mutex>
-#include <memory>
+#include <string>
 #include <vector>
 
 namespace pxs::midi {
 
-bool available();          // built with a MIDI backend
-bool virtualPorts();       // ports of its own can be made (macOS, Linux)
-void setClientName(const QString &name); // what other software sees of us; before the first port (default "pxs")
-QStringList outputNames(); // the ports to send to (not our own virtual ones)
-QStringList inputNames();  // the ports to receive from (not our own virtual ones)
-bool isOwnPort(const QString &name); // one of the virtual ports this application made, as a port list may name it
+using pxs::core::midi::available;
+using pxs::core::midi::Input;
+using pxs::core::midi::inputNames;
+using pxs::core::midi::isOwnPort;
+using pxs::core::midi::openInput;
+using pxs::core::midi::openVirtualInputs;
+using pxs::core::midi::Output;
+using pxs::core::midi::outputNames;
+using pxs::core::midi::setClientName;
+using pxs::core::midi::SharedInput;
+using pxs::core::midi::virtualInput;
+using pxs::core::midi::virtualOutput;
+using pxs::core::midi::virtualPorts;
 
-class Output
-{
-public:
-    Output();
-    ~Output();
-    bool open(const QString &name, QString *err); // empty: the first port
-    // A port of its own other software reads from, named so (macOS, Linux; false elsewhere)
-    bool openVirtual(const QString &name, QString *err);
-    void send(const std::vector<uint8_t> &msg); // from any thread
-    QString name() const;
-
-private:
-    struct Impl;
-    std::unique_ptr<Impl> d;
-};
-
-class Input
-{
-public:
-    using Callback = std::function<void(const uint8_t *msg, size_t len)>; // its thread
-    Input();
-    ~Input();
-    bool open(const QString &name, Callback cb, QString *err); // empty: the first port
-    // A port of its own other software sends to, named so (macOS, Linux; false elsewhere)
-    bool openVirtual(const QString &name, Callback cb, QString *err);
-    QString name() const;
-
-private:
-    struct Impl;
-    std::unique_ptr<Impl> d;
-};
-
-// --- The application's own ports ----------------------------------------------------------------------------------------
-
-// A hardware or virtual input shared by the device patches and the interaction listeners.
-class SharedInput
-{
-public:
-    using Callback = Input::Callback;
-    SharedInput();
-    ~SharedInput();
-    // Callbacks run on the port's thread, one lock held: stop(token) returns only once the callback is not running (so what it uses
-    // may be destroyed after it), and for that a callback must not call listen() or stop() itself
-    int listen(Callback cb); // its token
-    void stop(int token);
-    QString name() const;
-
-private:
-    friend std::shared_ptr<SharedInput> virtualInput(const QString &, QString *);
-    friend std::shared_ptr<SharedInput> openInput(const QString &, QString *);
-    struct Impl;
-    std::unique_ptr<Impl> d;
-    bool open(const QString &name, bool virtualPort, QString *error);
-};
-
-// The virtual port of that name, made by the first one who asks and shared by every other (the devices that send on it, the
-// timecode's MTC): one port for other software to see. It goes with the last one who holds it. None: it cannot be made (`err`)
-std::shared_ptr<Output> virtualOutput(const QString &name, QString *err);
-std::shared_ptr<SharedInput> virtualInput(const QString &name, QString *err);
-std::shared_ptr<SharedInput> openInput(const QString &name, QString *err);
-std::vector<std::shared_ptr<SharedInput>> openVirtualInputs();
-
-// --- Messages ---------------------------------------------------------------------------------------------------------
+// The names of a port list, as a Qt list for a widget
+QStringList qtNames(const std::vector<std::string> &names);
 
 // A message as an interaction's event (source MIDI; channel 1..16; value 0..1): control change, note on and off (a note on at
 // velocity 0 is an off), pitch bend, program change (value 1: a program chosen, then the caller sends 0). The port is the
@@ -104,11 +49,9 @@ using pxs::core::midi::programChange;
 // MIDI learn: makes the interaction listen for what the event is (its port, channel, kind and number)
 void learn(interaction::Interaction &interaction, const interaction::InteractionEvent &event);
 
-// --- Inputs -----------------------------------------------------------------------------------------------------------
-
-// The machine's inputs and the application's virtual inputs, listened to while wanted, looked for
-// again every few seconds so that a controller plugged in is heard. The callback runs on the port's thread; a program
-// change comes as two events, up then down.
+// The machine's inputs and the application's virtual inputs (pxs-core's Listener), listened to while wanted and looked for again
+// every few seconds so that a controller plugged in is heard. The callback runs on the port's thread; a program change comes as
+// two events, up then down.
 class Inputs : public QObject
 {
 public:
@@ -117,23 +60,13 @@ public:
     ~Inputs() override;
     void setCallback(Callback callback);
     void setWanted(bool on); // on the owner's thread
-    bool wanted() const { return m_wanted; }
+    bool wanted() const { return m_listener.wanted(); }
     QStringList open() const;
     void rescan();
 
 private:
-    struct Listener {
-        std::mutex mutex;
-        Callback callback;
-    };
-    Input::Callback listener(const QString &name);
-    void stopInputs();
-    std::shared_ptr<Listener> m_listener = std::make_shared<Listener>();
-    bool m_wanted = false;
+    pxs::core::midi::Listener m_listener;
     QTimer m_scan;
-    std::vector<std::pair<std::shared_ptr<SharedInput>, int>> m_inputs;
-    std::map<QString, std::pair<std::weak_ptr<SharedInput>, int>> m_virtualInputs;
-    QStringList m_names, m_tried;
 };
 
 } // namespace pxs::midi
