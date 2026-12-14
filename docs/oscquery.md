@@ -100,12 +100,33 @@ for none: it says `null`) and `tags`. libossia's client reads the unit, the defa
 (`RemoteNode`) reads them too, and the proposal's shorthands: one value for every argument instead of an array, `null`
 for none.
 
-## Who can reach it, the WebSocket
+## Who can reach it
 
-The server is pxs-core's (`pxs::core::net::OscService`, its `docs/network.md` and `docs/oscquery.md` say what it answers and how the
-WebSocket's `LISTEN`, `IGNORE`, `PATH_ADDED`, `PATH_REMOVED` and `PATH_CHANGED` work). `ServiceOptions::localOnly` (or
-`core::app::Options::localOnly`) for an application that is for this computer only. This repository adds none of it: Qt lends its wait
-(`pxs::LoopPump`) and the clients (`pxs::oscquery::Client`, `Discovery`) speak to it.
+`core::app::Options::localOnly` (`core::net::ServiceOptions::localOnly`) for an application that is for this computer only: UDP and HTTP/WebSocket are bound to the
+loopback, nothing is announced on the network, and no page of another site may read the answers (no CORS header).
+Otherwise any interface answers (`ServiceOptions::bindAddress` to choose one), and a page of another site may read. At most
+128 connections; a request that has not said what it wants within 10 s is dropped.
+
+## The WebSocket (the proposal's bi-directional side)
+
+`core::net::OscService` serves it on the HTTP port (`HOST_INFO` says `WS_PORT` and, in `EXTENSIONS`, `LISTEN` and `PATH_CHANGED`):
+
+- `{"COMMAND": "LISTEN", "DATA": "/layer/1/opacity"}` streams that address as binary OSC packets: a parameter that was written
+  or told changed (from OSC, a mapping, the panel, or the client itself), a signal that was fired. The address is exact:
+  `/layer` does not give `/layer/1/opacity`. `IGNORE` stops it. Actions say nothing.
+- A binary frame is an OSC packet for the application: it is applied like a UDP one (`OscService::received` too).
+- `PATH_ADDED` (`DATA`: the path, and the node's own description merged into the message) when a node is made, and
+  `PATH_REMOVED` (`DATA`: the path) when one is removed; what happens within 50 ms is coalesced (nodes inside one that was
+  made are said with it). `PATH_CHANGED` (the highest path that changed) when the tree is cleared or more than 64 things
+  changed at once. libossia's client follows `PATH_ADDED` and `PATH_REMOVED` and ignores `PATH_CHANGED` (its handler is
+  empty), so a node made later is seen by it only through those two; pxs's own client and NyxMap follow all three.
+- A WebSocket can write, so a page of another origin is refused (403): only a native client (no `Origin`) or a page of this
+  machine (localhost, a loopback or own address) gets in. At most 32 clients; a client more than 1 MB behind misses
+  frames instead of making the application wait.
+
+What is not there: `PATH_RENAMED` (the tree has no rename), `CRITICAL`, and TCP for the OSC itself.
+
+Threads: everything is on the thread that made the `App` (its loop); another thread posts a task (`App::post`).
 
 ## Applying a message
 
@@ -115,18 +136,16 @@ WebSocket's `LISTEN`, `IGNORE`, `PATH_ADDED`, `PATH_REMOVED` and `PATH_CHANGED` 
 
 ## Making an application reachable: `pxs::App` and `pxs::bind`
 
-Every application is reachable the same way, through pxs-core: `pxs::App` is its application (declared parameters, animations, presets,
-the project file and the network) run by Qt's loop, and `App::serve()` opens the UDP port (what arrives is applied to the tree), the
-OSCQuery HTTP side and the mDNS announcement. What the application says goes back over UDP: a parameter's feedback to the senders that wrote
-to it and to the targets, a signal to the targets only, so that writing a parameter never subscribes anyone to a stream. For a tree of
-one's own, a `core::net::Loop` run by `pxs::LoopPump` and a `core::net::OscService` on it do the same:
+Every application is reachable the same way, and the network is pxs-core's (`pxs-core::net`), not this repository's: `pxs::App` runs it on Qt's
+loop, which only lends its wait. The UDP port applies what arrives to the tree, the OSCQuery HTTP side and the mDNS announcement come with it. What
+the application says goes back over UDP: a parameter's feedback (`changed`) to the senders that wrote to it and to the targets, a signal (`fire`)
+to the targets only (`core().service().addTarget()`: the application's own destinations), so that writing a parameter never subscribes anyone to
+a stream. For HOST_INFO of its own, a chosen interface or the sampling of a tree backed by external state: `core().service()`.
 
 ```cpp
-pxs::core::tree::Tree tree;
-pxs::core::net::Loop loop;
-pxs::LoopPump pump(loop);
-pxs::core::net::OscService service(loop, tree, "MyApp");
-service.start();                                  // ServiceOptions: ports (0: any free port), localOnly, announce
+pxs::App app("MyApp");                        // pxs::core::app::Options: the ports, localOnly, announce, the frame rate
+auto &tree = app.tree();
+app.serve();
 ```
 
 An interface that already has its widgets exposes them in one line each (`pxs/Bind.h`); writing from outside goes

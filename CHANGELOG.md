@@ -25,10 +25,15 @@ application must write to build against it is listed under **Breaking**, with wh
   `BeatClock`, `Sequencer`, `SequencerHost`, `SliderField`, `RangeField`, `NumberBox`, `IntBox`, `ColorPicker`, the onset analysis are in `pxs`; the interaction
   model (`Interaction`, `InteractionGraph`, `InteractionEvent`, `InteractionFilter`, `MathOp`, `InteractionRunner`, `InteractionHost`…) is in `pxs::interaction`;
   `TimelineHost`, `AnimationPlayback`, `TrackModes` are in `pxs::timeline`. Write `using namespace pxs;` (and `pxs::interaction`), or qualify.
-- **`pxs::OscService`, `pxs::QueryServer` and `pxs::MdnsResponder`, and the target `pxs::oscquery`, are gone**: the network is pxs-core's. An application
-  that served its tree writes `pxs::App` (its own parameters) or, for a `core::tree::Tree` of its own, `core::net::Loop`, `pxs::LoopPump(loop)` and
-  `core::net::OscService(loop, tree, name).start(options)` (`ServiceOptions::localOnly` for `setLocalOnly(true)`; `addTarget("127.0.0.1", port)`).
-  The clients (`pxs::oscquery::Client`, `Discovery`) stay.
+- **One network stack: pxs-core's.** `pxs::OscService`, `pxs::QueryServer` and `pxs::MdnsResponder` and the target `pxs::oscquery` are deleted (700 lines of
+  Qt sockets around pxs-core's own rules). An application runs `pxs::App` (Qt's loop on `core::net`) and reaches the service with `core().service()`:
+  `start(oscPort, httpPort, announce)` is `core::app::Options`, `setLocalOnly` is `Options::localOnly`, `setBindAddress`, `setExtensions` and
+  `setHostInfoMore` are `core::net::ServiceOptions::bindAddress`, `extensionsJson` and `moreJson` (restart the service with them), `setTargets` is
+  `addTarget` / `clearTargets`, `setBeforeAnswer` and `pollSubscriptions` are on the same service. Not carried over: `QueryServer::packetReceived`
+  (a WebSocket frame is applied to the tree like a UDP packet; an application with a tree of its own that has no `Tree` behind it — NyxMap's namespace —
+  moves its parameters onto one), `setCorsOpen` (CORS follows `localOnly`), `stream()`/`broadcast()` by hand (the tree's observers do it). The tests
+  that used them as a fixture (`oscclient`, `devicemanager`, `websocket`) use `pxs::App`; the HTTP, UDP and CORS checks of `oscquery_test` moved to
+  pxs-core's `net_test`, and `oscquery_spec_test` reads pxs-core's answers with Qt's JSON.
 - **The commands of a `SequencerHost` always arrive on the sequencer's thread.** The clock thread decides when and queues each command
   (recall, control of a timeline, `noteCueInput`, the recaller) in order to the thread the sequencer was built on, which owns the Tree it
   drives: a host no longer moves them itself, and the sequencer's thread must run its event loop. Questions (`timeScale`, durations,

@@ -5,7 +5,7 @@
 #include <pxs/DeviceTargetMenu.h>
 #include <pxs/DeviceManagerWindow.h>
 #include <pxs/Discovery.h>
-#include "Announce.h"
+#include <MdnsResponse.h>
 #include <pxs/Midi.h>
 
 #include <OscCodec.h>
@@ -28,7 +28,6 @@
 #include <functional>
 
 using namespace pxs;
-using namespace pxs::interaction;
 
 static int failures = 0;
 #define CHECK(condition) do { if (!(condition)) { std::fprintf(stderr, "FAILED %s:%d %s\n", __FILE__, __LINE__, #condition); ++failures; } } while (0)
@@ -364,7 +363,7 @@ static void discoveryLifecycle()
     if (!discovery) return;
     discovery->stop(); // use only the packets below
     const auto announcement = [](quint32 ttl) {
-        return pxs::test::announcement(QStringLiteral("PXS discovery lifecycle"), QStringLiteral("lifecycle-test.local"),
+        return pxs::testing::buildResponse(QStringLiteral("PXS discovery lifecycle"), QStringLiteral("lifecycle-test.local"),
             {{QStringLiteral("_oscjson._tcp"), 12345}}, {QHostAddress::LocalHost}, ttl);
     };
     discovery->handle(announcement(120));
