@@ -172,6 +172,16 @@ int main()
     Control cview = *choice;
     check(setBound(cview, fake, 2) && fake.values["mode"].toString() == "c", "a choice view sets by index");
     check(setBound(cview, fake, 99) && fake.values["mode"].toString() == "c", "an index past the end is the last");
+    { // a choice that has no choices yet (a namespace not read): nothing is set, and nothing is asked of an empty range
+        ParamInfo none;
+        none.path = "none";
+        none.type = ParamInfo::Type::Choice;
+        fake.infos["none"] = none;
+        fake.values["none"] = "";
+        Control empty = cview;
+        empty.boundParam = "none";
+        check(!setBound(empty, fake, 1) && fake.values["none"].toString().isEmpty(), "a choice without choices is not set");
+    }
     check(setBoundColor(*color, fake, 0.1, 2, 0.3) && fake.values["tint/g"].toDouble() == 1, "a color view sets its channels, clamped");
     Control rview = *slider;
     rview.boundParam = "ro";
