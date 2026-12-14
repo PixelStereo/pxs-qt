@@ -66,6 +66,8 @@ public:
     using Callback = Input::Callback;
     SharedInput();
     ~SharedInput();
+    // Callbacks run on the port's thread, one lock held: stop(token) returns only once the callback is not running (so what it uses
+    // may be destroyed after it), and for that a callback must not call listen() or stop() itself
     int listen(Callback cb); // its token
     void stop(int token);
     QString name() const;
