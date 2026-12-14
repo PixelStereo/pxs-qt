@@ -174,7 +174,10 @@ bool Devices::send(quint64 id, const QString &path, double value, bool always)
                 done = l->client->write(path, {arg}) || done;
             } else if (d->kind == Kind::Osc) {
                 if (!address || !e) return false;
-                done = m_udp.writeDatagram(bytes(pxs::core::osc::encode(core::oscMessage(*address, value))), linkOf(endpoint)->address, e->port) > 0 || done;
+                done = udpFor(linkOf(endpoint)->address)
+                               .writeDatagram(bytes(pxs::core::osc::encode(core::oscMessage(*address, value))), linkOf(endpoint)->address,
+                                              e->port) > 0 ||
+                       done;
             }
         }
     }
@@ -188,7 +191,10 @@ bool Devices::sendTo(quint64 endpoint, const QString &path, char type, double va
 {
     const Endpoint *e = endpointAt(endpoint);
     if (!e || e->kind != Kind::Osc || m_mute.muted(Kind::Osc) || !endpointOnline(endpoint, Direction::Out) || !std::isfinite(value)) return false;
-    if (m_udp.writeDatagram(bytes(pxs::core::osc::encode(core::oscMessage(utf8(path), type, value))), linkOf(endpoint)->address, e->port) <= 0) return false;
+    if (udpFor(linkOf(endpoint)->address)
+            .writeDatagram(bytes(pxs::core::osc::encode(core::oscMessage(utf8(path), type, value))), linkOf(endpoint)->address, e->port) <=
+        0)
+        return false;
     ++m_sent;
     return true;
 }
@@ -238,7 +244,10 @@ bool Devices::sendEvent(quint64 id, const QString &path, const std::vector<pxs::
         } else {
             const Endpoint *e = endpointAt(endpoint);
             if (!e) continue;
-            done = m_udp.writeDatagram(bytes(pxs::core::osc::encode(eventMessage(utf8(path), args))), linkOf(endpoint)->address, e->port) > 0 || done;
+            done = udpFor(linkOf(endpoint)->address)
+                           .writeDatagram(bytes(pxs::core::osc::encode(eventMessage(utf8(path), args))), linkOf(endpoint)->address,
+                                          e->port) > 0 ||
+                   done;
         }
     }
     if (done) ++m_sent;

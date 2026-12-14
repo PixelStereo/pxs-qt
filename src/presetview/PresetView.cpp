@@ -6,6 +6,7 @@
 #include <ColorPicker.h>
 #include <Fields.h>
 
+#include <QApplication>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QSpinBox>
@@ -134,25 +135,30 @@ struct Channel {
 };
 
 // The color of a group's row, from the stored channels under it; what is picked is written to all of them at once
-ColorChip *colorChip(const std::array<Channel, 4> &channels, pxs::core::tree::Preset &preset, const std::function<void()> &changed)
+ColorChip *colorChip(const std::array<Channel, 4> &channels, const std::function<pxs::core::tree::Preset *()> &edits,
+                     const std::function<void()> &changed)
 {
     const bool alpha = !channels[3].path.empty();
     auto *chip = new ColorChip(alpha);
     chip->setObjectName(QStringLiteral("presetColor"));
-    const auto level = [&preset, &channels](int k) {
-        const auto at = preset.values.find(channels[size_t(k)].path);
-        if (at == preset.values.end()) return 0.f;
+    const auto *shown = edits();
+    const auto level = [shown, &channels](int k) {
+        if (!shown) return 0.f;
+        const auto at = shown->values.find(channels[size_t(k)].path);
+        if (at == shown->values.end()) return 0.f;
         const double v = QJsonDocument::fromJson(QByteArray::fromStdString(at->second)).array().at(0).toDouble();
         return float(std::clamp(v / channels[size_t(k)].full, 0.0, 1.0));
     };
     chip->setColor(QColor::fromRgbF(level(0), level(1), level(2), alpha ? level(3) : 1.f));
-    QObject::connect(chip, &ColorChip::colorEdited, chip, [channels, &preset, changed](const QColor &c) {
+    QObject::connect(chip, &ColorChip::colorEdited, chip, [channels, edits, changed](const QColor &c) {
+        auto *preset = edits();
+        if (!preset) return;
         const std::array<double, 4> levels{c.redF(), c.greenF(), c.blueF(), c.alphaF()};
         for (size_t k = 0; k < 4; ++k) {
             const Channel &channel = channels[k];
             if (channel.path.empty()) continue;
             const double v = channel.whole ? std::round(levels[k] * channel.full) : levels[k] * channel.full;
-            preset.values[channel.path] = QJsonDocument(QJsonArray{v}).toJson(QJsonDocument::Compact).toStdString();
+            preset->values[channel.path] = QJsonDocument(QJsonArray{v}).toJson(QJsonDocument::Compact).toStdString();
         }
         changed();
     });
@@ -161,23 +167,28 @@ ColorChip *colorChip(const std::array<Channel, 4> &channels, pxs::core::tree::Pr
 
 } // namespace
 
-void addParameterEditors(QTreeWidget &tree, QTreeWidgetItem &item, const std::string &path,
-                         const pxs::core::tree::Preset &base, pxs::core::tree::Preset &edits,
-                         double fadeOverride, bool step, const std::function<void()> &changed,
-                         const pxs::core::tree::Tree *coreTree, bool editValue, bool compact)
+void addParameterEditors(QTreeWidget &tree, QTreeWidgetItem &item, const std::string &path, const pxs::core::tree::Preset &base,
+                         const std::function<pxs::core::tree::Preset *()> &edits, double fadeOverride, bool step,
+                         const std::function<void()> &changed, const pxs::core::tree::Tree *coreTree, bool editValue, bool compact)
 {
+    const auto *shown = edits();
+    if (!shown) return;
     const bool group = !base.values.count(path);
-    const auto storedValue = edits.values.find(path);
+    const auto storedValue = shown->values.find(path);
     // The value, with the widgets its type has (the ones of an OSCQuery device's parameters), on what the preset stores of it: as JSON arguments
     core::oscquery::RemoteNode node;
-    if (editValue && !group && !step && storedValue != edits.values.end() && coreTree &&
+    if (editValue && !group && !step && storedValue != shown->values.end() && coreTree &&
         core::oscquery::describeNode(*coreTree, path, &node) && node.hasValue() && !node.type.empty()) {
-        const auto stored = [path, &edits] {
-            const auto at = edits.values.find(path);
-            return at == edits.values.end() ? QJsonArray() : QJsonDocument::fromJson(QByteArray::fromStdString(at->second)).array();
+        const auto stored = [path, edits] {
+            const auto *preset = edits();
+            if (!preset) return QJsonArray();
+            const auto at = preset->values.find(path);
+            return at == preset->values.end() ? QJsonArray() : QJsonDocument::fromJson(QByteArray::fromStdString(at->second)).array();
         };
-        const auto commit = [path, &edits, changed](const QJsonArray &args) {
-            edits.values[path] = QJsonDocument(args).toJson(QJsonDocument::Compact).toStdString();
+        const auto commit = [path, edits, changed](const QJsonArray &args) {
+            auto *preset = edits();
+            if (!preset) return;
+            preset->values[path] = QJsonDocument(args).toJson(QJsonDocument::Compact).toStdString();
             changed();
         };
         auto *editor = new remoteview::ArgumentsEditor(node, stored, commit, nullptr, compact);
@@ -188,13 +199,13 @@ void addParameterEditors(QTreeWidget &tree, QTreeWidgetItem &item, const std::st
     }
     for (int column = !editValue || group || tree.itemWidget(&item, 1) ? 2 : 1; column <= 3; ++column) {
         auto *edit = new QLineEdit;
-        auto &numbers = column == 2 ? edits.times : edits.delays;
+        const auto &numbers = column == 2 ? shown->times : shown->delays;
         const double inherited = column == 2 ? base.timeAt(path, fadeOverride) : base.delayAt(path);
-        const auto value = edits.values.find(path);
+        const auto value = shown->values.find(path);
         const auto number = numbers.find(path);
         QJsonValue scalar;
         if (column == 1) {
-            const auto stored = value == edits.values.end() ? QString() : QString::fromStdString(value->second);
+            const auto stored = value == shown->values.end() ? QString() : QString::fromStdString(value->second);
             const auto args = QJsonDocument::fromJson(stored.toUtf8()).array();
             if (!step && args.size() == 1 && (args[0].isBool() || args[0].isDouble() || args[0].isString())) scalar = args[0];
             edit->setText(scalar.isString() ? scalar.toString() : scalar.isDouble() ? QString::number(scalar.toDouble(), 'g', 17)
@@ -207,10 +218,13 @@ void addParameterEditors(QTreeWidget &tree, QTreeWidgetItem &item, const std::st
             edit->setToolTip(QStringLiteral("Seconds. Clear to inherit; zero is explicit."));
         }
         tree.setItemWidget(&item, column, edit);
-        QObject::connect(edit, &QLineEdit::editingFinished, edit, [edit, path, column, step, scalar, &edits, &numbers, changed] {
+        QObject::connect(edit, &QLineEdit::editingFinished, edit, [edit, path, column, step, scalar, edits, changed] {
+            auto *preset = edits();
+            if (!preset) return;
+            auto &target = column == 2 ? preset->times : preset->delays;
             const QString text = edit->text().trimmed();
             if (column == 1) {
-                if (text.isEmpty() && step) edits.values.erase(path);
+                if (text.isEmpty() && step) preset->values.erase(path);
                 else {
                     QJsonArray args;
                     if (scalar.isString()) args.append(edit->text());
@@ -224,14 +238,14 @@ void addParameterEditors(QTreeWidget &tree, QTreeWidgetItem &item, const std::st
                         args.append(text == QStringLiteral("true"));
                     } else args = QJsonDocument::fromJson(text.toUtf8()).array();
                     if (args.isEmpty()) return;
-                    edits.values[path] = QJsonDocument(args).toJson(QJsonDocument::Compact).toStdString();
+                    preset->values[path] = QJsonDocument(args).toJson(QJsonDocument::Compact).toStdString();
                 }
-            } else if (text.isEmpty()) numbers.erase(path);
+            } else if (text.isEmpty()) target.erase(path);
             else {
                 bool ok = false;
                 const double seconds = text.toDouble(&ok);
                 if (!ok || !(seconds >= 0 && seconds <= 3600)) return;
-                numbers[path] = seconds;
+                target[path] = seconds;
             }
             changed();
         });
@@ -241,15 +255,17 @@ void addParameterEditors(QTreeWidget &tree, QTreeWidgetItem &item, const std::st
                              QStringLiteral("Ease in/out"), QStringLiteral("Cubic in"), QStringLiteral("Cubic out")};
     curve->addItem(QStringLiteral("Inherited · %1").arg(curves.value(base.curveAt(path))));
     curve->addItems(curves);
-    if (const auto found = edits.curves.find(path); found != edits.curves.end()) curve->setCurrentIndex(found->second + 1);
+    if (const auto found = shown->curves.find(path); found != shown->curves.end()) curve->setCurrentIndex(found->second + 1);
     if (compact) {
         curve->setFrame(false);
         curve->setProperty("compact", true);
     }
     tree.setItemWidget(&item, 4, curve);
-    QObject::connect(curve, &QComboBox::currentIndexChanged, curve, [path, &edits, changed](int index) {
-        if (index <= 0) edits.curves.erase(path);
-        else edits.curves[path] = index - 1;
+    QObject::connect(curve, &QComboBox::currentIndexChanged, curve, [path, edits, changed](int index) {
+        auto *preset = edits();
+        if (!preset) return;
+        if (index <= 0) preset->curves.erase(path);
+        else preset->curves[path] = index - 1;
         changed();
     });
 }
@@ -338,7 +354,8 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, pxs::core::tree::PresetLibra
     splitter->addWidget(leftWidget);
 
     // ================= Right Pane (Preset & Scope Inspector) =================
-    auto *rightWidget = m_inspector = new QWidget(splitter);
+    auto *rightWidget = new QWidget(splitter);
+    m_inspector = rightWidget;
     auto *rightLayout = new QVBoxLayout(rightWidget);
     rightLayout->setContentsMargins(0, 0, 0, 0);
     rightLayout->setSpacing(6);
@@ -489,7 +506,13 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, pxs::core::tree::PresetLibra
     showPresetDetails(-1);
 }
 
-PresetView::~PresetView() = default;
+PresetView::~PresetView()
+{
+    // What is still being typed is entered while the view and its library are whole: a widget destroyed with the focus enters it too late
+    auto *focus = QApplication::focusWidget();
+    if (focus && (isAncestorOf(focus) || (m_inspector && m_inspector->isAncestorOf(focus)))) focus->clearFocus();
+    if (m_inspector) m_paramsTree->clear();
+}
 
 void PresetView::rebuildScopes()
 {
@@ -797,6 +820,9 @@ void PresetView::showPresetDetails(int index)
         return;
     }
     auto &preset = *m_library.at(size_t(index));
+    // The rows' editors find their preset again by its id when what is typed is entered: the presets move when the library changes
+    if (preset.id.empty() || m_library.indexOf(preset.id) != size_t(index)) preset.id = pxs::core::tree::PresetLibrary::newId();
+    const auto edits = [this, id = preset.id] { return m_library.at(m_library.indexOf(id)); };
     m_fade->setValue(preset.fade);
     m_nameEdit->setText(QString::fromStdString(preset.name));
     updateScopeSummary();
@@ -834,7 +860,7 @@ void PresetView::showPresetDetails(int index)
                 // A color is folded: its square says it, the channels are there to be opened
                 branch->setExpanded(!color && parent == m_paramsTree->invisibleRootItem());
                 if (editing)
-                    addParameterEditors(*m_paramsTree, *branch, prefix, preset, preset, -1, false, [this] { emit presetsChanged(); });
+                    addParameterEditors(*m_paramsTree, *branch, prefix, preset, edits, -1, false, [this] { emit presetsChanged(); });
                 if (color) colors[prefix].row = branch;
             }
             parent = branch;
@@ -844,8 +870,9 @@ void PresetView::showPresetDetails(int index)
         leaf->setData(0, Qt::UserRole, QString::fromStdString(path));
         leaf->setToolTip(0, QString::fromStdString(path));
         if (editing) {
-            addParameterEditors(*m_paramsTree, *leaf, path, preset, preset, -1, false,
-                                [this] { emit presetsChanged(); }, &m_tree, label.isNull(), m_compact);
+            addParameterEditors(
+                *m_paramsTree, *leaf, path, preset, edits, -1, false, [this] { emit presetsChanged(); }, &m_tree, label.isNull(),
+                m_compact);
         } else {
             leaf->setText(2, QString::number(preset.timeAt(path)));
             leaf->setText(3, QString::number(preset.delayAt(path)));
@@ -857,9 +884,10 @@ void PresetView::showPresetDetails(int index)
         if (!color.row) continue;
         QTreeWidgetItem *row = color.row;
         const auto channels = color.channels;
-        auto *chip = colorChip(channels, preset, [this, row] {
+        auto *chip = colorChip(channels, edits, [this, row] {
             for (int i = 0; i < row->childCount(); ++i)
-                if (auto *editor = qobject_cast<remoteview::ArgumentsEditor *>(m_paramsTree->itemWidget(row->child(i), 1))) editor->refresh();
+                if (auto *editor = qobject_cast<remoteview::ArgumentsEditor *>(m_paramsTree->itemWidget(row->child(i), 1)))
+                    editor->refresh();
             emit presetsChanged();
         });
         chip->setReadOnly(!editing);
@@ -923,7 +951,9 @@ void PresetView::chooseParameter()
     if (!chosen || row != currentPresetIndex()) return;
     const auto path = chosen->data().toString().toStdString();
     if (path.empty()) return;
-    if (pxs::core::tree::capture(m_tree, {path}).values.empty() || !confirmUnlink(preset)) return;
+    if (pxs::core::tree::capture(m_tree, {path}).values.empty()) return;
+    const auto *current = m_library.at(size_t(row)); // the library may have moved under the menu
+    if (!current || !confirmUnlink(*current)) return;
     if (!m_library.addParameter(m_tree, size_t(row), path)) return;
     showPresetDetails(row);
     emit presetsChanged();

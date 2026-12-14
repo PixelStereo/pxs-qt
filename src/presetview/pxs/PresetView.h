@@ -9,6 +9,7 @@
 
 #include <QWidget>
 #include <QElapsedTimer>
+#include <QPointer>
 
 #include <functional>
 #include <QStringList>
@@ -50,10 +51,12 @@ public:
 
 // The editors of the columns of a row. The value is edited with the widgets of its type when the tree says what it is (`coreTree`, whose node
 // at `path` describes it); else it is a line of JSON arguments.
-void addParameterEditors(QTreeWidget &tree, QTreeWidgetItem &item, const std::string &path,
-                         const pxs::core::tree::Preset &base, pxs::core::tree::Preset &edits,
-                         double fadeOverride, bool step, const std::function<void()> &changed,
-                         const pxs::core::tree::Tree *coreTree = nullptr, bool editValue = true, bool compact = true);
+// What is typed is written in the preset `edits` gives when it is entered, which can be long after the call (the rows going away enters it
+// too): `edits` finds it each time, so that its owner may move it or drop it (null: what was typed is dropped). `base` is only read now.
+void addParameterEditors(QTreeWidget &tree, QTreeWidgetItem &item, const std::string &path, const pxs::core::tree::Preset &base,
+                         const std::function<pxs::core::tree::Preset *()> &edits, double fadeOverride, bool step,
+                         const std::function<void()> &changed, const pxs::core::tree::Tree *coreTree = nullptr, bool editValue = true,
+                         bool compact = true);
 
 class PresetView : public QWidget
 {
@@ -126,7 +129,7 @@ private:
     pxs::core::tree::PresetPlayback m_playback;
     QElapsedTimer m_recallClock;
     QTimer *m_playbackTimer;
-    QWidget *m_inspector;
+    QPointer<QWidget> m_inspector; // the application may place it elsewhere, and destroy it first
     QDoubleSpinBox *m_fade;
     QComboBox *m_scopeCombo;
     QPushButton *m_captureBtn;

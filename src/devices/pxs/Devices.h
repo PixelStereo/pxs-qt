@@ -261,7 +261,10 @@ private:
     std::vector<pxs::dmx::Output> m_outputs;             // the DMX outputs, as the application has them
     std::map<quint64, Endpoint> m_dmxEndpoints;          // the DMX outputs as endpoints, by dmxEndpointOf
     std::unique_ptr<pxs::core::net::Discovery> m_discovery; // from startDiscovery()
+    // The sockets OSC is sent from, one for each family of address
     QUdpSocket m_udp;
+    QUdpSocket m_udp6;
+    QUdpSocket &udpFor(const QHostAddress &to) { return to.protocol() == QAbstractSocket::IPv6Protocol ? m_udp6 : m_udp; }
     AudioLister m_audioLister;
     DmxStateSource m_dmxState;
     int m_sent = 0;

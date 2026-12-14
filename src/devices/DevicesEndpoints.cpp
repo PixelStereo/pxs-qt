@@ -172,7 +172,9 @@ void Devices::resolve(quint64 endpoint)
     }
     QHostAddress direct;
     if (direct.setAddress(host)) {
-        l.address = direct;
+        bool mapped = false; // "::ffff:192.0.2.1" is an IPv4 address
+        const quint32 v4 = direct.toIPv4Address(&mapped);
+        l.address = mapped ? QHostAddress(v4) : direct;
         l.error.clear();
         return;
     }
@@ -181,11 +183,10 @@ void Devices::resolve(quint64 endpoint)
         const Endpoint *x = endpointAt(endpoint);
         if (!x || text(x->host) != host) return;
         Link &lk = link(endpoint);
-        for (const QHostAddress &a : info.addresses())
-            if (a.protocol() == QAbstractSocket::IPv4Protocol) {
-                lk.address = a;
-                break;
-            }
+        for (const QHostAddress &a : info.addresses()) {
+            if (lk.address.isNull() || a.protocol() == QAbstractSocket::IPv4Protocol) lk.address = a; // IPv6 when it has no other
+            if (a.protocol() == QAbstractSocket::IPv4Protocol) break;
+        }
         lk.error = lk.address.isNull() ? QStringLiteral("Cannot find ") + host : QString();
         emit changed();
     });

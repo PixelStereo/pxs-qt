@@ -57,6 +57,22 @@ static std::vector<Heard> received(QUdpSocket &socket, size_t count)
     return out;
 }
 
+// An OSC endpoint given as an IPv6 address: "Connected" means its messages arrive
+static void oscOverIpv6()
+{
+    QUdpSocket receiver;
+    if (!receiver.bind(QHostAddress::LocalHostIPv6, 0)) return; // a machine without IPv6
+    Devices devices(pxs::testing::testLoop(), QStringLiteral("Test"));
+    pxs::core::device::Endpoint out = *pxs::core::device::defaultEndpoint(Kind::Osc);
+    out.host = "::1";
+    out.port = receiver.localPort();
+    const quint64 endpoint = devices.addEndpoint(out);
+    CHECK(devices.endpointOnline(endpoint));
+    CHECK(devices.sendTo(endpoint, "/six", 'f', 6.0));
+    const auto got = received(receiver, 1);
+    CHECK(got.size() == 1 && got[0].address == "/six");
+}
+
 // A DMX output as the application makes it: its id is the endpoint's
 static pxs::dmx::Output dmxOutput(quint64 id, const QString &name)
 {
@@ -705,6 +721,7 @@ int main(int argc, char **argv)
     parameterMenu();
     declareAddress();
     oscDevices();
+    oscOverIpv6();
     dmxDevices();
     saved();
     applicationMidi();

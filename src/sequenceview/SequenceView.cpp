@@ -530,6 +530,7 @@ QWidget *SequenceView::stepInspector(int row, QWidget *parent)
         };
         const auto populate = [step, preset, tree, update] {
             tree->clear();
+            const auto overrides = [step] { return &step->presetOverrides; };
             std::map<std::string, QTreeWidgetItem *> groups;
             for (const auto &[path, value] : preset.values) {
                 const auto group = path.substr(0, path.find('/', 1));
@@ -539,12 +540,11 @@ QWidget *SequenceView::stepInspector(int row, QWidget *parent)
                     if (!holder) {
                         holder = new QTreeWidgetItem(tree, {QString::fromStdString(group)});
                         holder->setExpanded(true);
-                        pxs::presetview::addParameterEditors(*tree, *holder, group, preset, step->presetOverrides, step->fade.seconds, true,
-                                                             update);
+                        pxs::presetview::addParameterEditors(*tree, *holder, group, preset, overrides, step->fade.seconds, true, update);
                     }
                     item = new QTreeWidgetItem(holder, {QString::fromStdString(path.substr(group.size() + 1))});
                 } else item = new QTreeWidgetItem(tree, {QString::fromStdString(path)});
-                pxs::presetview::addParameterEditors(*tree, *item, path, preset, step->presetOverrides, step->fade.seconds, true, update);
+                pxs::presetview::addParameterEditors(*tree, *item, path, preset, overrides, step->fade.seconds, true, update);
             }
         };
         populate();
