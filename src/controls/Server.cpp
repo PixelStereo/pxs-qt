@@ -219,7 +219,9 @@ void Server::onConnection()
 void Server::send(QTcpSocket *s, const QByteArray &frame) const
 {
     if (s->bytesToWrite() > (1 << 20)) { // a client that does not read: dropped, not buffered without end
-        s->abort();
+        // Not here and now: abort() emits disconnected() at once, which takes the client out of m_clients while push()
+        // is walking it
+        QMetaObject::invokeMethod(s, &QAbstractSocket::abort, Qt::QueuedConnection);
         return;
     }
     s->write(frame);
