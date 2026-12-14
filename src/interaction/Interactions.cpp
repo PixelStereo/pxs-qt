@@ -111,6 +111,30 @@ QString describeEvent(const InteractionEvent &e)
 // ---------------------------------------------------------------------------
 // Model
 // ---------------------------------------------------------------------------
+static void addHolders(const Interaction &it, std::set<std::uint64_t> &out)
+{
+    for (const std::uint64_t id : {it.holder, it.sourceHolder})
+        if (id) out.insert(id);
+    for (const auto *list : {&it.onTrue, &it.onFalse})
+        for (const auto &consequence : *list)
+            if (consequence.holder) out.insert(consequence.holder);
+    for (const Interaction &input : it.xyInputs) addHolders(input, out);
+}
+
+std::set<std::uint64_t> referencedHolders(const std::vector<Interaction> &interactions)
+{
+    std::set<std::uint64_t> out;
+    for (const Interaction &it : interactions) addHolders(it, out);
+    return out;
+}
+
+std::set<std::uint64_t> referencedHolders(const InteractionGraph &graph)
+{
+    std::set<std::uint64_t> out;
+    for (const auto &node : graph.nodes) addHolders(node.settings, out);
+    return out;
+}
+
 QString interactionLabel(const Interaction &it)
 {
     using pxs::convert::fromUtf8;

@@ -16,4 +16,7 @@ QJsonObject interactionGraphToJson(const InteractionGraph &graph);
 // False (and `error` says why) when the document is not a graph or does not compile; `result` is then untouched
 bool interactionGraphFromJson(const QJsonObject &json, InteractionGraph *result, QString *error = nullptr);
 
+// The same for a graph: the holders its nodes read and write
+std::set<std::uint64_t> referencedHolders(const InteractionGraph &graph);
+
 } // namespace pxs::interaction
