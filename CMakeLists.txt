@@ -169,7 +169,7 @@ target_link_libraries(pxs_animview PUBLIC pxs::widgets pxs-core::animation pxs-c
 # Interactions: a value driven from outside (a key, a MIDI controller, an OSC message, a signal) through a chain of
 # filters (remap, average, attack-release, curve, threshold, toggle, envelope…), with pick-up and an Action mode; the
 # graph of them. From NyxMap, where it is the Interaction panel's model. Qt Core only.
-add_library(pxs_interaction STATIC src/interaction/Interactions.cpp src/interaction/InteractionCore.cpp src/interaction/pxs/InteractionCore.h src/interaction/InteractionRunner.cpp src/interaction/pxs/InteractionRunner.h src/interaction/Anim.cpp src/interaction/TimelineHost.cpp src/interaction/TimelineTree.cpp src/interaction/TimelineTree.h src/interaction/pxs/TimelineHost.h src/interaction/Interactions.h
+add_library(pxs_interaction STATIC src/interaction/Interactions.cpp src/interaction/Anim.cpp src/interaction/TimelineHost.cpp src/interaction/TimelineTree.cpp src/interaction/TimelineTree.h src/interaction/pxs/TimelineHost.h src/interaction/Interactions.h
     src/interaction/InteractionGraph.h src/interaction/Anim.h)
 add_library(pxs::interaction ALIAS pxs_interaction)
 target_include_directories(pxs_interaction PUBLIC src/interaction)
@@ -425,12 +425,6 @@ if(PXS_BUILD_TESTS)
     add_executable(pxs_interaction_test test/interaction_test.cpp)
     target_link_libraries(pxs_interaction_test PRIVATE pxs::interaction)
     add_test(NAME interaction COMMAND pxs_interaction_test)
-    add_executable(pxs_interaction_core_test test/interaction_core_test.cpp)
-    target_link_libraries(pxs_interaction_core_test PRIVATE pxs::interaction)
-    add_test(NAME interaction_core COMMAND pxs_interaction_core_test)
-    add_executable(pxs_interaction_runner_test test/interaction_runner_test.cpp)
-    target_link_libraries(pxs_interaction_runner_test PRIVATE pxs::interaction)
-    add_test(NAME interaction_runner COMMAND pxs_interaction_runner_test)
     add_executable(pxs_theme_test test/theme_test.cpp)
     target_link_libraries(pxs_theme_test PRIVATE pxs::theme)
     add_test(NAME theme COMMAND pxs_theme_test)

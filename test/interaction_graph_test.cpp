@@ -1,4 +1,5 @@
-#include <pxs/InteractionCore.h>
+#include <Interactions.h>
+#include <InteractionGraph.h>
 #include <cmath>
 #include <cstdio>
 #include <chrono>
@@ -24,7 +25,6 @@ int main(int argc, char **argv)
     check(!graph.connect(1, 3), "ambiguous destination rejected");
     check(!graph.connect(1, 2), "duplicate cable rejected");
     check(!graph.connect(999, 2), "missing endpoint rejected");
-    using pxs::interaction::toCore;
     pxs::core::interaction::GraphProcessor processor;
     check(processor.configure(graph), "valid graph compiles");
     processor.step(1.0 / 60);

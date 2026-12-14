@@ -16,6 +16,7 @@ application must write to build against it is listed under **Breaking**, with wh
   `claude/exciting-dirac-g3eh9d` (PixelStereo/pxs-core#63), not yet on its `main`.
 
 ### Breaking
+- The Qt face of the interaction runner is gone (`InteractionRunner`, `InteractionHost`, `pxs/InteractionCore.h`: `toCore(ParamInfo)`, `toVariant`). It only converted `QString` and `QVariant` to pxs-core's runner and back, a second host interface for the same job. An application implements `pxs::core::interaction::Host` (UTF-8 `std::string`, `core::Value`) and owns a `pxs::core::interaction::Runner`; pxs-core's own tests cover the runner. Its two Qt test files went with it.
 - Removed what no application and no test used: `interactionStateJson`, `applyInteractionState`, `describeEvent`, `applyMathOp`, `mergedJson`, `interactionGroupToJson` and `interactionGroupFromJson`. For the words of an event, call `pxs::core::interaction::describe`; for a math operation, `pxs::core::filter::apply`.
 - The words of an interaction (`interactionLabel`, `describeEvent`, `interactionSourceName`, `midiMessageName`, `conditionOpName`, `interactionStageName`, `interactionStageSpan`) are written once, in pxs-core (`pxs/core/interaction/describe.h`, UTF-8 `std::string`); the `QString` functions are one-line conversions.
 - The MIDI message builders (`pxs::midi::controlChange`, `noteOn`, `noteOff`, `pitchBend`, `programChange`) are now using-declarations of pxs-core's `pxs::core::midi` functions (same arguments, same bytes); there is no second implementation.

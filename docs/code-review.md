@@ -85,7 +85,7 @@ booleans `curve/interpolate` and `curve/hold`. `InteractionStage` is pxs-core's 
 ### F10 · Aliases and names in the global namespace — **partly done**
 `AnimWave`, `AnimLoop`, `AnimState`, `AnimAction`, `AnimKey`, `kAnim*`, `InteractionFilter`, `MathOp` are the application-facing names of
 pxs-core's enums and types; `AnimTrack`, `Animation`, `Interaction*` and seven public headers (`SequencerHost.h`, `BeatClock.h`, `Sequencer.h`,
-`TimelineHost.h`, `InteractionRunner.h`, `Parameter.h`, `ChangeFeed.h`) are in the global namespace. Counts: about 450 uses in this
+`TimelineHost.h`, `Parameter.h`, `ChangeFeed.h`) are in the global namespace. Counts: about 450 uses in this
 repository, about 160 in NyxMap and Synop. They are the vocabulary of the layer, not a shim hiding a rename. A change would be mechanical but
 across both, and unverified without NyxMap's build. **Deferred**, and best done once with F9: when `Anim.h` goes, what stays gets `pxs::` in the
 same breaking release. Done with F9: `AnimTrack`, `Animation`, `AnimKey`, `AnimWave`, `AnimLoop`, `AnimState`, `AnimAction`, `kAnim*`, `easeCurve` and
