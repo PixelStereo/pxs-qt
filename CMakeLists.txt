@@ -217,10 +217,10 @@ target_include_directories(pxs_controls PUBLIC src/controls src/theme)
 target_link_libraries(pxs_controls PUBLIC pxs::params pxs::osc pxs::interaction pxs-core::physics Qt6::Core Qt6::Network)
 
 # DMX over the network: the frames of Art-Net and sACN, encoded and decoded. Qt Core only.
-add_library(pxs_dmx STATIC src/dmx/Dmx.cpp src/dmx/pxs/Dmx.h)
+add_library(pxs_dmx INTERFACE) # the names of pxs-core's DMX frame (headers only)
 add_library(pxs::dmx ALIAS pxs_dmx)
-target_include_directories(pxs_dmx PUBLIC src/dmx)
-target_link_libraries(pxs_dmx PUBLIC Qt6::Core PRIVATE pxs-core::dmx)
+target_include_directories(pxs_dmx INTERFACE src/dmx)
+target_link_libraries(pxs_dmx INTERFACE Qt6::Core pxs-core::dmx)
 
 # DMX on the network: a Monitor (Art-Net and sACN in, what each source sends, the merge of the sources) and a Transmitter. From DMXPulse.
 add_library(pxs_dmxnet STATIC src/dmx/DmxNet.cpp src/dmx/pxs/DmxNet.h)
@@ -316,9 +316,6 @@ if(PXS_BUILD_TESTS)
     add_executable(pxs_control_list_test test/control_list_test.cpp)
     target_link_libraries(pxs_control_list_test PRIVATE pxs::controls)
     add_test(NAME control_list COMMAND pxs_control_list_test)
-    add_executable(pxs_dmx_test test/dmx_test.cpp)
-    target_link_libraries(pxs_dmx_test PRIVATE pxs::dmx)
-    add_test(NAME dmx COMMAND pxs_dmx_test)
     add_executable(pxs_dmxnet_test test/dmxnet_test.cpp)
     target_link_libraries(pxs_dmxnet_test PRIVATE pxs::dmxnet)
     add_test(NAME dmxnet COMMAND pxs_dmxnet_test)

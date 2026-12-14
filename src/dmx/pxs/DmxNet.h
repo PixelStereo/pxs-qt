@@ -4,6 +4,8 @@
 // a universe and tells the Monitor which frames are the application's own. From DMXPulse. Qt Core and Network.
 #include "Dmx.h"
 
+#include <pxs/core/dmx/sources.h>
+
 #include <QElapsedTimer>
 #include <QHostAddress>
 #include <QMap>
@@ -13,20 +15,15 @@
 #include <QUdpSocket>
 #include <array>
 #include <functional>
+#include <map>
+#include <string>
 
 namespace pxs::dmx {
 
-enum class MergeMode { HTP = 0, LTP = 1 }; // highest level wins; last source to change a channel wins
+using MergeMode = pxs::core::dmx::MergeMode; // HTP: highest level wins; LTP: last source to change a channel wins
 
-// What one source sends: an Art-Net sender is its address and port, an sACN source is its CID, each on its universe
-struct Stream {
-    Frame frame;           // the last one
-    QString ip;            // "192.168.1.20:6454" (Art-Net), "192.168.1.20" (sACN)
-    qint64 seen = 0;       // Monitor::elapsed() when it came
-    quint64 packets = 0;
-    bool own = false;      // sent by this application's Transmitter
-    std::array<quint64, channelCount> changed{}; // when each channel last changed (an arrival counter)
-};
+// What one source sends, kept by pxs-core (the streams, their merge and the packets that come late are its)
+using Stream = pxs::core::dmx::Stream;
 
 class Transmitter : public QObject
 {
@@ -87,12 +84,12 @@ public:
     bool listensToUniverse(int universe) const { return m_groups.contains(universe); }
     QString artNetAddress() const { return m_art.localAddress().toString(); }
 
-    const QMap<QString, Stream> &streams() const { return m_streams; }
+    const std::map<std::string, Stream> &streams() const { return m_sources.streams(); }
     qint64 elapsed() const { return m_clock.elapsed(); }
-    static constexpr qint64 staleMs = 2500;       // a stream not heard for that long is not live
-    static constexpr qint64 forgetMs = 60000;     // not heard for that long: forgotten
-    static constexpr int maxStreams = 2048;
-    bool live(const Stream &stream) const { return elapsed() - stream.seen < staleMs; }
+    static constexpr qint64 staleMs = pxs::core::dmx::Sources::kStaleMs;   // a stream not heard for that long is not live
+    static constexpr qint64 forgetMs = pxs::core::dmx::Sources::kForgetMs; // not heard for that long: forgotten
+    static constexpr int maxStreams = int(pxs::core::dmx::Sources::kMaxStreams);
+    bool live(const Stream &stream) const { return m_sources.live(stream, elapsed()); }
     void prune(); // forgets the old streams
 
     // The level of a universe as the sources that are live make it: sACN priority first (only the highest priority's sources
@@ -103,7 +100,12 @@ public:
     struct Stats {
         quint64 datagrams = 0, received = 0, invalid = 0, otherInterface = 0, reordered = 0;
     };
-    Stats stats() const { return m_stats; }
+    Stats stats() const
+    {
+        Stats s = m_stats;
+        s.reordered = m_sources.reordered();
+        return s;
+    }
 
     // One datagram, as the sockets give it (public for tests and for an application that reads its own sockets). `interface`
     // is the one it arrived on (0: unknown). True when it was taken in.
@@ -118,10 +120,9 @@ private:
     void drain(QUdpSocket *socket, bool sacn);
     QUdpSocket m_art, m_artUnicast, m_sacn;
     QNetworkInterface m_network;
-    QMap<QString, Stream> m_streams;
+    pxs::core::dmx::Sources m_sources;
     QElapsedTimer m_clock;
     QSet<int> m_groups;
-    quint64 m_arrival = 0;
     quint16 m_artPort = artNetPort, m_sacnPort = sacnPort;
     const Transmitter *m_transmitter = nullptr;
     QString m_ownLabel = QStringLiteral("output");

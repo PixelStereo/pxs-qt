@@ -1,3 +1,4 @@
+#include "DmxBytes.h"
 #include "pxs/DmxNet.h"
 
 #include <QCoreApplication>
@@ -15,19 +16,19 @@ static QByteArray sacn(int universe, int priority, const QByteArray &cid, quint8
     f.sacn = true;
     f.universe = universe;
     f.priority = priority;
-    f.cid = cid;
+    f.cid = toBytes(cid);
     f.sequence = sequence;
-    f.values = levels;
+    f.values = toBytes(levels);
     f.terminated = terminated;
-    return encode(f);
+    return encodeFrame(f);
 }
 static QByteArray artnet(int universe, quint8 sequence, const QByteArray &levels)
 {
     Frame f;
     f.universe = universe;
     f.sequence = sequence;
-    f.values = levels;
-    return encode(f);
+    f.values = toBytes(levels);
+    return encodeFrame(f);
 }
 static QByteArray levels(std::initializer_list<std::pair<int, int>> set)
 {
@@ -90,7 +91,7 @@ int main(int argc, char **argv)
         CHECK(m.ingest(sacn(1, 100, cidA, 11, levels({{1, 7}})), a, 5568, true));
         CHECK(at(m.merged(true, 1, MergeMode::HTP, false), 1) == 7);
         m.ingest(sacn(1, 100, cidA, 12, levels({}), true), a, 5568, true);
-        CHECK(m.streams().isEmpty() && m.merged(true, 1, MergeMode::HTP, false).isEmpty());
+        CHECK(m.streams().empty() && m.merged(true, 1, MergeMode::HTP, false).isEmpty());
         CHECK(!m.ingest(QByteArray("not dmx"), a, 5568, true) && m.stats().invalid == 1);
         CHECK(m.stats().datagrams == 5 && m.stats().received == 2);
         CHECK(!lines.isEmpty() && lines.first().startsWith("RX · sACN · U1") && lines.last().startsWith("RX unsupported"));
@@ -117,8 +118,11 @@ int main(int argc, char **argv)
         CHECK(at(m.merged(true, 2, MergeMode::HTP, false), 1) == 80);
         CHECK(at(m.merged(true, 2, MergeMode::HTP, true), 1) == 30);
         int own = 0;
-        for (const Stream &s : m.streams())
-            if (s.own) { ++own; CHECK(s.frame.name == "Test output"); }
+        for (const auto &entry : m.streams())
+            if (entry.second.own) {
+                ++own;
+                CHECK(entry.second.frame.name == "Test output");
+            }
         CHECK(own == 1);
     }
 
@@ -132,8 +136,11 @@ int main(int argc, char **argv)
         m.ingest(artnet(3, 1, levels({{1, 10}})), a, 6454, false);
         CHECK(at(m.merged(true, 3, MergeMode::HTP, true), 1) == 20);
         int own = 0;
-        for (const Stream &s : m.streams())
-            if (s.own) { ++own; CHECK(s.frame.name == "Console output"); }
+        for (const auto &entry : m.streams())
+            if (entry.second.own) {
+                ++own;
+                CHECK(entry.second.frame.name == "Console output");
+            }
         CHECK(own == 1);
     }
 
@@ -167,16 +174,16 @@ int main(int argc, char **argv)
             CHECK(t.start(loopback, &error));
             Frame f;
             f.universe = 3;
-            f.values = levels({{7, 42}});
+            f.values = toBytes(levels({{7, 42}}));
             CHECK(t.send(f, QHostAddress::LocalHost, &error));
-            for (int i = 0; i < 100 && m.streams().isEmpty(); ++i) {
+            for (int i = 0; i < 100 && m.streams().empty(); ++i) {
                 QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
                 QThread::msleep(5);
             }
             CHECK(m.streams().size() == 1);
-            if (!m.streams().isEmpty()) {
-                const Stream &s = m.streams().first();
-                CHECK(s.own && s.frame.universe == 3 && at(s.frame.values, 7) == 42);
+            if (!m.streams().empty()) {
+                const Stream &s = m.streams().begin()->second;
+                CHECK(s.own && s.frame.universe == 3 && at(toQt(s.frame.values), 7) == 42);
                 CHECK(at(m.merged(false, 3, MergeMode::HTP, false), 7) == 42);
                 CHECK(m.merged(false, 3, MergeMode::HTP, true).isEmpty());
             }

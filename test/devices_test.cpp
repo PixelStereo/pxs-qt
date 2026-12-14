@@ -7,6 +7,7 @@
 #include <pxs/core/net/discovery.h>
 #include <pxs/Midi.h>
 
+#include "DmxBytes.h"
 #include "OscHeard.h"
 
 #include <QApplication>
@@ -575,14 +576,14 @@ static void dmxReceive(pxs::dmx::Protocol protocol)
     Frame frame;
     frame.sacn = sacn;
     frame.universe = universe;
-    frame.cid = QUuid::createUuid().toRfc4122();
-    frame.name = QStringLiteral("External");
+    frame.cid = toBytes(QUuid::createUuid().toRfc4122());
+    frame.name = "External";
     frame.sequence = 1;
-    frame.values = QByteArray(channelCount, '\0');
+    frame.values.assign(size_t(channelCount), 0);
     frame.values[10] = 0x12;
     frame.values[11] = 0x34;
     QUdpSocket external;
-    const auto packet = encode(frame);
+    const auto packet = encodeFrame(frame);
     CHECK(!packet.isEmpty() && external.writeDatagram(packet, QHostAddress::LocalHost, quint16(output.port)) == packet.size());
     pump([&] { return updates > 0; });
     double value = 0;
