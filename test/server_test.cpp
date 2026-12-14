@@ -13,8 +13,10 @@
 #include <cmath>
 #include <cstdio>
 #include <stdexcept>
+#include <unordered_map>
 
 using namespace pxs::controls;
+using pxs::core::controls::Control;
 
 static void require(bool ok, const char *why)
 {
@@ -137,58 +139,73 @@ class Fake : public Backend
 {
 public:
     std::vector<Control> list;
-    quint64 rev = 1;
+    std::uint64_t rev = 1;
     std::vector<Control> controls() const override { return list; }
-    std::optional<Control> control(quint64 id) const override
+    std::optional<Control> control(std::uint64_t id) const override
     {
         for (const Control &c : list)
             if (c.id == id) return c;
         return std::nullopt;
     }
-    quint64 revision() const override { return rev; }
-    QString title() const override { return QStringLiteral("Fake"); }
-    Control *find(quint64 id)
+    std::uint64_t revision() const override { return rev; }
+    std::string title() const override { return "Fake"; }
+    Control *find(std::uint64_t id)
     {
         for (Control &c : list)
             if (c.id == id) return &c;
         return nullptr;
     }
-    bool setValue(quint64 id, double v) override { if (Control *c = find(id)) { c->value = c->clamped(v); return true; } return false; }
-    bool setPoint(quint64, double, double) override { return false; }
-    bool setPoints(quint64 id, const std::vector<double> &xy) override
+    bool setValue(std::uint64_t id, double v) override
+    {
+        if (Control *c = find(id)) {
+            c->value = c->clamped(v);
+            return true;
+        }
+        return false;
+    }
+    bool setPoint(std::uint64_t, double, double) override { return false; }
+    bool setPoints(std::uint64_t id, const std::vector<double> &xy) override
     {
         Control *c = find(id);
         if (!c) return false;
         for (size_t i = 0; i < xy.size() && i / 2 < c->points.size(); ++i) c->points[i / 2][i % 2] = std::clamp(xy[i], c->min, c->max);
         return true;
     }
-    bool setMulti(quint64, const std::vector<double> &) override { return false; }
-    bool setAdsr(quint64, const std::array<double, 4> &) override { return false; }
-    bool setColor(quint64, double, double, double) override { return false; }
-    bool setLayouts(const QHash<quint64, std::array<int, 4>> &places) override
+    bool setMulti(std::uint64_t, const std::vector<double> &) override { return false; }
+    bool setAdsr(std::uint64_t, const std::array<double, 4> &) override { return false; }
+    bool setColor(std::uint64_t, double, double, double) override { return false; }
+    bool setLayouts(const std::unordered_map<std::uint64_t, std::array<int, 4>> &places) override
     {
         bool any = false;
         for (Control &c : list)
-            if (places.contains(c.id)) {
-                const auto &p = places[c.id];
+            if (places.count(c.id)) {
+                const auto &p = places.at(c.id);
                 c.gx = p[0], c.gy = p[1], c.gw = p[2], c.gh = p[3];
                 any = true;
             }
         if (any) ++rev;
         return any;
     }
-    bool update(quint64 id, const Control &changed) override { if (Control *c = find(id)) { *c = changed; ++rev; return true; } return false; }
-    bool restore(const std::vector<Control> &controls) override { list = controls; ++rev; return true; }
-    quint64 add(const Control &c) override
+    bool update(std::uint64_t id, const Control &changed) override
     {
-        quint64 top = 0;
+        if (Control *c = find(id)) {
+            *c = changed;
+            ++rev;
+            return true;
+        }
+        return false;
+    }
+    bool restore(const std::vector<Control> &controls) override { list = controls; ++rev; return true; }
+    std::uint64_t add(const Control &c) override
+    {
+        std::uint64_t top = 0;
         for (const Control &o : list) top = std::max(top, o.id);
         list.push_back(c);
         list.back().id = top + 1;
         ++rev;
         return top + 1;
     }
-    bool remove(quint64 id) override
+    bool remove(std::uint64_t id) override
     {
         for (size_t i = 0; i < list.size(); ++i)
             if (list[i].id == id) { list.erase(list.begin() + long(i)); ++rev; return true; }
@@ -211,7 +228,7 @@ protected:
         *csp = policy("s", "t", "frame-src 'self'");
         return true;
     }
-    bool message(QTcpSocket *, const QString &type, const QJsonObject &o) override
+    bool message(ClientId, const QString &type, const QJsonObject &o) override
     {
         if (type == QLatin1String("drop")) dropped << o;
         return true;
@@ -268,12 +285,12 @@ int main(int argc, char **argv)
             ++fake.rev;
             steady.pump(300);
             for (int round = 0; round < 12 && slow.socket.state() == QAbstractSocket::ConnectedState; ++round) {
-                fake.find(3)->text = QString(8 << 20, QChar('a' + round % 20)); // 8 MB a time, which the slow client never reads
+                fake.find(3)->text = std::string(8u << 20, char('a' + round % 20)); // 8 MB a time, which the slow client never reads
                 for (int k = 0; k < 6; ++k) QCoreApplication::processEvents(QEventLoop::AllEvents, 30), steady.in.clear(), steady.pump(30);
             }
             require(server.clientCount() == 1, "the client that does not read is dropped, the other one stays");
             steady.in.clear();
-            fake.find(3)->text = QStringLiteral("after");
+            fake.find(3)->text = "after";
             steady.pumpUntil([&] { return steady.in.contains("after"); });
             require(steady.in.contains("after"), "the other client still gets its values");
             fake.list.pop_back();
@@ -363,7 +380,7 @@ int main(int argc, char **argv)
         phone.sendText("{\"t\":\"undo\"}");
         phone.pumpUntil([&] { return fake.list.size() == 2; });
         require(fake.list.size() == 2, "removing several is one step of undo");
-        const QString cutName = fake.find(2)->name;
+        const std::string cutName = fake.find(2)->name;
         phone.sendText("{\"t\":\"cut\",\"ids\":[\"2\"]}");
         phone.pumpUntil([&] { return fake.list.size() == 1; });
         phone.sendText("{\"t\":\"paste\",\"page\":\"0\"}");

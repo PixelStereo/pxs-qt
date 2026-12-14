@@ -135,25 +135,25 @@ int main(int argc, char **argv)
         const QString path = type == "N" ? QStringLiteral("/show/nil") : QStringLiteral("/show/infinitum");
         const core::oscquery::RemoteNode *node = client.tree().find(path.toStdString());
         CHECK(node && node->type == type.toStdString());
-        CHECK(source.info(0, path, &info) && info.type == core::tree::ParamInfo::Type::Trigger);
+        CHECK(source.info(0, path.toStdString(), &info) && info.type == core::tree::ParamInfo::Type::Trigger);
         const int expected = momentaryHits + 1;
-        CHECK(source.setJson(0, path, QJsonValue(1.0)));
+        CHECK(source.setValue(0, path.toStdString(), core::Value(1.0)));
         pump([&] { return momentaryHits == expected; });
         CHECK(momentaryHits == expected);
     }
-    const auto view = controls::forParameter(source, 0, "/mix/level", 0);
-    CHECK(view && view->kind == controls::Control::Kind::Slider && view->min == -6 && view->max == 6 && view->boundParam == "/mix/level");
-    controls::Control c = *view;
-    CHECK(controls::setBound(c, source, 4.0));
+    const auto view = core::controls::forParameter(source, 0, "/mix/level", 0);
+    CHECK(view && view->kind == core::controls::Control::Kind::Slider && view->min == -6 && view->max == 6 &&
+          view->boundParam == "/mix/level");
+    core::controls::Control c = *view;
+    CHECK(core::controls::setBound(c, source, 4.0));
     pump([&] { return level == 4.0; });
     CHECK(level == 4.0);
     pump([&] {
-        controls::fillBound(c, source);
+        core::controls::fillBound(c, source);
         return c.value == 4.0;
     });
     CHECK(c.value == 4.0);
-    CHECK(controls::forParameter(source, 0, "/mix/on", 0)->kind == controls::Control::Kind::Toggle);
-
+    CHECK(core::controls::forParameter(source, 0, "/mix/on", 0)->kind == core::controls::Control::Kind::Toggle);
 
 #ifdef PXS_HAS_WEBSOCKETS
     // A device that pushes, as NyxMap does: HOST_INFO says LISTEN and WS_PORT; LISTEN over the WebSocket, values come back as binary OSC
