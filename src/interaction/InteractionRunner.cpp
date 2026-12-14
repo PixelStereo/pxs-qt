@@ -125,7 +125,7 @@ bool InteractionRunner::load(const QByteArray &json, QString *error)
     return ok;
 }
 
-void InteractionRunner::feed(const InteractionEvent &e) { d->runner.feed(pxs::interaction::toCore(e)); }
+void InteractionRunner::feed(const InteractionEvent &e) { d->runner.feed(e); }
 
 void InteractionRunner::setLearning(bool on, std::optional<InteractionSource> kind)
 {
@@ -136,9 +136,7 @@ bool InteractionRunner::learning() const { return d->runner.learning(); }
 
 std::vector<InteractionEvent> InteractionRunner::takeLearned(double settleSeconds)
 {
-    std::vector<InteractionEvent> out;
-    for (const core::Event &e : d->runner.takeLearned(settleSeconds)) out.push_back(fromCore(e));
-    return out;
+    return d->runner.takeLearned(settleSeconds);
 }
 
 std::uint64_t InteractionRunner::droppedEvents() const { return d->runner.droppedEvents(); }

@@ -177,19 +177,6 @@ int main()
     check(parsed(pxs::core::interaction::toJson(toCore(graph))) == graph.toJson(), "pxs-core writes the graph as this layer does");
     check(fromCore(toCore(graph)).toJson() == graph.toJson(), "the graph there and back");
 
-    InteractionEvent e;
-    e.source = InteractionSource::Midi;
-    e.port = "nanoKONTROL";
-    e.channel = 3;
-    e.message = MidiMessageKind::PitchBend;
-    e.value = 0.25;
-    e.color = {{0.1, 0.2, 0.3, 0.4}};
-    e.colorComponents = 4;
-    const InteractionEvent back = fromCore(toCore(e));
-    check(back.source == e.source && back.port == e.port && back.channel == 3 && back.message == e.message && back.value == 0.25 &&
-              back.color == e.color && back.colorComponents == 4,
-          "an event there and back");
-
     // A document of this layer read by the runner (pxs-core) and written back the same
     NoHost host;
     InteractionRunner runner(host);

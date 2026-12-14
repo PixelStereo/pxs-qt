@@ -115,23 +115,9 @@ std::pair<double, double> interactionStageSpan(const pxs::core::interaction::Sta
 QJsonObject interactionStageToJson(const pxs::core::interaction::Stage &stage);
 pxs::core::interaction::Stage interactionStageFromJson(const QJsonObject &o);
 
-// What came in from a source
-struct InteractionEvent {
-    InteractionSource source = InteractionSource::Keyboard;
-    QString address;   // Keyboard: the key ("Space", "Shift+A"); OSC: the address
-    QString port;      // MIDI: the input it came from
-    int channel = 0;   // MIDI: 1..16
-    MidiMessageKind message = MidiMessageKind::ControlChange;
-    int number = 0;    // MIDI: the controller, the note, the program
-    int argument = 0;  // OSC: which argument of the message
-    double value = 0;  // Keyboard: 1 pressed, 0 released; MIDI: 0..1; OSC: the value as sent
-    // A composite OSC color (native type 'r' or an RGB/RGBA number tuple).
-    // 0: scalar event, 3: RGB with target alpha preserved, 4: RGBA.
-    std::array<double, 4> color{{0, 0, 0, 1}};
-    int colorComponents = 0;
-    quint64 holder = 0; // the device id for Device events
-    QString describe() const; // "MIDI · ch 1 · CC 7", "Key Space", "OSC /fader/1"
-};
+// What came in from a source: pxs-core's own (address and port are UTF-8)
+using InteractionEvent = pxs::core::interaction::Event;
+QString describeEvent(const InteractionEvent &e); // "MIDI · ch 1 · CC 7", "Key Space", "OSC /fader/1"
 
 // A folder of the interactions list, as the layers' groups: it holds interactions and other groups (`parent`, 0: the list's
 // top level). Purely for putting the list in order: it changes nothing of how its interactions run.

@@ -23,8 +23,6 @@ core::Interaction toCore(const Interaction &it);
 Interaction fromCore(const core::Interaction &it);
 core::Consequence toCore(const InteractionConsequence &c);
 InteractionConsequence fromCore(const core::Consequence &c);
-core::Event toCore(const InteractionEvent &e);
-InteractionEvent fromCore(const core::Event &e);
 core::Graph toCore(const InteractionGraph &g);
 InteractionGraph fromCore(const core::Graph &g);
 InteractionTelemetry fromCore(const core::Telemetry &t);

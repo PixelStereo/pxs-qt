@@ -1,3 +1,4 @@
+#include <pxs/Convert.h>
 #include "pxs/Midi.h"
 
 #include <pxs/core/midi/message.h>
@@ -35,7 +36,7 @@ std::vector<uint8_t> programChange(int channel, int program) { return core::midi
 void learn(Interaction &it, const InteractionEvent &e)
 {
     it.source = InteractionSource::Midi;
-    it.midiPort = e.port;
+    it.midiPort = pxs::convert::fromUtf8(e.port);
     it.midiChannel = e.channel;
     it.midiMessage = e.message;
     it.midiNumber = e.message == MidiMessageKind::PitchBend ? 0 : e.number;
@@ -87,7 +88,7 @@ Input::Callback Inputs::listener(const QString &name)
 {
     return [listener = m_listener, name](const uint8_t *m, size_t n) {
         InteractionEvent e;
-        e.port = name;
+        e.port = pxs::convert::toUtf8(name);
         if (!parse(m, n, e)) return;
         std::lock_guard<std::mutex> lock(listener->mutex);
         if (!listener->callback) return;

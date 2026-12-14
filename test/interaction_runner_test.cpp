@@ -70,7 +70,7 @@ InteractionEvent key(const QString &name, double value)
 {
     InteractionEvent e;
     e.source = InteractionSource::Keyboard;
-    e.address = name;
+    e.address = name.toStdString();
     e.value = value;
     return e;
 }

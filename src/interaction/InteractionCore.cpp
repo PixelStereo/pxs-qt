@@ -137,41 +137,6 @@ Interaction fromCore(const core::Interaction &c)
 
 // ---- an event, a group, a graph, the levels, the flux
 
-core::Event toCore(const InteractionEvent &e)
-{
-    core::Event c;
-    c.source = e.source;
-    c.address = toUtf8(e.address);
-    c.port = toUtf8(e.port);
-    c.channel = e.channel;
-    c.message = e.message;
-    c.number = e.number;
-    c.argument = e.argument;
-    c.value = e.value;
-    c.color = e.color;
-    c.colorComponents = e.colorComponents;
-    c.holder = e.holder;
-    return c;
-}
-
-InteractionEvent fromCore(const core::Event &c)
-{
-    InteractionEvent e;
-    e.source = c.source;
-    e.address = fromUtf8(c.address);
-    e.port = fromUtf8(c.port);
-    e.channel = c.channel;
-    e.message = c.message;
-    e.number = c.number;
-    e.argument = c.argument;
-    e.value = c.value;
-    e.color = c.color;
-    e.colorComponents = c.colorComponents;
-    e.holder = c.holder;
-    return e;
-}
-
-
 core::Graph toCore(const InteractionGraph &g)
 {
     core::Graph c;

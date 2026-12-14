@@ -1,4 +1,5 @@
 #include <pxs/Convert.h>
+#include <tuple>
 #include "Interactions.h"
 #include "Anim.h"
 
@@ -101,8 +102,10 @@ FilterSetting interactionFilterSetting(InteractionFilter f, int which)
     return FilterSetting{QString::fromUtf8(c.name), QString::fromUtf8(c.suffix), c.min, c.max, c.def};
 }
 
-QString InteractionEvent::describe() const
+QString describeEvent(const InteractionEvent &e)
 {
+    const auto &[source, channel, message, number, argument, holder] = std::tie(e.source, e.channel, e.message, e.number, e.argument, e.holder);
+    const QString address = pxs::convert::fromUtf8(e.address);
     switch (source) {
     case InteractionSource::Keyboard: return QStringLiteral("Key %1").arg(address);
     case InteractionSource::Midi: {
@@ -121,18 +124,20 @@ QString InteractionEvent::describe() const
 // ---------------------------------------------------------------------------
 // Model
 // ---------------------------------------------------------------------------
-bool Interaction::matches(const InteractionEvent &e) const
+bool Interaction::matches(const InteractionEvent &event) const
 {
-    if (e.source != source) return false;
+    if (event.source != source) return false;
+    const auto &e = event;
+    const QString address = pxs::convert::fromUtf8(e.address), port = pxs::convert::fromUtf8(e.port);
     switch (source) {
-    case InteractionSource::Keyboard: return !key.isEmpty() && e.address.compare(key, Qt::CaseInsensitive) == 0;
+    case InteractionSource::Keyboard: return !key.isEmpty() && address.compare(key, Qt::CaseInsensitive) == 0;
     case InteractionSource::Midi:
-        if (!midiPort.isEmpty() && e.port != midiPort) return false;
+        if (!midiPort.isEmpty() && port != midiPort) return false;
         if (midiChannel && e.channel != midiChannel) return false;
         if (e.message != midiMessage) return false;
         return midiMessage == MidiMessageKind::PitchBend || e.number == midiNumber;
-    case InteractionSource::Osc: return !oscAddress.isEmpty() && e.address == oscAddress && e.argument == oscArgument;
-    case InteractionSource::Device: return sourceLayer && e.holder == sourceLayer && !sourceParam.isEmpty() && e.address == sourceParam;
+    case InteractionSource::Osc: return !oscAddress.isEmpty() && address == oscAddress && e.argument == oscArgument;
+    case InteractionSource::Device: return sourceLayer && e.holder == sourceLayer && !sourceParam.isEmpty() && address == sourceParam;
     case InteractionSource::Audio:
     case InteractionSource::Internal: return false; // read from the show each frame, not sent
     }
