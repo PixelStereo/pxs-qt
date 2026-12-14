@@ -42,8 +42,8 @@ std::vector<Interaction> sample()
     key.id = 1;
     key.name = "Go key";
     key.key = "Space";
-    key.layer = 3;
-    key.param = "go";
+    key.holder = 3;
+    key.path = "go";
     key.group = 2;
     list.push_back(key);
     Interaction midi = Interaction::made(InteractionSource::Midi);
@@ -52,8 +52,8 @@ std::vector<Interaction> sample()
     midi.midiChannel = 4;
     midi.midiMessage = MidiMessageKind::Note;
     midi.midiNumber = 60;
-    midi.layer = 5;
-    midi.param = "opacité"; // not ASCII
+    midi.holder = 5;
+    midi.path = "opacité"; // not ASCII
     midi.master = 0.8;
     midi.enabled = false;
     midi.sharedFilters = {times(2), pxs::core::interaction::Stage::remap(0, 1, 0.2, 0.9)};
@@ -75,20 +75,20 @@ std::vector<Interaction> sample()
     Interaction osc = Interaction::made(InteractionSource::Osc);
     osc.id = 3;
     osc.oscAddress = "/pad";
-    osc.layer = 6;
-    osc.param = "position";
+    osc.holder = 6;
+    osc.path = "position";
     Interaction y = osc;
     y.id = 0;
-    y.layer = 0;
-    y.param.clear();
+    y.holder = 0;
+    y.path.clear();
     y.oscArgument = 1;
     y.filters = {times(-1)};
     osc.xyInputs.push_back(y);
     list.push_back(osc);
     Interaction internal = Interaction::made(InteractionSource::Internal);
     internal.id = 4;
-    internal.sourceParam = "timelines/main/tracks/dimmer/output";
-    internal.param = "output/dmx/1/0/12";
+    internal.sourcePath = "timelines/main/tracks/dimmer/output";
+    internal.path = "output/dmx/1/0/12";
     internal.colorMapAlpha = true;
     internal.takeover = Takeover::PickUp;
     list.push_back(internal);
@@ -96,16 +96,16 @@ std::vector<Interaction> sample()
     audio.id = 5;
     audio.audioLow = 40;
     audio.audioHigh = 180;
-    audio.audioFeature = Interaction::AudioFeature::Hit;
+    audio.audioFeature = pxs::core::interaction::AudioFeature::Hit;
     audio.audioSensitivity = 0.7;
     audio.audioGap = 0.12;
     audio.audioInput = true;
-    audio.layer = 8;
-    audio.param = "flash";
+    audio.holder = 8;
+    audio.path = "flash";
     list.push_back(audio);
     Interaction action = Interaction::made(InteractionSource::Internal);
     action.id = 6;
-    action.sourceParam = "control/fader";
+    action.sourcePath = "control/fader";
     action.mode = InteractionMode::Action;
     action.conditionsAll = false;
     action.conditions = {{ConditionOp::InRange, 0.2, 0.8}, {ConditionOp::NotEqual, 0.5, 1}};
@@ -132,16 +132,16 @@ InteractionGraph sampleGraph(const Interaction &osc)
     InteractionGraph::Node source{10, Kind::Source, {}};
     source.mapping = 4;
     source.settings.source = InteractionSource::Internal;
-    source.settings.sourceParam = "shared";
+    source.settings.sourcePath = "shared";
     source.x = 12;
     source.y = 40;
     source.positioned = true;
     Interaction toA;
-    toA.layer = 1;
-    toA.param = "a";
+    toA.holder = 1;
+    toA.path = "a";
     Interaction toB;
-    toB.layer = 2;
-    toB.param = "b";
+    toB.holder = 2;
+    toB.path = "b";
     toB.filters = {times(3)};
     InteractionGraph::Node mix{13, Kind::Mix, {}};
     mix.mix = 0.3;
@@ -169,13 +169,16 @@ int main()
     const auto list = sample();
     for (const Interaction &it : list) {
         // What pxs-core writes of it is what this layer writes
-        check(parsed(pxs::core::interaction::toJson(toCore(it))) == it.toJson(), "pxs-core writes the interaction as this layer does");
+        check(parsed(pxs::core::interaction::toJson(it)) == interactionToJson(it), "pxs-core writes the interaction as this layer does");
         // There and back: nothing lost
-        check(fromCore(toCore(it)).toJson() == it.toJson(), "converted there and back, the same interaction");
+        check(interactionToJson(interactionFromJson(interactionToJson(it))) == interactionToJson(it), "read back and written again, the same interaction");
     }
     const InteractionGraph graph = sampleGraph(list[2]);
-    check(parsed(pxs::core::interaction::toJson(toCore(graph))) == graph.toJson(), "pxs-core writes the graph as this layer does");
-    check(fromCore(toCore(graph)).toJson() == graph.toJson(), "the graph there and back");
+    check(parsed(pxs::core::interaction::toJson(graph)) == interactionGraphToJson(graph), "pxs-core writes the graph as this layer does");
+    {
+        InteractionGraph again;
+        check(interactionGraphFromJson(interactionGraphToJson(graph), &again) && interactionGraphToJson(again) == interactionGraphToJson(graph), "the graph there and back");
+    }
 
     // A document of this layer read by the runner (pxs-core) and written back the same
     NoHost host;

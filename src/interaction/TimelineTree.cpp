@@ -158,10 +158,10 @@ void declareFields(core::tree::Tree &tree, const std::string &path, const pxs::c
               });
 
     parameter("filters/definition", "Filter chain (JSON)", Parameter::Type::Text, [](const auto &t) {
-        return Value(QJsonDocument(Interaction::filtersToJson(t.filters)).toJson(QJsonDocument::Compact).toStdString());
+        return Value(QJsonDocument(interactionFiltersToJson(t.filters)).toJson(QJsonDocument::Compact).toStdString());
     }, [](auto &t, const Value &v) {
         const auto filters = QJsonDocument::fromJson(QByteArray::fromStdString(v.text()));
-        if (filters.isArray()) t.filters = Interaction::filtersFromJson({{"filters", filters.array()}});
+        if (filters.isArray()) t.filters = interactionFiltersFromJson({{"filters", filters.array()}});
     });
     std::set<std::string> filters{"definition"};
     for (size_t i = 0; i < layout.filters.size(); ++i) {

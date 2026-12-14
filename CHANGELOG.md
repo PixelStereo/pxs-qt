@@ -13,6 +13,14 @@ application must write to build against it is listed under **Breaking**, with wh
   `claude/exciting-dirac-g3eh9d` (PixelStereo/pxs-core#63), not yet on its `main`.
 
 ### Breaking
+- **One interaction model: pxs-core's.** `Interaction`, `InteractionGraph`, `InteractionEvent`, `InteractionCondition`, `InteractionConsequence`, `InteractionGroup`,
+  `InteractionTelemetry` and the enumerations (`InteractionSource`, `MidiMessageKind`, `Takeover`, `InteractionMode`, `ConditionOp`, `Interaction::AudioFeature`)
+  are aliases of `pxs::core::interaction`'s: no second copy, no `toCore` / `fromCore`. Their texts are UTF-8 `std::string`, and some fields are renamed:
+  `layer` / `param` → `holder` / `path` (of an interaction and of a consequence), `sourceLayer` / `sourceParam` → `sourceHolder` / `sourcePath`; the OSC
+  arguments of a consequence are JSON text. What was a member is a function of Interactions.h: `interactionLabel`, `interactionToJson` / `interactionFromJson`,
+  `interactionStateJson` / `applyInteractionState`, `interactionFiltersToJson` / `interactionFiltersFromJson`, `mergedJson`, `straightCurve`,
+  `describeEvent`, `interactionGroupToJson` / `interactionGroupFromJson`, `interactionGraphToJson` / `interactionGraphFromJson` (a graph's `compile` and `connect` are
+  pxs-core's); `Interaction::made(source)` is pxs-core's, as is `matches`. The JSON is pxs-core's (read through its limits).
 - **No header of this repository declares a name in the global namespace any more.** `ParamInfo`, `Parameter`, `ChangeFeed`, `changeFeed()`, `Published`,
   `BeatClock`, `Sequencer`, `SequencerHost`, `SliderField`, `RangeField`, `NumberBox`, `IntBox`, `ColorPicker`, the onset analysis are in `pxs`; the interaction
   model (`Interaction`, `InteractionGraph`, `InteractionEvent`, `InteractionFilter`, `MathOp`, `InteractionRunner`, `InteractionHost`…) is in `pxs::interaction`;

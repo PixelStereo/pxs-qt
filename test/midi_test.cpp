@@ -134,7 +134,7 @@ int main(int argc, char **argv)
         inputs.setCallback([&](const InteractionEvent &event) {
             Interaction binding = Interaction::made(InteractionSource::Osc);
             learn(binding, event);
-            if (binding.midiPort == inName && binding.midiChannel == 1 && binding.midiNumber == 21 &&
+            if (binding.midiPort == inName.toStdString() && binding.midiChannel == 1 && binding.midiNumber == 21 &&
                 binding.matches(event))
                 ++learned;
         });

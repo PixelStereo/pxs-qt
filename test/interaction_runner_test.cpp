@@ -106,11 +106,11 @@ int main()
         host.add(7, "level", ParamInfo::Type::Float, 0, 10);
         InteractionRunner runner(host);
         Interaction it = Interaction::made(InteractionSource::Internal);
-        it.sourceParam = track;
+        it.sourcePath = track.toStdString();
         it.sharedFilters = {times(2)};
         it.filters = {times(10)};
-        it.layer = 7;
-        it.param = "level";
+        it.holder = 7;
+        it.path = "level";
         const quint64 id = runner.addInteraction(it);
         runner.step(dt);
         check(near(host.at(7, "level").number, 5), "internal source through shared then own filters");
@@ -131,7 +131,7 @@ int main()
         host.add(2, "b", ParamInfo::Type::Float, 0, 10);
         InteractionRunner runner(host);
         Interaction it = Interaction::made(InteractionSource::Internal);
-        it.sourceParam = track;
+        it.sourcePath = track.toStdString();
         it.sharedFilters = {times(2)}; // no target of its own
         const quint64 id = runner.addInteraction(it);
         using Kind = InteractionGraph::Kind;
@@ -139,13 +139,13 @@ int main()
         InteractionGraph::Node source{10, Kind::Source, {}};
         source.mapping = id;
         source.settings.source = InteractionSource::Internal;
-        source.settings.sourceParam = QStringLiteral("shared");
+        source.settings.sourcePath = "shared";
         Interaction toA;
-        toA.layer = 1;
-        toA.param = "a";
+        toA.holder = 1;
+        toA.path = "a";
         Interaction toB;
-        toB.layer = 2;
-        toB.param = "b";
+        toB.holder = 2;
+        toB.path = "b";
         toB.filters = {times(3)};
         graph.nodes = {source, {11, Kind::Destination, toA}, {12, Kind::Destination, toB}};
         check(graph.connect(10, 11) && graph.connect(10, 12), "fan-out wired");
@@ -166,13 +166,13 @@ int main()
         host.add(1, "y").number = 0.8;
         InteractionRunner runner(host);
         Interaction pick = Interaction::made(InteractionSource::Internal);
-        pick.sourceParam = "fader";
+        pick.sourcePath = "fader";
         pick.takeover = Takeover::PickUp;
-        pick.layer = 1;
-        pick.param = "x";
+        pick.holder = 1;
+        pick.path = "x";
         Interaction jump = pick;
         jump.takeover = Takeover::Jump;
-        jump.param = "y";
+        jump.path = "y";
         runner.addInteraction(pick);
         runner.addInteraction(jump);
         runner.step(dt);
@@ -189,7 +189,7 @@ int main()
         InteractionRunner runner(host);
         Interaction it = Interaction::made(InteractionSource::Keyboard);
         it.key = "Space";
-        it.param = "go";
+        it.path = "go";
         runner.addInteraction(it);
         for (double v : {1.0, 0.0, 1.0, 0.0}) runner.feed(key("Space", v));
         runner.step(dt);
@@ -202,7 +202,7 @@ int main()
         InteractionRunner runner(host);
         Interaction it = Interaction::made(InteractionSource::Keyboard);
         it.key = "T";
-        it.param = "on";
+        it.path = "on";
         it.filters = {pxs::core::interaction::Stage::made(InteractionFilter::Toggle)};
         runner.addInteraction(it);
         runner.feed(key("T", 1));
@@ -223,7 +223,7 @@ int main()
         host.add(3, "mode", ParamInfo::Type::Choice);
         InteractionRunner runner(host);
         Interaction it = Interaction::made(InteractionSource::Internal);
-        it.sourceParam = "fader";
+        it.sourcePath = "fader";
         it.mode = InteractionMode::Action;
         it.conditions = {InteractionCondition{ConditionOp::GreaterOrEqual, 0.5, 1}};
         InteractionConsequence toC;

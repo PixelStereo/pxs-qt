@@ -55,14 +55,6 @@ private:
     InteractionHost &m_host;
 };
 
-std::vector<core::Interaction> toCoreList(const std::vector<Interaction> &list)
-{
-    std::vector<core::Interaction> out;
-    out.reserve(list.size());
-    for (const Interaction &it : list) out.push_back(pxs::interaction::toCore(it));
-    return out;
-}
-
 } // namespace
 
 struct InteractionRunner::Private {
@@ -74,43 +66,35 @@ struct InteractionRunner::Private {
 InteractionRunner::InteractionRunner(InteractionHost &host) : d(std::make_unique<Private>(host)) {}
 InteractionRunner::~InteractionRunner() = default;
 
-std::vector<Interaction> InteractionRunner::interactions() const
-{
-    std::vector<Interaction> out;
-    out.reserve(d->runner.interactions().size());
-    for (const core::Interaction &it : d->runner.interactions()) out.push_back(fromCore(it));
-    return out;
-}
+std::vector<Interaction> InteractionRunner::interactions() const { return d->runner.interactions(); }
 
 std::vector<InteractionGroup> InteractionRunner::groups() const
 {
     return d->runner.groups();
 }
 
-void InteractionRunner::setInteractions(const std::vector<Interaction> &list) { d->runner.setInteractions(toCoreList(list)); }
+void InteractionRunner::setInteractions(const std::vector<Interaction> &list) { d->runner.setInteractions(list); }
 
 void InteractionRunner::setInteractions(const std::vector<Interaction> &list, const std::vector<InteractionGroup> &groups)
 {
-    d->runner.setInteractions(toCoreList(list), groups);
+    d->runner.setInteractions(list, groups);
 }
 
-quint64 InteractionRunner::addInteraction(const Interaction &it) { return d->runner.addInteraction(pxs::interaction::toCore(it)); }
-bool InteractionRunner::setInteraction(const Interaction &it) { return d->runner.setInteraction(pxs::interaction::toCore(it)); }
+quint64 InteractionRunner::addInteraction(const Interaction &it) { return d->runner.addInteraction(it); }
+bool InteractionRunner::setInteraction(const Interaction &it) { return d->runner.setInteraction(it); }
 bool InteractionRunner::removeInteraction(quint64 id) { return d->runner.removeInteraction(id); }
 
 void InteractionRunner::configureTarget(Interaction &it, quint64 holder, const QString &path) const
 {
-    core::Interaction c = pxs::interaction::toCore(it);
-    d->runner.configureTarget(c, holder, toUtf8(path));
-    it = fromCore(c);
+    d->runner.configureTarget(it, holder, toUtf8(path));
 }
 
-InteractionGraph InteractionRunner::graph() const { return fromCore(d->runner.graph()); }
+InteractionGraph InteractionRunner::graph() const { return d->runner.graph(); }
 
 bool InteractionRunner::setGraph(const InteractionGraph &graph, QString *error)
 {
     std::string why;
-    const bool ok = d->runner.setGraph(pxs::interaction::toCore(graph), &why);
+    const bool ok = d->runner.setGraph(graph, &why);
     if (error) *error = ok ? QString() : fromUtf8(why);
     return ok;
 }
@@ -129,7 +113,7 @@ void InteractionRunner::feed(const InteractionEvent &e) { d->runner.feed(e); }
 
 void InteractionRunner::setLearning(bool on, std::optional<InteractionSource> kind)
 {
-    d->runner.setLearning(on, kind ? std::optional<core::Source>(core::Source(int(*kind))) : std::nullopt);
+    d->runner.setLearning(on, kind ? kind : std::nullopt);
 }
 
 bool InteractionRunner::learning() const { return d->runner.learning(); }

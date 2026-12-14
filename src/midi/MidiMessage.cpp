@@ -36,7 +36,7 @@ std::vector<uint8_t> programChange(int channel, int program) { return core::midi
 void learn(Interaction &it, const InteractionEvent &e)
 {
     it.source = InteractionSource::Midi;
-    it.midiPort = pxs::convert::fromUtf8(e.port);
+    it.midiPort = e.port;
     it.midiChannel = e.channel;
     it.midiMessage = e.message;
     it.midiNumber = e.message == MidiMessageKind::PitchBend ? 0 : e.number;
