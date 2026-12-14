@@ -1,3 +1,4 @@
+#include <pxs/Convert.h>
 #include "Interactions.h"
 #include "Anim.h"
 
@@ -313,18 +314,18 @@ Interaction Interaction::made(InteractionSource s)
     return it;
 }
 
-QJsonObject InteractionGroup::toJson() const
+QJsonObject interactionGroupToJson(const InteractionGroup &g)
 {
-    QJsonObject o{{"id", QString::number(id)}, {"name", name}};
-    if (parent) o["parent"] = QString::number(parent);
+    QJsonObject o{{"id", QString::number(g.id)}, {"name", pxs::convert::fromUtf8(g.name)}};
+    if (g.parent) o["parent"] = QString::number(g.parent);
     return o;
 }
 
-InteractionGroup InteractionGroup::fromJson(const QJsonObject &o)
+InteractionGroup interactionGroupFromJson(const QJsonObject &o)
 {
     InteractionGroup g;
     g.id = o.value("id").toString().toULongLong();
-    g.name = o.value("name").toString();
+    g.name = pxs::convert::toUtf8(o.value("name").toString());
     g.parent = o.value("parent").toString().toULongLong();
     return g;
 }

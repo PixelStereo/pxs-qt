@@ -84,18 +84,14 @@ std::vector<Interaction> InteractionRunner::interactions() const
 
 std::vector<InteractionGroup> InteractionRunner::groups() const
 {
-    std::vector<InteractionGroup> out;
-    for (const core::Group &g : d->runner.groups()) out.push_back(fromCore(g));
-    return out;
+    return d->runner.groups();
 }
 
 void InteractionRunner::setInteractions(const std::vector<Interaction> &list) { d->runner.setInteractions(toCoreList(list)); }
 
 void InteractionRunner::setInteractions(const std::vector<Interaction> &list, const std::vector<InteractionGroup> &groups)
 {
-    std::vector<core::Group> g;
-    for (const InteractionGroup &x : groups) g.push_back(pxs::interaction::toCore(x));
-    d->runner.setInteractions(toCoreList(list), g);
+    d->runner.setInteractions(toCoreList(list), groups);
 }
 
 quint64 InteractionRunner::addInteraction(const Interaction &it) { return d->runner.addInteraction(pxs::interaction::toCore(it)); }

@@ -176,8 +176,6 @@ int main()
     const InteractionGraph graph = sampleGraph(list[2]);
     check(parsed(pxs::core::interaction::toJson(toCore(graph))) == graph.toJson(), "pxs-core writes the graph as this layer does");
     check(fromCore(toCore(graph)).toJson() == graph.toJson(), "the graph there and back");
-    const InteractionGroup group{7, "Wings", 2};
-    check(fromCore(toCore(group)) == group, "a group there and back");
 
     InteractionEvent e;
     e.source = InteractionSource::Midi;

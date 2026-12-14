@@ -171,8 +171,6 @@ InteractionEvent fromCore(const core::Event &c)
     return e;
 }
 
-core::Group toCore(const InteractionGroup &g) { return {g.id, toUtf8(g.name), g.parent}; }
-InteractionGroup fromCore(const core::Group &g) { return {g.id, fromUtf8(g.name), g.parent}; }
 
 core::Graph toCore(const InteractionGraph &g)
 {
