@@ -177,7 +177,7 @@ target_link_libraries(pxs_interaction PUBLIC Qt6::Core pxs-core::timeline pxs-co
 # Sequences, the cue lists of a show (from NyxMap): ordered steps that recall a snapshot or a preset or drive a timeline, played by GO,
 # with their waits, follows, groups, tracking and clocks. The application answers what a step needs (SequencerHost.h); the musical
 # clock (BeatClock.h) and the timings are here too
-add_library(pxs_sequence STATIC src/sequence/Sequencer.cpp src/sequence/BeatClock.cpp src/sequence/TimingHistogram.cpp
+add_library(pxs_sequence STATIC src/sequence/Sequencer.cpp src/sequence/SequencerAdvance.cpp src/sequence/SequencerData.cpp src/sequence/SequencerInternal.h src/sequence/BeatClock.cpp src/sequence/TimingHistogram.cpp
     src/sequence/pxs/Sequencer.h src/sequence/pxs/SequencerHost.h src/sequence/pxs/BeatClock.h src/sequence/pxs/AnnotatedMutex.h
     src/sequence/pxs/TimingHistogram.h)
 add_library(pxs::sequence ALIAS pxs_sequence)
