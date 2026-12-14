@@ -250,6 +250,36 @@ int main(int argc, char **argv)
             require(reply.contains("<title>Fake remote</title>") && reply.contains("Content-Security-Policy:") && reply.contains(script), "the page is served under a policy that hashes its script");
             require(!reply.contains("secret1"), "the code is nowhere in the page");
         }
+        { // a client that stops reading is dropped while the server is pushing to it, and the others go on
+            Client slow;
+            slow.socket.setReadBufferSize(1); // Qt reads for it no further than a byte: what it does not read stays in the server
+            slow.socket.setSocketOption(QAbstractSocket::ReceiveBufferSizeSocketOption, 4096);
+            require(slow.connectTo(port), "connect");
+            require(slow.upgrade("/ws?pin=secret1").startsWith("HTTP/1.1 101"), "the slow client is in");
+            Client steady;
+            require(steady.connectTo(port), "connect");
+            require(steady.upgrade("/ws?pin=secret1").startsWith("HTTP/1.1 101"), "the steady client is in");
+            Control note;
+            note.id = 3;
+            note.name = "Note";
+            note.key = "note";
+            note.kind = Control::Kind::Text;
+            fake.list.push_back(note);
+            ++fake.rev;
+            steady.pump(300);
+            for (int round = 0; round < 12 && slow.socket.state() == QAbstractSocket::ConnectedState; ++round) {
+                fake.find(3)->text = QString(8 << 20, QChar('a' + round % 20)); // 8 MB a time, which the slow client never reads
+                for (int k = 0; k < 6; ++k) QCoreApplication::processEvents(QEventLoop::AllEvents, 30), steady.in.clear(), steady.pump(30);
+            }
+            require(server.clientCount() == 1, "the client that does not read is dropped, the other one stays");
+            steady.in.clear();
+            fake.find(3)->text = QStringLiteral("after");
+            steady.pumpUntil([&] { return steady.in.contains("after"); });
+            require(steady.in.contains("after"), "the other client still gets its values");
+            fake.list.pop_back();
+            ++fake.rev;
+            steady.pump(100);
+        }
         { // an unknown page, a wrong code, a foreign origin
             Client c;
             require(c.connectTo(port), "connect");
