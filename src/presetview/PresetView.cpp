@@ -254,7 +254,27 @@ void addParameterEditors(QTreeWidget &tree, QTreeWidgetItem &item, const std::st
 }
 
 PresetView::PresetView(pxs::core::tree::Tree &tree, QUndoStack *undo, PresetHost *host, QWidget *parent)
-    : QWidget(parent), m_tree(tree), m_undo(undo), m_host(host)
+    : PresetView(tree, nullptr, undo, host, parent)
+{
+}
+
+PresetView::PresetView(pxs::core::tree::Tree &tree, pxs::core::tree::PresetLibrary &library, QUndoStack *undo, PresetHost *host,
+                       QWidget *parent)
+    : PresetView(tree, &library, undo, host, parent)
+{
+    refresh();
+}
+
+void PresetView::refresh()
+{
+    rebuildScopes();
+    refreshPresetsList();
+}
+
+PresetView::PresetView(pxs::core::tree::Tree &tree, pxs::core::tree::PresetLibrary *shared, QUndoStack *undo, PresetHost *host,
+                       QWidget *parent)
+    : QWidget(parent), m_tree(tree), m_undo(undo), m_host(host),
+      m_owned(shared ? nullptr : std::make_unique<pxs::core::tree::PresetLibrary>()), m_library(shared ? *shared : *m_owned)
 {
     auto *outer = new QVBoxLayout(this);
     outer->setContentsMargins(10, 10, 10, 10);

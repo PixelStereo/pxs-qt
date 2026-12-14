@@ -59,8 +59,14 @@ class PresetView : public QWidget
 {
     Q_OBJECT
 public:
+    // With a library of its own, or on the application's (an `App`'s `library()`): then the presets are the application's, and `refresh()`
+    // shows what the application changed in them (a preset it stored, a lock it set)
     PresetView(pxs::core::tree::Tree &tree, QUndoStack *undo = nullptr, PresetHost *host = nullptr, QWidget *parent = nullptr);
+    PresetView(pxs::core::tree::Tree &tree, pxs::core::tree::PresetLibrary &library, QUndoStack *undo = nullptr, PresetHost *host = nullptr,
+               QWidget *parent = nullptr);
     ~PresetView() override;
+    void refresh();
+    pxs::core::tree::PresetLibrary &library() { return m_library; }
 
     const std::vector<pxs::core::tree::Preset> &presets() const { return m_library.presets(); }
     void setRecaller(std::function<bool(int)> recall) { m_recall = std::move(recall); }
@@ -111,7 +117,9 @@ private:
     pxs::core::tree::Tree &m_tree;
     QUndoStack *m_undo;
     PresetHost *m_host;
-    pxs::core::tree::PresetLibrary m_library; // the presets, their scopes and their locks: the view shows and edits them
+    PresetView(pxs::core::tree::Tree &tree, pxs::core::tree::PresetLibrary *shared, QUndoStack *undo, PresetHost *host, QWidget *parent);
+    std::unique_ptr<pxs::core::tree::PresetLibrary> m_owned;
+    pxs::core::tree::PresetLibrary &m_library; // the presets, their scopes and their locks: the view shows and edits them
     QString m_captureScope;
 
     std::function<bool(int)> m_recall;
