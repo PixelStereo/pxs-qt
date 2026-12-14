@@ -82,7 +82,7 @@ if(TARGET Qt6::Multimedia AND TARGET pxs-core::audio)
         src/devicemanager/pxs/devicemanager/AudioTap.h src/devicemanager/pxs/devicemanager/AudioGen.h)
     add_library(pxs::devicemanager_media ALIAS pxs_devicemanager_media)
     set_target_properties(pxs_devicemanager_media PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
-    target_link_libraries(pxs_devicemanager_media PUBLIC pxs::devicemanager pxs::timecode Qt6::Multimedia PRIVATE pxs-core::audio)
+    target_link_libraries(pxs_devicemanager_media PUBLIC pxs::devicemanager pxs::timecode pxs-core::signal Qt6::Multimedia PRIVATE pxs-core::audio)
 endif()
 
 # The parent project supplies the NDI and OMT transports for ATC.

@@ -1,6 +1,8 @@
 // A test signal for an audio output: white or pink noise, a tone, a beep. Played by a sink of the system on the device
 // of the endpoint, on the channels asked; it starts low (-30 dB) so that a loudspeaker is not hurt by a first click.
 #pragma once
+#include <pxs/core/signal/test_signal.h>
+
 #include <QAudioDevice>
 #include <QAudioSink>
 #include <QIODevice>
@@ -10,71 +12,13 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <random>
 
 namespace pxs::devicemanager::audiogen {
-enum class Signal { White, Pink, Tone, Beep };
+using Signal = pxs::core::signal::Kind; // White, Pink, Tone, Beep
 enum class Channels { Both, Left, Right };
 
-// The samples, one mono stream: the sink spreads it over the channels
-class Source
-{
-public:
-    Signal signal = Signal::Pink;
-    double frequency = 1000; // Hz, the tone and the beep
-    double gain = 0.0316;    // linear: -30 dB
-    explicit Source(int rate = 48000) : m_rate(rate) {}
-    void setRate(int rate) { m_rate = std::max(8000, rate); }
-    float next()
-    {
-        float s = 0;
-        switch (signal) {
-        case Signal::White: s = white(); break;
-        case Signal::Pink: s = pink(); break;
-        case Signal::Tone: s = tone(); break;
-        case Signal::Beep: s = tone() * envelope(); break;
-        }
-        return s * float(gain);
-    }
-
-private:
-    float white() { return m_dist(m_rng); }
-    // Paul Kellet's filter (the economical one): -3 dB per octave to within ~0.05 dB from 10 Hz to Nyquist
-    float pink()
-    {
-        const float w = white();
-        m_b0 = 0.99886f * m_b0 + w * 0.0555179f;
-        m_b1 = 0.99332f * m_b1 + w * 0.0750759f;
-        m_b2 = 0.96900f * m_b2 + w * 0.1538520f;
-        m_b3 = 0.86650f * m_b3 + w * 0.3104856f;
-        m_b4 = 0.55000f * m_b4 + w * 0.5329522f;
-        m_b5 = -0.7616f * m_b5 - w * 0.0168980f;
-        const float out = (m_b0 + m_b1 + m_b2 + m_b3 + m_b4 + m_b5 + m_b6 + w * 0.5362f) * 0.11f;
-        m_b6 = w * 0.115926f;
-        return out;
-    }
-    float tone()
-    {
-        const float s = float(std::sin(m_phase));
-        m_phase += 2 * M_PI * frequency / m_rate;
-        if (m_phase > 2 * M_PI) m_phase -= 2 * M_PI;
-        return s;
-    }
-    // A beep of 200 ms each second, 5 ms ramps (no click)
-    float envelope()
-    {
-        const int on = m_rate / 5, ramp = std::max(1, m_rate / 200);
-        const int i = m_count++ % m_rate;
-        if (i >= on) return 0;
-        return std::min({1.f, float(i) / float(ramp), float(on - i) / float(ramp)});
-    }
-    int m_rate;
-    double m_phase = 0;
-    int m_count = 0;
-    std::mt19937 m_rng{12345};
-    std::uniform_real_distribution<float> m_dist{-1.f, 1.f};
-    float m_b0 = 0, m_b1 = 0, m_b2 = 0, m_b3 = 0, m_b4 = 0, m_b5 = 0, m_b6 = 0;
-};
+// The samples, one mono stream: the sink spreads it over the channels (pxs-core generates them)
+using Source = pxs::core::signal::TestSignal;
 
 // What the sink reads: interleaved 16-bit samples (every system takes them), the mono stream on the channels chosen
 class Stream : public QIODevice
@@ -141,7 +85,7 @@ public:
     void configure(Signal signal, double frequency, double gainDb, Channels channels)
     {
         if (!m_stream) return;
-        m_stream->source.signal = signal;
+        m_stream->source.kind = signal;
         m_stream->source.frequency = std::clamp(frequency, 20.0, 20000.0);
         m_stream->source.gain = std::pow(10.0, std::min(gainDb, 0.0) / 20.0); // never above full scale
         m_stream->channels = channels;
