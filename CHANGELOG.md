@@ -13,6 +13,13 @@ application must write to build against it is listed under **Breaking**, with wh
   `claude/exciting-dirac-g3eh9d` (PixelStereo/pxs-core#63), not yet on its `main`.
 
 ### Breaking
+
+- **`PresetView` can show an application's library**: `PresetView(tree, library)` works on a `tree::PresetLibrary` (an `App`'s `library()`), so there is one list of presets, not a copy in the view; `refresh()` shows what the application changed in it.
+- **`PresetView` keeps no presets of its own**: the list, the custom scopes and the locks are pxs-core's `tree::PresetLibrary` (capture of a scope, duplicate, delete, update from the live values, parameters by hand, locks). `CustomScope` is the core's (`std::string` id, name and paths), and the view's own random ids are gone: the core makes them.
+- **The sequencer is pxs-core's** (`pxs-core::sequence`). `pxs::Sequencer` is now its Qt face: the `changed()` and `positionChanged()` signals plus a `QTimer` on the owner thread that runs only while something is on its way. Project files written by earlier versions do not load (profiles and sequences are one document now, steps carry an explicit `kind`).
+  - `Sequencer(core::sequence::Host&)` replaces `Sequencer(SequencerHost&, Annotated<QRecursiveMutex>&)`. The host is id-based and is the core's; descriptions are `std::string`, a step's fade is `Step::fade`.
+  - There is no clock thread and no lock: call it from its owner thread, or `post()` a function from another one. `setTimeScale()` slows or freezes time for tests.
+  - Removed: `setRecaller`, `setPresetRecaller`, `setRecallRecorder`, `captureBeforeRecall`, `cueTiming`, `stepToJson`/`stepFromJson`/`profilesToJson` (use the core's `toJson`/`documentFromJson`), `AnnotatedMutex`, the Qt `TimingHistogram`. `stepElapsed` is show time.
 - **`Devices` takes pxs-core's network loop, and finds devices through it.** `Devices(core::net::Loop &loop, selfName = {}, selfPort = 0, parent = nullptr)`: the loop
   is the one the application already runs (`pxs::LoopPump`, or `pxs::App`'s); it outlives the `Devices`. `startDiscovery()` uses `core::net::Discovery` on it
   (`Devices::discovery()` gives it), and `pxs::oscquery::Discovery` (`pxs/Discovery.h`) is gone with its `Device` and `DnsRecord`: write `pxs::core::net::Discovery` and

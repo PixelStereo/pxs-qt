@@ -17,6 +17,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
+#include <QListWidget>
 #include <QTimer>
 #include <QTreeWidget>
 #include <cstdio>
@@ -325,6 +326,28 @@ int main(int argc, char **argv)
         const auto full = details->findItems("Tint", Qt::MatchExactly | Qt::MatchRecursive);
         check(!full.empty() && !details->itemWidget(full.front(), 1), "not compact: the channels are rows of their own");
         if (compact) compact->click();
+    }
+
+    // On the application's library: what the application stores is listed after refresh(), and what the view does is the application's
+    {
+        pxs::core::tree::Tree tree;
+        Cell cell;
+        cell.value = pxs::core::Value(0.5);
+        auto p = makeParam(cell, "Level", Type::Float);
+        p->range(0, 1);
+        tree.add("/level", std::move(p));
+        pxs::core::tree::PresetLibrary library;
+        library.capture(tree, "/", "From the app");
+        pxs::presetview::PresetView view(tree, library);
+        check(view.presets().size() == 1 && view.currentPresetIndex() == 0, "a view on a library lists what it holds");
+        library.capture(tree, "/", "Stored later");
+        view.refresh();
+        auto *list = view.findChild<QListWidget *>();
+        check(list && list->count() == 2, "refresh() lists what the application stored since");
+        view.captureCurrent("From the view");
+        check(library.size() == 3 && library.presets().back().name == "From the view", "the view's capture is in the application's library");
+        view.setLocked(0, true);
+        check(library.isLocked(0), "and so is a lock");
     }
 
     if (failures) std::fprintf(stderr, "presetview: %d failure(s)\n", failures);

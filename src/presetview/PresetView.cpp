@@ -14,7 +14,6 @@
 #include <QMessageBox>
 #include <pxs/core/tree/parameter.h>
 #include <QMimeData>
-#include <QRandomGenerator>
 #include <QSettings>
 #include <QTimer>
 #include <QSignalBlocker>
@@ -52,11 +51,6 @@ class PresetList : public QListWidget {
         return data;
     }
 };
-
-std::string newPresetId()
-{
-    return std::to_string(QRandomGenerator::global()->generate64() | (quint64(1) << 63));
-}
 
 QString formatJsonValue(const std::string &jsonText)
 {
@@ -260,7 +254,27 @@ void addParameterEditors(QTreeWidget &tree, QTreeWidgetItem &item, const std::st
 }
 
 PresetView::PresetView(pxs::core::tree::Tree &tree, QUndoStack *undo, PresetHost *host, QWidget *parent)
-    : QWidget(parent), m_tree(tree), m_undo(undo), m_host(host)
+    : PresetView(tree, nullptr, undo, host, parent)
+{
+}
+
+PresetView::PresetView(pxs::core::tree::Tree &tree, pxs::core::tree::PresetLibrary &library, QUndoStack *undo, PresetHost *host,
+                       QWidget *parent)
+    : PresetView(tree, &library, undo, host, parent)
+{
+    refresh();
+}
+
+void PresetView::refresh()
+{
+    rebuildScopes();
+    refreshPresetsList();
+}
+
+PresetView::PresetView(pxs::core::tree::Tree &tree, pxs::core::tree::PresetLibrary *shared, QUndoStack *undo, PresetHost *host,
+                       QWidget *parent)
+    : QWidget(parent), m_tree(tree), m_undo(undo), m_host(host),
+      m_owned(shared ? nullptr : std::make_unique<pxs::core::tree::PresetLibrary>()), m_library(shared ? *shared : *m_owned)
 {
     auto *outer = new QVBoxLayout(this);
     outer->setContentsMargins(10, 10, 10, 10);
@@ -372,8 +386,9 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, QUndoStack *undo, PresetHost
     rightLayout->addLayout(rightHeader);
     connect(m_fade, &QDoubleSpinBox::editingFinished, this, [this] {
         const int row = currentPresetIndex();
-        if (row < 0 || row >= int(m_presets.size()) || m_presets[row].fade == m_fade->value()) return;
-        m_presets[row].fade = m_fade->value();
+        auto *preset = row < 0 ? nullptr : m_library.at(size_t(row));
+        if (!preset || preset->fade == m_fade->value()) return;
+        preset->fade = m_fade->value();
         emit presetsChanged();
     });
 
@@ -420,17 +435,15 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, QUndoStack *undo, PresetHost
     m_presetList->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(m_presetList, &QListWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
         const int row = m_presetList->currentRow();
-        if (row < 0 || row >= int(m_presets.size())) return;
+        if (row < 0 || size_t(row) >= m_library.size()) return;
         QMenu menu(this);
         menu.addAction(QStringLiteral("Recall"), this, [this, row] { recallPreset(row); });
         menu.addSeparator();
         menu.addAction(QStringLiteral("Duplicate"), this, [this, row] {
-            pxs::core::tree::Preset copy = m_presets[size_t(row)];
-            copy.id = newPresetId();
-            copy.name += " (Copy)";
-            m_presets.insert(m_presets.begin() + row + 1, copy);
+            const auto copy = m_library.duplicate(size_t(row));
+            if (copy >= m_library.size()) return;
             refreshPresetsList();
-            selectPreset(row + 1);
+            selectPreset(int(copy));
             emit presetsChanged();
         });
         auto *del = menu.addAction(QStringLiteral("Delete"), this, [this, row] { removePreset(row); });
@@ -444,7 +457,7 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, QUndoStack *undo, PresetHost
     connect(m_captureBtn, &QPushButton::clicked, this, [this] { captureCurrent(); });
     connect(m_deleteBtn, &QPushButton::clicked, this, [this] {
         const int row = m_presetList->currentRow();
-        if (row >= 0 && row < int(m_presets.size()) && !isLocked(row)) removePreset(row);
+        if (row >= 0 && size_t(row) < m_library.size() && !isLocked(row)) removePreset(row);
     });
 
     connect(m_presetList, &QListWidget::currentRowChanged, this, [this](int row) { showPresetDetails(row); });
@@ -455,8 +468,8 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, QUndoStack *undo, PresetHost
 
     connect(m_nameEdit, &QLineEdit::textEdited, this, [this](const QString &text) {
         const int row = m_presetList->currentRow();
-        if (row >= 0 && row < int(m_presets.size())) {
-            m_presets[size_t(row)].name = text.toStdString();
+        if (auto *preset = row < 0 ? nullptr : m_library.at(size_t(row))) {
+            preset->name = text.toStdString();
             if (auto *item = m_presetList->item(row)) item->setText(text);
             emit presetsChanged();
         }
@@ -490,7 +503,8 @@ void PresetView::rebuildScopes()
         const auto address = prefix.isEmpty() ? QStringLiteral("/") : prefix;
         m_scopeCombo->addItem(address == "/" ? allIcon : QIcon{}, label, address);
     }
-    for (const auto &scope : m_customScopes) m_scopeCombo->addItem(customIcon, scope.name, scope.id);
+    for (const auto &scope : m_library.customScopes())
+        m_scopeCombo->addItem(customIcon, QString::fromStdString(scope.name), QString::fromStdString(scope.id));
     m_scopeCombo->addItem(emptyIcon, QStringLiteral("Empty"), QStringLiteral(""));
     m_scopeCombo->insertSeparator(m_scopeCombo->count());
     m_scopeCombo->addItem(QStringLiteral("Edit scopes…"));
@@ -501,30 +515,16 @@ void PresetView::rebuildScopes()
 
 void PresetView::setCustomScopes(std::vector<CustomScope> scopes)
 {
-    m_customScopes = std::move(scopes);
+    m_library.setCustomScopes(std::move(scopes));
     rebuildScopes();
-}
-
-std::vector<std::string> PresetView::pathsInScope(const std::string &scope) const
-{
-    const auto id = QString::fromStdString(scope);
-    const auto custom = std::find_if(m_customScopes.begin(), m_customScopes.end(),
-                                     [&](const CustomScope &entry) { return entry.id == id; });
-    if (custom == m_customScopes.end()) return pxs::core::tree::presetParameters(m_tree, scope);
-    std::vector<std::string> paths;
-    for (const auto &path : custom->paths) {
-        const auto address = path.toStdString();
-        if (const auto *node = m_tree.find(address); node && pxs::core::tree::isPresetParameter(*node))
-            paths.push_back(address);
-    }
-    return paths;
 }
 
 void PresetView::updateScopeSummary()
 {
     const int row = currentPresetIndex();
-    if (row < 0 || row >= int(m_presets.size())) return;
-    const auto scope = QString::fromStdString(m_presets[size_t(row)].scope);
+    const auto *shown = row < 0 ? nullptr : m_library.at(size_t(row));
+    if (!shown) return;
+    const auto scope = QString::fromStdString(shown->scope);
     const int index = m_scopeCombo->findData(scope);
     const auto label = scope.isEmpty() ? QStringLiteral("None")
         : index >= 0 ? m_scopeCombo->itemText(index) : scope;
@@ -543,17 +543,14 @@ void PresetView::showScopeMenu(QWidget *anchor)
 {
     QMenu menu(this);
     menu.addAction(QStringLiteral("New custom scope…"), this, [this] { editScope(-1); });
-    for (int i = 0; i < int(m_customScopes.size()); ++i) {
-        auto *entry = menu.addMenu(m_customScopes[size_t(i)].name);
+    for (int i = 0; i < int(m_library.customScopes().size()); ++i) {
+        auto *entry = menu.addMenu(QString::fromStdString(m_library.customScopes()[size_t(i)].name));
         entry->addAction(QStringLiteral("Edit or rename…"), this, [this, i] { editScope(i); });
         entry->addAction(QStringLiteral("Delete…"), this, [this, i] {
             if (QMessageBox::question(this, QStringLiteral("Delete custom scope?"),
                     QStringLiteral("Presets linked to this scope will keep their parameters and become unlinked."),
                     QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) return;
-            const auto id = m_customScopes[size_t(i)].id.toStdString();
-            m_customScopes.erase(m_customScopes.begin() + i);
-            for (auto &preset : m_presets)
-                if (preset.scope == id) preset.scope.clear();
+            m_library.removeCustomScope(m_library.customScopes()[size_t(i)].id); // the presets that followed it are unlinked
             rebuildScopes();
             emit customScopesChanged();
             emit presetsChanged();
@@ -565,12 +562,12 @@ void PresetView::showScopeMenu(QWidget *anchor)
 void PresetView::editScope(int index)
 {
     const bool creating = index < 0;
-    CustomScope scope = creating ? CustomScope{QStringLiteral("/@scope/") + QString::fromStdString(newPresetId()), {}, {}}
-                                 : m_customScopes[size_t(index)];
+    CustomScope scope = creating ? CustomScope{pxs::core::tree::PresetLibrary::newScopeId(), {}, {}}
+                                 : m_library.customScopes()[size_t(index)];
     QDialog dialog(this);
     dialog.setWindowTitle(creating ? QStringLiteral("New custom scope") : QStringLiteral("Edit custom scope"));
     auto *layout = new QVBoxLayout(&dialog);
-    auto *name = new QLineEdit(scope.name);
+    auto *name = new QLineEdit(QString::fromStdString(scope.name));
     name->setPlaceholderText(QStringLiteral("Scope name"));
     auto *search = new QLineEdit;
     search->setPlaceholderText(QStringLiteral("Filter parameters"));
@@ -578,7 +575,9 @@ void PresetView::editScope(int index)
     parameters->setHeaderLabels({QStringLiteral("Parameter"), QStringLiteral("Address")});
     parameters->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     parameters->setUniformRowHeights(true);
-    QStringList paths = scope.paths;
+    QStringList paths;
+    for (const auto &path : scope.paths) paths.append(QString::fromStdString(path));
+    const QStringList held = paths;
     for (const auto &path : pxs::core::tree::presetParameters(m_tree, {}))
         paths.append(QString::fromStdString(path));
     paths.removeDuplicates();
@@ -608,7 +607,7 @@ void PresetView::editScope(int index)
         const auto label = group != groups.end() ? QStringLiteral("Value") : labelFor(m_tree, path.toStdString());
         auto *item = new QTreeWidgetItem(parent, {label, path});
         item->setData(0, Qt::UserRole, path);
-        item->setCheckState(0, scope.paths.contains(path) ? Qt::Checked : Qt::Unchecked);
+        item->setCheckState(0, held.contains(path) ? Qt::Checked : Qt::Unchecked);
     }
     parameters->expandToDepth(1);
     connect(search, &QLineEdit::textChanged, &dialog, [parameters](const QString &filter) {
@@ -617,13 +616,13 @@ void PresetView::editScope(int index)
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
-        scope.name = name->text().trimmed();
+        scope.name = name->text().trimmed().toStdString();
         scope.paths.clear();
         for (QTreeWidgetItemIterator it(parameters, QTreeWidgetItemIterator::Checked); *it; ++it) {
             const auto path = (*it)->data(0, Qt::UserRole);
-            if (path.isValid()) scope.paths.append(path.toString());
+            if (path.isValid()) scope.paths.push_back(path.toString().toStdString());
         }
-        if (scope.name.isEmpty() || scope.paths.isEmpty()) {
+        if (scope.name.empty() || scope.paths.empty()) {
             QMessageBox::information(&dialog, dialog.windowTitle(), QStringLiteral("Enter a name and select at least one parameter."));
             return;
         }
@@ -635,10 +634,9 @@ void PresetView::editScope(int index)
     layout->addWidget(buttons);
     dialog.resize(540, 520);
     if (dialog.exec() != QDialog::Accepted) return;
-    if (creating) m_customScopes.push_back(scope);
-    else m_customScopes[size_t(index)] = scope;
+    m_library.setCustomScope(scope);
     rebuildScopes();
-    m_scopeCombo->setCurrentIndex(m_scopeCombo->findData(scope.id));
+    m_scopeCombo->setCurrentIndex(m_scopeCombo->findData(QString::fromStdString(scope.id)));
     emit customScopesChanged();
 }
 
@@ -646,9 +644,9 @@ void PresetView::setPresets(const std::vector<pxs::core::tree::Preset> &presets)
 {
     const int selected = currentPresetIndex();
     m_paramsTree->clear();
-    m_presets = presets;
+    m_library.setPresets(presets);
     refreshPresetsList();
-    if (!m_presets.empty()) selectPreset(std::clamp(selected, 0, int(m_presets.size()) - 1));
+    if (m_library.size() > 0) selectPreset(std::clamp(selected, 0, int(m_library.size()) - 1));
 }
 
 int PresetView::currentPresetIndex() const
@@ -665,8 +663,8 @@ void PresetView::refreshPresetsList()
 {
     const int current = m_presetList->currentRow();
     m_presetList->clear();
-    for (size_t i = 0; i < m_presets.size(); ++i) {
-        const auto &p = m_presets[i];
+    for (size_t i = 0; i < m_library.size(); ++i) {
+        const auto &p = m_library.presets()[i];
         const QString name = p.name.empty() ? QStringLiteral("Preset %1").arg(i + 1) : QString::fromStdString(p.name);
         auto *item = new QListWidgetItem(name);
         item->setToolTip(QStringLiteral("%1 parameters").arg(p.values.size()));
@@ -680,41 +678,36 @@ void PresetView::refreshPresetsList()
 
 bool PresetView::isLocked(int index) const
 {
-    if (index < 0 || index >= int(m_presets.size())) return false;
-    return m_allLocked || m_locked.count(m_presets[size_t(index)].id) > 0;
+    return index >= 0 && m_library.isLocked(size_t(index));
 }
 
 void PresetView::setLocked(int index, bool locked)
 {
-    if (index < 0 || index >= int(m_presets.size())) return;
-    const auto &id = m_presets[size_t(index)].id;
-    if ((m_locked.count(id) > 0) == locked) return;
-    if (locked) m_locked.insert(id);
-    else m_locked.erase(id);
+    if (index < 0) return;
+    const auto before = m_library.lockedIds();
+    if (!m_library.setLocked(size_t(index), locked) || m_library.lockedIds() == before) return;
     showPresetDetails(currentPresetIndex());
     emit lockChanged();
 }
 
 void PresetView::setAllLocked(bool locked)
 {
-    if (m_allLocked == locked) return;
-    m_allLocked = locked;
+    if (m_library.allLocked() == locked) return;
+    m_library.setAllLocked(locked);
     showPresetDetails(currentPresetIndex());
     emit lockChanged();
 }
 
 void PresetView::setLockedIds(const std::vector<std::string> &ids)
 {
-    m_locked = {ids.begin(), ids.end()};
+    m_library.setLockedIds(ids);
     showPresetDetails(currentPresetIndex());
     emit lockChanged();
 }
 
 void PresetView::removePreset(int row)
 {
-    if (row < 0 || row >= int(m_presets.size())) return;
-    m_locked.erase(m_presets[size_t(row)].id);
-    m_presets.erase(m_presets.begin() + row);
+    if (row < 0 || !m_library.remove(size_t(row))) return;
     refreshPresetsList();
     emit presetsChanged();
 }
@@ -723,38 +716,26 @@ void PresetView::captureCurrent(const QString &customName)
 {
     const auto selected = m_scopeCombo->currentData();
     if (!selected.isValid()) return;
-    const auto scope = selected.toString().toStdString();
-    if (scope.empty()) {
-        createPreset({}, customName);
-        return;
-    }
-    const auto paths = pathsInScope(scope);
-    if (paths.empty()) {
+    const auto got = m_library.capture(m_tree, selected.toString().toStdString(), customName.toStdString(),
+                                       m_scopeCombo->currentText().toStdString());
+    using Capture = pxs::core::tree::PresetLibrary::Capture;
+    if (got.result == Capture::NoParameters) {
         m_statusLabel->setText(QStringLiteral("No parameters in this scope"));
         return;
     }
-    auto preset = pxs::core::tree::capture(m_tree, paths);
-    if (preset.isEmpty()) {
+    if (got.result == Capture::NoValues) {
         m_statusLabel->setText(QStringLiteral("No values available in this scope"));
         return;
     }
-    preset.scope = scope;
-    createPreset(std::move(preset), customName);
+    presetCreated(got.index);
 }
 
-void PresetView::createPreset(pxs::core::tree::Preset p, const QString &customName)
+void PresetView::presetCreated(size_t index)
 {
-    QString name = customName;
-    if (name.isEmpty()) {
-        name = QStringLiteral("Preset %1").arg(m_presets.size() + 1);
-        if (!p.scope.empty()) name += QStringLiteral(" (%1)").arg(m_scopeCombo->currentText());
-    }
-    p.fade = m_defaultFade;
-    p.name = name.toStdString();
-    p.id = newPresetId();
-    m_presets.push_back(p);
+    const auto &p = m_library.presets()[index];
+    const auto name = QString::fromStdString(p.name);
     refreshPresetsList();
-    selectPreset(int(m_presets.size()) - 1);
+    selectPreset(int(index));
     m_statusLabel->setText(p.isEmpty() ? QStringLiteral("Created %1").arg(name) : QStringLiteral("Captured %1").arg(name));
     emit presetsChanged();
     emit presetSelected();
@@ -762,8 +743,9 @@ void PresetView::createPreset(pxs::core::tree::Preset p, const QString &customNa
 
 bool PresetView::recallPreset(int index)
 {
-    if (index < 0 || index >= int(m_presets.size())) return false;
-    const auto &p = m_presets[size_t(index)];
+    const auto *shown = index < 0 ? nullptr : m_library.at(size_t(index));
+    if (!shown) return false;
+    const auto &p = *shown;
     const auto name = QString::fromStdString(p.name);
     if (m_recall) {
         if (!m_recall(index)) {
@@ -785,7 +767,7 @@ bool PresetView::recallPreset(int index)
 void PresetView::showPresetDetails(int index)
 {
     m_paramsTree->clear();
-    const bool selected = index >= 0 && index < int(m_presets.size());
+    const bool selected = index >= 0 && size_t(index) < m_library.size();
     const bool locked = selected && isLocked(index);
     const bool editing = selected && !locked;
     m_nameEdit->setEnabled(selected);
@@ -797,13 +779,13 @@ void PresetView::showPresetDetails(int index)
     {
         const QSignalBlocker block(m_lockBtn);
         m_lockBtn->setChecked(locked);
-        m_lockBtn->setEnabled(selected && !m_allLocked); // all locked: the lock of one says nothing more
+        m_lockBtn->setEnabled(selected && !m_library.allLocked()); // all locked: the lock of one says nothing more
         m_lockBtn->setText(locked ? QStringLiteral("Locked") : QStringLiteral("Lock"));
     }
     {
         const QSignalBlocker block(m_lockAllBtn);
-        m_lockAllBtn->setChecked(m_allLocked);
-        m_lockAllBtn->setText(m_allLocked ? QStringLiteral("All locked") : QStringLiteral("Lock all"));
+        m_lockAllBtn->setChecked(m_library.allLocked());
+        m_lockAllBtn->setText(m_library.allLocked() ? QStringLiteral("All locked") : QStringLiteral("Lock all"));
     }
     m_addParameter->setEnabled(false);
     m_removeParameter->setEnabled(false);
@@ -813,7 +795,7 @@ void PresetView::showPresetDetails(int index)
         m_scopeSummary->setToolTip({});
         return;
     }
-    auto &preset = m_presets[size_t(index)];
+    auto &preset = *m_library.at(size_t(index));
     m_fade->setValue(preset.fade);
     m_nameEdit->setText(QString::fromStdString(preset.name));
     updateScopeSummary();
@@ -905,27 +887,22 @@ void PresetView::showPresetDetails(int index)
 void PresetView::updateActivePresetFromLive()
 {
     const int row = currentPresetIndex();
-    if (row < 0 || row >= int(m_presets.size()) || isLocked(row)) return;
-    auto &preset = m_presets[size_t(row)];
-    std::vector<std::string> paths;
-    for (const auto &entry : preset.values) paths.push_back(entry.first);
-    if (paths.empty()) return;
-    const auto captured = pxs::core::tree::capture(m_tree, paths);
-    if (captured.values.empty()) {
+    const auto *preset = row < 0 ? nullptr : m_library.at(size_t(row));
+    if (!preset || isLocked(row) || preset->values.empty()) return;
+    if (!m_library.updateFromLive(m_tree, size_t(row))) {
         m_statusLabel->setText(QStringLiteral("No captured targets are available"));
         return;
     }
-    for (const auto &[path, value] : captured.values) preset.values[path] = value;
     showPresetDetails(row);
-    m_statusLabel->setText(QStringLiteral("Updated %1").arg(QString::fromStdString(preset.name)));
+    m_statusLabel->setText(QStringLiteral("Updated %1").arg(QString::fromStdString(preset->name)));
     emit presetsChanged();
 }
 
 void PresetView::chooseParameter()
 {
     const int row = currentPresetIndex();
-    if (row < 0 || row >= int(m_presets.size()) || isLocked(row)) return;
-    const auto &preset = m_presets[size_t(row)];
+    if (row < 0 || isLocked(row) || !m_library.at(size_t(row))) return;
+    const auto &preset = *m_library.at(size_t(row));
     QMenu menu(this);
     std::map<std::string, QMenu *> groups;
     for (const auto &path : pxs::core::tree::presetParameters(m_tree, {})) {
@@ -945,10 +922,8 @@ void PresetView::chooseParameter()
     if (!chosen || row != currentPresetIndex()) return;
     const auto path = chosen->data().toString().toStdString();
     if (path.empty()) return;
-    const auto capture = pxs::core::tree::capture(m_tree, {path});
-    if (capture.values.empty() || !confirmUnlink(preset)) return;
-    m_presets[size_t(row)].scope.clear();
-    m_presets[size_t(row)].values.insert(capture.values.begin(), capture.values.end());
+    if (pxs::core::tree::capture(m_tree, {path}).values.empty() || !confirmUnlink(preset)) return;
+    if (!m_library.addParameter(m_tree, size_t(row), path)) return;
     showPresetDetails(row);
     emit presetsChanged();
 }
@@ -957,11 +932,10 @@ void PresetView::removeSelectedParameter()
 {
     const int row = currentPresetIndex();
     const auto *item = m_paramsTree->currentItem();
-    if (row < 0 || row >= int(m_presets.size()) || isLocked(row) || !item) return;
+    if (row < 0 || isLocked(row) || !m_library.at(size_t(row)) || !item) return;
     const auto path = item->data(0, Qt::UserRole).toString().toStdString();
-    if (path.empty() || !confirmUnlink(m_presets[size_t(row)])) return;
-    m_presets[size_t(row)].scope.clear();
-    m_presets[size_t(row)].removeParameter(path);
+    if (path.empty() || !confirmUnlink(*m_library.at(size_t(row)))) return;
+    m_library.removeParameter(size_t(row), path);
     showPresetDetails(row);
     emit presetsChanged();
 }

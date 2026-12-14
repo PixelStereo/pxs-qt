@@ -4,6 +4,7 @@
 // Right pane: captured parameter rows, always editable (values, timing, membership) unless locked: a preset can be locked, or all of
 // them. The view is the same locked or not; a lock only takes the editing away (name, fade, update, rows, delete).
 #include <pxs/core/tree/preset.h>
+#include <pxs/core/tree/preset_library.h>
 #include <pxs/core/tree/model.h>
 
 #include <QWidget>
@@ -31,10 +32,7 @@ class QUndoStack;
 
 namespace pxs::presetview {
 
-struct CustomScope {
-    QString id, name;
-    QStringList paths;
-};
+using CustomScope = pxs::core::tree::CustomScope;
 
 class PresetHost
 {
@@ -61,15 +59,21 @@ class PresetView : public QWidget
 {
     Q_OBJECT
 public:
+    // With a library of its own, or on the application's (an `App`'s `library()`): then the presets are the application's, and `refresh()`
+    // shows what the application changed in them (a preset it stored, a lock it set)
     PresetView(pxs::core::tree::Tree &tree, QUndoStack *undo = nullptr, PresetHost *host = nullptr, QWidget *parent = nullptr);
+    PresetView(pxs::core::tree::Tree &tree, pxs::core::tree::PresetLibrary &library, QUndoStack *undo = nullptr, PresetHost *host = nullptr,
+               QWidget *parent = nullptr);
     ~PresetView() override;
+    void refresh();
+    pxs::core::tree::PresetLibrary &library() { return m_library; }
 
-    const std::vector<pxs::core::tree::Preset> &presets() const { return m_presets; }
+    const std::vector<pxs::core::tree::Preset> &presets() const { return m_library.presets(); }
     void setRecaller(std::function<bool(int)> recall) { m_recall = std::move(recall); }
     void rebuildScopes();
-    void setDefaultFade(double seconds) { m_defaultFade = seconds; }
+    void setDefaultFade(double seconds) { m_library.setDefaultFade(seconds); }
     void setCustomScopes(std::vector<CustomScope> scopes);
-    const std::vector<CustomScope> &customScopes() const { return m_customScopes; }
+    const std::vector<CustomScope> &customScopes() const { return m_library.customScopes(); }
     QWidget *inspector() const { return m_inspector; }
     void setPresets(const std::vector<pxs::core::tree::Preset> &presets);
 
@@ -85,9 +89,9 @@ public:
     // them all whatever each one says. The application keeps them with its presets: the ids of the locked ones, and the lock of all.
     bool isLocked(int index) const;
     void setLocked(int index, bool locked);
-    bool allLocked() const { return m_allLocked; }
+    bool allLocked() const { return m_library.allLocked(); }
     void setAllLocked(bool locked);
-    std::vector<std::string> lockedIds() const { return {m_locked.begin(), m_locked.end()}; }
+    std::vector<std::string> lockedIds() const { return m_library.lockedIds(); }
     void setLockedIds(const std::vector<std::string> &ids);
 
 signals:
@@ -102,21 +106,20 @@ private:
     void removePreset(int row);
     void showPresetDetails(int index);
     void updateActivePresetFromLive();
-    void createPreset(pxs::core::tree::Preset preset, const QString &name = {});
+    void presetCreated(size_t index);
     void chooseParameter();
     void showScopeMenu(QWidget *anchor);
     void editScope(int index);
     void updateScopeSummary();
     bool confirmUnlink(const pxs::core::tree::Preset &preset);
-    std::vector<std::string> pathsInScope(const std::string &scope) const;
     void removeSelectedParameter();
 
     pxs::core::tree::Tree &m_tree;
     QUndoStack *m_undo;
     PresetHost *m_host;
-    std::vector<pxs::core::tree::Preset> m_presets;
-    std::vector<CustomScope> m_customScopes;
-    double m_defaultFade = 0.;
+    PresetView(pxs::core::tree::Tree &tree, pxs::core::tree::PresetLibrary *shared, QUndoStack *undo, PresetHost *host, QWidget *parent);
+    std::unique_ptr<pxs::core::tree::PresetLibrary> m_owned;
+    pxs::core::tree::PresetLibrary &m_library; // the presets, their scopes and their locks: the view shows and edits them
     QString m_captureScope;
 
     std::function<bool(int)> m_recall;
@@ -138,8 +141,6 @@ private:
     QTreeWidget *m_paramsTree;
     QPushButton *m_lockBtn;    // locks the preset that is shown
     QPushButton *m_lockAllBtn; // locks all of them
-    std::set<std::string> m_locked; // ids of the locked presets
-    bool m_allLocked = false;
     QPushButton *m_addParameter;
     QPushButton *m_removeParameter;
     bool m_compact; // the values in their compact form (the default), or with sliders and color pickers in their rows
