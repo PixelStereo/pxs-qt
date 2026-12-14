@@ -21,15 +21,20 @@
 
 namespace pxs::devicemanager {
 
-class OscQueryView::Source final : public pxs::controls::ParameterSource
-{
+class OscQueryView::Source final : public pxs::core::controls::ParameterSource {
 public:
     Source(OscQueryView &view, Context &context) : remote(&view.m_client), m_view(view), m_context(context) {}
-    bool info(quint64 s, const QString &p, pxs::controls::ParamInfo *out) const override { return remote.info(s, p, out); }
-    QJsonValue value(quint64 s, const QString &p) const override { return remote.value(s, p); }
-    quint64 received(quint64 s, const QString &p) const override { return remote.received(s, p); }
-    bool setNumber(quint64 s, const QString &p, double v) override { return told(remote.setNumber(s, p, v), p, QJsonArray{v}); }
-    bool setJson(quint64 s, const QString &p, const QJsonValue &v) override { return told(remote.setJson(s, p, v), p, QJsonArray{v}); }
+    bool info(std::uint64_t s, const std::string &p, pxs::core::controls::ParamInfo *out) const override { return remote.info(s, p, out); }
+    pxs::core::Value value(std::uint64_t s, const std::string &p) const override { return remote.value(s, p); }
+    std::uint64_t received(std::uint64_t s, const std::string &p) const override { return remote.received(s, p); }
+    bool setNumber(std::uint64_t s, const std::string &p, double v) override
+    {
+        return told(remote.setNumber(s, p, v), pxs::convert::fromUtf8(p), QJsonArray{v});
+    }
+    bool setValue(std::uint64_t s, const std::string &p, const pxs::core::Value &v) override
+    {
+        return told(remote.setValue(s, p, v), pxs::convert::fromUtf8(p), QJsonArray{pxs::convert::toJson(v)});
+    }
     bool told(bool ok, const QString &path, const QJsonArray &v)
     {
         if (ok && m_context.remoteWrote) m_context.remoteWrote(m_view.m_label, path, v);

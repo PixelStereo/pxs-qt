@@ -112,18 +112,12 @@ if(PXS_BUILD_TESTS)
     find_package(Qt6 6.4 REQUIRED COMPONENTS Test)
 endif()
 
-# OSC 1.0 codec: messages, bundles, address patterns. Qt Core only.
-add_library(pxs_osc STATIC src/osc/WebSocketFrame.cpp src/osc/WebSocketFrame.h) # the frames of a WebSocket (the controls server's)
-add_library(pxs::osc ALIAS pxs_osc)
-target_include_directories(pxs_osc PUBLIC src/osc)
-target_link_libraries(pxs_osc PUBLIC Qt6::Core PRIVATE pxs-core::osc pxs-core::websocket)
-
 # The bridge to pxs-core's portable types (QVariant <-> Value, QString <-> UTF-8, QJson <-> JSON text, the OSC message of the Qt API <-> pxs-core's):
 # what an application that moves to pxs::core::tree uses at its edges. Its header names pxs-core's types, so pxs-core is PUBLIC here.
 add_library(pxs_convert STATIC src/convert/Convert.cpp src/convert/pxs/Convert.h)
 add_library(pxs::convert ALIAS pxs_convert)
 target_include_directories(pxs_convert PUBLIC src/convert)
-target_link_libraries(pxs_convert PUBLIC pxs::osc pxs-core::tree pxs-core::value pxs-core::osc Qt6::Core)
+target_link_libraries(pxs_convert PUBLIC pxs-core::tree pxs-core::value pxs-core::osc Qt6::Core)
 
 # Parameters and the address space live in pxs-core (pxs::core::tree: no Qt). This is their Qt face, for an application written on Qt types:
 # The application's change feed and ParamInfo (pxs-core's, with UTF-8 text): a parameter is pxs-core's, there is no Qt face of it.
@@ -140,7 +134,7 @@ target_link_libraries(pxs_theme PUBLIC Qt6::Widgets)
 
 add_library(pxs_tree INTERFACE)
 add_library(pxs::tree ALIAS pxs_tree)
-target_link_libraries(pxs_tree INTERFACE pxs::params pxs::osc)
+target_link_libraries(pxs_tree INTERFACE pxs::params)
 
 # There is no network code in this repository: an application's OSC, OSCQuery, WebSocket and mDNS are pxs-core::net's (pxs::App runs it on Qt's loop)
 
@@ -224,11 +218,11 @@ target_link_libraries(pxs_bind PUBLIC pxs::tree pxs::widgets)
 
 # Controls: the model of a control (kinds, JSON, its place on the page) and the page an application serves for them: a free grid,
 # pages for the groups, Edit mode, SVG widgets, and the server (HTTP and WebSocket) that gives a page its controls. Qt Core and Network.
-add_library(pxs_controls STATIC src/controls/Server.cpp src/controls/ControlList.cpp src/controls/Filters.cpp src/controls/pxs/Filters.h src/controls/pxs/ControlList.h src/controls/pxs/Server.h src/controls/pxs/Control.h src/controls/pxs/Physics.h src/controls/pxs/ControlsPage.h)
+add_library(pxs_controls STATIC src/controls/Server.cpp src/controls/pxs/Server.h src/controls/pxs/ControlsPage.h)
 add_library(pxs::controls ALIAS pxs_controls)
 set_target_properties(pxs_controls PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_controls PUBLIC src/controls src/theme)
-target_link_libraries(pxs_controls PUBLIC pxs::params pxs::osc pxs::interaction pxs-core::physics Qt6::Core Qt6::Network)
+target_link_libraries(pxs_controls PUBLIC pxs-core::controls Qt6::Core Qt6::Network)
 
 # DMX over the network: the frames of Art-Net and sACN, encoded and decoded. Qt Core only.
 add_library(pxs_dmx INTERFACE) # the names of pxs-core's DMX frame (headers only)
@@ -294,7 +288,7 @@ add_library(pxs_oscclient STATIC src/oscclient/Client.cpp src/oscclient/pxs/Clie
 add_library(pxs::oscclient ALIAS pxs_oscclient)
 set_target_properties(pxs_oscclient PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_oscclient PUBLIC src/oscclient)
-target_link_libraries(pxs_oscclient PUBLIC pxs::osc pxs::params pxs::controls pxs-core::oscquery pxs-core::net pxs-core::mdns Qt6::Core)
+target_link_libraries(pxs_oscclient PUBLIC pxs::params pxs::controls pxs-core::oscquery pxs-core::net pxs-core::mdns Qt6::Core)
 
 # The widgets of a node of an OSCQuery device, for every type it can announce
 add_library(pxs_remoteview STATIC src/remoteview/NodeEditor.cpp src/remoteview/ArgumentsEditor.cpp
@@ -306,15 +300,9 @@ target_link_libraries(pxs_remoteview PUBLIC pxs::oscclient pxs::controls pxs::wi
 
 if(PXS_BUILD_TESTS)
     enable_testing()
-    add_executable(pxs_filters_test test/filters_test.cpp)
-    target_link_libraries(pxs_filters_test PRIVATE pxs::controls)
-    add_test(NAME filters COMMAND pxs_filters_test)
-    add_executable(pxs_controls_test test/controls_test.cpp)
-    target_link_libraries(pxs_controls_test PRIVATE pxs::controls)
-    add_test(NAME controls COMMAND pxs_controls_test)
-    add_executable(pxs_control_list_test test/control_list_test.cpp)
-    target_link_libraries(pxs_control_list_test PRIVATE pxs::controls)
-    add_test(NAME control_list COMMAND pxs_control_list_test)
+    add_executable(pxs_controls_page_test test/controls_page_test.cpp)
+    target_link_libraries(pxs_controls_page_test PRIVATE pxs::controls)
+    add_test(NAME controls_page COMMAND pxs_controls_page_test)
     add_executable(pxs_dmxnet_test test/dmxnet_test.cpp)
     target_link_libraries(pxs_dmxnet_test PRIVATE pxs::dmxnet)
     add_test(NAME dmxnet COMMAND pxs_dmxnet_test)
@@ -343,7 +331,7 @@ if(PXS_BUILD_TESTS)
         target_link_libraries(pxs_midi_test PRIVATE "-framework CoreFoundation")
     endif()
     add_executable(pxs_devices_test test/devices_test.cpp)
-    target_link_libraries(pxs_devices_test PRIVATE pxs::devicesview pxs::oscclient pxs::osc pxs::midi pxs::app pxs-core::mdns)
+    target_link_libraries(pxs_devices_test PRIVATE pxs::devicesview pxs::oscclient pxs::midi pxs::app pxs-core::mdns)
     target_include_directories(pxs_devices_test PRIVATE test)
     add_test(NAME devices COMMAND pxs_devices_test)
     set_tests_properties(devices PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
@@ -372,7 +360,7 @@ if(PXS_BUILD_TESTS)
     target_include_directories(pxs_oscclient_test PRIVATE test)
     add_test(NAME oscclient COMMAND pxs_oscclient_test)
     add_executable(pxs_remoteview_test test/remoteview_test.cpp)
-    target_link_libraries(pxs_remoteview_test PRIVATE pxs::remoteview pxs::osc pxs::app)
+    target_link_libraries(pxs_remoteview_test PRIVATE pxs::remoteview pxs::app)
     add_test(NAME remoteview COMMAND pxs_remoteview_test)
     set_tests_properties(remoteview PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     add_executable(pxs_controls_server_test test/server_test.cpp)

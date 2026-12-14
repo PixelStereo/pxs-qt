@@ -4,6 +4,7 @@
 
 #include <ColorPicker.h>
 #include <Fields.h>
+#include <pxs/Convert.h>
 #include <pxs/ValueFields.h>
 
 #include <QApplication>
@@ -13,10 +14,11 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <algorithm>
 
 namespace pxs::remoteview {
 
-namespace controls = pxs::controls;
+namespace controls = pxs::core::controls;
 using Kind = controls::Control::Kind;
 
 NodeEditor::NodeEditor(controls::ParameterSource &source, const core::oscquery::RemoteNode &node, std::function<QJsonArray()> read,
@@ -25,8 +27,7 @@ NodeEditor::NodeEditor(controls::ParameterSource &source, const core::oscquery::
 {
     auto *h = new QHBoxLayout(this);
     h->setContentsMargins(0, 0, 0, 0);
-    const auto made =
-        ArgumentsEditor::wanted(node) ? std::nullopt : controls::forParameter(source, 0, QString::fromStdString(node.path), 0);
+    const auto made = ArgumentsEditor::wanted(node) ? std::nullopt : controls::forParameter(source, 0, node.path, 0);
     if (!made) {
         if (node.type.empty()) return;
         auto *arguments = new ArgumentsEditor(node, std::move(read), std::move(write), nullptr, compact);
@@ -38,7 +39,7 @@ NodeEditor::NodeEditor(controls::ParameterSource &source, const core::oscquery::
     m_control = *made;
     controls::ParamInfo info;
     source.info(0, m_control.boundParam, &info);
-    auto *name = new QLabel(m_control.name);
+    auto *name = new QLabel(convert::fromUtf8(m_control.name));
     m_name = name;
     h->addWidget(name);
 
@@ -49,10 +50,16 @@ NodeEditor::NodeEditor(controls::ParameterSource &source, const core::oscquery::
         m_show = [this, readout] {
             switch (m_control.kind) {
             case Kind::Toggle: readout->setText(m_control.value >= 0.5 ? tr("On") : tr("Off")); break;
-            case Kind::Text: readout->setText(m_control.text); break;
-            case Kind::Choice: readout->setText(m_control.choices.value(int(m_control.value))); break;
+            case Kind::Text: readout->setText(convert::fromUtf8(m_control.text)); break;
+            case Kind::Choice:
+                readout->setText(
+                    m_control.choices.empty()
+                        ? QString()
+                        : convert::fromUtf8(
+                              m_control.choices[std::size_t(std::clamp(int(m_control.value), 0, int(m_control.choices.size()) - 1))]));
+                break;
             case Kind::Button: readout->setText(tr("%1 received").arg(qulonglong(m_control.value))); break;
-            default: readout->setText(QString::number(m_control.value) + m_control.unit); break;
+            default: readout->setText(QString::number(m_control.value) + convert::fromUtf8(m_control.unit)); break;
             }
         };
     } else if (m_control.kind == Kind::Slider && !info.unbounded) {
@@ -61,7 +68,7 @@ NodeEditor::NodeEditor(controls::ParameterSource &source, const core::oscquery::
         slider->setRange(m_control.min, m_control.max);
         slider->setDecimals(whole ? 0 : 3);
         slider->setSingleStep(m_control.step);
-        slider->setSuffix(m_control.unit);
+        slider->setSuffix(convert::fromUtf8(m_control.unit));
         if (compact) {
             slider->setCompact(true);
             slider->setNumberOnly(true);
@@ -90,7 +97,7 @@ NodeEditor::NodeEditor(controls::ParameterSource &source, const core::oscquery::
         m_show = [this, box] {
             if (box->hasFocus()) return;
             const QSignalBlocker block(box);
-            box->setValue(m_source.value(0, m_control.boundParam).toDouble());
+            box->setValue(m_source.value(0, m_control.boundParam).number().value_or(0.0));
         };
     } else if (m_control.kind == Kind::Toggle) {
         auto *check = new QCheckBox;
@@ -108,7 +115,7 @@ NodeEditor::NodeEditor(controls::ParameterSource &source, const core::oscquery::
             combo->setProperty("compact", true);
             combo->setMaximumWidth(140);
         }
-        combo->addItems(m_control.choices);
+        for (const std::string &choice : m_control.choices) combo->addItem(convert::fromUtf8(choice));
         h->addWidget(combo, 1);
         if (compact) h->addStretch(0);
         connect(combo, &QComboBox::activated, this, [this](int i) { controls::setBound(m_control, m_source, i); });
@@ -156,8 +163,9 @@ NodeEditor::NodeEditor(controls::ParameterSource &source, const core::oscquery::
             field->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         }
         h->addWidget(field, 1);
-        connect(field, &pxs::widgets::TextField::committed, this, [this](const QString &s) { controls::setBoundText(m_control, m_source, s); });
-        m_show = [this, field] { field->setValue(m_control.text); };
+        connect(field, &pxs::widgets::TextField::committed, this,
+                [this](const QString &s) { controls::setBoundText(m_control, m_source, convert::toUtf8(s)); });
+        m_show = [this, field] { field->setValue(convert::fromUtf8(m_control.text)); };
     }
 
     // What the server says a reset puts back
@@ -183,7 +191,7 @@ void NodeEditor::setNameVisible(bool visible)
 void NodeEditor::refresh()
 {
     if (!m_show) return;
-    if (!m_control.boundParam.isEmpty()) controls::fillBound(m_control, m_source);
+    if (!m_control.boundParam.empty()) controls::fillBound(m_control, m_source);
     m_show();
 }
 
