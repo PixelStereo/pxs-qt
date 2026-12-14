@@ -57,7 +57,7 @@ jobs:
       - name: Dependencies
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ca-certificates git build-essential cmake ninja-build qt6-base-dev qt6-websockets-dev libqt6opengl6-dev libgl1-mesa-dev python3
+          apt-get install -y --no-install-recommends ca-certificates git build-essential cmake ninja-build qt6-base-dev libqt6websockets6-dev libqt6opengl6-dev libgl1-mesa-dev python3
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -77,7 +77,7 @@ jobs:
       - name: Dependencies
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ca-certificates git build-essential cmake ninja-build qt6-base-dev qt6-websockets-dev libqt6opengl6-dev libgl1-mesa-dev
+          apt-get install -y --no-install-recommends ca-certificates git build-essential cmake ninja-build qt6-base-dev libqt6websockets6-dev libqt6opengl6-dev libgl1-mesa-dev
       - uses: actions/checkout@v4
         with:
           submodules: recursive
