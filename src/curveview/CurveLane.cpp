@@ -23,8 +23,8 @@ static const QColor kPlayhead(76, 217, 100);
 QString animCurveName(int c)
 {
     static const char *const easings[] = {"Linear", "Ease In", "Ease Out", "Ease In-Out", "Ease In Cubic", "Ease Out Cubic"};
-    if (c == kAnimBezier) return QStringLiteral("Bézier (handles)");
-    if (c == kAnimHold) return QStringLiteral("Hold (steps)");
+    if (c == pxs::core::timeline::kBezier) return QStringLiteral("Bézier (handles)");
+    if (c == pxs::core::timeline::kHold) return QStringLiteral("Hold (steps)");
     return c >= 0 && c < 6 ? QString::fromUtf8(easings[c]) : QString();
 }
 
@@ -71,8 +71,8 @@ void CurveLane::selectAll()
 
 void CurveLane::removeSelected()
 {
-    if (m_selection.empty() || m_track.oscillator) return;
-    std::vector<AnimKey> kept;
+    if (m_selection.empty() || m_track.oscillating) return;
+    std::vector<pxs::core::timeline::Key> kept;
     for (size_t k = 0; k < m_track.keys.size(); ++k)
         if (!isSelected(int(k))) kept.push_back(m_track.keys[k]);
     // The first key stays a value of its own once another key takes its place
@@ -144,23 +144,23 @@ void CurveLane::panValueWindow(double dv)
     update();
 }
 
-static bool startsFromCurrent(const AnimTrack &t) { return !t.oscillator && !t.keys.empty() && t.keys.front().isCurrentValue; }
+static bool startsFromCurrent(const pxs::core::animation::Track &t) { return !t.oscillating && !t.keys.empty() && t.keys.front().isCurrentValue; }
 
-static void sortKeys(std::vector<AnimKey> &keys)
+static void sortKeys(std::vector<pxs::core::timeline::Key> &keys)
 {
-    std::stable_sort(keys.begin(), keys.end(), [](const AnimKey &a, const AnimKey &b) { return a.t < b.t; });
+    std::stable_sort(keys.begin(), keys.end(), [](const pxs::core::timeline::Key &a, const pxs::core::timeline::Key &b) { return a.t < b.t; });
 }
 
-void CurveLane::setTrack(const AnimTrack &t, double duration, double lo, double hi)
+void CurveLane::setTrack(const pxs::core::animation::Track &t, double duration, double lo, double hi)
 {
     // The selection stays while the keys are the same in number (an edit of a value); another track's keys start unselected
     if (t.keys.size() != m_track.keys.size()) m_selection.clear();
     m_track = t;
     m_duration = std::max(0.05, duration);
     // The range shows the parameter's, and anything beyond it the track holds
-    if (t.oscillator) {
-        lo = std::min(lo, t.center - std::abs(t.amplitude));
-        hi = std::max(hi, t.center + std::abs(t.amplitude));
+    if (t.oscillating) {
+        lo = std::min(lo, t.oscillator.center - std::abs(t.oscillator.amplitude));
+        hi = std::max(hi, t.oscillator.center + std::abs(t.oscillator.amplitude));
     } else {
         for (size_t k = 0; k < t.keys.size(); ++k) {
             if (k == 0 && t.keys[0].isCurrentValue) continue; // a placeholder
@@ -216,14 +216,14 @@ void CurveLane::setPlayhead(double position, bool shown, double played, bool bac
 
 double CurveLane::sampleAtPlayhead() const
 {
-    if (m_track.oscillator) return m_track.oscillatorOf().valueAt(m_played);
+    if (m_track.oscillating) return m_track.oscillator.valueAt(m_played);
     return pxs::core::timeline::curveAt(m_track.keys, m_playhead, m_live);
 }
 
 std::pair<double, double> CurveLane::signalSpan(std::pair<double, double> fallback) const
 {
-    if (m_track.oscillator && std::abs(m_track.amplitude) > 1e-12)
-        return {m_track.center - std::abs(m_track.amplitude), m_track.center + std::abs(m_track.amplitude)};
+    if (m_track.oscillating && std::abs(m_track.oscillator.amplitude) > 1e-12)
+        return {m_track.oscillator.center - std::abs(m_track.oscillator.amplitude), m_track.oscillator.center + std::abs(m_track.oscillator.amplitude)};
 
     double lo = std::numeric_limits<double>::infinity(), hi = -lo;
     const auto include = [&](double value) {
@@ -231,10 +231,10 @@ std::pair<double, double> CurveLane::signalSpan(std::pair<double, double> fallba
         lo = std::min(lo, value);
         hi = std::max(hi, value);
     };
-    if (m_track.oscillator) include(m_track.center);
+    if (m_track.oscillating) include(m_track.oscillator.center);
     else for (size_t i = 0; i < m_track.keys.size(); ++i) {
         include(shownValue(i));
-        if (!m_track.interpolate || i + 1 >= m_track.keys.size() || m_track.keys[i].curve != kAnimBezier) continue;
+        if (m_track.mode != pxs::core::animation::Mode::Interpolated || i + 1 >= m_track.keys.size() || m_track.keys[i].curve != pxs::core::timeline::kBezier) continue;
         double t1, v1, t2, v2;
         pxs::core::timeline::bezierHandles(m_track.keys, i, m_live, &t1, &v1, &t2, &v2);
         include(v1);
@@ -262,16 +262,16 @@ double CurveLane::shownValue(size_t k) const
     return m_track.keys[k].v;
 }
 
-AnimTrack CurveLane::shown() const
+pxs::core::animation::Track CurveLane::shown() const
 {
-    AnimTrack t = m_track;
+    pxs::core::animation::Track t = m_track;
     if (startsFromCurrent(t)) t.captured = m_live;
     return t;
 }
 
 int CurveLane::keyAt(QPointF p) const
 {
-    if (m_track.oscillator) return -1;
+    if (m_track.oscillating) return -1;
     int best = -1;
     double bestD = 8;
     for (size_t k = 0; k < m_track.keys.size(); ++k) {
@@ -283,14 +283,14 @@ int CurveLane::keyAt(QPointF p) const
 
 bool CurveLane::handleAt(QPointF p, int *key, bool *out) const
 {
-    if (m_track.oscillator || !m_track.interpolate) return false; // steps have no curves
-    const AnimTrack t = shown();
+    if (m_track.oscillating || m_track.mode != pxs::core::animation::Mode::Interpolated) return false; // steps have no curves
+    const pxs::core::animation::Track t = shown();
     double bestD = 7;
     bool found = false;
     for (size_t k = 0; k + 1 < t.keys.size(); ++k) {
-        if (t.keys[k].curve != kAnimBezier) continue;
+        if (t.keys[k].curve != pxs::core::timeline::kBezier) continue;
         double t1, v1, t2, v2;
-        t.bezierHandles(k, &t1, &v1, &t2, &v2);
+        pxs::core::timeline::bezierHandles(t.keys, k, t.captured, &t1, &v1, &t2, &v2);
         const double d1 = std::hypot(xOf(t1) - p.x(), yOf(v1) - p.y()), d2 = std::hypot(xOf(t2) - p.x(), yOf(v2) - p.y());
         if (d1 <= bestD) bestD = d1, *key = int(k), *out = true, found = true;
         if (d2 <= bestD) bestD = d2, *key = int(k + 1), *out = false, found = true;
@@ -338,9 +338,9 @@ void CurveLane::paintEvent(QPaintEvent *)
     p.drawText(QRectF(x0 + 3, height() - 13, 80, 12), Qt::AlignLeft | Qt::AlignBottom, num(m_vlo));
 
     // The values over one pass
-    const AnimTrack drawn = shown();
-    const bool any = m_track.oscillator || !m_track.keys.empty();
-    const auto drawCurve = [&](const AnimTrack &track, QColor color, double stroke) {
+    const pxs::core::animation::Track drawn = shown();
+    const bool any = m_track.oscillating || !m_track.keys.empty();
+    const auto drawCurve = [&](const pxs::core::animation::Track &track, QColor color, double stroke) {
         QPainterPath path;
         bool started = false;
         for (int x = int(x0); x <= int(std::ceil(x1)); ++x) {
@@ -364,17 +364,17 @@ void CurveLane::paintEvent(QPaintEvent *)
         p.restore();
     };
     for (const auto &overlay : m_overlays) drawCurve(overlay.track, overlay.color, 1.5);
-    if (any) drawCurve(drawn, m_track.oscillator ? palette.secondaryAccent : palette.link, 1.8);
+    if (any) drawCurve(drawn, m_track.oscillating ? palette.secondaryAccent : palette.link, 1.8);
     else if (m_overlays.empty()) {
         p.setPen(QColor(110, 110, 118));
         p.drawText(rect(), Qt::AlignCenter, QStringLiteral("Click to add a key · drag to draw a pattern"));
     }
-    if (!m_track.oscillator) {
+    if (!m_track.oscillating) {
         // Bézier handles: a line from the key, a small ring at its end
         for (size_t k = 0; k + 1 < drawn.keys.size(); ++k) {
-            if (!drawn.interpolate || drawn.keys[k].curve != kAnimBezier) continue;
+            if (drawn.mode != pxs::core::animation::Mode::Interpolated || drawn.keys[k].curve != pxs::core::timeline::kBezier) continue;
             double t1, v1, t2, v2;
-            drawn.bezierHandles(k, &t1, &v1, &t2, &v2);
+            pxs::core::timeline::bezierHandles(drawn.keys, k, drawn.captured, &t1, &v1, &t2, &v2);
             const QPointF a(xOf(drawn.keys[k].t), yOf(shownValue(k))), b(xOf(drawn.keys[k + 1].t), yOf(shownValue(k + 1)));
             const QPointF h1(xOf(t1), yOf(v1)), h2(xOf(t2), yOf(v2));
             p.setPen(QPen(QColor(200, 200, 210, 140), 1));
@@ -389,7 +389,7 @@ void CurveLane::paintEvent(QPaintEvent *)
         }
         // The keys (a held one is a square; a first key "current value" is a ring)
         for (size_t k = 0; k < m_track.keys.size(); ++k) {
-            const AnimKey &key = m_track.keys[k];
+            const pxs::core::timeline::Key &key = m_track.keys[k];
             const QPointF c(xOf(key.t), yOf(shownValue(k)));
             if (c.x() < -6 || c.x() > width() + 6) continue;
             const QColor fill = isSelected(int(k)) ? QColor(Qt::white) : palette.link;
@@ -405,8 +405,8 @@ void CurveLane::paintEvent(QPaintEvent *)
             }
             p.setPen(QPen(QColor(20, 20, 24), 1));
             p.setBrush(fill);
-            if (!m_track.interpolate || key.curve == kAnimHold) p.drawRect(QRectF(c.x() - 3.5, c.y() - 3.5, 7, 7));
-            else if (key.curve == kAnimBezier) p.drawPolygon(QPolygonF({c + QPointF(0, -5), c + QPointF(5, 0), c + QPointF(0, 5), c + QPointF(-5, 0)}));
+            if (m_track.mode != pxs::core::animation::Mode::Interpolated || key.curve == pxs::core::timeline::kHold) p.drawRect(QRectF(c.x() - 3.5, c.y() - 3.5, 7, 7));
+            else if (key.curve == pxs::core::timeline::kBezier) p.drawPolygon(QPolygonF({c + QPointF(0, -5), c + QPointF(5, 0), c + QPointF(0, 5), c + QPointF(-5, 0)}));
             else p.drawEllipse(c, 4, 4);
         }
     }
@@ -460,7 +460,7 @@ void CurveLane::mousePressEvent(QMouseEvent *e)
             return;
         }
     }
-    if (m_track.oscillator) return;
+    if (m_track.oscillating) return;
     int hk = -1;
     bool out = false;
     if (handleAt(e->position(), &hk, &out)) {
@@ -500,7 +500,7 @@ void CurveLane::mousePressEvent(QMouseEvent *e)
     m_drawing = true;
     m_gesture = ++m_drags;
     m_base = m_track.keys;
-    m_stroke = {AnimKey{tOf(e->position().x()), vOf(e->position().y()), 3}};
+    m_stroke = {pxs::core::timeline::Key{tOf(e->position().x()), vOf(e->position().y()), 3}};
     m_lastDrawX = e->position().x();
     m_track.keys = m_base;
     m_track.keys.push_back(m_stroke.front());
@@ -516,7 +516,7 @@ void CurveLane::dragHandle(QPointF pos, bool alone)
     const int k = m_dragHandle;
     const int n = int(m_track.keys.size());
     if (k < 0 || k >= n) return;
-    AnimKey &key = m_track.keys[size_t(k)];
+    pxs::core::timeline::Key &key = m_track.keys[size_t(k)];
     const double t = m_t0 + (pos.x() - kMargin) / std::max(1, width() - 2 * kMargin) * (m_t1 - m_t0);
     const double v = m_vhi - (pos.y() - 8) / std::max(1, height() - 16) * (m_vhi - m_vlo);
     const double kv = shownValue(size_t(k));
@@ -536,12 +536,12 @@ void CurveLane::dragHandle(QPointF pos, bool alone)
     }
     if (alone) return;
     const double slope = dv / dt;
-    if (m_dragOut && k > 0 && m_track.keys[size_t(k - 1)].curve == kAnimBezier) {
+    if (m_dragOut && k > 0 && m_track.keys[size_t(k - 1)].curve == pxs::core::timeline::kBezier) {
         const double span = key.t - m_track.keys[size_t(k - 1)].t;
         const double odt = key.hasIn() ? key.inDt : -span / 3;
         key.inDt = std::min(-1e-6, odt);
         key.inDv = key.inDt * slope;
-    } else if (!m_dragOut && key.curve == kAnimBezier && k + 1 < n) {
+    } else if (!m_dragOut && key.curve == pxs::core::timeline::kBezier && k + 1 < n) {
         const double span = m_track.keys[size_t(k + 1)].t - key.t;
         const double odt = key.hasOut() ? key.outDt : span / 3;
         key.outDt = std::max(1e-6, odt);
@@ -553,7 +553,7 @@ void CurveLane::dragHandle(QPointF pos, bool alone)
 // unselected keys around it and the ends of the track, so the keys keep their order. Shift: along one axis (the one moved most)
 void CurveLane::moveSelection(QPointF pos, bool shift)
 {
-    const std::vector<AnimKey> &base = m_pressKeys;
+    const std::vector<pxs::core::timeline::Key> &base = m_pressKeys;
     const int n = int(base.size()), pressed = m_dragKey;
     const QPointF d = pos - m_press;
     const bool current = base[0].isCurrentValue && isSelected(0); // a start from the current value moves in time only
@@ -575,7 +575,7 @@ void CurveLane::moveSelection(QPointF pos, bool shift)
     }
     if (dtLo > dtHi) dtLo = dtHi = 0;
     if (dvLo > dvHi) dvLo = dvHi = 0;
-    const AnimKey &p = base[size_t(pressed)];
+    const pxs::core::timeline::Key &p = base[size_t(pressed)];
     const double dt = valueOnly ? 0.0 : std::clamp(tOf(xOf(p.t) + d.x()) - p.t, dtLo, dtHi);
     const double dv = timeOnly ? 0.0 : std::clamp(vOf(yOf(p.v) + d.y()) - p.v, dvLo, dvHi);
     m_track.keys = base;
@@ -583,7 +583,7 @@ void CurveLane::moveSelection(QPointF pos, bool shift)
         m_track.keys[size_t(k)].t += dt;
         m_track.keys[size_t(k)].v += dv;
     }
-    const AnimKey &moved = m_track.keys[size_t(pressed)];
+    const pxs::core::timeline::Key &moved = m_track.keys[size_t(pressed)];
     const QString v = pressed == 0 && moved.isCurrentValue ? QStringLiteral("current value") : num(moved.v);
     QStatusTipEvent help(QStringLiteral("%1 s → %2").arg(moved.t, 0, 'f', 2).arg(v));
     QCoreApplication::sendEvent(this, &help);
@@ -635,21 +635,21 @@ void CurveLane::mouseMoveEvent(QMouseEvent *e)
     if (m_drawing) {
         if (std::abs(pos.x() - m_lastDrawX) < 6) return;
         m_lastDrawX = pos.x();
-        m_stroke.push_back(AnimKey{tOf(pos.x()), vOf(pos.y()), 0});
+        m_stroke.push_back(pxs::core::timeline::Key{tOf(pos.x()), vOf(pos.y()), 0});
         // The keys under the stroke give way to the drawn ones, linear from point to point
         double a = m_stroke.front().t, b = a;
-        for (const AnimKey &k : m_stroke) a = std::min(a, k.t), b = std::max(b, k.t);
-        std::vector<AnimKey> keys;
-        for (const AnimKey &k : m_base)
+        for (const pxs::core::timeline::Key &k : m_stroke) a = std::min(a, k.t), b = std::max(b, k.t);
+        std::vector<pxs::core::timeline::Key> keys;
+        for (const pxs::core::timeline::Key &k : m_base)
             if (k.t < a - 1e-9 || k.t > b + 1e-9) keys.push_back(k);
-        for (AnimKey k : m_stroke) {
+        for (pxs::core::timeline::Key k : m_stroke) {
             k.curve = 0;
             keys.push_back(k);
         }
         sortKeys(keys);
         // One key per time (going back over the stroke: the latest)
-        std::vector<AnimKey> unique;
-        for (const AnimKey &k : keys) {
+        std::vector<pxs::core::timeline::Key> unique;
+        for (const pxs::core::timeline::Key &k : keys) {
             if (!unique.empty() && std::abs(unique.back().t - k.t) < 1e-6) unique.back() = k;
             else unique.push_back(k);
         }
@@ -667,15 +667,15 @@ void CurveLane::mouseMoveEvent(QMouseEvent *e)
         return;
     }
     const int k = keyAt(pos);
-    setCursor(m_track.oscillator ? Qt::ArrowCursor : k >= 0 ? Qt::SizeAllCursor : Qt::CrossCursor);
+    setCursor(m_track.oscillating ? Qt::ArrowCursor : k >= 0 ? Qt::SizeAllCursor : Qt::CrossCursor);
     if (k >= 0) {
-        const AnimKey &key = m_track.keys[size_t(k)];
+        const pxs::core::timeline::Key &key = m_track.keys[size_t(k)];
         const QString v = k == 0 && key.isCurrentValue ? QStringLiteral("current value") : num(key.v);
         setToolTip(QStringLiteral("%1 s → %2 · %3\nDrag: move (the selection too) · Shift+drag: along one axis · Ctrl/⌘+click: select · "
                                   "double-click: delete")
-                       .arg(key.t, 0, 'f', 2).arg(v, animCurveName(m_track.interpolate ? key.curve : kAnimHold)));
+                       .arg(key.t, 0, 'f', 2).arg(v, animCurveName(m_track.mode == pxs::core::animation::Mode::Interpolated ? key.curve : pxs::core::timeline::kHold)));
     } else {
-        setToolTip(m_track.oscillator ? QStringLiteral("A wave: its settings are with the track")
+        setToolTip(m_track.oscillating ? QStringLiteral("A wave: its settings are with the track")
                                       : QStringLiteral("Click: a key · drag a key: move it · drag elsewhere: draw · "
                                                        "Ctrl/⌘+click: select keys · Shift+drag elsewhere: select a rectangle · "
                                                        "Ctrl/⌘+A: all · Delete: the selection · right-click: curve (Bézier…), value\n"
@@ -708,7 +708,7 @@ void CurveLane::mouseReleaseEvent(QMouseEvent *)
 void CurveLane::mouseDoubleClickEvent(QMouseEvent *e)
 {
     const int k = keyAt(e->position());
-    if (k < 0 || m_track.oscillator) return;
+    if (k < 0 || m_track.oscillating) return;
     select({k});
     removeSelected();
 }
@@ -750,7 +750,7 @@ void CurveLane::wheelEvent(QWheelEvent *e)
 
 void CurveLane::contextMenuEvent(QContextMenuEvent *e)
 {
-    if (m_track.oscillator) return;
+    if (m_track.oscillating) return;
     const int k = keyAt(e->pos());
     if (k >= 0 && !isSelected(k)) select({k}); // a key outside the selection: it alone
     // Shown without waiting here: the menu goes with the lane, should the rows be rebuilt meanwhile
@@ -759,7 +759,7 @@ void CurveLane::contextMenuEvent(QContextMenuEvent *e)
     if (k >= 0) {
         const std::vector<int> sel = m_selection; // the keys the menu acts on
         const int count = int(sel.size());
-        const auto onEach = [this](const std::vector<int> &keys, const std::function<void(AnimKey &)> &fn) {
+        const auto onEach = [this](const std::vector<int> &keys, const std::function<void(pxs::core::timeline::Key &)> &fn) {
             for (int j : keys)
                 if (j < int(m_track.keys.size())) fn(m_track.keys[size_t(j)]);
             update();
@@ -779,10 +779,10 @@ void CurveLane::contextMenuEvent(QContextMenuEvent *e)
         }
         QMenu *curve = menu->addMenu(count > 1 ? QStringLiteral("Curve to the next key (%1 keys)").arg(count)
                                                : QStringLiteral("Curve to the next key"));
-        curve->menuAction()->setVisible(m_track.interpolate);
-        for (int c : {0, 1, 2, 3, 4, 5, int(kAnimBezier), int(kAnimHold)}) {
+        curve->menuAction()->setVisible(m_track.mode == pxs::core::animation::Mode::Interpolated);
+        for (int c : {0, 1, 2, 3, 4, 5, int(pxs::core::timeline::kBezier), int(pxs::core::timeline::kHold)}) {
             QAction *a = curve->addAction(animCurveName(c), this, [onEach, sel, c] {
-                onEach(sel, [c](AnimKey &key) { key.curve = c; });
+                onEach(sel, [c](pxs::core::timeline::Key &key) { key.curve = c; });
             });
             a->setCheckable(true);
             a->setChecked(std::all_of(sel.begin(), sel.end(), [this, c](int j) { return m_track.keys[size_t(j)].curve == c; }));
@@ -790,9 +790,9 @@ void CurveLane::contextMenuEvent(QContextMenuEvent *e)
         const bool handles = std::any_of(sel.begin(), sel.end(), [this](int j) {
             return m_track.keys[size_t(j)].hasIn() || m_track.keys[size_t(j)].hasOut();
         });
-        if (handles && m_track.interpolate) {
+        if (handles && (m_track.mode == pxs::core::animation::Mode::Interpolated)) {
             menu->addAction(QStringLiteral("Automatic handles"), this, [onEach, sel] {
-                onEach(sel, [](AnimKey &x) { x.inDt = x.inDv = x.outDt = x.outDv = 0; });
+                onEach(sel, [](pxs::core::timeline::Key &x) { x.inDt = x.inDv = x.outDt = x.outDv = 0; });
             });
         }
         if (count == 1) {
@@ -831,7 +831,7 @@ void CurveLane::contextMenuEvent(QContextMenuEvent *e)
     } else {
         const double t = tOf(e->pos().x());
         QAction *cur = menu->addAction(QStringLiteral("Key here with the current value"), this, [this, t] {
-            m_track.keys.push_back(AnimKey{t, m_current(), 3});
+            m_track.keys.push_back(pxs::core::timeline::Key{t, m_current(), 3});
             sortKeys(m_track.keys);
             for (size_t k = 1; k < m_track.keys.size(); ++k) m_track.keys[k].isCurrentValue = false;
             update();
@@ -839,12 +839,12 @@ void CurveLane::contextMenuEvent(QContextMenuEvent *e)
         });
         cur->setEnabled(bool(m_current));
         QAction *smooth = menu->addAction(QStringLiteral("Every key: Bézier"), this, [this] {
-            for (AnimKey &k : m_track.keys) k.curve = kAnimBezier;
+            for (pxs::core::timeline::Key &k : m_track.keys) k.curve = pxs::core::timeline::kBezier;
             update();
             emitEdited();
         });
         smooth->setEnabled(m_track.keys.size() >= 2);
-        smooth->setVisible(m_track.interpolate);
+        smooth->setVisible(m_track.mode == pxs::core::animation::Mode::Interpolated);
         QAction *clear = menu->addAction(QStringLiteral("Clear the keys"), this, [this] {
             m_track.keys.clear();
             m_selection.clear();

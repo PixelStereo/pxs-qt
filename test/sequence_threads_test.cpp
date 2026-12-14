@@ -1,9 +1,10 @@
 // The cue clock: with a host that does not move the waits by hand (fadesManual() false), a step's pre-wait ends on the sequencer's own
-// clock thread, and that is where the host is called from. The other sequence tests move the waits by hand, so they never leave the
-// calling thread: this one is the contract of SequencerHost's threads, written as a test.
+// clock thread. The other sequence tests move the waits by hand, so they never leave the calling thread: this one is the contract of
+// SequencerHost's threads, written as a test.
 //
-// What it says (see SequencerHost.h): a GO (go()) answers on the caller's thread; what a pre-wait releases is done on the clock thread,
-// under the shared lock. A host that needs its own thread for what it does with these calls moves them there itself.
+// What it says (see SequencerHost.h): the clock thread decides WHEN and only asks the host questions that touch no tree (timeScale);
+// every COMMAND (recall, control of a timeline) is carried out on the thread the sequencer lives in, which owns what the host drives,
+// whoever decided it. A host never moves a command to its own thread: a pxs::core::tree::Tree aborts when used from another.
 #include <pxs/Sequencer.h>
 
 #include <QCoreApplication>
@@ -64,7 +65,7 @@ public:
         note("snapshotDuration");
         return 0;
     }
-    void controlAnimation(quint64, AnimAction, double, AnimLoop, int) override { note("controlAnimation"); }
+    void controlAnimation(quint64, pxs::core::timeline::Action, double, pxs::core::timeline::Loop, int) override { note("controlAnimation"); }
     double animationPlayTime(quint64) const override { return 0; }
     double animationRemaining(quint64) const override { return 0; }
     const BeatClock &beatClock() const override { return clock; }
@@ -92,6 +93,8 @@ int main(int argc, char **argv)
     s.steps = {step};
     seq.add(s);
     seq.setCurrent(0);
+    QElapsedTimer release;
+    release.start();
     check(seq.go(), "GO");
 
     // Wait for the pre-wait to end on the clock (bounded: a clock that never ticks fails here, not by hanging)
@@ -107,6 +110,8 @@ int main(int argc, char **argv)
         QThread::msleep(2);
     }
     check(recalled(), "the pre-wait ended and the snapshot was recalled");
+    // From GO to the recall: the pre-wait (50 ms) plus the crossing of the thread (an event of the owner's loop)
+    std::printf("  GO to the recall: %lld ms (pre-wait 50)\n", static_cast<long long>(release.elapsed()));
 
     bool recallOnClock = false, anyRecall = false;
     for (const auto &c : host.copy()) {
@@ -115,14 +120,23 @@ int main(int argc, char **argv)
             recallOnClock = c.thread != caller;
         }
     }
-    check(anyRecall && recallOnClock, "what a pre-wait releases is recalled on the clock thread, not the caller's");
+    check(anyRecall && !recallOnClock, "what a pre-wait releases is recalled on the sequencer's thread, not the clock's");
+    // No command of the host ever came from another thread than the owner's; only the questions (timeScale) come from the clock
+    for (const auto &c : host.copy()) {
+        const std::string what = c.what;
+        if (what == "timeScale") continue;
+        check(c.thread == caller, (what + " is called on the owner's thread").c_str());
+    }
+    const auto all = host.copy();
+    check(std::any_of(all.begin(), all.end(), [&](const Host::Call &c) { return std::string(c.what) == "timeScale" && c.thread != caller; }),
+          "the clock asks timeScale from its own thread (it reads no tree)");
     // Which call came from which thread, once each (the clock asks timeScale at every tick)
     std::vector<std::pair<std::string, bool>> seen;
     for (const auto &c : host.copy()) {
         const std::pair<std::string, bool> one{c.what, c.thread == caller};
         if (std::find(seen.begin(), seen.end(), one) == seen.end()) seen.push_back(one);
     }
-    for (const auto &[what, onCaller] : seen) std::printf("  %-20s %s\n", what.c_str(), onCaller ? "caller" : "clock");
+    for (const auto &[what, onCaller] : seen) std::printf("  %-20s %s\n", what.c_str(), onCaller ? "owner" : "clock");
     seq.stopAll();
     return failures ? 1 : 0;
 }

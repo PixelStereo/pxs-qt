@@ -25,9 +25,9 @@ void check(bool value, const char *reason)
 
 QJsonObject parsed(const std::string &text) { return QJsonDocument::fromJson(QByteArray::fromStdString(text)).object(); }
 
-InteractionStage times(double a)
+pxs::core::interaction::Stage times(double a)
 {
-    auto s = InteractionStage::made(InteractionFilter::Math);
+    auto s = pxs::core::interaction::Stage::made(InteractionFilter::Math);
     s.op = MathOp::Multiply;
     s.a = a;
     return s;
@@ -54,21 +54,21 @@ std::vector<Interaction> sample()
     midi.param = "opacité"; // not ASCII
     midi.master = 0.8;
     midi.enabled = false;
-    midi.sharedFilters = {times(2), InteractionStage::remap(0, 1, 0.2, 0.9)};
-    auto curve = InteractionStage::made(InteractionFilter::Curve);
-    curve.curve[0].curve = kAnimBezier;
+    midi.sharedFilters = {times(2), pxs::core::interaction::Stage::remap(0, 1, 0.2, 0.9)};
+    auto curve = pxs::core::interaction::Stage::made(InteractionFilter::Curve);
+    curve.curve[0].curve = pxs::core::timeline::kBezier;
     curve.curve[0].outDt = 0.25;
     curve.curve[0].outDv = 0.1;
     curve.curve[1].inDt = -0.2;
     curve.curve[1].inDv = 0.05;
     curve.name = "Shape";
-    auto envelope = InteractionStage::made(InteractionFilter::Envelope);
+    auto envelope = pxs::core::interaction::Stage::made(InteractionFilter::Envelope);
     envelope.adsrControl = "adsr1";
     envelope.enabled = false;
-    auto power = InteractionStage::made(InteractionFilter::Math);
+    auto power = pxs::core::interaction::Stage::made(InteractionFilter::Math);
     power.op = MathOp::Power;
     power.a = 2.5;
-    midi.filters = {curve, envelope, power, InteractionStage::made(InteractionFilter::Toggle), InteractionStage::made(InteractionFilter::Physics)};
+    midi.filters = {curve, envelope, power, pxs::core::interaction::Stage::made(InteractionFilter::Toggle), pxs::core::interaction::Stage::made(InteractionFilter::Physics)};
     list.push_back(midi);
     Interaction osc = Interaction::made(InteractionSource::Osc);
     osc.id = 3;

@@ -26,7 +26,7 @@ class Host : public SequencerHost
 {
 public:
     std::vector<quint64> recalled, presets;
-    std::vector<std::pair<quint64, AnimAction>> controlled;
+    std::vector<std::pair<quint64, pxs::core::timeline::Action>> controlled;
     std::map<quint64, double> remaining;
     BeatClock clock;
 
@@ -40,11 +40,11 @@ public:
     }
     int indexOfPreset(quint64 id) const override { return id == 20 ? 0 : -1; }
     void recallPreset(int, const StepFade &, const pxs::core::tree::Preset &) override { presets.push_back(20); }
-    void controlAnimation(quint64 id, AnimAction action, double, AnimLoop, int) override
+    void controlAnimation(quint64 id, pxs::core::timeline::Action action, double, pxs::core::timeline::Loop, int) override
     {
         controlled.emplace_back(id, action);
-        if (action == AnimAction::Play) remaining[id] = 2;
-        if (action == AnimAction::Stop) remaining[id] = 0;
+        if (action == pxs::core::timeline::Action::Play) remaining[id] = 2;
+        if (action == pxs::core::timeline::Action::Stop) remaining[id] = 0;
     }
     double animationPlayTime(quint64 id) const override { return id == 5 || id == 6 ? 2 : 0; }
     double animationRemaining(quint64 id) const override
@@ -63,7 +63,7 @@ public:
 
 bool playedAt(const Host &h, quint64 timeline, size_t at)
 {
-    return h.controlled.size() > at && h.controlled[at].first == timeline && h.controlled[at].second == AnimAction::Play;
+    return h.controlled.size() > at && h.controlled[at].first == timeline && h.controlled[at].second == pxs::core::timeline::Action::Play;
 }
 
 // Every kind of step and of sequence setting, as the JSON holds them
@@ -110,7 +110,7 @@ Sequencer::Step snapshotStep(quint64 id, double preWait = 0, double postWait = 0
     return st;
 }
 
-Sequencer::Step timelineStep(quint64 id, AnimAction action, double preWait = 0)
+Sequencer::Step timelineStep(quint64 id, pxs::core::timeline::Action action, double preWait = 0)
 {
     Sequencer::Step st;
     st.timeline = id;
@@ -126,7 +126,7 @@ void go()
     Sequencer seq(host, mutex);
     Sequencer::Sequence s;
     s.name = QStringLiteral("Show");
-    s.steps = {snapshotStep(10, 0, 0.5, true), timelineStep(5, AnimAction::Play), snapshotStep(11, 1)};
+    s.steps = {snapshotStep(10, 0, 0.5, true), timelineStep(5, pxs::core::timeline::Action::Play), snapshotStep(11, 1)};
     seq.add(s);
     seq.setCurrent(0);
     check(seq.next() == 0, "GO plays the first step");
@@ -153,7 +153,7 @@ void groups()
     pxs::Annotated<QRecursiveMutex> mutex;
     Sequencer seq(host, mutex);
     Sequencer::Step group = snapshotStep(10);
-    group.actions = {timelineStep(5, AnimAction::Play), timelineStep(6, AnimAction::Play, 0.5)};
+    group.actions = {timelineStep(5, pxs::core::timeline::Action::Play), timelineStep(6, pxs::core::timeline::Action::Play, 0.5)};
     Sequencer::Sequence s;
     s.steps = {group};
     s.loop = true;

@@ -10,7 +10,7 @@ int main(int argc, char **argv)
     using Kind = InteractionGraph::Kind;
     InteractionGraph graph;
     Interaction filter;
-    auto multiply = InteractionStage::made(InteractionFilter::Math);
+    auto multiply = pxs::core::interaction::Stage::made(InteractionFilter::Math);
     multiply.op = MathOp::Multiply;
     multiply.a = 2;
     filter.filters = {multiply};
@@ -42,7 +42,7 @@ int main(int argc, char **argv)
     auto broken = graph.toJson(); broken["version"] = 99;
     check(!InteractionGraph::fromJson(broken, &restored) && restored.nodes.size() == graph.nodes.size(), "invalid load is atomic");
     // A shared temporal filter must advance once, not once per destination.
-    graph.nodes[1].settings.filters = {InteractionStage::made(InteractionFilter::Damper)};
+    graph.nodes[1].settings.filters = {pxs::core::interaction::Stage::made(InteractionFilter::Damper)};
     pxs::core::interaction::Processor reference;
     const auto referenceSettings = toCore(graph.nodes[1].settings);
     check(processor.configure(toCore(graph)), "temporal graph compiles");
@@ -84,7 +84,7 @@ int main(int argc, char **argv)
     check(!processor.value(3), "unconnected selection produces no stale signal");
     InteractionGraph toggle;
     Interaction toggleSettings;
-    toggleSettings.filters = {InteractionStage::made(InteractionFilter::Toggle)};
+    toggleSettings.filters = {pxs::core::interaction::Stage::made(InteractionFilter::Toggle)};
     toggle.nodes = {{1, Kind::Source, {}}, {2, Kind::Filter, toggleSettings}, {3, Kind::Destination, {}}};
     check(toggle.connect(1, 2) && toggle.connect(2, 3) && processor.configure(toCore(toggle)), "event graph compiles");
     for (double value : {1., 0., 1., 0.}) {
@@ -98,7 +98,7 @@ int main(int argc, char **argv)
         quint64 next = 2;
         for (int branch = 0; branch < 256; ++branch) {
             Interaction settings;
-            settings.filters = {InteractionStage::made(InteractionFilter::Damper)};
+            settings.filters = {pxs::core::interaction::Stage::made(InteractionFilter::Damper)};
             const auto filter = next++;
             load.nodes.push_back({filter, Kind::Filter, settings});
             load.edges.push_back({1, filter});

@@ -33,9 +33,9 @@ void check(bool ok, const char *what)
 class Host : public SequencerHost, public pxs::sequenceview::SequenceViewHost
 {
 public:
-    std::vector<std::pair<quint64, AnimAction>> controlled;
+    std::vector<std::pair<quint64, pxs::core::timeline::Action>> controlled;
     BeatClock clock;
-    void controlAnimation(quint64 id, AnimAction a, double, AnimLoop, int) override { controlled.emplace_back(id, a); }
+    void controlAnimation(quint64 id, pxs::core::timeline::Action a, double, pxs::core::timeline::Loop, int) override { controlled.emplace_back(id, a); }
     double animationPlayTime(quint64) const override { return 0; }
     double animationRemaining(quint64) const override { return 0; }
     const BeatClock &beatClock() const override { return clock; }
@@ -111,7 +111,7 @@ int main(int argc, char **argv)
     const QVariant half = table->item(0, 1)->data(Qt::UserRole + 1);
     check(half.isValid() && std::abs(half.toDouble() - 0.5) < 0.05, "half its pre-wait gone by, shown");
     seq.advance(0.6);
-    check(!host.controlled.empty() && host.controlled.back().first == 5 && host.controlled.back().second == AnimAction::Play, "then its timeline plays");
+    check(!host.controlled.empty() && host.controlled.back().first == 5 && host.controlled.back().second == pxs::core::timeline::Action::Play, "then its timeline plays");
 
     // Load as Next
     seq.stopAll();

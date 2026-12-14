@@ -26,7 +26,7 @@ class CurveLane;
 
 namespace pxs::filterview {
 
-using FilterChain = std::vector<InteractionStage>;
+using FilterChain = std::vector<pxs::core::interaction::Stage>;
 
 // The mini documentation of a filter, to choose one: its group (Smooth, Time, Trigger, Shape), what it does in a line, and when to use it
 struct FilterInfo {
@@ -53,7 +53,7 @@ struct Signal {
   // the label is null for the last two): a preset, a link…
   std::function<void(int index, const QString &key, QWidget *label, QWidget *field)> decorate;
   // And add something under the settings of a card (it takes the widget)
-  std::function<QWidget *(int index, const InteractionStage &stage)> extra;
+  std::function<QWidget *(int index, const pxs::core::interaction::Stage &stage)> extra;
   bool unfolded = false;                          // the cards of an existing chain start with their settings shown
   double targetLo = NAN, targetHi = NAN;          // what a Remap writes to (default: the range of the signal)
   FilterChain invert;                             // what "Invert" adds, for this signal (empty: no Invert in the menu)
@@ -75,7 +75,7 @@ public:
   // The live value of the signal as it comes in, and after each filter of its chain (`available` false: the signal is not there)
   void setTrace(bool available, double input, const std::vector<double> &afterEach);
   // Changes the chain from outside, as an edit (the signals tell it): `merge` joins a drag's steps into one undo step
-  void editStage(int index, const std::function<void(InteractionStage &)> &fn, const QString &text, const QString &merge = {}, bool final = true);
+  void editStage(int index, const std::function<void(pxs::core::interaction::Stage &)> &fn, const QString &text, const QString &merge = {}, bool final = true);
   // The list as high as its cards, with no scroll bar of its own: for an editor inside a panel that scrolls
   void setFitContent(bool on);
   // The whole list of filters folds under its title (the group arrow); a search narrows the cards to the names it matches

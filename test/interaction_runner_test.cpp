@@ -72,9 +72,9 @@ InteractionEvent key(const QString &name, double value)
     return e;
 }
 
-InteractionStage times(double a)
+pxs::core::interaction::Stage times(double a)
 {
-    auto stage = InteractionStage::made(InteractionFilter::Math);
+    auto stage = pxs::core::interaction::Stage::made(InteractionFilter::Math);
     stage.op = MathOp::Multiply;
     stage.a = a;
     return stage;
@@ -200,7 +200,7 @@ int main()
         Interaction it = Interaction::made(InteractionSource::Keyboard);
         it.key = "T";
         it.param = "on";
-        it.filters = {InteractionStage::made(InteractionFilter::Toggle)};
+        it.filters = {pxs::core::interaction::Stage::made(InteractionFilter::Toggle)};
         runner.addInteraction(it);
         runner.feed(key("T", 1));
         runner.feed(key("T", 0));

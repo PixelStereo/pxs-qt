@@ -15,7 +15,7 @@ int main()
 {
     // Remap: a range of values to another, held within the output range at its ends
     Interaction it = Interaction::made(InteractionSource::Osc);
-    it.filters = {InteractionStage::remap(0, 1, 10, 20)};
+    it.filters = {pxs::core::interaction::Stage::remap(0, 1, 10, 20)};
     Processor p;
     CHECK(!p.step(toCore(it), 0.016)); // nothing came in yet
     p.input(toCore(it), 0.5);
@@ -33,7 +33,7 @@ int main()
 
     // Threshold: 0 or 1
     Interaction th = Interaction::made(InteractionSource::Osc);
-    th.filters = {InteractionStage::made(InteractionFilter::Threshold)};
+    th.filters = {pxs::core::interaction::Stage::made(InteractionFilter::Threshold)};
     Processor q;
     q.input(toCore(th), 0.9);
     CHECK(q.step(toCore(th), 0.016).value_or(-1) == 1);
@@ -42,7 +42,7 @@ int main()
 
     // Hold: a fall waits, a rise goes through (a switch stays on a moment after it went off)
     Interaction hd = Interaction::made(InteractionSource::Osc);
-    hd.filters = {InteractionStage::made(InteractionFilter::Hold)};
+    hd.filters = {pxs::core::interaction::Stage::made(InteractionFilter::Hold)};
     hd.filters[0].a = 0.55;
     Processor hp;
     hp.input(toCore(hd), 1);
@@ -57,7 +57,7 @@ int main()
 
     // Debounce: a change is followed once it lasts
     Interaction db = Interaction::made(InteractionSource::Osc);
-    db.filters = {InteractionStage::made(InteractionFilter::Debounce)};
+    db.filters = {pxs::core::interaction::Stage::made(InteractionFilter::Debounce)};
     db.filters[0].a = 0.25;
     Processor dp;
     dp.input(toCore(db), 0);
@@ -75,7 +75,7 @@ int main()
 
     // Auto Return: away from its rest for a time, then back (until the value is at rest again)
     Interaction ar = Interaction::made(InteractionSource::Osc);
-    ar.filters = {InteractionStage::made(InteractionFilter::AutoReturn)};
+    ar.filters = {pxs::core::interaction::Stage::made(InteractionFilter::AutoReturn)};
     ar.filters[0].a = 0.55;
     Processor ap;
     ap.input(toCore(ar), 0);
@@ -95,7 +95,7 @@ int main()
     for (auto kind : {InteractionFilter::Hold, InteractionFilter::Debounce, InteractionFilter::AutoReturn}) {
         bool ok = false;
         CHECK(interactionFilterFromKey(interactionFilterKey(kind), &ok) == kind && ok);
-        CHECK(InteractionStage::fromJson(InteractionStage::made(kind).toJson()).kind == kind);
+        CHECK(interactionStageFromJson(interactionStageToJson(pxs::core::interaction::Stage::made(kind))).kind == kind);
     }
 
     // Action mode: conditions on the value

@@ -13,15 +13,15 @@ namespace {
 using core::Value;
 using core::tree::Parameter;
 
-using Read = std::function<const AnimTrack *()>;
-using Write = std::function<void(AnimTrack)>;
+using Read = std::function<const pxs::core::animation::Track *()>;
+using Write = std::function<void(pxs::core::animation::Track)>;
 
-void declareFields(core::tree::Tree &tree, const std::string &path, const AnimTrack &layout,
+void declareFields(core::tree::Tree &tree, const std::string &path, const pxs::core::animation::Track &layout,
                    const Read &read, const Write &write)
 {
     const auto parameter = [&](const std::string &relative, const char *label, Parameter::Type type,
-                               std::function<Value(const AnimTrack &)> get,
-                               std::function<void(AnimTrack &, const Value &)> set = {},
+                               std::function<Value(const pxs::core::animation::Track &)> get,
+                               std::function<void(pxs::core::animation::Track &, const Value &)> set = {},
                                std::function<void(Parameter &)> configure = {}) {
         auto field = std::make_unique<Parameter>(relative.substr(relative.rfind('/') + 1), label, type);
         if (!set) field->readOnly();
@@ -45,48 +45,49 @@ void declareFields(core::tree::Tree &tree, const std::string &path, const AnimTr
         });
         tree.add(path + "/" + relative, std::move(field));
     };
-    const auto numeric = [&](const std::string &relative, const char *name, double AnimTrack::*member,
+    const auto numeric = [&](const std::string &relative, const char *name, double pxs::core::timeline::Oscillator::*member,
                              std::function<void(Parameter &)> configure = {}) {
-        parameter(relative, name, Parameter::Type::Float, [member](const AnimTrack &track) { return Value(track.*member); },
-                         [member](AnimTrack &track, const Value &value) { track.*member = value.number().value_or(track.*member); }, configure);
+        parameter(relative, name, Parameter::Type::Float, [member](const pxs::core::animation::Track &track) { return Value(track.oscillator.*member); },
+                         [member](pxs::core::animation::Track &track, const Value &value) { track.oscillator.*member = value.number().value_or(track.oscillator.*member); }, configure);
     };
     parameter("enabled", "Enabled", Parameter::Type::Bool, [](const auto &t) { return Value(t.enabled); },
               [](auto &t, const Value &v) { t.enabled = v.truthy(); });
-    parameter("target/address", "Target address", Parameter::Type::Text, [](const auto &t) { return Value(t.param.toStdString()); },
-              [](auto &t, const Value &v) { t.param = QString::fromStdString(v.text()); });
+    parameter("target/address", "Target address", Parameter::Type::Text, [](const auto &t) { return Value(t.path); },
+              [](auto &t, const Value &v) { t.path = v.text(); });
     parameter("target/device-id", "Target device ID", Parameter::Type::Text,
-              [](const auto &t) { return Value(std::to_string(t.layer)); },
+              [](const auto &t) { return Value(std::to_string(t.holder)); },
               [](auto &t, const Value &v) {
                   bool ok = false;
                   const auto id = QString::fromStdString(v.text()).toULongLong(&ok);
-                  if (ok) t.layer = id;
+                  if (ok) t.holder = id;
               });
-    parameter("curve/interpolate", "Interpolate", Parameter::Type::Bool, [](const auto &t) { return Value(t.interpolate); },
-              [](auto &t, const Value &v) { t.interpolate = v.truthy(); });
-    parameter("curve/hold", "Hold", Parameter::Type::Bool, [](const auto &t) { return Value(t.hold); },
-              [](auto &t, const Value &v) { t.hold = v.truthy(); });
+    // Between the keys: "interpolate" (the curve), "steps" (the last key reached) or "events" (each key applied once)
+    static const char *const kModes[] = {"interpolate", "steps", "events"};
+    parameter("curve/mode", "Between the keys", Parameter::Type::Text, [](const auto &t) { return Value(std::string(kModes[int(t.mode)])); },
+              [](auto &t, const Value &v) {
+                  for (int m = 0; m < 3; ++m)
+                      if (v.text() == kModes[m]) t.mode = pxs::core::animation::Mode(m);
+              });
     parameter("curve/unit-scale", "0–1 curve scale", Parameter::Type::Bool, [](const auto &t) { return Value(t.unitCurve); },
               [](auto &t, const Value &v) { t.unitCurve = v.truthy(); });
     parameter("curve/keys", "Curve keys (JSON)", Parameter::Type::Text, [](const auto &t) {
-        QJsonObject data;
-        animTrackToJson(t, data);
+        const QJsonObject data = trackToJson(t);
         return Value(QJsonDocument(data.value("keys").toArray()).toJson(QJsonDocument::Compact).toStdString());
     }, [](auto &t, const Value &v) {
         const auto keys = QJsonDocument::fromJson(QByteArray::fromStdString(v.text()));
         if (!keys.isArray()) return;
-        QJsonObject data;
-        animTrackToJson(t, data);
+        QJsonObject data = trackToJson(t);
         data["keys"] = keys.array();
         const auto axes = t.axes;
-        animTrackFromJson(t, data, 36000);
+        if (const auto read = trackFromJson(data, 36000)) t = *read;
         if (t.isPoint()) t.axes = axes;
     });
     std::set<std::string> points;
     for (size_t index = 0; index < layout.keys.size(); ++index) {
         const auto stem = "curve/points/" + claimSegment("point", points);
         const auto keyField = [&](const std::string &name, const char *label, Parameter::Type type,
-                                  std::function<Value(const AnimKey &)> get,
-                                  std::function<void(AnimKey &, const Value &)> set,
+                                  std::function<Value(const pxs::core::timeline::Key &)> get,
+                                  std::function<void(pxs::core::timeline::Key &, const Value &)> set,
                                   std::function<void(Parameter &)> configure = {}) {
             parameter(stem + "/" + name, label, type, [index, get](const auto &t) {
                 return index < t.keys.size() ? get(t.keys[index]) : Value();
@@ -94,65 +95,65 @@ void declareFields(core::tree::Tree &tree, const std::string &path, const AnimTr
                 if (index < t.keys.size()) set(t.keys[index], v);
             }, configure);
         };
-        const auto keyNumber = [&](const std::string &name, const char *label, double AnimKey::*member,
+        const auto keyNumber = [&](const std::string &name, const char *label, double pxs::core::timeline::Key::*member,
                                    std::function<void(Parameter &)> configure = {}) {
-            keyField(name, label, Parameter::Type::Float, [member](const AnimKey &key) { return Value(key.*member); },
-                     [member](AnimKey &key, const Value &v) { key.*member = v.number().value_or(key.*member); }, configure);
+            keyField(name, label, Parameter::Type::Float, [member](const pxs::core::timeline::Key &key) { return Value(key.*member); },
+                     [member](pxs::core::timeline::Key &key, const Value &v) { key.*member = v.number().value_or(key.*member); }, configure);
         };
-        keyNumber("time", "Time", &AnimKey::t, [](Parameter &p) { p.range(0, 36000).unit("time.second"); });
+        keyNumber("time", "Time", &pxs::core::timeline::Key::t, [](Parameter &p) { p.range(0, 36000).unit("time.second"); });
         if (layout.color) {
             const std::array<std::string, 3> channels{"red", "green", "blue"};
             for (size_t c = 0; c < channels.size(); ++c)
                 keyField(channels[c], channels[c].c_str(), Parameter::Type::Float,
-                         [c](const AnimKey &key) { return Value(key.rgb[c]); },
-                         [c](AnimKey &key, const Value &v) { key.rgb[c] = v.number().value_or(key.rgb[c]); },
+                         [c](const pxs::core::timeline::Key &key) { return Value(key.rgb[c]); },
+                         [c](pxs::core::timeline::Key &key, const Value &v) { key.rgb[c] = v.number().value_or(key.rgb[c]); },
                          [](Parameter &p) { p.range(0, 1); });
         } else {
-            keyNumber("value", "Value", &AnimKey::v);
+            keyNumber("value", "Value", &pxs::core::timeline::Key::v);
         }
-        if (!layout.interpolate) continue;
+        if (layout.mode != pxs::core::animation::Mode::Interpolated) continue;
         const std::map<std::string, int> modes{
             {"linear", 0}, {"ease-in", 1}, {"ease-out", 2}, {"ease-in-out", 3},
-            {"cubic-in", 4}, {"cubic-out", 5}, {"bezier", kAnimBezier}, {"hold", kAnimHold}};
-        keyField("easing", "Easing", Parameter::Type::Choice, [modes](const AnimKey &key) {
+            {"cubic-in", 4}, {"cubic-out", 5}, {"bezier", pxs::core::timeline::kBezier}, {"hold", pxs::core::timeline::kHold}};
+        keyField("easing", "Easing", Parameter::Type::Choice, [modes](const pxs::core::timeline::Key &key) {
             for (const auto &[name, value] : modes) if (value == key.curve) return Value(name);
             return Value("linear");
-        }, [modes](AnimKey &key, const Value &v) {
+        }, [modes](pxs::core::timeline::Key &key, const Value &v) {
             if (const auto it = modes.find(v.text()); it != modes.end()) key.curve = it->second;
         }, [modes, color = layout.color](Parameter &p) {
             std::vector<std::string> choices;
-            for (const auto &[name, value] : modes) if (!color || value != kAnimBezier) choices.push_back(name);
+            for (const auto &[name, value] : modes) if (!color || value != pxs::core::timeline::kBezier) choices.push_back(name);
             p.choices(std::move(choices));
         });
         if (index == 0)
             keyField("current", "Use current value", Parameter::Type::Bool,
-                     [](const AnimKey &key) { return Value(key.isCurrentValue); },
-                     [](AnimKey &key, const Value &v) { key.isCurrentValue = v.truthy(); });
+                     [](const pxs::core::timeline::Key &key) { return Value(key.isCurrentValue); },
+                     [](pxs::core::timeline::Key &key, const Value &v) { key.isCurrentValue = v.truthy(); });
         if (!layout.color) {
-            keyNumber("bezier/in-time", "In time", &AnimKey::inDt);
-            keyNumber("bezier/in-value", "In value", &AnimKey::inDv);
-            keyNumber("bezier/out-time", "Out time", &AnimKey::outDt);
-            keyNumber("bezier/out-value", "Out value", &AnimKey::outDv);
+            keyNumber("bezier/in-time", "In time", &pxs::core::timeline::Key::inDt);
+            keyNumber("bezier/in-value", "In value", &pxs::core::timeline::Key::inDv);
+            keyNumber("bezier/out-time", "Out time", &pxs::core::timeline::Key::outDt);
+            keyNumber("bezier/out-value", "Out value", &pxs::core::timeline::Key::outDv);
         }
     }
-    parameter("oscillator/enabled", "Oscillator", Parameter::Type::Bool, [](const auto &t) { return Value(t.oscillator); },
-              [](auto &t, const Value &v) { t.oscillator = v.truthy(); });
-    const auto waves = animWaveKeys();
+    parameter("oscillator/enabled", "Oscillator", Parameter::Type::Bool, [](const auto &t) { return Value(t.oscillating); },
+              [](auto &t, const Value &v) { t.oscillating = v.truthy(); });
+    const auto waves = waveKeys();
     parameter("oscillator/wave", "Wave", Parameter::Type::Text, [waves](const auto &t) {
-        return Value(waves.value(int(t.wave)).toStdString());
+        return Value(waves.value(int(t.oscillator.wave)).toStdString());
     }, [waves](auto &t, const Value &v) {
         const auto index = waves.indexOf(QString::fromStdString(v.text()));
-        if (index >= 0) t.wave = AnimWave(index);
+        if (index >= 0) t.oscillator.wave = pxs::core::timeline::Wave(index);
     });
-    numeric("oscillator/period", "Period", &AnimTrack::period, [](Parameter &p) { p.range(0.01, 36000).unit("time.second"); });
-    numeric("oscillator/phase", "Phase", &AnimTrack::phase, [](Parameter &p) { p.range(0, 1); });
-    numeric("oscillator/center", "Center", &AnimTrack::center);
-    numeric("oscillator/amplitude", "Amplitude", &AnimTrack::amplitude);
-    parameter("oscillator/seed", "Random seed", Parameter::Type::Text, [](const auto &t) { return Value(std::to_string(t.seed)); },
+    numeric("oscillator/period", "Period", &pxs::core::timeline::Oscillator::period, [](Parameter &p) { p.range(0.01, 36000).unit("time.second"); });
+    numeric("oscillator/phase", "Phase", &pxs::core::timeline::Oscillator::phase, [](Parameter &p) { p.range(0, 1); });
+    numeric("oscillator/center", "Center", &pxs::core::timeline::Oscillator::center);
+    numeric("oscillator/amplitude", "Amplitude", &pxs::core::timeline::Oscillator::amplitude);
+    parameter("oscillator/seed", "Random seed", Parameter::Type::Text, [](const auto &t) { return Value(std::to_string(t.oscillator.seed)); },
               [](auto &t, const Value &v) {
                   bool ok = false;
                   const auto seed = QString::fromStdString(v.text()).toUInt(&ok);
-                  if (ok) t.seed = seed;
+                  if (ok) t.oscillator.seed = seed;
               });
 
     parameter("filters/definition", "Filter chain (JSON)", Parameter::Type::Text, [](const auto &t) {
@@ -164,10 +165,10 @@ void declareFields(core::tree::Tree &tree, const std::string &path, const AnimTr
     std::set<std::string> filters{"definition"};
     for (size_t i = 0; i < layout.filters.size(); ++i) {
         const auto &configured = layout.filters[i];
-        const auto stem = "filters/" + claimSegment(configured.displayName().toStdString(), filters);
-        tree.add(path + "/" + stem).label = configured.displayName().toStdString();
-        const auto filter = [i](const AnimTrack &t) { return i < t.filters.size() ? t.filters[i] : InteractionStage{}; };
-        const auto change = [i](AnimTrack &t, const auto &edit) {
+        const auto stem = "filters/" + claimSegment(interactionStageName(configured).toStdString(), filters);
+        tree.add(path + "/" + stem).label = interactionStageName(configured).toStdString();
+        const auto filter = [i](const pxs::core::animation::Track &t) { return i < t.filters.size() ? t.filters[i] : pxs::core::interaction::Stage{}; };
+        const auto change = [i](pxs::core::animation::Track &t, const auto &edit) {
             if (i < t.filters.size()) edit(t.filters[i]);
         };
         parameter(stem + "/type", "Filter type", Parameter::Type::Text,
@@ -191,18 +192,18 @@ void declareFields(core::tree::Tree &tree, const std::string &path, const AnimTr
             if (setting.name.isEmpty()) continue;
             const auto name = setting.name.toStdString();
             parameter(stem + "/" + core::device::namespaceSegment(name), name.c_str(), Parameter::Type::Float,
-                      [filter, field](const auto &t) { return Value(filter(t).setting(field)); },
+                      [filter, field](const auto &t) { return Value(filter(t).value(field)); },
                       [change, field](auto &t, const auto &v) {
-                          change(t, [field, &v](auto &f) { f.setting(field) = v.number().value_or(f.setting(field)); });
+                          change(t, [field, &v](auto &f) { f.value(field) = v.number().value_or(f.value(field)); });
                       });
         }
     }
     for (size_t axis = 0; axis < layout.axes.size(); ++axis) {
         declareFields(tree, path + (axis == 0 ? "/x" : "/y"), layout.axes[axis],
-            [read, axis]() -> const AnimTrack * {
+            [read, axis]() -> const pxs::core::animation::Track * {
                 const auto *track = read();
                 return track && axis < track->axes.size() ? &track->axes[axis] : nullptr;
-            }, [read, write, axis](AnimTrack edited) {
+            }, [read, write, axis](pxs::core::animation::Track edited) {
                 const auto *track = read();
                 if (!track || axis >= track->axes.size()) return;
                 auto parent = *track;
@@ -212,13 +213,13 @@ void declareFields(core::tree::Tree &tree, const std::string &path, const AnimTr
     }
 }
 
-bool sameFields(const AnimTrack &a, const AnimTrack &b)
+bool sameFields(const pxs::core::animation::Track &a, const pxs::core::animation::Track &b)
 {
-    if (a.slug != b.slug || a.name != b.name || a.layer != b.layer || a.param != b.param || a.axes.size() != b.axes.size() ||
-        a.keys.size() != b.keys.size() || a.color != b.color || a.interpolate != b.interpolate || a.filters.size() != b.filters.size())
+    if (a.slug != b.slug || a.name != b.name || a.holder != b.holder || a.path != b.path || a.axes.size() != b.axes.size() ||
+        a.keys.size() != b.keys.size() || a.color != b.color || a.mode != b.mode || a.filters.size() != b.filters.size())
         return false;
     for (size_t i = 0; i < a.filters.size(); ++i)
-        if (a.filters[i].kind != b.filters[i].kind || a.filters[i].displayName() != b.filters[i].displayName()) return false;
+        if (a.filters[i].kind != b.filters[i].kind || interactionStageName(a.filters[i]) != interactionStageName(b.filters[i])) return false;
     for (size_t i = 0; i < a.axes.size(); ++i)
         if (!sameFields(a.axes[i], b.axes[i])) return false;
     return true;
@@ -239,16 +240,16 @@ std::string claimSegment(std::string_view label, std::set<std::string> &used)
     return segment;
 }
 
-void nameTracks(Animation &animation, const std::set<std::string> &reserved)
+void nameTracks(pxs::core::animation::Animation &animation, const std::set<std::string> &reserved)
 {
     std::set<std::string> addresses;
     std::set<std::string> names;
     for (auto &track : animation.tracks) {
         if (!track.slug.empty() && (core::device::namespaceSegment(track.slug) != track.slug || !addresses.insert(track.slug).second))
             track.slug.clear();
-        auto name = track.name.simplified();
+        auto name = QString::fromStdString(track.name).simplified();
         if (name.isEmpty()) {
-            name = track.param.section(QLatin1Char('/'), -1).trimmed();
+            name = QString::fromStdString(track.path).section(QLatin1Char('/'), -1).trimmed();
             name.replace(QLatin1Char('-'), QLatin1Char(' ')).replace(QLatin1Char('_'), QLatin1Char(' '));
             if (!name.isEmpty()) name[0] = name[0].toUpper();
         }
@@ -257,27 +258,27 @@ void nameTracks(Animation &animation, const std::set<std::string> &reserved)
         const auto base = core::device::namespaceSegment(name.toStdString());
         const auto unique = claimSegment(base, names);
         if (unique != base) name += QStringLiteral(" ") + QString::fromStdString(unique.substr(base.size() + 1)).toUpper();
-        track.name = name;
+        track.name = name.toStdString();
     }
     addresses.insert(reserved.begin(), reserved.end());
     for (auto &track : animation.tracks)
-        if (track.slug.empty()) track.slug = claimSegment(track.name.toStdString(), addresses);
+        if (track.slug.empty()) track.slug = claimSegment(track.name, addresses);
 }
 
 std::vector<std::string> declareTrackTree(core::tree::Tree &tree, const std::string &path,
-    const Animation &layout, const std::function<const Animation *()> &read,
-    const std::function<void(size_t, AnimTrack)> &write,
+    const pxs::core::animation::Animation &layout, const std::function<const pxs::core::animation::Animation *()> &read,
+    const std::function<void(size_t, pxs::core::animation::Track)> &write,
     const std::function<double(size_t)> &output)
 {
     tree.add(path).label = "Tracks";
     std::vector<std::string> paths;
     for (size_t i = 0; i < layout.tracks.size(); ++i) {
         auto trackPath = path + "/" + layout.tracks[i].slug;
-        tree.add(trackPath).label = layout.tracks[i].name.toStdString();
-        declareFields(tree, trackPath, layout.tracks[i], [read, i]() -> const AnimTrack * {
+        tree.add(trackPath).label = layout.tracks[i].name;
+        declareFields(tree, trackPath, layout.tracks[i], [read, i]() -> const pxs::core::animation::Track * {
             const auto *animation = read();
             return animation && i < animation->tracks.size() ? &animation->tracks[i] : nullptr;
-        }, [write, i](AnimTrack track) { write(i, std::move(track)); });
+        }, [write, i](pxs::core::animation::Track track) { write(i, std::move(track)); });
         auto meter = std::make_unique<Parameter>("output", "Output after filters", Parameter::Type::Float);
         meter->readOnly().range(-1e6, 1e6).transient().bind([output, i] {
             const double value = output(i);
@@ -289,7 +290,7 @@ std::vector<std::string> declareTrackTree(core::tree::Tree &tree, const std::str
     return paths;
 }
 
-bool sameTrackTree(const Animation &left, const Animation &right)
+bool sameTrackTree(const pxs::core::animation::Animation &left, const pxs::core::animation::Animation &right)
 {
     if (left.tracks.size() != right.tracks.size()) return false;
     for (size_t i = 0; i < left.tracks.size(); ++i)

@@ -7,10 +7,26 @@ application must write to build against it is listed under **Breaking**, with wh
 
 ### Added
 - `pxs::App` (`pxs/App.h`, target `pxs::app`, `examples/lights.cpp`): pxs-core's `app::App` (parameters, animations, presets, project file and its
-  network) run by Qt's loop. A timer rings `App::pump()` at the cadence the App gives (`drive`). The submodule is pinned on pxs-core's
+  network) run by Qt's loop. Qt only lends its wait: a `QSocketNotifier` per socket and one timer sleep on what the core says (`waitingOn()`, `nextDueMs()`), and `App::pump(0)` does what is ready; nothing polls. The submodule is pinned on pxs-core's
   `claude/exciting-dirac-g3eh9d` (PixelStereo/pxs-core#63), not yet on its `main`.
 
 ### Breaking
+- **The commands of a `SequencerHost` always arrive on the sequencer's thread.** The clock thread decides when and queues each command
+  (recall, control of a timeline, `noteCueInput`, the recaller) in order to the thread the sequencer was built on, which owns the Tree it
+  drives: a host no longer moves them itself, and the sequencer's thread must run its event loop. Questions (`timeScale`, durations,
+  `beatClock`, `animationPlayTime`) may still come from the clock thread and must read no tree. About 4 ms added between a cue and its
+  recall on an idle loop (`sequence_threads_test`). `Sequencer::fireSnapshot` takes `viaInterface`.
+- **One animation model: pxs-core's.** `Anim.h` no longer has `AnimTrack`, `Animation`, `AnimPlayer`, `AnimSink`, `AnimKey`, `AnimWave`, `AnimLoop`,
+  `AnimState`, `AnimAction`, `kAnim*`, `easeCurve`: write pxs-core's (`core::animation::Track`, `Animation`, `Player`, `Sink`; `core::timeline::Key`,
+  `Wave`, `Loop`, `State`, `Action`, `ease`). Paths are `std::string` (`Track::path`, was `param`), the holder is `Track::holder` (was `layer`), an
+  oscillator is `Track::oscillating` and `Track::oscillator.{wave, period, center, amplitude, phase, seed}`, the two booleans `interpolate` and `hold` are
+  `Track::mode` (`Interpolated`, `Steps`, `Events`; `flags()` is `isEvents()`), a track's name is `std::string`. A `Sink` has `std::string` paths and
+  `std::uint64_t` holders. The JSON functions are in `pxs::timeline` (`definitionToJson`, `definitionFromJson`, `snapshotToJson`, `snapshotFromJson`,
+  `trackToJson`, `trackFromJson`, `waveKeys`, `loopKey`, `loopFromKey`); the text is the same as before. `Animation::pinned` and `folded` are gone (the
+  application keeps them by the timeline's id). The tree of a track has `curve/mode` in place of `curve/interpolate` and `curve/hold`.
+  `TimelineHost::animationFilterSignal` takes a `Player::Key`.
+- **`InteractionStage` is `core::interaction::Stage`.** `name` and `adsrControl` are `std::string`, `setting(i)` is `value(i)`, and what only Qt does
+  with it is `interactionStageName`, `interactionStageSpan`, `interactionStageToJson`, `interactionStageFromJson`. `toCore` / `fromCore` of a stage are gone.
 - **pxs-core 0c7a608.** `pxs/core/tree/tree.h` is gone: an application that includes it includes `tree/model.h`, `tree/parameter.h` and
   `osc/codec.h` for what it uses. OSCQuery moved from `core::tree` to `core::oscquery` (`oscquery/description.h`, `answer.h`, `remote.h`); a
   target that calls it links `pxs-core::oscquery`. See pxs-core's CHANGELOG for the rest (a `Tree` used from another thread than its

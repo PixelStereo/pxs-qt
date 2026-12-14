@@ -43,7 +43,7 @@ const QColor kPreWait(224, 180, 58);
 const QColor kAction(76, 217, 100);
 const QColor kPostWait(86, 156, 230);
 
-// What a step does to a timeline, in the order of AnimAction
+// What a step does to a timeline, in the order of pxs::core::timeline::Action
 const QStringList kActions = {QStringLiteral("Play"), QStringLiteral("Pause"),     QStringLiteral("Stop"), QStringLiteral("Rewind"),
                               QStringLiteral("Seek"), QStringLiteral("Loop mode"), QStringLiteral("Speed")};
 
@@ -334,8 +334,8 @@ void SequenceView::rebuild()
         m_table->setItem(row, TextColumn, new QTableWidgetItem(st.description));
         m_table->setItem(row, PreWaitColumn, timeItem(st.preWait));
         m_table->setItem(row, PostWaitColumn, timeItem(st.postWait));
-        const bool valued = !group && (st.action == AnimAction::Seek || st.action == AnimAction::Speed);
-        auto *value = timeItem(st.action == AnimAction::Speed ? st.speed : st.seekTime, valued);
+        const bool valued = !group && (st.action == pxs::core::timeline::Action::Seek || st.action == pxs::core::timeline::Action::Speed);
+        auto *value = timeItem(st.action == pxs::core::timeline::Action::Speed ? st.speed : st.seekTime, valued);
         if (!valued) value->setText(QString());
         m_table->setItem(row, ValueColumn, value);
         auto *next = new QTableWidgetItem;
@@ -424,11 +424,11 @@ void SequenceView::store()
         if (const QTableWidgetItem *pre = m_table->item(row, PreWaitColumn)) st.preWait = pre->data(Qt::EditRole).toDouble();
         if (const QTableWidgetItem *post = m_table->item(row, PostWaitColumn)) st.postWait = post->data(Qt::EditRole).toDouble();
         if (!st.actions.empty() || st.preset) continue; // a group: its actions as they are
-        if (auto *action = qobject_cast<QComboBox *>(m_table->cellWidget(row, ActionColumn))) st.action = AnimAction(action->currentIndex());
+        if (auto *action = qobject_cast<QComboBox *>(m_table->cellWidget(row, ActionColumn))) st.action = pxs::core::timeline::Action(action->currentIndex());
         if (auto *timeline = qobject_cast<QComboBox *>(m_table->cellWidget(row, TimelineColumn))) st.timeline = timeline->currentData().toULongLong();
         if (const QTableWidgetItem *value = m_table->item(row, ValueColumn); value && !value->text().isEmpty()) {
-            if (st.action == AnimAction::Speed) st.speed = value->data(Qt::EditRole).toDouble();
-            if (st.action == AnimAction::Seek) st.seekTime = value->data(Qt::EditRole).toDouble();
+            if (st.action == pxs::core::timeline::Action::Speed) st.speed = value->data(Qt::EditRole).toDouble();
+            if (st.action == pxs::core::timeline::Action::Seek) st.seekTime = value->data(Qt::EditRole).toDouble();
         }
     }
     apply(s, QStringLiteral("Edit Step"));

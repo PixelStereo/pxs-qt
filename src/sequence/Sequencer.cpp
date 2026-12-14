@@ -494,7 +494,7 @@ void Sequencer::playAtOnce(const std::vector<Step> &steps)
         }
         if (st.sequence) continue; // a jump does not start other sequences
         if (st.timeline) {
-            m_engine.controlAnimation(st.timeline, st.action, st.action == AnimAction::Speed ? st.speed : st.seekTime, st.loop, st.repeat);
+            m_engine.controlAnimation(st.timeline, st.action, st.action == pxs::core::timeline::Action::Speed ? st.speed : st.seekTime, st.loop, st.repeat);
             continue;
         }
         const int index = st.preset ? m_engine.indexOfPreset(st.preset) : m_engine.indexOfSnapshot(st.snapshot);
@@ -788,8 +788,11 @@ void Sequencer::tick()
     std::vector<PendingSnapshot> pending;
     { QMutexLocker lock(&m_mutex); pending.swap(m_pendingSnapshots); }
     for (const auto &request : pending) {
-        QMutexLocker dispatch(&m_dispatchMutex);
-        if (request.valid->load()) fireSnapshot(request.id, request.fade);
+        const bool viaInterface = QThread::currentThread() == thread();
+        onOwner([this, request, viaInterface] {
+            QMutexLocker dispatch(&m_dispatchMutex);
+            if (request.valid->load()) fireSnapshot(request.id, request.fade, viaInterface);
+        });
     }
     advance(dt);
     bool empty;
@@ -803,7 +806,34 @@ void Sequencer::tick()
     }
 }
 
-void Sequencer::fireSnapshot(quint64 snapshotId, const StepFade &fade)
+// Runs `effect` on the thread the sequencer lives in, which owns what the host drives: now when already there, else queued, in order
+void Sequencer::onOwner(std::function<void()> effect)
+{
+    if (QThread::currentThread() == thread()) effect();
+    else QMetaObject::invokeMethod(this, std::move(effect), Qt::QueuedConnection);
+}
+
+// A step that does something to the show: a preset, a timeline's transport or a snapshot. `viaInterface`: it comes from a GO, which recalls
+// through the interface's own recall (with its undo); a cue of the clock recalls by id
+void Sequencer::applyStep(const Step &st, bool viaInterface)
+{
+    if (st.preset) {
+        const int index = m_engine.indexOfPreset(st.preset);
+        if (index < 0) return;
+        std::function<void(int, const StepFade &)> recaller;
+        { QMutexLocker lk(&m_mutex); recaller = m_presetRecaller; }
+        if (viaInterface && recaller) recaller(index, resolvedFade(st));
+        else m_engine.recallPreset(index, resolvedFade(st), st.presetOverrides);
+        return;
+    }
+    if (st.timeline) {
+        m_engine.controlAnimation(st.timeline, st.action, st.action == pxs::core::timeline::Action::Speed ? st.speed : st.seekTime, st.loop, st.repeat);
+        return;
+    }
+    fireSnapshot(st.snapshot, resolvedFade(st), viaInterface); // a step without its snapshot (gone): the position moves, nothing else
+}
+
+void Sequencer::fireSnapshot(quint64 snapshotId, const StepFade &fade, bool viaInterface)
 {
     std::function<void(int, const StepFade &)> recaller;
     std::function<void(int, const RecallBefore &)> recorder;
@@ -812,7 +842,7 @@ void Sequencer::fireSnapshot(quint64 snapshotId, const StepFade &fade)
         recaller = m_recaller;
         recorder = m_recorder;
     }
-    if (QThread::currentThread() == thread()) { // a GO, on the Sequencer's own thread: through the interface
+    if (viaInterface) { // a GO, on the Sequencer's own thread: through the interface
         // The interface edits snapshots on this thread: the index stays the same until the recall
         const int mi = m_engine.indexOfSnapshot(snapshotId);
         if (mi < 0) return;
@@ -858,7 +888,7 @@ void Sequencer::fireSnapshot(quint64 snapshotId, const StepFade &fade)
 static bool tracksTimeline(const Sequencer::Step &step)
 {
     if (step.actions.empty())
-        return step.timeline && step.action == AnimAction::Play;
+        return step.timeline && step.action == pxs::core::timeline::Action::Play;
     return std::any_of(step.actions.begin(), step.actions.end(), tracksTimeline);
 }
 static double timelineRemaining(SequencerHost &engine, const Sequencer::Step &step)
@@ -911,7 +941,7 @@ void Sequencer::advance(double dt)
                         r.duration = stepDuration(r.target); // where the timeline is now
                         // A late Play starts now, not at the missed pre-wait deadline.
                         // Keep its full remaining duration before AutoFollow can run.
-                        if (r.target.action == AnimAction::Play) r.duration += r.elapsed - r.preWait;
+                        if (r.target.action == pxs::core::timeline::Action::Play) r.duration += r.elapsed - r.preWait;
                     }
                     if (!r.target.actions.empty()) {
                         const double late = r.elapsed - r.preWait;
@@ -975,7 +1005,7 @@ void Sequencer::advance(double dt)
         }
         // The snapshots and timelines, in the order of their GO (outside the lock: a recall loads, and may go
         // through the interface's undo stack)
-        if (!fire.empty()) m_engine.noteCueInput();
+        if (!fire.empty()) onOwner([this] { m_engine.noteCueInput(); });
         bool called = false;
         std::vector<Run> dispatches;
         for (const auto &run : fire) {
@@ -1028,20 +1058,14 @@ void Sequencer::advance(double dt)
                 called = moved = true;
                 continue;
             }
-            if (st.preset) {
-                const int index = m_engine.indexOfPreset(st.preset);
-                if (index < 0) continue;
-                std::function<void(int, const StepFade &)> recaller;
-                { QMutexLocker lk(&m_mutex); recaller = m_presetRecaller; }
-                if (QThread::currentThread() == thread() && recaller) recaller(index, resolvedFade(st));
-                else m_engine.recallPreset(index, resolvedFade(st), st.presetOverrides);
-                continue;
-            }
-            if (st.timeline) {
-                m_engine.controlAnimation(st.timeline, st.action, st.action == AnimAction::Speed ? st.speed : st.seekTime, st.loop, st.repeat);
-                continue;
-            }
-            fireSnapshot(st.snapshot, resolvedFade(st)); // a step without its snapshot (gone): the position moves, nothing else
+            // What the step does to the show reaches the host on the thread that owns it: this one when the dispatch is there (a GO, a
+            // test), else the sequencer's own, in order (a pxs::core::tree::Tree aborts when used from another thread). The step may be
+            // stopped meanwhile: it is checked again where it runs
+            const bool viaInterface = QThread::currentThread() == thread();
+            onOwner([this, action, viaInterface] {
+                QMutexLocker owned(&m_dispatchMutex);
+                if (action.valid->load()) applyStep(action.target, viaInterface);
+            });
         }
         {
             QMutexLocker lk(&m_mutex); // the Plays are issued: their steps follow the timelines from now on
@@ -1119,12 +1143,12 @@ QJsonObject Sequencer::stepToJson(const Step &st)
         static const char *const actions[] = {"play", "pause", "stop", "rewind", "seek", "loop_mode", "speed"};
         o["timeline"] = QString::number(st.timeline);
         o["action"] = QString::fromLatin1(actions[std::clamp(int(st.action), 0, 6)]);
-        if (st.action == AnimAction::Seek)
+        if (st.action == pxs::core::timeline::Action::Seek)
             o["time"] = st.seekTime;
-        if (st.action == AnimAction::Speed)
+        if (st.action == pxs::core::timeline::Action::Speed)
             o["speed"] = st.speed;
-        if (st.action == AnimAction::LoopMode) {
-            o["loop"] = animLoopKey(st.loop);
+        if (st.action == pxs::core::timeline::Action::LoopMode) {
+            o["loop"] = pxs::timeline::loopKey(st.loop);
             if (st.repeat > 0)
                 o["repeat"] = st.repeat;
         }
@@ -1180,16 +1204,16 @@ Sequencer::Step Sequencer::stepFromJson(const QJsonObject &so)
         st.snapshot = st.timeline = 0;
     if (st.timeline) {
         const QString a = so.value("action").toString();
-        st.action = a == "pause"       ? AnimAction::Pause
-                    : a == "stop"      ? AnimAction::Stop
-                    : a == "rewind"    ? AnimAction::Rewind
-                    : a == "seek"      ? AnimAction::Seek
-                    : a == "loop_mode" ? AnimAction::LoopMode
-                    : a == "speed"     ? AnimAction::Speed
-                                       : AnimAction::Play;
+        st.action = a == "pause"       ? pxs::core::timeline::Action::Pause
+                    : a == "stop"      ? pxs::core::timeline::Action::Stop
+                    : a == "rewind"    ? pxs::core::timeline::Action::Rewind
+                    : a == "seek"      ? pxs::core::timeline::Action::Seek
+                    : a == "loop_mode" ? pxs::core::timeline::Action::LoopMode
+                    : a == "speed"     ? pxs::core::timeline::Action::Speed
+                                       : pxs::core::timeline::Action::Play;
         st.speed = std::clamp(so.value("speed").toDouble(1), 0.0, 10.0);
         st.seekTime = std::max(0.0, so.value("time").toDouble(0));
-        st.loop = animLoopFromKey(so.value("loop").toString());
+        st.loop = pxs::timeline::loopFromKey(so.value("loop").toString());
         st.repeat = std::clamp(so.value("repeat").toInt(0), 0, 100000);
         st.snapshot = 0;
     }
@@ -1441,7 +1465,7 @@ double Sequencer::stepDuration(const Step &st, double unit) const
     if (st.sequence) return 0; // starts an independent sequence, which owns its waits and follows
     if (st.preset) return m_engine.presetDuration(st.preset, resolvedFade(st), st.presetOverrides);
     if (!st.timeline) return m_engine.snapshotDuration(st.snapshot, resolvedFade(st));
-    return st.action == AnimAction::Play ? m_engine.animationPlayTime(st.timeline) : 0;
+    return st.action == pxs::core::timeline::Action::Play ? m_engine.animationPlayTime(st.timeline) : 0;
 }
 
 #include "Sequencer.moc"

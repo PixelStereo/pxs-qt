@@ -3,7 +3,6 @@
 
 #include <ColorPicker.h>
 #include <Fields.h>
-#include <AnimPlayer.h>
 #include <Interactions.h>
 
 #include <QApplication>
@@ -67,26 +66,26 @@ static QString playbackTime(double seconds)
         .arg((ticks / 100) % 60, 2, 10, QLatin1Char('0')).arg(ticks % 100, 2, 10, QLatin1Char('0'));
 }
 
-static double playbackClockAt(const Animation &a, double position)
+static double playbackClockAt(const pxs::core::animation::Animation &a, double position)
 {
-    const bool backwards = a.state != AnimState::Stopped && a.backwardsAt(a.clock);
-    double clock = a.state == AnimState::Stopped ? position : a.clockAt(position);
+    const bool backwards = a.state != pxs::core::timeline::State::Stopped && a.backwardsAt(a.clock);
+    double clock = a.state == pxs::core::timeline::State::Stopped ? position : a.clockAt(position);
     // An exact loop boundary belongs to the next pass in the engine. Leave the
     // handle at the end of this pass rather than wrapping/flipping it on release.
-    if (a.loop != AnimLoop::Once && position == (backwards ? 0.0 : a.duration) && clock > 0)
+    if (a.loop != pxs::core::timeline::Loop::Once && position == (backwards ? 0.0 : a.duration) && clock > 0)
         clock = std::nextafter(clock, 0.0);
     return clock;
 }
 
-QString animWaveName(AnimWave w)
+QString animWaveName(pxs::core::timeline::Wave w)
 {
     switch (w) {
-    case AnimWave::Sine: return QStringLiteral("Sine");
-    case AnimWave::Triangle: return QStringLiteral("Triangle");
-    case AnimWave::Saw: return QStringLiteral("Saw");
-    case AnimWave::Square: return QStringLiteral("Step (square)");
-    case AnimWave::Random: return QStringLiteral("Random");
-    case AnimWave::SmoothRandom: return QStringLiteral("Smooth random");
+    case pxs::core::timeline::Wave::Sine: return QStringLiteral("Sine");
+    case pxs::core::timeline::Wave::Triangle: return QStringLiteral("Triangle");
+    case pxs::core::timeline::Wave::Saw: return QStringLiteral("Saw");
+    case pxs::core::timeline::Wave::Square: return QStringLiteral("Step (square)");
+    case pxs::core::timeline::Wave::Random: return QStringLiteral("Random");
+    case pxs::core::timeline::Wave::SmoothRandom: return QStringLiteral("Smooth random");
     }
     return {};
 }
@@ -146,11 +145,11 @@ static double tickStep(double duration, double width, double px)
     return step;
 }
 
-static bool sameKeys(const std::vector<AnimKey> &a, const std::vector<AnimKey> &b)
+static bool sameKeys(const std::vector<pxs::core::timeline::Key> &a, const std::vector<pxs::core::timeline::Key> &b)
 {
     if (a.size() != b.size()) return false;
     for (size_t k = 0; k < a.size(); ++k) {
-        const AnimKey &x = a[k], &y = b[k];
+        const pxs::core::timeline::Key &x = a[k], &y = b[k];
         if (x.t != y.t || x.v != y.v || x.curve != y.curve || x.isCurrentValue != y.isCurrentValue || x.inDt != y.inDt ||
             x.inDv != y.inDv || x.outDt != y.outDt || x.outDv != y.outDv || x.rgb != y.rgb || x.args != y.args)
             return false;
@@ -158,18 +157,22 @@ static bool sameKeys(const std::vector<AnimKey> &a, const std::vector<AnimKey> &
     return true;
 }
 
-static bool sameTrack(const AnimTrack &a, const AnimTrack &b)
+// A track's path as Qt's text
+static QString qpath(const pxs::core::animation::Track &t) { return QString::fromStdString(t.path); }
+
+static bool sameTrack(const pxs::core::animation::Track &a, const pxs::core::animation::Track &b)
 {
-    if (a.name != b.name || a.slug != b.slug || a.layer != b.layer || a.param != b.param || a.enabled != b.enabled || a.oscillator != b.oscillator || a.unitCurve != b.unitCurve ||
-        a.color != b.color || a.interpolate != b.interpolate || a.hold != b.hold || a.wave != b.wave || a.period != b.period || a.center != b.center ||
-        a.amplitude != b.amplitude || a.phase != b.phase || a.seed != b.seed || !sameKeys(a.keys, b.keys) ||
+    if (a.name != b.name || a.slug != b.slug || a.holder != b.holder || a.path != b.path || a.enabled != b.enabled || a.oscillating != b.oscillating || a.unitCurve != b.unitCurve ||
+        a.color != b.color || a.mode != b.mode || a.oscillator.wave != b.oscillator.wave || a.oscillator.period != b.oscillator.period ||
+        a.oscillator.center != b.oscillator.center || a.oscillator.amplitude != b.oscillator.amplitude || a.oscillator.phase != b.oscillator.phase ||
+        a.oscillator.seed != b.oscillator.seed || !sameKeys(a.keys, b.keys) ||
         a.axes.size() != b.axes.size() || a.filters != b.filters)
         return false;
     for (size_t i = 0; i < a.axes.size(); ++i) if (!sameTrack(a.axes[i], b.axes[i])) return false;
     return true;
 }
 
-bool sameAnimation(const Animation &a, const Animation &b)
+bool sameAnimation(const pxs::core::animation::Animation &a, const pxs::core::animation::Animation &b)
 {
     if (a.duration != b.duration || a.loop != b.loop || a.repeat != b.repeat || a.speed != b.speed ||
         a.tracks.size() != b.tracks.size()) return false;
@@ -180,7 +183,7 @@ bool sameAnimation(const Animation &a, const Animation &b)
 // ---------------------------------------------------------------------------
 // CurveLane
 
-static bool startsFromCurrent(const AnimTrack &t) { return !t.oscillator && !t.keys.empty() && t.keys.front().isCurrentValue; }
+static bool startsFromCurrent(const pxs::core::animation::Track &t) { return !t.oscillating && !t.keys.empty() && t.keys.front().isCurrentValue; }
 
 XyPathPreview::XyPathPreview(QWidget *parent) : QWidget(parent)
 {
@@ -194,7 +197,7 @@ XyPathPreview::XyPathPreview(QWidget *parent) : QWidget(parent)
                               "X and Y use the ranges shown; this is a parameter plot, not a composition view."));
 }
 
-void XyPathPreview::setTrack(const AnimTrack &track, double duration,
+void XyPathPreview::setTrack(const pxs::core::animation::Track &track, double duration,
                            const std::array<std::pair<double, double>, 2> &ranges)
 {
     m_track = track;
@@ -493,9 +496,9 @@ ColorLane::ColorLane(QWidget *parent) : QWidget(parent)
                               "Right-click: color, time, transition, delete · Delete: remove selected key · Ctrl/⌘+wheel: zoom time"));
 }
 
-void ColorLane::setTrack(const AnimTrack &track, double duration)
+void ColorLane::setTrack(const pxs::core::animation::Track &track, double duration)
 {
-    if (track.layer != m_track.layer || track.param != m_track.param) m_live = track.capturedRgb;
+    if (track.holder != m_track.holder || qpath(track) != qpath(m_track)) m_live = track.capturedRgb;
     m_track = track;
     m_duration = std::max(.05, duration);
     if (m_selected >= int(track.keys.size())) m_selected = -1;
@@ -510,9 +513,9 @@ void ColorLane::setLive(const std::array<double, 3> &rgb)
     update();
 }
 
-AnimTrack ColorLane::shown() const
+pxs::core::animation::Track ColorLane::shown() const
 {
-    AnimTrack track = m_track;
+    pxs::core::animation::Track track = m_track;
     if (startsFromCurrent(track)) {
         if (std::all_of(m_live.begin(), m_live.end(), [](double v) { return std::isfinite(v); })) track.capturedRgb = m_live;
         else if (!std::isfinite(track.capturedRgb[0]) && m_current) track.capturedRgb = m_current();
@@ -544,11 +547,11 @@ int ColorLane::keyAt(QPointF pos) const
 void ColorLane::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
-    const AnimTrack drawn = shown();
+    const pxs::core::animation::Track drawn = shown();
     p.fillRect(rect(), QColor(26, 26, 30));
     const QRect strip(CurveLane::kMargin, 38, std::max(1, width() - 2 * CurveLane::kMargin), std::max(20, height() - 60));
     p.setClipRect(strip);
-    if (m_track.flags()) {
+    if (m_track.isEvents()) {
         p.fillRect(strip, QColor(36, 36, 41));
     } else if (!m_track.keys.empty()) {
         // Sample the engine's RGB interpolation: hold and easing previews cannot diverge from playback.
@@ -602,7 +605,7 @@ void ColorLane::paintEvent(QPaintEvent *)
 void ColorLane::editColor(int key, double time)
 {
     const bool existing = key >= 0 && key < int(m_track.keys.size());
-    const AnimTrack drawn = shown();
+    const pxs::core::animation::Track drawn = shown();
     auto rgb = existing ? drawn.keyColor(size_t(key)) : drawn.colorAt(time);
     if (!std::isfinite(rgb[0])) rgb = m_current ? m_current() : std::array<double, 3>{1, 1, 1};
     const QPointer<ColorLane> guard(this);
@@ -610,8 +613,8 @@ void ColorLane::editColor(int key, double time)
                                                QStringLiteral("ui/colorPickerMode/timeline"), false);
     if (!guard || !color.isValid()) return;
     if (!existing) {
-        AnimKey added{time, 0, 0};
-        auto it = std::lower_bound(m_track.keys.begin(), m_track.keys.end(), time, [](const AnimKey &k, double t) { return k.t < t; });
+        pxs::core::timeline::Key added{time, 0, 0};
+        auto it = std::lower_bound(m_track.keys.begin(), m_track.keys.end(), time, [](const pxs::core::timeline::Key &k, double t) { return k.t < t; });
         key = int(it - m_track.keys.begin());
         m_track.keys.insert(it, added);
     }
@@ -697,7 +700,7 @@ void ColorLane::contextMenuEvent(QContextMenuEvent *e)
     if (key < 0) menu->addAction(QStringLiteral("Add Color Key…"), this, [this, t = tOf(e->pos().x())] { editColor(-1, t); });
     else {
         m_selected = key; update();
-        if (key == 0 && !m_track.flags()) {
+        if (key == 0 && !m_track.isEvents()) {
             auto *current = menu->addAction(QStringLiteral("Start from the current value"), this, [this](bool on) {
                 m_track.keys.front().isCurrentValue = on;
                 if (on && m_current) m_live = m_track.keys.front().rgb = m_current();
@@ -723,8 +726,8 @@ void ColorLane::contextMenuEvent(QContextMenuEvent *e)
             update(); emit edited(m_track, 0);
         });
         auto *curve = menu->addMenu(QStringLiteral("Transition to the next key"));
-        curve->menuAction()->setVisible(m_track.interpolate);
-        for (int c : {0, 1, 2, 3, 4, 5, int(kAnimHold)}) {
+        curve->menuAction()->setVisible(m_track.mode == pxs::core::animation::Mode::Interpolated);
+        for (int c : {0, 1, 2, 3, 4, 5, int(pxs::core::timeline::kHold)}) {
             auto *action = curve->addAction(animCurveName(c), this, [this, key, c] {
                 if (key < 0 || key >= int(m_track.keys.size())) return;
                 m_track.keys[size_t(key)].curve = c;
@@ -754,7 +757,7 @@ EventLane::EventLane(QWidget *parent) : QWidget(parent)
                               "Right-click: time, value, delete · Delete: remove selected flag · Ctrl/⌘+wheel: zoom time"));
 }
 
-void EventLane::setTrack(const AnimTrack &track, double duration, const ParamInfo &target)
+void EventLane::setTrack(const pxs::core::animation::Track &track, double duration, const ParamInfo &target)
 {
     m_track = track;
     m_target = target;
@@ -862,13 +865,13 @@ void EventLane::paintEvent(QPaintEvent *)
 
 void EventLane::addKey(double time)
 {
-    auto it = std::lower_bound(m_track.keys.begin(), m_track.keys.end(), time, [](const AnimKey &k, double t) { return k.t < t; });
+    auto it = std::lower_bound(m_track.keys.begin(), m_track.keys.end(), time, [](const pxs::core::timeline::Key &k, double t) { return k.t < t; });
     m_selected = int(it - m_track.keys.begin());
     double v = 0; // a switch: the other state than the flag before it (on, off, on…); else as the flag before it
     if (valued() && it != m_track.keys.begin()) v = m_target.type == ParamInfo::Type::Bool ? ((it - 1)->v >= .5 ? 0 : 1) : (it - 1)->v;
     else if (m_target.type == ParamInfo::Type::Bool) v = 1;
     else if (valued() && m_target.isNumber()) v = std::clamp(0.0, m_target.lo, m_target.hi);
-    m_track.keys.insert(it, AnimKey{time, v, 0});
+    m_track.keys.insert(it, pxs::core::timeline::Key{time, v, 0});
     update();
     emit edited(m_track, 0);
 }
@@ -1099,10 +1102,10 @@ static NumberBox *numberBox(double lo, double hi, int decimals, double step, con
 
 TrackRow::TrackRow(AnimEditor *editor, int index) : m_ed(editor), m_host(editor->host()), m_i(index) {}
 
-AnimTrack &TrackRow::track() { return m_ed->m_edit.tracks[size_t(m_i)]; }
-const AnimTrack &TrackRow::track() const { return m_ed->m_edit.tracks[size_t(m_i)]; }
-AnimTrack &TrackRow::editedTrack() { return track().isPoint() ? track().axes[size_t(m_axisIndex)] : track(); }
-const AnimTrack &TrackRow::editedTrack() const { return track().isPoint() ? track().axes[size_t(m_axisIndex)] : track(); }
+pxs::core::animation::Track &TrackRow::track() { return m_ed->m_edit.tracks[size_t(m_i)]; }
+const pxs::core::animation::Track &TrackRow::track() const { return m_ed->m_edit.tracks[size_t(m_i)]; }
+pxs::core::animation::Track &TrackRow::editedTrack() { return track().isPoint() ? track().axes[size_t(m_axisIndex)] : track(); }
+const pxs::core::animation::Track &TrackRow::editedTrack() const { return track().isPoint() ? track().axes[size_t(m_axisIndex)] : track(); }
 
 
 class TrackSignalMeter : public QWidget
@@ -1197,12 +1200,12 @@ void TrackRow::build()
         changed();
     });
     connect(m_trackName, &QLineEdit::editingFinished, this, [this] {
-        const auto name = m_trackName->text().simplified();
-        if (!name.isEmpty() && track().name != name) {
+        const auto name = m_trackName->text().simplified().toStdString();
+        if (!name.empty() && track().name != name) {
             track().name = name;
             changed(false);
         }
-        m_trackName->setText(track().name);
+        m_trackName->setText(QString::fromStdString(track().name));
     });
     connect(del, &QPushButton::clicked, this, [this] {
         QTimer::singleShot(0, m_ed, [ed = m_ed, i = m_i] { ed->deleteTrack(i); }); // not from inside this row
@@ -1247,7 +1250,7 @@ void TrackRow::build()
     m_hold->setToolTip(QStringLiteral("Without interpolation. Checked: steps, the value stays until the next key.\n"
                                       "Unchecked: flags, each key is sent once (or fires its action) as the playhead reaches it"));
     m_wave = new QComboBox;
-    for (int w = 0; w < kAnimWaveCount; ++w) m_wave->addItem(animWaveName(AnimWave(w)));
+    for (int w = 0; w < pxs::core::timeline::kWaveCount; ++w) m_wave->addItem(animWaveName(pxs::core::timeline::Wave(w)));
     m_wave->setToolTip(QStringLiteral("Saw from -amplitude to +amplitude: on a rotation of 180°, the layer turns round and round.\n"
                                       "Random: a new value each period, held; Smooth random: gliding from one to the next"));
     m_reseed = new QPushButton(QStringLiteral("⟳"));
@@ -1275,12 +1278,12 @@ void TrackRow::build()
     // Their resets: a period of a second, no phase, the way a wave goes around this number (Engine::waveAround)
     auto around = [this](bool center) {
         double c = 0, a = 0;
-        m_host->waveAround(editedTrack().layer, editedTrack().param, &c, &a);
+        m_host->waveAround(editedTrack().holder, qpath(editedTrack()), &c, &a);
         (center ? m_center : m_amp)->setValue(center ? c : a);
     };
-    og->addWidget(small(QStringLiteral("Period"), [this] { m_period->setValue(AnimTrack().period); }), 0, 0);
+    og->addWidget(small(QStringLiteral("Period"), [this] { m_period->setValue(pxs::core::timeline::Oscillator().period); }), 0, 0);
     og->addWidget(m_period, 0, 1);
-    og->addWidget(small(QStringLiteral("Phase"), [this] { m_phase->setValue(AnimTrack().phase); }), 0, 2);
+    og->addWidget(small(QStringLiteral("Phase"), [this] { m_phase->setValue(pxs::core::timeline::Oscillator().phase); }), 0, 2);
     og->addWidget(m_phase, 0, 3);
     og->addWidget(small(QStringLiteral("Center"), [around] { around(true); }), 1, 0);
     og->addWidget(m_center, 1, 1);
@@ -1307,11 +1310,11 @@ void TrackRow::build()
     m_startCurrent->setToolTip(QStringLiteral("Start from the current value: capture the parameter when playback starts, instead of using a fixed first key"));
     g->addWidget(m_startCurrent, r + 3, 0, 1, 4);
     connect(m_startCurrent, &QPushButton::clicked, this, [this](bool on) {
-        if (editedTrack().oscillator || editedTrack().keys.empty()) return;
+        if (editedTrack().oscillating || editedTrack().keys.empty()) return;
         auto &key = editedTrack().keys.front();
         key.isCurrentValue = on;
         if (on) {
-            if (editedTrack().color) m_host->animColorValue(editedTrack().layer, editedTrack().param, &key.rgb);
+            if (editedTrack().color) m_host->animColorValue(editedTrack().holder, qpath(editedTrack()), &key.rgb);
             else key.v = currentValue();
         }
         updateStartMode();
@@ -1330,9 +1333,9 @@ void TrackRow::build()
         if (on) m_ed->poll();
     });
     connect(m_pointPreview, &XyPathPreview::seekRequested, this, [this](double position) {
-        Animation current;
+        pxs::core::animation::Animation current;
         if (!m_ed->fetch(&current)) return;
-        m_ed->control(AnimAction::Seek, playbackClockAt(current, position));
+        m_ed->control(pxs::core::timeline::Action::Seek, playbackClockAt(current, position));
         m_ed->poll();
     });
     if (side) g->setRowStretch(r + 6, 1);
@@ -1353,12 +1356,12 @@ void TrackRow::build()
     m_colorLane = new ColorLane;
     m_colorLane->setCurrentColor([this] {
         std::array<double, 3> rgb{1, 1, 1};
-        m_host->animColorValue(editedTrack().layer, editedTrack().param, &rgb);
+        m_host->animColorValue(editedTrack().holder, qpath(editedTrack()), &rgb);
         return rgb;
     });
     m_colorLane->setFixedHeight(kLaneHeight);
     curveColumn->addWidget(m_colorLane);
-    connect(m_colorLane, &ColorLane::edited, this, [this](const AnimTrack &t, int gesture) {
+    connect(m_colorLane, &ColorLane::edited, this, [this](const pxs::core::animation::Track &t, int gesture) {
         editedTrack().keys = t.keys;
         updateStartMode();
         changed(false, gesture ? QStringLiteral("track%1/curve%2/axis%3").arg(m_i).arg(gesture).arg(m_axisIndex) : QString());
@@ -1369,7 +1372,7 @@ void TrackRow::build()
     m_eventLane->setFixedHeight(kLaneHeight);
     curveColumn->addWidget(m_eventLane);
     curveColumn->addStretch(1); // the spare height of the row goes under the lanes, not between them
-    connect(m_eventLane, &EventLane::edited, this, [this](const AnimTrack &t, int gesture) {
+    connect(m_eventLane, &EventLane::edited, this, [this](const pxs::core::animation::Track &t, int gesture) {
         editedTrack().keys = t.keys;
         changed(false, gesture ? QStringLiteral("track%1/lane%2/flags%3").arg(m_i).arg(gesture).arg(m_axisIndex) : QString());
     });
@@ -1378,47 +1381,47 @@ void TrackRow::build()
 
     connect(m_kind, qOverload<int>(&QComboBox::activated), this, [this](int k) {
         const bool osc = k == 1;
-        if (osc == editedTrack().oscillator) return;
-        editedTrack().oscillator = osc;
+        if (osc == editedTrack().oscillating) return;
+        editedTrack().oscillating = osc;
         fill();
         changed();
     });
     // The two keep the target and the keys: only how they play changes
     connect(m_interpolate, &QCheckBox::toggled, this, [this](bool on) {
         if (m_filling) return;
-        AnimTrack &t = editedTrack();
-        t.interpolate = on;
-        if (!on && !m_host->trackModes(t.layer, t.param).hold) t.hold = false;
+        pxs::core::animation::Track &t = editedTrack();
+        t.mode = on ? pxs::core::animation::Mode::Interpolated
+                    : m_host->trackModes(t.holder, qpath(t)).hold ? pxs::core::animation::Mode::Steps : pxs::core::animation::Mode::Events;
         fill();
         changed();
     });
     connect(m_hold, &QCheckBox::toggled, this, [this](bool on) {
         if (m_filling) return;
-        editedTrack().hold = on;
+        editedTrack().mode = on ? pxs::core::animation::Mode::Steps : pxs::core::animation::Mode::Events;
         fill();
         changed();
     });
     connect(m_wave, qOverload<int>(&QComboBox::activated), this, [this](int k) {
-        editedTrack().wave = AnimWave(k);
+        editedTrack().oscillator.wave = pxs::core::timeline::Wave(k);
         fill();
         changed();
     });
     connect(m_reseed, &QPushButton::clicked, this, [this] {
-        editedTrack().seed = QRandomGenerator::global()->generate() | 1u;
+        editedTrack().oscillator.seed = QRandomGenerator::global()->generate() | 1u;
         changed();
     });
-    auto value = [this](NumberBox *b, double AnimTrack::*field, const char *name) {
+    auto value = [this](NumberBox *b, double pxs::core::timeline::Oscillator::*field, const char *name) {
         connect(b, &QDoubleSpinBox::valueChanged, this, [this, field, name](double v) {
             if (m_filling) return;
-            editedTrack().*field = v;
+            editedTrack().oscillator.*field = v;
             changed(true, QStringLiteral("osc%1/%2/axis%3").arg(m_i).arg(QLatin1String(name)).arg(m_axisIndex)); // the arrows: one step
         });
     };
-    value(m_period, &AnimTrack::period, "period");
-    value(m_phase, &AnimTrack::phase, "phase");
-    value(m_center, &AnimTrack::center, "center");
-    value(m_amp, &AnimTrack::amplitude, "amplitude");
-    connect(m_lane, &CurveLane::edited, this, [this](const AnimTrack &t, int gesture) {
+    value(m_period, &pxs::core::timeline::Oscillator::period, "period");
+    value(m_phase, &pxs::core::timeline::Oscillator::phase, "phase");
+    value(m_center, &pxs::core::timeline::Oscillator::center, "center");
+    value(m_amp, &pxs::core::timeline::Oscillator::amplitude, "amplitude");
+    connect(m_lane, &CurveLane::edited, this, [this](const pxs::core::animation::Track &t, int gesture) {
         editedTrack().keys = t.keys;
         updateStartMode();
         changed(false, gesture ? QStringLiteral("track%1/lane%2/axis%3").arg(m_i).arg(gesture).arg(m_axisIndex) : QString());
@@ -1448,7 +1451,7 @@ void TrackRow::build()
     fill();
 }
 
-std::vector<InteractionStage> &TrackRow::editedFilters() { return editedTrack().filters; }
+std::vector<pxs::core::interaction::Stage> &TrackRow::editedFilters() { return editedTrack().filters; }
 
 void TrackRow::rebuildFilters()
 {
@@ -1468,7 +1471,7 @@ void TrackRow::rebuildFilters()
     auto *layout = new QVBoxLayout(m_filters);
     layout->setContentsMargins(4, 2, 4, 2);
     const int axis = track().isPoint() ? m_axisIndex : -1;
-    if (editedTrack().flags()) {
+    if (editedTrack().isEvents()) {
         m_filters->hide();
         m_filterEditor = nullptr;
         return;
@@ -1504,16 +1507,18 @@ void TrackRow::rebuildFilters()
 
 void TrackRow::showSignals()
 {
-    if (!isVisible() || track().color || editedTrack().flags()) return;
+    if (!isVisible() || track().color || editedTrack().isEvents()) return;
     double input = m_lane->sampleAtPlayhead();
     // The key the player keeps this track's filters under (a point's axis: its own)
-    const QString key = AnimPlayer::filterKey(size_t(m_i), track().isPoint() ? (m_axisIndex ? QStringLiteral("y") : QStringLiteral("x")) : QString());
+    const auto part = !track().isPoint() ? pxs::core::animation::Player::Key::Part::Value
+                      : m_axisIndex ? pxs::core::animation::Player::Key::Part::Y : pxs::core::animation::Player::Key::Part::X;
     std::vector<double> stages;
     if (m_filterEditor) {
         double filteredInput = 0;
         // A timeline uses its own id. Layer animations use id 0.
-        if (m_host->animationFilterSignal(track().layer, m_ed->m_edit.id, key, &filteredInput, &stages) ||
-            m_host->animationFilterSignal(track().layer, 0, key, &filteredInput, &stages))
+        using Player = pxs::core::animation::Player;
+        if (m_host->animationFilterSignal(Player::filterKey(track().holder, m_ed->m_edit.id, size_t(m_i), part), &filteredInput, &stages) ||
+            m_host->animationFilterSignal(Player::filterKey(track().holder, 0, size_t(m_i), part), &filteredInput, &stages))
             input = filteredInput;
     }
     const auto span = m_lane->signalSpan(range());
@@ -1525,8 +1530,8 @@ void TrackRow::fill()
 {
     m_filling = true;
     m_on->setChecked(track().enabled);
-    m_trackName->setText(track().name);
-    const AnimTrack &t = editedTrack();
+    m_trackName->setText(QString::fromStdString(track().name));
+    const pxs::core::animation::Track &t = editedTrack();
     m_axis->setVisible(track().isPoint());
     m_axisOn->setVisible(track().isPoint());
     m_axis->setCurrentIndex(m_axisIndex);
@@ -1534,29 +1539,29 @@ void TrackRow::fill()
     m_showPath->setVisible(track().isPoint());
     m_showPath->setChecked(m_ed->laneView(m_i).xyPreview);
     m_pointPreview->setVisible(track().isPoint() && m_showPath->isChecked());
-    const bool number = !t.color && !t.flags();
+    const bool number = !t.color && !t.isEvents();
     m_kind->setVisible(!t.color);
     m_lane->setVisible(number);
     m_rawMeter->setVisible(number);
     m_colorLane->setVisible(t.color);
-    m_eventLane->setVisible(!t.color && t.flags());
-    m_kind->setCurrentIndex(t.oscillator ? 1 : 0);
+    m_eventLane->setVisible(!t.color && t.isEvents());
+    m_kind->setCurrentIndex(t.oscillating ? 1 : 0);
     // What its target allows; a track that does not comply can still be brought to what it does
-    const TrackModes modes = m_host->trackModes(t.layer, t.param);
-    m_interpolate->setVisible(!t.oscillator);
-    m_interpolate->setChecked(t.interpolate);
-    m_interpolate->setEnabled(modes.interpolate || t.interpolate);
-    m_hold->setVisible(!t.oscillator);
-    m_hold->setChecked(!t.interpolate && t.hold);
-    m_hold->setEnabled(!t.interpolate && (modes.hold || t.hold));
-    m_wave->setCurrentIndex(int(t.wave));
-    m_wave->setVisible(number && t.oscillator);
-    m_reseed->setVisible(number && t.oscillator && (t.wave == AnimWave::Random || t.wave == AnimWave::SmoothRandom));
-    m_osc->setVisible(number && t.oscillator);
-    m_period->setValue(t.period);
-    m_phase->setValue(t.phase);
-    m_center->setValue(t.center);
-    m_amp->setValue(t.amplitude);
+    const TrackModes modes = m_host->trackModes(t.holder, qpath(t));
+    m_interpolate->setVisible(!t.oscillating);
+    m_interpolate->setChecked(t.mode == pxs::core::animation::Mode::Interpolated);
+    m_interpolate->setEnabled(modes.interpolate || t.mode == pxs::core::animation::Mode::Interpolated);
+    m_hold->setVisible(!t.oscillating);
+    m_hold->setChecked(t.mode == pxs::core::animation::Mode::Steps);
+    m_hold->setEnabled(t.mode != pxs::core::animation::Mode::Interpolated && (modes.hold || t.mode == pxs::core::animation::Mode::Steps));
+    m_wave->setCurrentIndex(int(t.oscillator.wave));
+    m_wave->setVisible(number && t.oscillating);
+    m_reseed->setVisible(number && t.oscillating && (t.oscillator.wave == pxs::core::timeline::Wave::Random || t.oscillator.wave == pxs::core::timeline::Wave::SmoothRandom));
+    m_osc->setVisible(number && t.oscillating);
+    m_period->setValue(t.oscillator.period);
+    m_phase->setValue(t.oscillator.phase);
+    m_center->setValue(t.oscillator.center);
+    m_amp->setValue(t.oscillator.amplitude);
     const int driverAxis = track().isPoint() ? m_axisIndex : -1;
     m_ed->bindDriverWidget(m_period, driverAxis, "wave/period");
     m_ed->bindDriverWidget(m_center, driverAxis, "wave/center");
@@ -1571,7 +1576,7 @@ void TrackRow::fill()
 void TrackRow::updateStartMode()
 {
     const bool current = startsFromCurrent(editedTrack());
-    m_startCurrent->setVisible(!editedTrack().oscillator && !editedTrack().flags() && !editedTrack().keys.empty());
+    m_startCurrent->setVisible(!editedTrack().oscillating && !editedTrack().isEvents() && !editedTrack().keys.empty());
     m_startCurrent->setChecked(current);
     m_startCurrent->setText(current ? QStringLiteral("↗ CURRENT VALUE") : QStringLiteral("Start: first key"));
     m_startCurrent->setAccessibleName(current ? QStringLiteral("Start from current value enabled") : QStringLiteral("Start from current value disabled"));
@@ -1589,13 +1594,13 @@ void TrackRow::setLive(double captured, const std::array<double, 3> &capturedRgb
 {
     if (track().isPoint() && m_pointPreview->isVisible()) {
         std::array<double, 2> live{};
-        for (size_t c = 0; c < 2; ++c) m_host->animParamValue(track().layer, track().axes[c].param, &live[c]);
+        for (size_t c = 0; c < 2; ++c) m_host->animParamValue(track().holder, qpath(track().axes[c]), &live[c]);
         m_pointPreview->setLive(capturedXy, live);
     }
     if (track().isPoint()) captured = capturedXy[size_t(m_axisIndex)];
     if (editedTrack().color) {
         auto rgb = capturedRgb;
-        if (!running) m_host->animColorValue(editedTrack().layer, editedTrack().param, &rgb);
+        if (!running) m_host->animColorValue(editedTrack().holder, qpath(editedTrack()), &rgb);
         else if (!std::all_of(rgb.begin(), rgb.end(), [](double v) { return std::isfinite(v); }) && !editedTrack().keys.empty())
             rgb = editedTrack().keys.front().rgb; // enabled mid-play: the engine uses this placeholder until the next start
         m_colorLane->setLive(rgb);
@@ -1606,7 +1611,7 @@ void TrackRow::setLive(double captured, const std::array<double, 3> &capturedRgb
 
 std::pair<double, double> TrackRow::fullRange() const
 {
-    if (editedTrack().unitCurve && !editedTrack().oscillator) return {0.0, 1.0};
+    if (editedTrack().unitCurve && !editedTrack().oscillating) return {0.0, 1.0};
     return {m_lane->fullLo(), m_lane->fullHi()};
 }
 
@@ -1614,9 +1619,9 @@ std::pair<double, double> TrackRow::range() const { return m_ed->rangeOf(editedT
 
 double TrackRow::currentValue() const
 {
-    const AnimTrack &t = editedTrack();
+    const pxs::core::animation::Track &t = editedTrack();
     double v = 0;
-    if (!m_host->animParamValue(t.layer, t.param, &v)) return range().first;
+    if (!m_host->animParamValue(t.holder, qpath(t), &v)) return range().first;
     return v;
 }
 
@@ -1626,8 +1631,8 @@ void TrackRow::updateLane()
     m_lane->setTrack(editedTrack(), m_ed->m_edit.duration, lo, hi);
     m_colorLane->setTrack(editedTrack(), m_ed->m_edit.duration);
     ParamInfo target{{}, {}, ParamInfo::Type::Trigger};
-    const AnimTrack &flagged = editedTrack();
-    if (flagged.flags() && !m_host->parameterInfo(flagged.layer, flagged.param, &target) && !flagged.param.isEmpty())
+    const pxs::core::animation::Track &flagged = editedTrack();
+    if (flagged.isEvents() && !m_host->parameterInfo(flagged.holder, qpath(flagged), &target) && !qpath(flagged).isEmpty())
         target.type = ParamInfo::Type::Float; // not declared (a point's axis, a port of the application): its flags set numbers
     m_eventLane->setTrack(flagged, m_ed->m_edit.duration, target);
     if (track().isPoint())
@@ -1729,12 +1734,12 @@ AnimEditor::AnimEditor(TimelineHost *host, QUndoStack *undo, Layout layout, bool
     };
     // The names of the duration and the speed: a click puts them back (4 s, 1×)
     auto durationLabel = [this](bool dim) {
-        auto *l = new ResetLabel(QStringLiteral("Duration"), [this] { m_duration->setValue(Animation().duration); });
+        auto *l = new ResetLabel(QStringLiteral("Duration"), [this] { m_duration->setValue(pxs::core::animation::Animation().duration); });
         if (dim) l->setStyleSheet("color:#9a9aa0;");
         return l;
     };
     auto speedLabel = [this](bool dim) {
-        auto *l = new ResetLabel(QStringLiteral("Speed"), [this] { m_speed->setValue(Animation().speed); });
+        auto *l = new ResetLabel(QStringLiteral("Speed"), [this] { m_speed->setValue(pxs::core::animation::Animation().speed); });
         if (dim) l->setStyleSheet("color:#9a9aa0;");
         return l;
     };
@@ -1900,24 +1905,24 @@ AnimEditor::AnimEditor(TimelineHost *host, QUndoStack *undo, Layout layout, bool
     }
 
     // Transport
-    connect(m_play, &QPushButton::clicked, this, [this] { control(AnimAction::Play); });
-    connect(m_pause, &QPushButton::clicked, this, [this] { control(AnimAction::Pause); });
-    connect(m_stop, &QPushButton::clicked, this, [this] { control(AnimAction::Stop); });
-    connect(m_rewind, &QPushButton::clicked, this, [this] { control(AnimAction::Rewind); });
-    const auto seek = [this](const Animation &a, double position) {
-        control(AnimAction::Seek, playbackClockAt(a, std::clamp(position, 0.0, a.duration)));
+    connect(m_play, &QPushButton::clicked, this, [this] { control(pxs::core::timeline::Action::Play); });
+    connect(m_pause, &QPushButton::clicked, this, [this] { control(pxs::core::timeline::Action::Pause); });
+    connect(m_stop, &QPushButton::clicked, this, [this] { control(pxs::core::timeline::Action::Stop); });
+    connect(m_rewind, &QPushButton::clicked, this, [this] { control(pxs::core::timeline::Action::Rewind); });
+    const auto seek = [this](const pxs::core::animation::Animation &a, double position) {
+        control(pxs::core::timeline::Action::Seek, playbackClockAt(a, std::clamp(position, 0.0, a.duration)));
         poll();
     };
     connect(m_position, &QSlider::valueChanged, this, [this, seek](int value) {
-        Animation a;
+        pxs::core::animation::Animation a;
         if (fetch(&a)) seek(a, a.duration * value / kPlaybackSteps);
     });
     connect(m_ruler, &TimeRuler::seekRequested, this, [this, seek](double position) {
-        Animation a;
+        pxs::core::animation::Animation a;
         if (fetch(&a)) seek(a, position);
     });
     const auto adjacentKey = [this, seek](bool forward) {
-        Animation a;
+        pxs::core::animation::Animation a;
         if (!fetch(&a)) return;
         const double position = a.position();
         double best = std::numeric_limits<double>::infinity();
@@ -1932,7 +1937,7 @@ AnimEditor::AnimEditor(TimelineHost *host, QUndoStack *undo, Layout layout, bool
             }
         };
         for (const auto &track : a.tracks) {
-            if (!track.enabled || track.oscillator) continue;
+            if (!track.enabled || track.oscillating) continue;
             if (track.isPoint()) {
                 for (const auto &axis : track.axes)
                     if (axis.enabled) consider(axis.keys);
@@ -1945,7 +1950,7 @@ AnimEditor::AnimEditor(TimelineHost *host, QUndoStack *undo, Layout layout, bool
     connect(previousKey, &QPushButton::clicked, this, [adjacentKey] { adjacentKey(false); });
     connect(nextKey, &QPushButton::clicked, this, [adjacentKey] { adjacentKey(true); });
     connect(goToTime, &QPushButton::clicked, this, [this, seek] {
-        Animation a;
+        pxs::core::animation::Animation a;
         if (!fetch(&a)) return;
         bool accepted = false;
         const double position = QInputDialog::getDouble(this, QStringLiteral("Go to Time"), QStringLiteral("Time (s)"),
@@ -1957,9 +1962,9 @@ AnimEditor::AnimEditor(TimelineHost *host, QUndoStack *undo, Layout layout, bool
         if (m_filling) return;
         const bool whole = m_t0 <= 1e-9 && m_t1 >= m_edit.duration - 1e-9; // the whole stays shown
         m_edit.duration = d;
-        for (AnimTrack &t : m_edit.tracks) {
+        for (pxs::core::animation::Track &t : m_edit.tracks) {
             for (auto &axis : t.axes) for (auto &key : axis.keys) key.t = std::min(key.t, d);
-            for (AnimKey &k : t.keys) k.t = std::min(k.t, d); // nothing beyond the end
+            for (pxs::core::timeline::Key &k : t.keys) k.t = std::min(k.t, d); // nothing beyond the end
         }
         if (whole) m_t0 = 0, m_t1 = d;
         commit(QStringLiteral("Animation Duration"), QStringLiteral("duration"));
@@ -1991,7 +1996,7 @@ AnimEditor::AnimEditor(TimelineHost *host, QUndoStack *undo, Layout layout, bool
     connect(m_ruler, &TimeRuler::zoomTime, this, &AnimEditor::zoomTime);
     connect(m_ruler, &TimeRuler::panTime, this, &AnimEditor::panTime);
     connect(m_loop, qOverload<int>(&QComboBox::activated), this, [this](int k) {
-        m_edit.loop = AnimLoop(k);
+        m_edit.loop = pxs::core::timeline::Loop(k);
         m_repeat->setEnabled(k != 0);
         commit(QStringLiteral("Animation Loop"));
     });
@@ -2013,16 +2018,16 @@ const std::vector<ParamInfo> &AnimEditor::paramsOf(quint64 layer)
     return it->second;
 }
 
-std::pair<double, double> AnimEditor::rangeOf(const AnimTrack &t)
+std::pair<double, double> AnimEditor::rangeOf(const pxs::core::animation::Track &t)
 {
-    if (t.oscillator) {
-        const auto amplitude = std::max(std::abs(t.amplitude), 1e-6);
-        return {t.center - amplitude, t.center + amplitude};
+    if (t.oscillating) {
+        const auto amplitude = std::max(std::abs(t.oscillator.amplitude), 1e-6);
+        return {t.oscillator.center - amplitude, t.oscillator.center + amplitude};
     }
     if (t.unitCurve) return {0.0, 1.0};
-    for (const ParamInfo &p : paramsOf(t.layer))
-        if (p.path == t.param) return {p.min, p.max};
-    if (const auto range = m_host->externalAnimationRange(t.layer, t.param)) return *range;
+    for (const ParamInfo &p : paramsOf(t.holder))
+        if (p.path == qpath(t)) return {p.min, p.max};
+    if (const auto range = m_host->externalAnimationRange(t.holder, qpath(t))) return *range;
     return {0.0, 1.0};
 }
 
@@ -2043,7 +2048,7 @@ void AnimEditor::deleteTrack(int index)
 
 void AnimEditor::reload()
 {
-    Animation a;
+    pxs::core::animation::Animation a;
     const bool has = fetch(&a);
     m_params.clear();
     // The same as edited (an edit made here, come back, or another number of the same layer): nothing to rebuild
@@ -2054,14 +2059,14 @@ void AnimEditor::reload()
         return;
     }
     m_has = has;
-    m_edit = has ? a : Animation();
+    m_edit = has ? a : pxs::core::animation::Animation();
     setEditorEnabled(has);
     m_filling = true;
     m_duration->setValue(m_edit.duration);
     m_speed->setValue(m_edit.speed);
     m_loop->setCurrentIndex(int(m_edit.loop));
     m_repeat->setValue(m_edit.repeat);
-    m_repeat->setEnabled(m_edit.loop != AnimLoop::Once);
+    m_repeat->setEnabled(m_edit.loop != pxs::core::timeline::Loop::Once);
     m_filling = false;
     m_ruler->setDuration(m_edit.duration);
     if (m_freshView) { // another animation: seen whole
@@ -2083,9 +2088,9 @@ void AnimEditor::reload()
 }
 
 namespace {
-bool canOverlay(const AnimTrack &track)
+bool canOverlay(const pxs::core::animation::Track &track)
 {
-    return !track.color && !track.flags() && !track.isPoint();
+    return !track.color && !track.isEvents() && !track.isPoint();
 }
 }
 
@@ -2225,7 +2230,7 @@ void AnimEditor::updateOverlay()
 
 void AnimEditor::commit(const QString &text, const QString &mergeKey)
 {
-    Animation before;
+    pxs::core::animation::Animation before;
     if (!fetch(&before)) return;
     // Not reloaded from the engine meanwhile: the rows (and a key being dragged) stay
     m_committing = true;
@@ -2241,13 +2246,13 @@ void AnimEditor::poll()
     syncDrivenValues();
     AnimationPlayback a;
     if (!fetchPlayback(&a)) return;
-    const bool shown = a.state != AnimState::Stopped;
+    const bool shown = a.state != pxs::core::timeline::State::Stopped;
     const double pos = a.position;
     m_ruler->setPlayhead(pos, shown);
     for (size_t k = 0; k < m_rows.size(); ++k) {
         m_rows[k]->setPlayhead(pos, a.played, a.backwards, shown);
         m_rows[k]->setLive(k < a.captured.size() ? a.captured[k] : std::numeric_limits<double>::quiet_NaN(),
-                          k < a.capturedRgb.size() ? a.capturedRgb[k] : AnimTrack().capturedRgb,
+                          k < a.capturedRgb.size() ? a.capturedRgb[k] : pxs::core::animation::Track().capturedRgb,
                           k < a.capturedXy.size() ? a.capturedXy[k] : std::array<double, 2>{NAN, NAN}, shown);
     }
     const double d = std::max(0.05, a.duration);
@@ -2257,21 +2262,21 @@ void AnimEditor::poll()
     }
     m_position->setSingleStep(std::max(1, int(std::lround(kPlaybackSteps / (d * 60)))));
     m_position->setPageStep(std::max(m_position->singleStep(), kPlaybackSteps / 100));
-    const QString state = a.state == AnimState::Playing ? QStringLiteral("Playing")
-                        : a.state == AnimState::Paused ? QStringLiteral("Paused") : QStringLiteral("Stopped");
-    const QString stateText = state + (shown && a.loop != AnimLoop::Once ? QStringLiteral(" · Pass %1").arg(a.pass) : QString());
+    const QString state = a.state == pxs::core::timeline::State::Playing ? QStringLiteral("Playing")
+                        : a.state == pxs::core::timeline::State::Paused ? QStringLiteral("Paused") : QStringLiteral("Stopped");
+    const QString stateText = state + (shown && a.loop != pxs::core::timeline::Loop::Once ? QStringLiteral(" · Pass %1").arg(a.pass) : QString());
     m_time->setText(playbackTime(pos));
     m_totalTime->setText(playbackTime(d));
     m_playbackState->setText(stateText);
-    const QColor stateColor = a.state == AnimState::Playing ? kPlayhead
-                            : a.state == AnimState::Paused ? QColor("#efc374") : QColor("#b9b9c5");
+    const QColor stateColor = a.state == pxs::core::timeline::State::Playing ? kPlayhead
+                            : a.state == pxs::core::timeline::State::Paused ? QColor("#efc374") : QColor("#b9b9c5");
     const QString stateStyle = QStringLiteral("color:%1;").arg(stateColor.name());
     if (m_playbackState->styleSheet() != stateStyle) m_playbackState->setStyleSheet(stateStyle);
     const QString description = QStringLiteral("%1 / %2 · %3").arg(m_time->text(), m_totalTime->text(), stateText);
     m_position->setAccessibleDescription(description);
     for (auto *label : {m_time, m_totalTime, m_playbackState}) label->setToolTip(description);
-    m_play->setEnabled(a.state != AnimState::Playing);
-    m_pause->setEnabled(a.state == AnimState::Playing);
+    m_play->setEnabled(a.state != pxs::core::timeline::State::Playing);
+    m_pause->setEnabled(a.state == pxs::core::timeline::State::Playing);
 }
 
 // ---------------------------------------------------------------------------
@@ -2347,12 +2352,12 @@ void AnimEditor::fitView()
     const double d = std::max(0.05, m_edit.duration);
     double a = d, b = 0;
     bool whole = false;
-    for (const AnimTrack &t : m_edit.tracks) {
+    for (const pxs::core::animation::Track &t : m_edit.tracks) {
         for (const auto &axis : t.axes) {
-            if (axis.oscillator) whole = true;
+            if (axis.oscillating) whole = true;
             else if (!axis.keys.empty()) a = std::min(a, axis.keys.front().t), b = std::max(b, axis.keys.back().t);
         }
-        if (t.oscillator) whole = true;
+        if (t.oscillating) whole = true;
         else if (!t.keys.empty()) a = std::min(a, t.keys.front().t), b = std::max(b, t.keys.back().t);
     }
     if (whole || b - a < 1e-6) a = 0, b = d;
@@ -2361,11 +2366,11 @@ void AnimEditor::fitView()
     m_t1 = b + pad;
     // Values: each lane from its lowest key to its highest (a wave: its swing)
     for (size_t k = 0; k < m_edit.tracks.size() && k < m_rows.size(); ++k) {
-        const AnimTrack &t = m_edit.tracks[k];
+        const pxs::core::animation::Track &t = m_edit.tracks[k];
         double lo = std::numeric_limits<double>::infinity(), hi = -lo;
-        if (t.oscillator) {
-            lo = t.center - std::abs(t.amplitude);
-            hi = t.center + std::abs(t.amplitude);
+        if (t.oscillating) {
+            lo = t.oscillator.center - std::abs(t.oscillator.amplitude);
+            hi = t.oscillator.center + std::abs(t.oscillator.amplitude);
         } else {
             for (size_t i = 0; i < t.keys.size(); ++i) {
                 if (i == 0 && t.keys[0].isCurrentValue) continue;

@@ -48,9 +48,9 @@ public:
     int rows = 0, extras = 0, extraHeight = 0;
     std::function<void()> rename;
 
-    FilterCard(const InteractionStage &stage, bool open)
-        : ChainCard(stage.name.isEmpty() ? stage.displayName()
-                                        : QStringLiteral("%1 (%2)").arg(stage.name, interactionFilterName(stage.kind)))
+    FilterCard(const pxs::core::interaction::Stage &stage, bool open)
+        : ChainCard(stage.name.empty() ? interactionStageName(stage)
+                                       : QStringLiteral("%1 (%2)").arg(QString::fromStdString(stage.name), interactionFilterName(stage.kind)))
     {
         enabled->setChecked(stage.enabled);
         enabled->setToolTip("This filter on or off");
@@ -316,7 +316,7 @@ void FilterEditor::setTrace(bool available, double value, const std::vector<doub
         auto *card = dynamic_cast<FilterCard *>(list->itemWidget(list->item(row)));
         if (!card) continue;
         const size_t index = size_t(row);
-        span = filters[index].outputSpan(span);
+        span = interactionStageSpan(filters[index], span);
         const double v = index < afterEach.size() ? afterEach[index] : value;
         const bool last = index + 1 == filters.size();
         const double sent = last && spec.sent ? spec.sent(v) : v;
@@ -342,7 +342,7 @@ void FilterEditor::addFilter(InteractionFilter kind)
 {
     const auto [lo, hi] = spanAfter(filters, spec.lo, spec.hi, filters.size());
     const double tgtLo = std::isnan(spec.targetLo) ? spec.lo : spec.targetLo, tgtHi = std::isnan(spec.targetHi) ? spec.hi : spec.targetHi;
-    filters.push_back(kind == InteractionFilter::Remap ? InteractionStage::remap(lo, hi, tgtLo, tgtHi) : InteractionStage::made(kind));
+    filters.push_back(kind == InteractionFilter::Remap ? pxs::core::interaction::Stage::remap(lo, hi, tgtLo, tgtHi) : pxs::core::interaction::Stage::made(kind));
     open.push_back(true);
     rebuild();
     edited(true, "Add Filter");
@@ -453,7 +453,7 @@ void FilterEditor::addCard(int index)
     card->rename = [this, index] {
         if (index >= int(filters.size())) return;
         bool ok = false;
-        const QString text = QInputDialog::getText(this, "Rename Filter", "Name (empty: its type)", QLineEdit::Normal, filters[size_t(index)].name, &ok);
+        const QString text = QInputDialog::getText(this, "Rename Filter", "Name (empty: its type)", QLineEdit::Normal, QString::fromStdString(filters[size_t(index)].name), &ok);
         if (ok) renameFilter(index, text.trimmed());
     };
     const auto &stage = filters[size_t(index)];
@@ -496,21 +496,21 @@ void FilterEditor::addCard(int index)
         field->setTypedRange(-1e6, 1e6); // any value can be typed: a filter's setting has no limit of its own
         field->setSingleStep(std::max(0.001, std::abs(to - from) / 100));
         field->setSuffix(setting.suffix);
-        field->setValue(stage.setting(k));
+        field->setValue(stage.value(k));
         field->setObjectName(QStringLiteral("filter%1%2").arg(index).arg(QChar('a' + k)));
         const double def = !remap ? setting.def : k == 0 ? srcLo : k == 1 ? srcHi : k == 2 ? tgtLo : tgtHi;
         auto *label = new ResetLabel(setting.name);
         label->setReset([this, index, k, def, field] {
             field->setValue(def);
-            editStage(index, [k, def](InteractionStage &s) { s.setting(k) = def; }, "Reset Filter", {}, true);
+            editStage(index, [k, def](pxs::core::interaction::Stage &s) { s.value(k) = def; }, "Reset Filter", {}, true);
         });
         addRow(label, field);
         if (spec.decorate) spec.decorate(index, QString(QChar('a' + k)), label, field);
         connect(field, &SliderField::valueEdited, this, [this, index, k](double v) {
-            editStage(index, [k, v](InteractionStage &s) { s.setting(k) = v; }, "Change Filter", QStringLiteral("filter%1/%2").arg(index).arg(k), false);
+            editStage(index, [k, v](pxs::core::interaction::Stage &s) { s.value(k) = v; }, "Change Filter", QStringLiteral("filter%1/%2").arg(index).arg(k), false);
         });
         connect(field, &SliderField::editingFinished, this, [this, index, k](double v) {
-            editStage(index, [k, v](InteractionStage &s) { s.setting(k) = v; }, "Change Filter", QStringLiteral("filter%1/%2").arg(index).arg(k), true);
+            editStage(index, [k, v](pxs::core::interaction::Stage &s) { s.value(k) = v; }, "Change Filter", QStringLiteral("filter%1/%2").arg(index).arg(k), true);
         });
     }
     if (stage.kind == InteractionFilter::Envelope) { // in the hand: the four settings above follow it
@@ -532,7 +532,7 @@ void FilterEditor::addCard(int index)
                     const QSignalBlocker quiet(field);
                     field->setValue(values[which]);
                 }
-            editStage(index, [v](InteractionStage &s) {
+            editStage(index, [v](pxs::core::interaction::Stage &s) {
                 s.a = v.attack;
                 s.b = v.decay;
                 s.c = v.sustain;
@@ -547,12 +547,12 @@ void FilterEditor::addCard(int index)
         straight->setToolTip("Back to a straight line");
         addExtra(straight, 26);
         connect(straight, &QPushButton::clicked, this, [this, index] {
-            editStage(index, [](InteractionStage &s) { s.curve = Interaction::straightCurve(); }, "Reset Curve", {}, true);
+            editStage(index, [](pxs::core::interaction::Stage &s) { s.curve = Interaction::straightCurve(); }, "Reset Curve", {}, true);
             QTimer::singleShot(0, this, [this] { rebuild(); });
         });
         auto *lane = new curveview::CurveLane;
         lane->setObjectName(QStringLiteral("filterCurve%1").arg(index));
-        AnimTrack curveTrack; // the lane edits a track: the stage keeps only its keys
+        pxs::core::animation::Track curveTrack; // the lane edits a track: the stage keeps only its keys
         curveTrack.keys = stage.curve;
         lane->setTrack(curveTrack, 1.0, 0.0, 1.0);
         lane->setView(-0.03, 1.03, -0.08, 1.08);
@@ -604,10 +604,10 @@ void FilterEditor::addCard(int index)
             showRange();
         });
         curveLanes.push_back({index, lane});
-        connect(lane, &curveview::CurveLane::edited, this, [this, index](const AnimTrack &t, int gesture) {
-            editStage(index, [t](InteractionStage &s) {
+        connect(lane, &curveview::CurveLane::edited, this, [this, index](const pxs::core::animation::Track &t, int gesture) {
+            editStage(index, [t](pxs::core::interaction::Stage &s) {
                 s.curve = t.keys;
-                for (AnimKey &key : s.curve) key.t = std::clamp(key.t, 0.0, 1.0);
+                for (pxs::core::timeline::Key &key : s.curve) key.t = std::clamp(key.t, 0.0, 1.0);
             }, "Edit Curve", gesture ? QStringLiteral("curve%1/%2").arg(index).arg(gesture) : QString(), true);
         });
     }
@@ -617,7 +617,7 @@ void FilterEditor::addCard(int index)
     card->layout()->activate();
 }
 
-void FilterEditor::editStage(int index, const std::function<void(InteractionStage &)> &fn, const QString &text, const QString &merge, bool final)
+void FilterEditor::editStage(int index, const std::function<void(pxs::core::interaction::Stage &)> &fn, const QString &text, const QString &merge, bool final)
 {
     if (index < 0 || index >= int(filters.size())) return;
     fn(filters[size_t(index)]);
@@ -627,7 +627,7 @@ void FilterEditor::editStage(int index, const std::function<void(InteractionStag
 void FilterEditor::renameFilter(int index, const QString &name)
 {
     if (index < 0 || index >= int(filters.size())) return;
-    filters[size_t(index)].name = name;
+    filters[size_t(index)].name = name.toStdString();
     rebuild();
     edited(true, "Rename Filter");
 }
@@ -638,7 +638,7 @@ std::pair<double, double> FilterEditor::spanAfter(const FilterChain &chain, doub
 {
     std::pair<double, double> span{lo, hi};
     for (size_t k = 0; k < chain.size() && k < count; ++k)
-        span = chain[k].outputSpan(span);
+        span = interactionStageSpan(chain[k], span);
     return span;
 }
 
