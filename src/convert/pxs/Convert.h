@@ -53,6 +53,10 @@ QJsonValue jsonValueFromText(const std::string &text); // Undefined when the tex
 QJsonObject jsonObjectFromText(const std::string &text);
 QJsonArray jsonArrayFromText(const std::string &text);
 
+// A message's arguments as a JSON array (the arguments of a node as an editor holds them), and back
+QJsonArray toJsonArray(const core::ValueList &list);
+core::ValueList fromJsonArray(const QJsonArray &array);
+
 // A value as a file keeps it (a project, a snapshot): a number, a switch, a text; null for what has none. Back: what a parameter stores.
 QJsonValue toJson(const core::Value &v);
 core::Value fromJson(const QJsonValue &v); // null, undefined, an object or an array: Nil

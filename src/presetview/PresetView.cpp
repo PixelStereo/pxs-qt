@@ -1,7 +1,7 @@
 #include "pxs/PresetView.h"
 
 #include <pxs/ArgumentsEditor.h>
-#include <pxs/RemoteTree.h>
+#include <pxs/core/oscquery/description.h>
 
 #include <ColorPicker.h>
 #include <Fields.h>
@@ -116,14 +116,15 @@ bool filterScopeTree(QTreeWidgetItem *item, const QString &filter, bool ancestor
 // A preset keeps a color of the tree as its channels, "…/color/r": which one a path is (0 to 3), -1 when it is none, and its full scale
 int colorChannel(const pxs::core::tree::Tree &tree, const std::string &path, double *full, bool *whole)
 {
-    oscquery::RemoteNode node;
-    if (!oscquery::describe(tree, QString::fromStdString(path), &node) || !node.isLeaf() || node.type.size() != 1) return -1;
-    const QString kind = node.extendedType.value(0);
-    if (!kind.startsWith(QLatin1String("color.rgb.")) || kind.size() != 11) return -1;
-    const double max = node.range.at(0).toObject().value("MAX").toDouble(1);
+    core::oscquery::RemoteNode node;
+    if (!core::oscquery::describeNode(tree, path, &node) || !node.hasValue() || node.type.size() != 1 || node.extendedType.empty())
+        return -1;
+    const std::string &kind = node.extendedType[0];
+    if (kind.rfind("color.rgb.", 0) != 0 || kind.size() != 11) return -1;
+    const double max = node.range.empty() || !node.range[0].max ? 1.0 : node.range[0].max->number().value_or(1.0);
     *full = max > 1 ? max : 1;
-    *whole = node.type == QLatin1String("i") || node.type == QLatin1String("h");
-    return int(QStringLiteral("rgba").indexOf(kind.back()));
+    *whole = node.type == "i" || node.type == "h";
+    return int(std::string("rgba").find(kind.back()));
 }
 
 struct Channel {
@@ -168,9 +169,9 @@ void addParameterEditors(QTreeWidget &tree, QTreeWidgetItem &item, const std::st
     const bool group = !base.values.count(path);
     const auto storedValue = edits.values.find(path);
     // The value, with the widgets its type has (the ones of an OSCQuery device's parameters), on what the preset stores of it: as JSON arguments
-    oscquery::RemoteNode node;
-    if (editValue && !group && !step && storedValue != edits.values.end() && coreTree && oscquery::describe(*coreTree, QString::fromStdString(path), &node)
-        && node.isLeaf() && !node.type.isEmpty()) {
+    core::oscquery::RemoteNode node;
+    if (editValue && !group && !step && storedValue != edits.values.end() && coreTree &&
+        core::oscquery::describeNode(*coreTree, path, &node) && node.hasValue() && !node.type.empty()) {
         const auto stored = [path, &edits] {
             const auto at = edits.values.find(path);
             return at == edits.values.end() ? QJsonArray() : QJsonDocument::fromJson(QByteArray::fromStdString(at->second)).array();

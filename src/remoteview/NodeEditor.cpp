@@ -19,15 +19,16 @@ namespace pxs::remoteview {
 namespace controls = pxs::controls;
 using Kind = controls::Control::Kind;
 
-NodeEditor::NodeEditor(controls::ParameterSource &source, const oscquery::RemoteNode &node, std::function<QJsonArray()> read,
+NodeEditor::NodeEditor(controls::ParameterSource &source, const core::oscquery::RemoteNode &node, std::function<QJsonArray()> read,
                        std::function<void(const QJsonArray &)> write, QWidget *parent, bool compact)
     : QWidget(parent), m_source(source)
 {
     auto *h = new QHBoxLayout(this);
     h->setContentsMargins(0, 0, 0, 0);
-    const auto made = ArgumentsEditor::wanted(node) ? std::nullopt : controls::forParameter(source, 0, node.path, 0);
+    const auto made =
+        ArgumentsEditor::wanted(node) ? std::nullopt : controls::forParameter(source, 0, QString::fromStdString(node.path), 0);
     if (!made) {
-        if (node.type.isEmpty()) return;
+        if (node.type.empty()) return;
         auto *arguments = new ArgumentsEditor(node, std::move(read), std::move(write), nullptr, compact);
         h->addWidget(arguments);
         m_arguments = arguments;
@@ -121,7 +122,7 @@ NodeEditor::NodeEditor(controls::ParameterSource &source, const oscquery::Remote
         h->addStretch(1);
         connect(button, &QPushButton::clicked, this, [this] { controls::setBound(m_control, m_source, 1); });
     } else if (m_control.kind == Kind::Color) {
-        name->setText(node.path.section(QLatin1Char('/'), -2, -2)); // the colour's own name, not its channel's
+        name->setText(QString::fromStdString(node.path).section(QLatin1Char('/'), -2, -2)); // the colour's own name, not its channel's
         name->setText(name->text().left(1).toUpper() + name->text().mid(1));
         const auto writeColor = [this](const QColor &c) {
             m_control.rgb = {double(c.redF()), double(c.greenF()), double(c.blueF())};

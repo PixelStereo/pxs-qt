@@ -292,8 +292,7 @@ endif()
 
 # OSCQuery client: reads a device's tree, follows its values (pxs-core's net::OscQueryClient on the application's loop: WebSocket LISTEN, else polled),
 # writes over OSC, and offers the device to the controls as a ParameterSource.
-add_library(pxs_oscclient STATIC src/oscclient/RemoteTree.cpp src/oscclient/Client.cpp
-    src/oscclient/pxs/RemoteTree.h src/oscclient/pxs/Client.h src/oscclient/pxs/RemoteSource.h)
+add_library(pxs_oscclient STATIC src/oscclient/Client.cpp src/oscclient/pxs/Client.h src/oscclient/pxs/RemoteSource.h)
 add_library(pxs::oscclient ALIAS pxs_oscclient)
 set_target_properties(pxs_oscclient PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_oscclient PUBLIC src/oscclient)

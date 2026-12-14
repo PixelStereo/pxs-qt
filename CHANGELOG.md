@@ -16,6 +16,7 @@ application must write to build against it is listed under **Breaking**, with wh
   `claude/exciting-dirac-g3eh9d` (PixelStereo/pxs-core#63), not yet on its `main`.
 
 ### Breaking
+- `pxs::oscquery::RemoteTree`, `RemoteNode` and `describe()` are gone: the client's tree is core's `pxs::core::oscquery::RemoteTree`/`RemoteNode` (`describeNode()` for a local tree). `Client::tree()` returns it, `Client::write()` takes a `core::ValueList`, `Client::valueChanged` carries one, and `Client::toMessage`/`toJson` are removed (core's `oscquery::toMessage`/`fromMessage` do that). Paths in the tree are UTF-8 `std::string`s: convert at the widget, not in the model.
 
 - **`pxs/Timecode.h` and `pxs::ChangeFeed` are gone.** `Timecode`, `TcRate`, `TcReading`, `TcSequence`, `ltc::` and `mtc::` were pxs-core's types under a subclass that only added `QString`: use `pxs::core::timecode::…` (`pxs/core/timecode/timecode.h`) and convert at the edge (`QString::fromStdString(tc.toString())`, `Timecode::parse(text.toStdString(), rate)`). `pxs::ChangeFeed` (a `QString` adapter of the core's) is replaced by `pxs::core::ChangeFeed::Observer` on `pxs::changeFeed()`: `changeFeed().observe(&observer)`, with UTF-8 `string_view` paths.
 

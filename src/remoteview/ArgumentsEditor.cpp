@@ -2,6 +2,7 @@
 
 #include <ColorPicker.h>
 #include <Fields.h>
+#include <pxs/Convert.h>
 #include <pxs/ValueFields.h>
 
 #include <QApplication>
@@ -26,6 +27,29 @@ bool whole(QChar tag) { return tag == QLatin1Char('i') || tag == QLatin1Char('h'
 bool text(QChar tag) { return tag == QLatin1Char('s') || tag == QLatin1Char('S'); }
 QString tagsOf(QString type) { return type.remove(QLatin1Char('[')).remove(QLatin1Char(']')); }
 
+// A device's range of one argument as the editor reads it: {"MIN", "MAX"} or {"VALS"} (the editor's fields are written on that)
+QJsonObject rangeObject(const core::tree::ArgRange &r)
+{
+    QJsonObject o;
+    if (r.min) o.insert("MIN", r.min->number().value_or(0.0));
+    if (r.max) o.insert("MAX", r.max->number().value_or(0.0));
+    if (!r.vals.empty()) {
+        QJsonArray vals;
+        for (const core::Value &v : r.vals) vals.append(convert::fromUtf8(v.text()));
+        o.insert("VALS", vals);
+    }
+    return o;
+}
+const core::tree::ArgRange kNoRange;
+const core::tree::ArgRange &rangeAt(const std::vector<core::tree::ArgRange> &ranges, int index)
+{
+    return index >= 0 && size_t(index) < ranges.size() ? ranges[size_t(index)] : kNoRange;
+}
+QString stringAt(const std::vector<std::string> &list, int index)
+{
+    return index >= 0 && size_t(index) < list.size() ? convert::fromUtf8(list[size_t(index)]) : QString();
+}
+
 // "#RRGGBBAA" as a server writes it, or the 32 bits as they travel
 quint32 rgba(const QJsonValue &v)
 {
@@ -40,42 +64,50 @@ constexpr int kCompactNumber = 90; // by the name of its row, not across the col
 bool held(const QWidget *w) { return w->underMouse() && QApplication::mouseButtons() != Qt::NoButton; }
 } // namespace
 
-bool ArgumentsEditor::wanted(const oscquery::RemoteNode &node)
+bool ArgumentsEditor::wanted(const core::oscquery::RemoteNode &node)
 {
-    const QString tags = tagsOf(node.type);
+    const QString type = convert::fromUtf8(node.type);
+    const QString tags = tagsOf(type);
     if (tags.isEmpty()) return false;
-    if (tags.size() > 1 || tags.size() != node.type.size()) return true;
+    if (tags.size() > 1 || tags.size() != type.size()) return true;
     if (QStringLiteral("rmcbt").contains(tags[0])) return true;
-    return number(tags[0]) && !node.range.at(0).toObject().value("VALS").toArray().isEmpty();
+    return number(tags[0]) && !rangeAt(node.range, 0).vals.empty();
 }
 
-ArgumentsEditor::ArgumentsEditor(const oscquery::RemoteNode &node, std::function<QJsonArray()> read,
+ArgumentsEditor::ArgumentsEditor(const core::oscquery::RemoteNode &node, std::function<QJsonArray()> read,
                                  std::function<void(const QJsonArray &)> write, QWidget *parent, bool compact)
-    : QWidget(parent), m_tags(tagsOf(node.type)), m_node(node), m_read(std::move(read)), m_write(std::move(write)), m_compact(compact)
+    : QWidget(parent),
+      m_tags(tagsOf(convert::fromUtf8(node.type))),
+      m_node(node),
+      m_read(std::move(read)),
+      m_write(std::move(write)),
+      m_compact(compact)
 {
     m_node.children.clear();
     const int count = int(m_tags.size());
     int argument = 0;
-    std::vector<std::pair<QJsonArray, int>> arrays; // the ranges of the items of each open array, and the next one
-    for (const QChar tag : node.type) {
+    std::vector<std::pair<const std::vector<core::tree::ArgRange> *, int>>
+        arrays; // the ranges of the items of each open array, and the next one
+    for (const QChar tag : convert::fromUtf8(node.type)) {
         if (tag == QLatin1Char(']')) {
             if (!arrays.empty()) arrays.pop_back();
             continue;
         }
         const bool inside = !arrays.empty();
-        const QJsonValue range = inside ? arrays.back().first.at(arrays.back().second++) : node.range.at(argument);
+        const core::tree::ArgRange &range = inside ? rangeAt(*arrays.back().first, arrays.back().second++) : rangeAt(node.range, argument);
         if (tag == QLatin1Char('[')) {
-            arrays.emplace_back(range.toArray(), 0);
+            arrays.emplace_back(&range.items, 0);
         } else {
-            m_ranges.push_back(range.toObject());
-            m_units << (inside ? QString() : node.unit.value(argument));
-            m_kinds << (inside ? QString() : node.extendedType.value(argument));
+            m_ranges.push_back(rangeObject(range));
+            m_units << (inside ? QString() : stringAt(node.unit, argument));
+            m_kinds << (inside ? QString() : stringAt(node.extendedType, argument));
         }
         if (!inside) ++argument;
     }
     // What is not known yet (a node only written) starts at its default, else at the bottom of its range
     for (int k = 0; k < count; ++k) {
-        QJsonValue v = k < node.defaultValue.size() ? node.defaultValue.at(k) : m_ranges[size_t(k)].value("MIN");
+        QJsonValue v =
+            size_t(k) < node.defaultValue.size() ? convert::toJson(node.defaultValue[size_t(k)]) : m_ranges[size_t(k)].value("MIN");
         if (v.isUndefined() || v.isNull())
             v = number(m_tags[k]) ? QJsonValue(0) : m_tags[k] == QLatin1Char('t') ? QJsonValue(pxs::widgets::TimeTagField::kImmediately) : QJsonValue(QString());
         m_held.append(v);
@@ -83,7 +115,8 @@ ArgumentsEditor::ArgumentsEditor(const oscquery::RemoteNode &node, std::function
 
     auto *v = new QVBoxLayout(this);
     v->setContentsMargins(0, 0, 0, 0);
-    m_name = new QLabel(node.name.left(1).toUpper() + node.name.mid(1)); // as a plain parameter's is
+    const QString name0 = convert::fromUtf8(node.name);
+    m_name = new QLabel(name0.left(1).toUpper() + name0.mid(1)); // as a plain parameter's is
     v->addWidget(m_name);
 
     bool numbers = true;
@@ -133,11 +166,11 @@ ArgumentsEditor::ArgumentsEditor(const oscquery::RemoteNode &node, std::function
         if (line) line->addStretch(0); // what a field does not take stays after it, not around it
     }
 
-    if (!m_compact && m_write && node.defaultValue.size() >= count) {
+    if (!m_compact && m_write && node.defaultValue.size() >= size_t(count)) {
         auto *reset = new QPushButton(tr("Reset"));
         v->addWidget(reset, 0, Qt::AlignLeft);
         connect(reset, &QPushButton::clicked, this, [this] {
-            for (int k = 0; k < m_held.size(); ++k) m_held[k] = m_node.defaultValue.at(k);
+            for (int k = 0; k < m_held.size(); ++k) m_held[k] = convert::toJson(m_node.defaultValue[size_t(k)]);
             send();
             showAll();
         });

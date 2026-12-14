@@ -259,9 +259,8 @@ bool Devices::value(quint64 id, const QString &path, double *v) const
         const Patch *outPatch = firstOut(*d);
         const Link *l = outPatch ? linkOf(outPatch->endpoint) : nullptr;
         if (l && l->client) {
-            if (const RemoteNode *n = l->client->tree().find(path); n && !n->value.isEmpty()) {
-                const QJsonValue x = n->value.first();
-                *v = x.isBool() ? (x.toBool() ? 1 : 0) : x.toDouble();
+            if (const RemoteNode *n = l->client->tree().find(utf8(path)); n && !n->value.empty()) {
+                *v = n->value.front().number().value_or(0.0);
                 return true;
             }
         }

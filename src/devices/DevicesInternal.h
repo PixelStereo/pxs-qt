@@ -21,8 +21,7 @@ namespace pxs::devices {
 
 namespace core = pxs::core::device;
 using pxs::oscquery::Client;
-using pxs::oscquery::RemoteNode;
-
+using RemoteNode = pxs::core::oscquery::RemoteNode;
 
 inline std::string utf8(const QString &s) { return s.toUtf8().toStdString(); }
 inline QString text(const std::string &s) { return QString::fromUtf8(s.data(), qsizetype(s.size())); }
@@ -36,12 +35,12 @@ inline void collect(const RemoteNode &node, const QString &category, std::vector
 {
     for (const auto &[name, child] : node.children) {
         pxs::core::tree::ParamInfo core;
-        if ((child.access & 2) && child.kind != QLatin1String("signal") && child.toParamInfo(&core) &&
+        if ((child.access & 2) && child.kind != "signal" && child.toParamInfo(&core) &&
             (core.type == pxs::core::tree::ParamInfo::Type::Float || core.type == pxs::core::tree::ParamInfo::Type::Int ||
              core.type == pxs::core::tree::ParamInfo::Type::Bool)) {
             ParamInfo p = ParamInfo::fromCore(core);
-            p.path = child.path;
-            p.label = category.isEmpty() ? child.name : category + QStringLiteral(" › ") + child.name;
+            p.path = text(child.path);
+            p.label = category.isEmpty() ? text(child.name) : category + QStringLiteral(" › ") + text(child.name);
             p.animatable = true;
             if (p.type == ParamInfo::Type::Bool) { // driven as 0..1: on from the middle
                 p.type = ParamInfo::Type::Float;
@@ -50,7 +49,7 @@ inline void collect(const RemoteNode &node, const QString &category, std::vector
             }
             out.push_back(p);
         }
-        collect(child, category.isEmpty() ? child.name : category + QStringLiteral(" › ") + child.name, out);
+        collect(child, category.isEmpty() ? text(child.name) : category + QStringLiteral(" › ") + text(child.name), out);
     }
 }
 

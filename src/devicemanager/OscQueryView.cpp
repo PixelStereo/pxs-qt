@@ -1,5 +1,6 @@
 #include <pxs/devicemanager/OscQueryView.h>
 
+#include <pxs/Convert.h>
 #include <pxs/NodeEditor.h>
 #include <pxs/RemoteSource.h>
 
@@ -60,9 +61,13 @@ public:
 } // namespace
 
 // A colour published one node for each channel
-static bool channel(const pxs::oscquery::RemoteNode &node)
+static bool startsWith(const std::string &s, const char *prefix)
 {
-    return node.isLeaf() && node.type.size() == 1 && node.extendedType.value(0).startsWith(QLatin1String("color.rgb."));
+    return s.rfind(prefix, 0) == 0;
+}
+static bool channel(const pxs::core::oscquery::RemoteNode &node)
+{
+    return node.hasValue() && node.type.size() == 1 && !node.extendedType.empty() && startsWith(node.extendedType[0], "color.rgb.");
 }
 
 static QString shown(const QJsonArray &v) { return v.isEmpty() ? QString() : QString::fromUtf8(QJsonDocument(v).toJson(QJsonDocument::Compact)); }
@@ -110,10 +115,12 @@ OscQueryView::OscQueryView(Context &context, const QString &host, quint16 port, 
         m_tree->clear();
         m_tree->addTopLevelItem(new QTreeWidgetItem(QStringList{why}));
     });
-    connect(&m_client, &pxs::oscquery::Client::valueChanged, this, [this, &context](const QString &path, const QJsonArray &v) {
-        m_dirty[path] = v;
-        if (context.remoteReceived) context.remoteReceived(m_label, path, v);
-    });
+    connect(&m_client, &pxs::oscquery::Client::valueChanged, this,
+            [this, &context](const QString &path, const pxs::core::ValueList &value) {
+                const QJsonArray v = pxs::convert::toJsonArray(value);
+                m_dirty[path] = v;
+                if (context.remoteReceived) context.remoteReceived(m_label, path, v);
+            });
     m_timer.setInterval(33);
     connect(&m_timer, &QTimer::timeout, this, [this] { flush(); });
     m_timer.start();
@@ -142,20 +149,24 @@ void OscQueryView::fill()
     m_tree->verticalScrollBar()->setValue(scrolled);
 }
 
-void OscQueryView::add(const pxs::oscquery::RemoteNode &node, QTreeWidgetItem *parent)
+void OscQueryView::add(const pxs::core::oscquery::RemoteNode &node, QTreeWidgetItem *parent)
 {
     // A group's switch comes first, then the others by name
-    std::vector<std::pair<QString, const pxs::oscquery::RemoteNode *>> ordered;
+    std::vector<std::pair<std::string, const pxs::core::oscquery::RemoteNode *>> ordered;
     for (const auto &[name, child] : node.children) ordered.emplace_back(name, &child);
-    std::stable_partition(ordered.begin(), ordered.end(), [](const auto &entry) { return entry.first == QLatin1String("enable"); });
+    std::stable_partition(ordered.begin(), ordered.end(), [](const auto &entry) { return entry.first == "enable"; });
     for (const auto &[name, found] : ordered) {
-        const pxs::oscquery::RemoteNode &child = *found;
-        auto *item = new QTreeWidgetItem(parent, {name, child.type + (child.access == 2 ? tr(" (write only)") : QString()), shown(child.value)});
-        item->setData(0, Qt::UserRole, child.path);
+        const pxs::core::oscquery::RemoteNode &child = *found;
+        const QString path = pxs::convert::fromUtf8(child.path);
+        auto *item =
+            new QTreeWidgetItem(parent, {pxs::convert::fromUtf8(name),
+                                         pxs::convert::fromUtf8(child.type) + (child.access == 2 ? tr(" (write only)") : QString()),
+                                         shown(pxs::convert::toJsonArray(child.value))});
+        item->setData(0, Qt::UserRole, path);
         item->setSizeHint(0, QSize(0, m_tree->fontMetrics().height() + 2 * kRowMargin + 2)); // a row with no editor is as airy
-        item->setToolTip(0, child.description);
-        m_items[child.path] = item;
-        if (child.isLeaf() && child.kind != QLatin1String("action") && (child.access & 1)) m_client.listen(child.path); // the client follows 256 at most
+        item->setToolTip(0, pxs::convert::fromUtf8(child.description));
+        m_items[path] = item;
+        if (child.hasValue() && child.kind != "action" && (child.access & 1)) m_client.listen(path); // the client follows 256 at most
         add(child, item);
     }
 }
@@ -179,10 +190,11 @@ void OscQueryView::filter()
         bool any = needle.isEmpty() || i->data(0, Qt::UserRole).toString().contains(needle, Qt::CaseInsensitive);
         for (int c = 0; c < i->childCount(); ++c) any |= visible(i->child(c));
         // The channels a colour picker edits are not rows of their own: a search that names one shows the colour
-        const auto *node = m_client.tree().find(i->data(0, Qt::UserRole).toString());
-        const auto *above = i->parent() ? m_client.tree().find(i->parent()->data(0, Qt::UserRole).toString()) : nullptr;
+        const auto *node = m_client.tree().find(pxs::convert::toUtf8(i->data(0, Qt::UserRole).toString()));
+        const auto *above =
+            i->parent() ? m_client.tree().find(pxs::convert::toUtf8(i->parent()->data(0, Qt::UserRole).toString())) : nullptr;
         const bool edited = node && above && channel(*node) &&
-                            (above->type.isEmpty() || above->extendedType.value(0).startsWith(QLatin1String("color.rgb")));
+                            (above->type.empty() || (!above->extendedType.empty() && startsWith(above->extendedType[0], "color.rgb")));
         i->setHidden(!any || edited);
         return any;
     };
@@ -217,24 +229,24 @@ void OscQueryView::furnish(QTreeWidgetItem *item)
 {
     const QString row = item->data(0, Qt::UserRole).toString();
     if (m_editors.contains(row)) return;
-    const auto *node = m_client.tree().find(row);
+    const auto *node = m_client.tree().find(pxs::convert::toUtf8(row));
     if (!node) return;
     // Such a colour is one picker, in the row above its channels, which keep their numbers
     if (channel(*node) && item->parent()) return;
-    if (!node->isLeaf()) {
-        const pxs::oscquery::RemoteNode *first = nullptr;
+    if (!node->hasValue()) {
+        const pxs::core::oscquery::RemoteNode *first = nullptr;
         for (const auto &[name, child] : node->children)
             if (!first && channel(child)) first = &child;
         node = first;
     }
     if (!node) return;
-    const QString path = node->path;
+    const QString path = pxs::convert::fromUtf8(node->path);
     std::function<void(const QJsonArray &)> write;
     if (node->access & 2)
-        write = [this, path](const QJsonArray &v) { m_source->told(m_client.write(path, v), path, v); };
+        write = [this, path](const QJsonArray &v) { m_source->told(m_client.write(path, pxs::convert::fromJsonArray(v)), path, v); };
     const auto read = [this, path] {
-        const auto *now = m_client.tree().find(path);
-        return now ? now->value : QJsonArray();
+        const auto *now = m_client.tree().find(pxs::convert::toUtf8(path));
+        return now ? pxs::convert::toJsonArray(now->value) : QJsonArray();
     };
     auto *editor = new pxs::remoteview::NodeEditor(*m_source, *node, read, write, nullptr, m_compact);
     editor->layout()->setContentsMargins(0, kRowMargin, kRowMargin, kRowMargin);

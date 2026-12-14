@@ -157,6 +157,21 @@ QJsonValue toJson(const core::Value &v)
     }
 }
 
+QJsonArray toJsonArray(const core::ValueList &list)
+{
+    QJsonArray out;
+    for (const core::Value &v : list) out.append(toJson(v));
+    return out;
+}
+
+core::ValueList fromJsonArray(const QJsonArray &array)
+{
+    core::ValueList out;
+    out.reserve(std::size_t(array.size()));
+    for (const QJsonValue &v : array) out.push_back(fromJson(v));
+    return out;
+}
+
 core::Value fromJson(const QJsonValue &v)
 {
     if (v.isBool()) return core::Value(v.toBool());
