@@ -25,7 +25,7 @@ core::Info toCore(const ParamInfo &info)
     c.min = info.min;
     c.max = info.max;
     c.step = info.step;
-    for (const QString &k : info.choices) c.choices.push_back(toUtf8(k));
+    c.choices = info.choices;
     c.colorComponent = info.colorComponent;
     c.pointComponent = info.pointComponent;
     return c;

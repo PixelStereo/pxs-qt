@@ -534,7 +534,7 @@ void TrackRow::updateLane()
     const auto [lo, hi] = range();
     m_lane->setTrack(editedTrack(), m_ed->m_edit.duration, lo, hi);
     m_colorLane->setTrack(editedTrack(), m_ed->m_edit.duration);
-    ParamInfo target{{}, {}, ParamInfo::Type::Trigger};
+    ParamInfo target = triggerTarget();
     const pxs::core::animation::Track &flagged = editedTrack();
     if (flagged.isEvents() && !m_host->parameterInfo(flagged.holder, qpath(flagged), &target) && !qpath(flagged).isEmpty())
         target.type = ParamInfo::Type::Float; // not declared (a point's axis, a port of the application): its flags set numbers

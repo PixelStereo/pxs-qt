@@ -183,9 +183,8 @@ void addDeviceParameters(QMenu *menu, const Devices &devices, QObject *context,
                 if (!current) return;
                 const auto address = askAddress(*current, QApplication::activeWindow());
                 if (!address || !declare(id, *address)) return;
-                const QString path = text(address->path);
                 for (const ParamInfo &p : registry->params(id))
-                    if (p.path == path) {
+                    if (p.path == address->path) {
                         select(id, p);
                         return;
                     }
@@ -202,16 +201,16 @@ void addDeviceParameters(QMenu *menu, const Devices &devices, QObject *context,
 
         std::vector<std::string> paths;
         paths.reserve(params.size());
-        for (const auto &p : params) paths.push_back(p.path.toStdString());
+        for (const auto &p : params) paths.push_back(p.path);
 
         const auto addParameter = [&](QMenu *into, QString title, std::size_t index) {
             const auto &p = params[index];
             auto *action = into->addAction(title, context, [select, id, p] { select(id, p); });
             action->setCheckable(true);
-            action->setChecked(id == selectedDevice && p.path == selectedPath);
+            action->setChecked(id == selectedDevice && text(p.path) == selectedPath);
         };
         const auto addBranch = [&](const auto &self, QMenu *into, const ParameterNode &node) -> void {
-            if (node.parameter) addParameter(into, params[*node.parameter].path, *node.parameter);
+            if (node.parameter) addParameter(into, text(params[*node.parameter].path), *node.parameter);
             for (const auto &[segment, child] : node.children) {
                 const auto title = segment.empty() ? QStringLiteral("/") : QString::fromStdString(segment);
                 if (child.children.empty() && child.parameter)

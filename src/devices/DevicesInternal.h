@@ -31,16 +31,16 @@ inline QByteArray bytes(const std::vector<std::uint8_t> &b) { return QByteArray(
 inline QJsonObject parsed(const std::string &json) { return QJsonDocument::fromJson(QByteArray::fromStdString(json)).object(); }
 
 // The writable numeric nodes, as an editor names them ("Mixer › Fader 1"), by their path in the device
-inline void collect(const RemoteNode &node, const QString &category, std::vector<ParamInfo> &out)
+inline void collect(const RemoteNode &node, const std::string &category, std::vector<ParamInfo> &out)
 {
     for (const auto &[name, child] : node.children) {
         pxs::core::tree::ParamInfo core;
         if ((child.access & 2) && child.kind != "signal" && child.toParamInfo(&core) &&
             (core.type == pxs::core::tree::ParamInfo::Type::Float || core.type == pxs::core::tree::ParamInfo::Type::Int ||
              core.type == pxs::core::tree::ParamInfo::Type::Bool)) {
-            ParamInfo p = ParamInfo::fromCore(core);
-            p.path = text(child.path);
-            p.label = category.isEmpty() ? text(child.name) : category + QStringLiteral(" › ") + text(child.name);
+            ParamInfo p = core;
+            p.path = child.path;
+            p.label = category.empty() ? child.name : category + " › " + child.name;
             p.animatable = true;
             if (p.type == ParamInfo::Type::Bool) { // driven as 0..1: on from the middle
                 p.type = ParamInfo::Type::Float;
@@ -49,7 +49,7 @@ inline void collect(const RemoteNode &node, const QString &category, std::vector
             }
             out.push_back(p);
         }
-        collect(child, category.isEmpty() ? text(child.name) : category + QStringLiteral(" › ") + text(child.name), out);
+        collect(child, category.empty() ? child.name : category + " › " + child.name, out);
     }
 }
 

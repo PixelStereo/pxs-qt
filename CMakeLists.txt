@@ -112,12 +112,11 @@ target_include_directories(pxs_convert PUBLIC src/convert)
 target_link_libraries(pxs_convert PUBLIC pxs::osc pxs-core::tree pxs-core::value pxs-core::osc Qt6::Core)
 
 # Parameters and the address space live in pxs-core (pxs::core::tree: no Qt). This is their Qt face, for an application written on Qt types:
-# Parameter, ParamInfo and ChangeFeed with QString / QVariant / QJsonValue at the edge, one implementation behind them (pxs-core's).
-# An application without Qt, or one that moved to the core types, includes <pxs/core/tree/parameter.h> and does not need it.
-add_library(pxs_params STATIC src/params/Parameter.cpp src/params/pxs/Parameter.h src/params/pxs/ChangeFeed.h)
+# The application's change feed and ParamInfo (pxs-core's, with UTF-8 text): a parameter is pxs-core's, there is no Qt face of it.
+add_library(pxs_params INTERFACE) # ParamInfo, and the application's change feed (headers only)
 add_library(pxs::params ALIAS pxs_params)
-target_include_directories(pxs_params PUBLIC src/params)
-target_link_libraries(pxs_params PUBLIC pxs-core::tree pxs-core::feed pxs::convert Qt6::Core)
+target_include_directories(pxs_params INTERFACE src/params)
+target_link_libraries(pxs_params INTERFACE pxs-core::tree pxs-core::feed pxs::convert Qt6::Core)
 
 # The look: colour tokens, dark palettes, the style sheet every application shares
 add_library(pxs_theme STATIC src/theme/Theme.cpp src/theme/pxs/Theme.h)

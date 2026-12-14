@@ -119,13 +119,21 @@ private:
 
 // A track of flags: one at each key's time, where it is sent. A click adds a flag, a flag is dragged in time;
 // double-click or Delete removes it, right-click: its time, delete.
+// The target of a lane that fires an action: no value of its own
+inline ParamInfo triggerTarget()
+{
+    ParamInfo info;
+    info.type = ParamInfo::Type::Trigger;
+    return info;
+}
+
 class EventLane : public QWidget
 {
     Q_OBJECT
 public:
     explicit EventLane(QWidget *parent = nullptr);
     // `target`: what its flags drive — an action (fired), or a switch, a choice, a number (each flag sets its value)
-    void setTrack(const pxs::core::animation::Track &track, double duration, const ParamInfo &target = ParamInfo{ {}, {}, ParamInfo::Type::Trigger, {} });
+    void setTrack(const pxs::core::animation::Track &track, double duration, const ParamInfo &target = triggerTarget());
     void setView(double t0, double t1);
     void setPlayhead(double position, bool shown);
     QString valueText(int key) const; // what a flag sets ("On", "add", "12.5"); empty: an action
@@ -152,7 +160,7 @@ private:
     void editArguments(int key); // the typed arguments a flag sends (a dialog)
     bool valued() const { return m_target.type != ParamInfo::Type::Trigger; }
     pxs::core::animation::Track m_track;
-    ParamInfo m_target{{}, {}, ParamInfo::Type::Trigger, {}};
+    ParamInfo m_target = triggerTarget();
     double m_duration = 4, m_t0 = 0, m_t1 = 4, m_playhead = 0;
     bool m_shown = false, m_panning = false, m_add = false;
     int m_selected = -1, m_drag = -1, m_gesture = 0;

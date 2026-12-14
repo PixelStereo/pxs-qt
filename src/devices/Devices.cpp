@@ -227,12 +227,12 @@ std::vector<ParamInfo> Devices::params(quint64 id) const
     if (d->kind == Kind::OscQuery) {
         const Patch *outPatch = firstOut(*d);
         const Link *l = outPatch ? linkOf(outPatch->endpoint) : nullptr;
-        if (l && l->client && l->client->tree().loaded()) collect(l->client->tree().root(), QString(), out);
+        if (l && l->client && l->client->tree().loaded()) collect(l->client->tree().root(), std::string(), out);
         return out;
     }
     for (const Address &a : d->addresses) {
         ParamInfo p;
-        p.path = text(a.path);
+        p.path = a.path;
         p.label = p.path;
         const bool onOff = d->kind == Kind::Osc && a.type == 'T';
         const bool whole = (d->kind == Kind::Osc && (a.type == 'i' || a.type == 'h')) || (d->kind == Kind::Midi && a.message == pxs::core::midi::Kind::ProgramChange);

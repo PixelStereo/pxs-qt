@@ -369,7 +369,7 @@ std::pair<double, double> AnimEditor::rangeOf(const pxs::core::animation::Track 
     }
     if (t.unitCurve) return {0.0, 1.0};
     for (const ParamInfo &p : paramsOf(t.holder))
-        if (p.path == qpath(t)) return {p.min, p.max};
+        if (p.path == pxs::convert::toUtf8(qpath(t))) return {p.min, p.max};
     if (const auto range = m_host->externalAnimationRange(t.holder, qpath(t))) return *range;
     return {0.0, 1.0};
 }

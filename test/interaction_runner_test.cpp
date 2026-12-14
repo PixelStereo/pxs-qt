@@ -1,5 +1,6 @@
 // InteractionRunner (pxs-core's runner through its Qt face) against a host of its own: what an application gives (its values, their
 // declarations) and what it is written
+#include <algorithm>
 #include <pxs/InteractionRunner.h>
 
 #include <cmath>
@@ -26,7 +27,7 @@ public:
     Value &add(quint64 holder, const QString &path, ParamInfo::Type type = ParamInfo::Type::Float, double min = 0, double max = 1)
     {
         Value &v = values[{holder, path}];
-        v.info.path = path;
+        v.info.path = path.toStdString();
         v.info.type = type;
         v.info.min = v.info.lo = min;
         v.info.max = v.info.hi = max;
@@ -58,7 +59,10 @@ public:
             ++v->second.fires;
             return true;
         }
-        if (v->second.info.type == ParamInfo::Type::Choice) v->second.number = double(v->second.info.choices.indexOf(value.toString()));
+        if (v->second.info.type == ParamInfo::Type::Choice)
+            v->second.number =
+                double(std::find(v->second.info.choices.begin(), v->second.info.choices.end(), value.toString().toStdString()) -
+                       v->second.info.choices.begin());
         else v->second.number = value.toDouble();
         ++v->second.writes;
         return true;

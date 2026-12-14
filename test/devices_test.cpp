@@ -84,7 +84,7 @@ static void parameterMenu()
     QString path;
     addDeviceTargets(&menu, devices, &menu, [&](quint64 deviceId, const ParamInfo &p) {
         selected = deviceId;
-        path = p.path;
+        path = QString::fromStdString(p.path);
     }, id, "/color/red");
 
     CHECK(menu.actions().size() == 1);
