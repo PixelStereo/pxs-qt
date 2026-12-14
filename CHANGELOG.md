@@ -6,6 +6,9 @@ application must write to build against it is listed under **Breaking**, with wh
 ## Unreleased
 
 ### Added
+- Tooling: `.clang-format` (CI's `format` job checks only the lines a change touches, the code was not formatted by the tool), a `strict` CI job (`-DPXS_STRICT=ON`:
+  `-Wshadow -Wconversion -Wsign-conversion`, the flags pxs-core is built with, as errors on GCC) and a `sanitizers` job (the whole suite under ASan and UBSan). The
+  own sources and tests are warning-free with those flags; this removes no behaviour, renames shadowing locals and makes conversions explicit.
 - `pxs::LoopPump` (`pxs/LoopPump.h`, in `pxs::app`): any pxs-core `net::Loop` run by Qt's loop; `pxs::App` is built on it. An application at rest sleeps until a
   packet or a timer of its own (pxs-core's frames run only while something moves).
 - `pxs::App` (`pxs/App.h`, target `pxs::app`, `examples/lights.cpp`): pxs-core's `app::App` (parameters, animations, presets, project file and its
