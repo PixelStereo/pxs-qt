@@ -12,6 +12,7 @@
 #include <QCoreApplication>
 #include <QJsonDocument>
 #include <QElapsedTimer>
+#include <QHostInfo>
 #ifdef PXS_HAS_WEBSOCKETS
 #include <QWebSocket>
 #include <QWebSocketServer>
@@ -245,9 +246,12 @@ int main(int argc, char **argv)
     {
         Client named;
         bool up = false;
+        QString why;
         QObject::connect(&named, &Client::ready, [&] { up = true; });
+        QObject::connect(&named, &Client::failed, [&](const QString &r) { why = r; });
         named.open("localhost", service.httpPort());
-        pump([&] { return up; });
+        pump([&] { return up || !why.isEmpty(); });
+        if (!up) std::fprintf(stderr, "a device by its name: %s (localhost is %s)\n", qPrintable(why), qPrintable(QHostInfo::fromName("localhost").addresses().value(0).toString()));
         CHECK(up);
     }
 
