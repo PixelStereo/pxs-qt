@@ -204,6 +204,38 @@ int main(int argc, char **argv)
         sender.stop();
     }
 
+    // A new identity set while the stream runs is the one that goes out, and the one that is known as ours
+    {
+        QUdpSocket receiver;
+        CHECK(receiver.bind(QHostAddress::LocalHost, 46466));
+        Output o = Output::defaults(Protocol::Sacn);
+        o.id = 6;
+        o.delivery = Delivery::Unicast;
+        o.destinations = {"127.0.0.1"};
+        o.interfaceAddress = "127.0.0.1";
+        o.port = 46466;
+        o.rate = 20;
+        Sender sender;
+        QByteArray levels(512, 0);
+        sender.follow({o});
+        sender.submit({{{6, 1}, levels}}, {});
+        CHECK(!listen(receiver, 1500, 1).isEmpty()); // the stream runs, with the identity it was born with
+        const QUuid later = QUuid::createUuid();
+        sender.setCid(later);
+        while (receiver.hasPendingDatagrams()) receiver.receiveDatagram();
+        const QList<QByteArray> got = listen(receiver, 1500, 6);
+        int seen = 0;
+        for (const QByteArray &packet : got) {
+            Frame f;
+            if (decode(packet, true, f) && !f.terminated && f.universe == 1) {
+                CHECK(f.cid == later.toRfc4122());
+                ++seen;
+            }
+        }
+        CHECK(seen >= 3);
+        sender.stop();
+    }
+
     if (failures) return 1;
     std::printf("dmxout passed\n");
     return 0;
