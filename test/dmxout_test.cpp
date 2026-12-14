@@ -264,15 +264,22 @@ int main(int argc, char **argv)
         sender.setCid(later);
         while (receiver.hasPendingDatagrams()) receiver.receiveDatagram();
         const QList<QByteArray> got = listen(receiver, 1500, 6);
+        // The change is picked up by the next frame the thread builds: one that was already built (or on its way) with the old identity may
+        // still arrive first. From the first frame with the new one, every frame has it, and none goes back.
         int seen = 0;
+        bool changed = false;
         for (const QByteArray &packet : got) {
             Frame f;
             if (decode(packet, true, f) && !f.terminated && f.universe == 1) {
-                CHECK(f.cid == later.toRfc4122());
-                ++seen;
+                if (f.cid == later.toRfc4122()) {
+                    changed = true;
+                    ++seen;
+                } else {
+                    CHECK(!changed); // the old identity after the new one: it went back
+                }
             }
         }
-        CHECK(seen >= 3);
+        CHECK(changed && seen >= 3);
         sender.stop();
     }
 
