@@ -280,6 +280,19 @@ int main(int argc, char **argv)
             ++fake.rev;
             steady.pump(100);
         }
+        { // a connection that says nothing does not hold its place for ever
+            server.setIdleTimeout(200);
+            Client mute;
+            require(mute.connectTo(port), "connect");
+            mute.pumpUntil([&] { return mute.socket.state() == QAbstractSocket::UnconnectedState; }, 1500);
+            require(mute.socket.state() == QAbstractSocket::UnconnectedState, "a silent connection is dropped");
+            Client talker; // one that does speak, past the delay, keeps its WebSocket
+            require(talker.connectTo(port), "connect");
+            require(talker.upgrade("/ws?pin=secret1").startsWith("HTTP/1.1 101"), "an upgrade is in time");
+            talker.pump(500);
+            require(talker.socket.state() == QAbstractSocket::ConnectedState, "a WebSocket is not an idle connection");
+            server.setIdleTimeout(10000);
+        }
         { // an unknown page, a wrong code, a foreign origin
             Client c;
             require(c.connectTo(port), "connect");

@@ -205,6 +205,10 @@ void Server::onConnection()
         Client c;
         c.socket = s;
         m_clients.insert(s, c);
+        QTimer::singleShot(m_idleMs, s, [this, s] { // a connection that never says what it wants would hold one of the places for ever
+            const auto it = m_clients.find(s);
+            if (it != m_clients.end() && !it->websocket) s->abort();
+        });
         connect(s, &QTcpSocket::readyRead, this, [this, s] { onData(s); });
         connect(s, &QTcpSocket::disconnected, this, [this, s] {
             const bool was = m_clients.value(s).websocket;
