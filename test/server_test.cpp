@@ -58,7 +58,7 @@ struct Client {
         deadline.start();
         while (deadline.elapsed() < 5000) {
             pump(10);
-            const int headerEnd = in.indexOf("\r\n\r\n");
+            const int headerEnd = int(in.indexOf("\r\n\r\n"));
             if (headerEnd < 0) {
                 if (socket.state() == QAbstractSocket::UnconnectedState) break;
                 continue;
@@ -67,10 +67,10 @@ struct Client {
             // delivered it within a fixed sleep. WebSocket upgrades end here.
             if (in.startsWith("HTTP/1.1 101")) break;
             const QByteArray header = in.left(headerEnd).toLower();
-            const int lengthAt = header.indexOf("\r\ncontent-length:");
+            const int lengthAt = int(header.indexOf("\r\ncontent-length:"));
             if (lengthAt >= 0) {
                 const int valueAt = lengthAt + int(sizeof("\r\ncontent-length:") - 1);
-                const int lineEnd = header.indexOf("\r\n", valueAt);
+                const int lineEnd = int(header.indexOf("\r\n", valueAt));
                 bool valid = false;
                 const auto size = header.mid(valueAt, lineEnd < 0 ? -1 : lineEnd - valueAt).trimmed().toLongLong(&valid);
                 if (valid && size >= 0 && in.size() - headerEnd - 4 >= size) break;
@@ -109,7 +109,7 @@ struct Client {
     {
         QList<QJsonObject> out;
         QByteArray rest = in;
-        const int header = rest.indexOf("\r\n\r\n");
+        const int header = int(rest.indexOf("\r\n\r\n"));
         if (rest.startsWith("HTTP/1.1 101") && header >= 0) rest.remove(0, header + 4);
         while (rest.size() >= 2) {
             quint64 len = quint8(rest[1]) & 0x7F;

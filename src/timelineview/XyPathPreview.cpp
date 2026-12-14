@@ -152,10 +152,10 @@ void XyPathPreview::paintEvent(QPaintEvent *)
     p.save(); p.setClipRect(area.adjusted(-4, -4, 4, 4));
     for (size_t k = 0; k < m_samples.size(); ++k) {
         if (!std::isfinite(m_samples[k][0]) || !std::isfinite(m_samples[k][1])) continue;
-        const double t = double(k) / (m_samples.size() - 1);
-        QColor color = QColor::fromRgbF((1 - t) * kCurve.redF() + t * kWave.redF(),
-                                       (1 - t) * kCurve.greenF() + t * kWave.greenF(),
-                                       (1 - t) * kCurve.blueF() + t * kWave.blueF());
+        const double t = double(k) / double(m_samples.size() - 1);
+        QColor color =
+            QColor::fromRgbF(float((1 - t) * kCurve.redF() + t * kWave.redF()), float((1 - t) * kCurve.greenF() + t * kWave.greenF()),
+                             float((1 - t) * kCurve.blueF() + t * kWave.blueF()));
         if (!m_track.enabled) color.setAlphaF(.35f);
         p.setPen(QPen(color, 2.3, Qt::SolidLine, Qt::RoundCap));
         p.drawPoint(mapPoint(m_samples[k]));
@@ -183,7 +183,7 @@ void XyPathPreview::seekAt(QPointF position)
         const auto &value = m_samples[k];
         if (!std::isfinite(value[0]) || !std::isfinite(value[1])) continue;
         const auto delta = mapPoint(value) - position;
-        const double distance = QPointF::dotProduct(delta, delta), candidate = m_duration * k / (m_samples.size() - 1);
+        const double distance = QPointF::dotProduct(delta, delta), candidate = m_duration * double(k) / double(m_samples.size() - 1);
         if (distance < best - 1e-6 || (std::abs(distance - best) <= 1e-6 && std::abs(candidate - m_position) < std::abs(time - m_position))) {
             best = distance; time = candidate; found = true;
         }

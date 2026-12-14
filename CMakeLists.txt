@@ -6,6 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 option(PXS_BUILD_TESTS "Build the pxs tests" ${PROJECT_IS_TOP_LEVEL})
 option(PXS_WARNINGS "Compile this repository's own targets with -Wall -Wextra and the checks of -Woverloaded-virtual" ${PROJECT_IS_TOP_LEVEL})
 option(PXS_WERROR "Make those warnings errors" OFF)
+option(PXS_STRICT "Also -Wshadow -Wconversion -Wsign-conversion on this repository's own targets (the flags pxs-core is built with); GCC is warning-free with them, so CI makes them errors there" OFF)
 
 # Build identity helpers (pxs_build_suffix, pxs_nearest_release): include(<pxs>/cmake/PixelStereoBuildId.cmake)
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
@@ -24,7 +25,7 @@ target_include_directories(pxs_devices PUBLIC src/devices)
 target_link_libraries(pxs_devices PUBLIC pxs-core::device pxs-core::net pxs::params pxs::dmxout Qt6::Core Qt6::Network PRIVATE pxs::oscclient pxs::midi pxs::dmxnet pxs-core::osc pxs-core::dmx)
 
 # SMPTE timecode values, LTC audio encoding and decoding, and MIDI timecode messages.
-add_library(pxs_timecode STATIC src/timecode/pxs/Timecode.h
+add_library(pxs_timecode STATIC
     src/timecode/TimecodeOutputs.cpp src/timecode/pxs/TimecodeOutputs.h)
 add_library(pxs::timecode ALIAS pxs_timecode)
 set_target_properties(pxs_timecode PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -81,7 +82,7 @@ if(TARGET Qt6::Multimedia AND TARGET pxs-core::audio)
         src/devicemanager/pxs/devicemanager/AudioTap.h src/devicemanager/pxs/devicemanager/AudioGen.h)
     add_library(pxs::devicemanager_media ALIAS pxs_devicemanager_media)
     set_target_properties(pxs_devicemanager_media PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
-    target_link_libraries(pxs_devicemanager_media PUBLIC pxs::devicemanager pxs::timecode Qt6::Multimedia PRIVATE pxs-core::audio)
+    target_link_libraries(pxs_devicemanager_media PUBLIC pxs::devicemanager pxs::timecode pxs-core::signal Qt6::Multimedia PRIVATE pxs-core::audio)
 endif()
 
 # The parent project supplies the NDI and OMT transports for ATC.
@@ -98,7 +99,7 @@ if(PXS_BUILD_TESTS)
 endif()
 
 # OSC 1.0 codec: messages, bundles, address patterns. Qt Core only.
-add_library(pxs_osc STATIC src/osc/OscCodec.cpp src/osc/OscCodec.h src/osc/WebSocketFrame.cpp src/osc/WebSocketFrame.h) # the codec of OSC, and the frames of a WebSocket
+add_library(pxs_osc STATIC src/osc/WebSocketFrame.cpp src/osc/WebSocketFrame.h) # the frames of a WebSocket (the controls server's)
 add_library(pxs::osc ALIAS pxs_osc)
 target_include_directories(pxs_osc PUBLIC src/osc)
 target_link_libraries(pxs_osc PUBLIC Qt6::Core PRIVATE pxs-core::osc pxs-core::websocket)
@@ -111,12 +112,11 @@ target_include_directories(pxs_convert PUBLIC src/convert)
 target_link_libraries(pxs_convert PUBLIC pxs::osc pxs-core::tree pxs-core::value pxs-core::osc Qt6::Core)
 
 # Parameters and the address space live in pxs-core (pxs::core::tree: no Qt). This is their Qt face, for an application written on Qt types:
-# Parameter, ParamInfo and ChangeFeed with QString / QVariant / QJsonValue at the edge, one implementation behind them (pxs-core's).
-# An application without Qt, or one that moved to the core types, includes <pxs/core/tree/parameter.h> and does not need it.
-add_library(pxs_params STATIC src/params/Parameter.cpp src/params/pxs/Parameter.h src/params/pxs/ChangeFeed.h)
+# The application's change feed and ParamInfo (pxs-core's, with UTF-8 text): a parameter is pxs-core's, there is no Qt face of it.
+add_library(pxs_params INTERFACE) # ParamInfo, and the application's change feed (headers only)
 add_library(pxs::params ALIAS pxs_params)
-target_include_directories(pxs_params PUBLIC src/params)
-target_link_libraries(pxs_params PUBLIC pxs-core::tree pxs-core::feed pxs::convert Qt6::Core)
+target_include_directories(pxs_params INTERFACE src/params)
+target_link_libraries(pxs_params INTERFACE pxs-core::tree pxs-core::feed pxs::convert Qt6::Core)
 
 # The look: colour tokens, dark palettes, the style sheet every application shares
 add_library(pxs_theme STATIC src/theme/Theme.cpp src/theme/pxs/Theme.h)
@@ -169,8 +169,8 @@ target_link_libraries(pxs_animview PUBLIC pxs::widgets pxs-core::animation pxs-c
 # Interactions: a value driven from outside (a key, a MIDI controller, an OSC message, a signal) through a chain of
 # filters (remap, average, attack-release, curve, threshold, toggle, envelope…), with pick-up and an Action mode; the
 # graph of them. From NyxMap, where it is the Interaction panel's model. Qt Core only.
-add_library(pxs_interaction STATIC src/interaction/Interactions.cpp src/interaction/InteractionCore.cpp src/interaction/pxs/InteractionCore.h src/interaction/InteractionRunner.cpp src/interaction/pxs/InteractionRunner.h src/interaction/Anim.cpp src/interaction/TimelineHost.cpp src/interaction/TimelineTree.cpp src/interaction/TimelineTree.h src/interaction/pxs/TimelineHost.h src/interaction/Interactions.h
-    src/interaction/InteractionGraph.h src/interaction/Anim.h src/interaction/OnsetAnalysis.h src/interaction/Published.h)
+add_library(pxs_interaction STATIC src/interaction/Interactions.cpp src/interaction/Anim.cpp src/interaction/TimelineHost.cpp src/interaction/TimelineTree.cpp src/interaction/TimelineTree.h src/interaction/pxs/TimelineHost.h src/interaction/Interactions.h
+    src/interaction/InteractionGraph.h src/interaction/Anim.h)
 add_library(pxs::interaction ALIAS pxs_interaction)
 target_include_directories(pxs_interaction PUBLIC src/interaction)
 target_link_libraries(pxs_interaction PUBLIC Qt6::Core pxs-core::timeline pxs-core::animation pxs-core::filter pxs-core::interaction pxs::params PRIVATE pxs-core::device)
@@ -217,10 +217,10 @@ target_include_directories(pxs_controls PUBLIC src/controls src/theme)
 target_link_libraries(pxs_controls PUBLIC pxs::params pxs::osc pxs::interaction pxs-core::physics Qt6::Core Qt6::Network)
 
 # DMX over the network: the frames of Art-Net and sACN, encoded and decoded. Qt Core only.
-add_library(pxs_dmx STATIC src/dmx/Dmx.cpp src/dmx/pxs/Dmx.h)
+add_library(pxs_dmx INTERFACE) # the names of pxs-core's DMX frame (headers only)
 add_library(pxs::dmx ALIAS pxs_dmx)
-target_include_directories(pxs_dmx PUBLIC src/dmx)
-target_link_libraries(pxs_dmx PUBLIC Qt6::Core PRIVATE pxs-core::dmx)
+target_include_directories(pxs_dmx INTERFACE src/dmx)
+target_link_libraries(pxs_dmx INTERFACE Qt6::Core pxs-core::dmx)
 
 # DMX on the network: a Monitor (Art-Net and sACN in, what each source sends, the merge of the sources) and a Transmitter. From DMXPulse.
 add_library(pxs_dmxnet STATIC src/dmx/DmxNet.cpp src/dmx/pxs/DmxNet.h)
@@ -291,8 +291,7 @@ endif()
 
 # OSCQuery client: reads a device's tree, follows its values (pxs-core's net::OscQueryClient on the application's loop: WebSocket LISTEN, else polled),
 # writes over OSC, and offers the device to the controls as a ParameterSource.
-add_library(pxs_oscclient STATIC src/oscclient/RemoteTree.cpp src/oscclient/Client.cpp
-    src/oscclient/pxs/RemoteTree.h src/oscclient/pxs/Client.h src/oscclient/pxs/RemoteSource.h)
+add_library(pxs_oscclient STATIC src/oscclient/Client.cpp src/oscclient/pxs/Client.h src/oscclient/pxs/RemoteSource.h)
 add_library(pxs::oscclient ALIAS pxs_oscclient)
 set_target_properties(pxs_oscclient PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_oscclient PUBLIC src/oscclient)
@@ -308,9 +307,6 @@ target_link_libraries(pxs_remoteview PUBLIC pxs::oscclient pxs::controls pxs::wi
 
 if(PXS_BUILD_TESTS)
     enable_testing()
-    add_executable(pxs_osc_test test/osc_test.cpp)
-    target_link_libraries(pxs_osc_test PRIVATE pxs::osc)
-    add_test(NAME osc COMMAND pxs_osc_test)
     add_executable(pxs_filters_test test/filters_test.cpp)
     target_link_libraries(pxs_filters_test PRIVATE pxs::controls)
     add_test(NAME filters COMMAND pxs_filters_test)
@@ -320,9 +316,6 @@ if(PXS_BUILD_TESTS)
     add_executable(pxs_control_list_test test/control_list_test.cpp)
     target_link_libraries(pxs_control_list_test PRIVATE pxs::controls)
     add_test(NAME control_list COMMAND pxs_control_list_test)
-    add_executable(pxs_dmx_test test/dmx_test.cpp)
-    target_link_libraries(pxs_dmx_test PRIVATE pxs::dmx)
-    add_test(NAME dmx COMMAND pxs_dmx_test)
     add_executable(pxs_dmxnet_test test/dmxnet_test.cpp)
     target_link_libraries(pxs_dmxnet_test PRIVATE pxs::dmxnet)
     add_test(NAME dmxnet COMMAND pxs_dmxnet_test)
@@ -432,12 +425,6 @@ if(PXS_BUILD_TESTS)
     add_executable(pxs_interaction_test test/interaction_test.cpp)
     target_link_libraries(pxs_interaction_test PRIVATE pxs::interaction)
     add_test(NAME interaction COMMAND pxs_interaction_test)
-    add_executable(pxs_interaction_core_test test/interaction_core_test.cpp)
-    target_link_libraries(pxs_interaction_core_test PRIVATE pxs::interaction)
-    add_test(NAME interaction_core COMMAND pxs_interaction_core_test)
-    add_executable(pxs_interaction_runner_test test/interaction_runner_test.cpp)
-    target_link_libraries(pxs_interaction_runner_test PRIVATE pxs::interaction)
-    add_test(NAME interaction_runner COMMAND pxs_interaction_runner_test)
     add_executable(pxs_theme_test test/theme_test.cpp)
     target_link_libraries(pxs_theme_test PRIVATE pxs::theme)
     add_test(NAME theme COMMAND pxs_theme_test)
@@ -458,6 +445,13 @@ if(PXS_WARNINGS AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
             continue()
         endif()
         target_compile_options(${_target} PRIVATE -Wall -Wextra -Wnon-virtual-dtor -Woverloaded-virtual -Wno-missing-field-initializers)
+        if(PXS_STRICT)
+            target_compile_options(${_target} PRIVATE -Wshadow -Wconversion -Wsign-conversion)
+            # GCC 12 reports std::string::operator=(const char *) as an overlapping memcpy (GCC bug 105329), fixed in 13
+            if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 13)
+                target_compile_options(${_target} PRIVATE -Wno-restrict)
+            endif()
+        endif()
         if(PXS_WERROR)
             target_compile_options(${_target} PRIVATE -Werror)
         endif()

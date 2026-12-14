@@ -252,7 +252,7 @@ void ChannelGrid::openEditor()
 void ChannelGrid::syncSelection()
 {
     const QSignalBlocker blocker(m_grid->selectionModel());
-    const int position = m_visible.indexOf(m_channel->value() - 1);
+    const int position = int(m_visible.indexOf(m_channel->value() - 1));
     if (position < 0) {
         m_grid->clearSelection();
         m_grid->setCurrentIndex(QModelIndex());
@@ -291,7 +291,7 @@ bool ChannelGrid::eventFilter(QObject *watched, QEvent *event)
 void ChannelGrid::placeEditor()
 {
     if (!m_editor->isVisible()) return;
-    const int position = m_visible.indexOf(m_channel->value() - 1);
+    const int position = int(m_visible.indexOf(m_channel->value() - 1));
     if (position < 0) { // filtered out of the view: nothing to stand beside
         closeEditor();
         return;
@@ -373,7 +373,7 @@ void ChannelGrid::apply()
         m_visible = shown;
         m_columns = displayColumns;
         m_grid->setColumnCount(m_columns);
-        m_grid->setRowCount((shown.size() + m_columns - 1) / m_columns);
+        m_grid->setRowCount((int(shown.size()) + m_columns - 1) / m_columns);
         for (int position = 0; position < m_grid->rowCount() * m_columns; ++position) {
             auto item = m_grid->item(position / m_columns, position % m_columns);
             if (!item) {

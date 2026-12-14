@@ -7,7 +7,9 @@
 
 #include <ColorPicker.h>
 #include <Fields.h>
-#include <OscCodec.h>
+#include <pxs/Convert.h>
+#include "OscHeard.h"
+#include <pxs/core/osc/codec.h>
 
 #include <QApplication>
 #include <QClipboard>
@@ -93,30 +95,37 @@ int main(int argc, char **argv)
 
     QHash<QString, QJsonArray> told; // what the device sent back, in place of what the client holds
     const auto editorOf = [&](const QString &path) {
-        const auto *node = client.tree().find(path);
+        const auto *node = client.tree().find(path.toStdString());
         const bool writable = node->access & 2;
         auto editor = std::make_unique<pxs::remoteview::NodeEditor>(
-            source, *node, [&client, &told, path] { return told.contains(path) ? told.value(path) : client.tree().find(path)->value; },
-            writable ? std::function<void(const QJsonArray &)>([&client, path](const QJsonArray &v) { CHECK(client.write(path, v)); }) : nullptr);
+            source, *node,
+            [&client, &told, path] {
+                return told.contains(path) ? told.value(path) : convert::toJsonArray(client.tree().find(path.toStdString())->value);
+            },
+            writable ? std::function<void(const QJsonArray &)>(
+                           [&client, path](const QJsonArray &v) { CHECK(client.write(path, convert::fromJsonArray(v))); })
+                     : nullptr);
         return editor;
     };
     // The next message the device receives
     QByteArray packetSeen;
     const auto received = [&] {
-        std::vector<osc::Message> messages;
+        std::vector<Heard> messages;
         if (pump([&] { return osc.hasPendingDatagrams(); })) {
             QByteArray packet(int(osc.pendingDatagramSize()), Qt::Uninitialized);
             osc.readDatagram(packet.data(), packet.size());
-            osc::decode(packet, messages);
+            decodeHeard(packet, messages);
             packetSeen = packet;
         }
-        return messages.empty() ? osc::Message() : messages.front();
+        return messages.empty() ? Heard() : messages.front();
     };
     // The message sent, read as the client reads what a device pushes (a binary OSC message over its WebSocket)
     const auto echo = [&](const QString &path) {
-        std::vector<osc::Message> messages;
-        CHECK(osc::decode(packetSeen, messages) && !messages.empty());
-        if (!messages.empty()) told[path] = pxs::oscquery::Client::toJson(messages.front());
+        std::vector<pxs::core::osc::Message> messages;
+        CHECK(pxs::core::osc::decode(reinterpret_cast<const std::uint8_t *>(packetSeen.constData()),
+                                     static_cast<std::size_t>(packetSeen.size()), messages) &&
+              !messages.empty());
+        if (!messages.empty()) told[path] = convert::toJsonArray(pxs::core::oscquery::fromMessage(messages.front()));
         return told.value(path);
     };
     const auto enter = [](QWidget *w) {
@@ -127,10 +136,10 @@ int main(int argc, char **argv)
     // Compact: the same values in one line each, for a row among many
     {
         const auto compactOf = [&](const QString &path) {
-            const auto *node = client.tree().find(path);
+            const auto *node = client.tree().find(path.toStdString());
             return std::make_unique<pxs::remoteview::NodeEditor>(
-                source, *node, [&client, path] { return client.tree().find(path)->value; },
-                [&client, path](const QJsonArray &v) { CHECK(client.write(path, v)); }, nullptr, true);
+                source, *node, [&client, path] { return convert::toJsonArray(client.tree().find(path.toStdString())->value); },
+                [&client, path](const QJsonArray &v) { CHECK(client.write(path, convert::fromJsonArray(v))); }, nullptr, true);
         };
         auto level = compactOf("/level");
         auto *number = level->findChild<SliderField *>();
@@ -246,7 +255,7 @@ int main(int argc, char **argv)
         if (boxes.size() == 2) boxes[1]->setValue(9);
         const auto m = received();
         CHECK(m.types == "[ff]" && m.args.value(1).toDouble() == 1 && m.args.value(2).toDouble() == 9);
-        CHECK(client.tree().find("/array")->value == QJsonArray({1, 9})); // kept without the brackets
+        CHECK(convert::toJsonArray(client.tree().find("/array")->value) == QJsonArray({1, 9})); // kept without the brackets
         CHECK(echo("/array") == QJsonArray({1, 9}));
     }
     {
@@ -273,7 +282,7 @@ int main(int argc, char **argv)
             enter(field);
         }
         const auto m = received();
-        CHECK(m.types == "c" && m.args.value(0).toString() == "z");
+        CHECK(m.types == "c" && m.args.value(0).toLongLong() == qlonglong('z'));
         CHECK(echo("/letter") == QJsonArray({QStringLiteral("z")}));
         e->refresh();
         CHECK(field && field->value() == "z");
@@ -330,7 +339,8 @@ int main(int argc, char **argv)
         for (int k = 0; k < 3; ++k) wrote << received().address;
         wrote.sort();
         CHECK(wrote == QStringList({"/color/b", "/color/g", "/color/r"}));
-        CHECK(client.tree().find("/color/r")->value.at(0).toDouble() == 0 && client.tree().find("/color/b")->value.at(0).toDouble() == 1);
+        CHECK(client.tree().find("/color/r")->value.at(0).number().value_or(9) == 0 &&
+              client.tree().find("/color/b")->value.at(0).number().value_or(9) == 1);
     }
 
     std::printf(failures ? "%d failure(s)\n" : "remoteview: ok\n", failures);

@@ -227,12 +227,12 @@ std::vector<ParamInfo> Devices::params(quint64 id) const
     if (d->kind == Kind::OscQuery) {
         const Patch *outPatch = firstOut(*d);
         const Link *l = outPatch ? linkOf(outPatch->endpoint) : nullptr;
-        if (l && l->client && l->client->tree().loaded()) collect(l->client->tree().root(), QString(), out);
+        if (l && l->client && l->client->tree().loaded()) collect(l->client->tree().root(), std::string(), out);
         return out;
     }
     for (const Address &a : d->addresses) {
         ParamInfo p;
-        p.path = text(a.path);
+        p.path = a.path;
         p.label = p.path;
         const bool onOff = d->kind == Kind::Osc && a.type == 'T';
         const bool whole = (d->kind == Kind::Osc && (a.type == 'i' || a.type == 'h')) || (d->kind == Kind::Midi && a.message == pxs::core::midi::Kind::ProgramChange);
@@ -259,9 +259,8 @@ bool Devices::value(quint64 id, const QString &path, double *v) const
         const Patch *outPatch = firstOut(*d);
         const Link *l = outPatch ? linkOf(outPatch->endpoint) : nullptr;
         if (l && l->client) {
-            if (const RemoteNode *n = l->client->tree().find(path); n && !n->value.isEmpty()) {
-                const QJsonValue x = n->value.first();
-                *v = x.isBool() ? (x.toBool() ? 1 : 0) : x.toDouble();
+            if (const RemoteNode *n = l->client->tree().find(utf8(path)); n && !n->value.empty()) {
+                *v = n->value.front().number().value_or(0.0);
                 return true;
             }
         }

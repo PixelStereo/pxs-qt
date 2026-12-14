@@ -23,6 +23,213 @@ static pxs::core::animation::Track loadedTrack(const QJsonObject &o, double dura
     return pxs::timeline::trackFromJson(o, duration).value_or(pxs::core::animation::Track{});
 }
 
+// The playback, shared by the applications: the sink records what a timeline writes and fires
+void playback()
+{
+    struct Recorder : pxs::core::animation::Sink {
+        struct Event {
+            std::uint64_t holder;
+            std::string path;
+            double value;
+            std::vector<pxs::core::Value> args;
+        };
+        std::vector<Event> events;
+        std::vector<std::pair<std::string, double>> numbers;
+        std::vector<std::array<double, 3>> colors;
+        std::vector<std::array<double, 2>> points;
+        bool setNumber(std::uint64_t, const std::string &path, double value) override
+        {
+            numbers.push_back({path, value});
+            return true;
+        }
+        bool setColor(std::uint64_t, const std::string &, const std::array<double, 3> &rgb) override
+        {
+            colors.push_back(rgb);
+            return true;
+        }
+        bool setPoint(std::uint64_t, const std::string &, double x, double y) override
+        {
+            points.push_back({x, y});
+            return true;
+        }
+        bool setEvent(std::uint64_t holder, const std::string &path, const pxs::core::timeline::Key &key) override
+        {
+            events.push_back({holder, path, key.v, key.args});
+            return true;
+        }
+    };
+    auto eventTrack = [](std::vector<pxs::core::timeline::Key> keys, const std::string &path) {
+        pxs::core::animation::Track t;
+        t.mode = pxs::core::animation::Mode::Events;
+        t.holder = 3;
+        t.path = path;
+        t.keys = std::move(keys);
+        return t;
+    };
+    // Colour and point flags are sent once, where they go; seeking past them sends nothing, steps follow the playhead
+    {
+        pxs::core::animation::Animation a;
+        a.duration = 4;
+        a.loop = pxs::core::timeline::Loop::Once;
+        pxs::core::animation::Track color = eventTrack({pxs::core::timeline::Key{1, 0, 0}}, "tint");
+        color.color = true;
+        color.keys[0].rgb = {1, 0.5, 0};
+        pxs::core::animation::Track point;
+        point.path = "position";
+        point.axes.resize(2);
+        point.axes[0].mode = pxs::core::animation::Mode::Events;
+        point.axes[0].keys = {pxs::core::timeline::Key{1, 7, 0}};
+        point.axes[1].mode = pxs::core::animation::Mode::Events;
+        pxs::core::animation::Track steps = eventTrack({pxs::core::timeline::Key{0, 3, 0}, pxs::core::timeline::Key{1, 5, 0}}, "level");
+        steps.mode = pxs::core::animation::Mode::Steps;
+        a.tracks = {color, point, steps};
+        Recorder sink;
+        pxs::core::animation::Player player;
+        player.control(a, pxs::core::timeline::Action::Seek, 2, pxs::core::timeline::Loop::Once, 0, sink);
+        CHECK(sink.colors.empty() && sink.points.empty() && sink.events.empty());
+        CHECK(!sink.numbers.empty() && near(sink.numbers.back().second, 5));
+        player.control(a, pxs::core::timeline::Action::Stop, 0, pxs::core::timeline::Loop::Once, 0, sink);
+        player.control(a, pxs::core::timeline::Action::Play, 0, pxs::core::timeline::Loop::Once, 0, sink);
+        for (int i = 0; i < 30; ++i) player.advance(a, 0.1, sink);
+        CHECK(sink.colors.size() == 1 && near(sink.colors[0][1], 0.5));
+        CHECK(sink.points.size() == 1 && near(sink.points[0][0], 7) && std::isnan(sink.points[0][1]));
+        CHECK(sink.events.empty());
+    }
+    // Loop: the key at 0 starts the play (its start event), the one at 1 fires as the clock reaches it, then the next pass
+    {
+        pxs::core::animation::Animation a;
+        a.id = 9;
+        a.duration = 2;
+        a.loop = pxs::core::timeline::Loop::Loop;
+        a.tracks.push_back(eventTrack({pxs::core::timeline::Key{0, 1, 0}, pxs::core::timeline::Key{1, 0, 0}}, "flag"));
+        Recorder sink;
+        pxs::core::animation::Player player;
+        player.control(a, pxs::core::timeline::Action::Play, 0, pxs::core::timeline::Loop::Loop, 0, sink);
+        CHECK(sink.events.size() == 1 && near(sink.events[0].value, 1));
+        CHECK(player.advance(a, 1.5, sink) && sink.events.size() == 2 && near(sink.events[1].value, 0));
+        CHECK(player.advance(a, 1.0, sink) && sink.events.size() == 3 && near(sink.events[2].value, 1)); // the pass turns at 2
+    }
+    // No target yet: the events still fire, and the sink decides where they go
+    {
+        pxs::core::animation::Animation a;
+        a.id = 11;
+        a.duration = 2;
+        a.loop = pxs::core::timeline::Loop::Loop;
+        pxs::core::animation::Track t = eventTrack({pxs::core::timeline::Key{0, 1, 0}}, std::string());
+        t.holder = 0;
+        a.tracks.push_back(t);
+        Recorder sink;
+        pxs::core::animation::Player player;
+        player.control(a, pxs::core::timeline::Action::Play, 0, pxs::core::timeline::Loop::Loop, 0, sink);
+        CHECK(sink.events.size() == 1 && sink.events[0].path.empty() && near(sink.events[0].value, 1));
+    }
+    // PingPong: an event reached once on the way out and once on the way back, never twice at a turn
+    {
+        pxs::core::animation::Animation a;
+        a.id = 10;
+        a.duration = 1;
+        a.loop = pxs::core::timeline::Loop::PingPong;
+        a.tracks.push_back(eventTrack({pxs::core::timeline::Key{0.5, 1, 0}}, "flag"));
+        Recorder sink;
+        pxs::core::animation::Player player;
+        player.control(a, pxs::core::timeline::Action::Play, 0, pxs::core::timeline::Loop::PingPong, 0, sink);
+        for (int step = 0; step < 12; ++step) player.advance(a, 0.5, sink); // 6 seconds
+        CHECK(sink.events.size() == 6);                                     // 0.5, 1.5, 2.5, 3.5, 4.5, 5.5
+    }
+    // Once: the events of a single pass, and nothing after it
+    {
+        pxs::core::animation::Animation a;
+        a.id = 11;
+        a.duration = 1;
+        a.loop = pxs::core::timeline::Loop::Once;
+        a.tracks.push_back(eventTrack({pxs::core::timeline::Key{0.5, 1, 0}}, "flag"));
+        Recorder sink;
+        pxs::core::animation::Player player;
+        player.control(a, pxs::core::timeline::Action::Play, 0, pxs::core::timeline::Loop::Once, 0, sink);
+        for (int step = 0; step < 8; ++step) player.advance(a, 0.5, sink);
+        CHECK(sink.events.size() == 1);
+        CHECK(a.state == pxs::core::timeline::State::Stopped && a.clock == 0); // over: stopped at its start, its values held
+    }
+    // Typed event arguments: each flag hands its own arguments to the sink, and two flags with the same value both fire
+    {
+        pxs::core::animation::Animation a;
+        a.id = 13;
+        a.duration = 1;
+        a.loop = pxs::core::timeline::Loop::Once;
+        pxs::core::timeline::Key text{0.2, 0, 0};
+        text.args = {pxs::core::Value(std::string("hello")), pxs::core::Value(pxs::core::Vec3{1, 2, 3})};
+        pxs::core::timeline::Key integer{0.4, 0, 0};
+        integer.args = {pxs::core::Value(std::int32_t(7))};
+        pxs::core::timeline::Key same{0.6, 0, 0};
+        same.args = {pxs::core::Value(std::int32_t(7))};
+        a.tracks.push_back(eventTrack({text, integer, same}, "flag"));
+        Recorder sink;
+        pxs::core::animation::Player player;
+        player.control(a, pxs::core::timeline::Action::Play, 0, pxs::core::timeline::Loop::Once, 0, sink);
+        for (int step = 0; step < 4; ++step) player.advance(a, 0.5, sink);
+        CHECK(sink.events.size() == 3);
+        CHECK(sink.events.size() == 3 && sink.events[0].args.size() == 2 &&
+              sink.events[0].args[0] == pxs::core::Value(std::string("hello")));
+        CHECK(sink.events.size() == 3 && sink.events[1].args.size() == 1 && sink.events[1].args[0] == pxs::core::Value(std::int32_t(7)));
+        CHECK(sink.events.size() == 3 && sink.events[2].args.size() == 1 && sink.events[2].args[0] == pxs::core::Value(std::int32_t(7)));
+        // Saved and read back: the typed arguments are the same
+        // (A vector is saved as its floats, so the round trip uses the types that come back as they went)
+        pxs::core::timeline::Key mixed{0.3, 0, 0};
+        mixed.args = {pxs::core::Value(std::string("hi")), pxs::core::Value(pxs::core::Blob{1, 2, 3}),
+                      pxs::core::Value(std::int64_t(1) << 40), pxs::core::Value(true)};
+        pxs::core::animation::Track savedTrack = eventTrack({mixed, integer}, "flag");
+        const pxs::core::animation::Track loaded = loadedTrack(saved(savedTrack), 1);
+        CHECK(loaded.keys.size() == 2 && loaded.keys[0].args == mixed.args && loaded.keys[1].args == integer.args);
+    }
+    // A curve: the values where the timeline is, through the sink's numbers (a holder's and its path)
+    {
+        pxs::core::animation::Animation a;
+        a.id = 12;
+        a.duration = 2;
+        a.loop = pxs::core::timeline::Loop::Loop;
+        pxs::core::animation::Track curve;
+        curve.holder = 7;
+        curve.path = "level";
+        curve.keys = {pxs::core::timeline::Key{0, 0, 0}, pxs::core::timeline::Key{2, 10, 0}};
+        a.tracks.push_back(curve);
+        Recorder sink;
+        pxs::core::animation::Player player;
+        std::vector<double> values;
+        player.control(a, pxs::core::timeline::Action::Play, 0, pxs::core::timeline::Loop::Loop, 0, sink);
+        player.advance(a, 1, sink, &values);
+        CHECK(sink.numbers.size() >= 1 && sink.numbers.back().first == "level" && near(sink.numbers.back().second, 5));
+        CHECK(values.size() == 1 && near(values[0], 5));
+    }
+    // A colour and a point: the sink gets each whole
+    {
+        pxs::core::animation::Animation a;
+        a.id = 13;
+        a.duration = 1;
+        pxs::core::animation::Track colour;
+        colour.color = true;
+        colour.holder = 2;
+        colour.path = "tint";
+        colour.keys = {pxs::core::timeline::Key{0, 0, 0}, pxs::core::timeline::Key{1, 0, 0}};
+        colour.keys[0].rgb = {1, 0, 0};
+        colour.keys[1].rgb = {1, 0, 0};
+        pxs::core::animation::Track point;
+        point.holder = 2;
+        point.path = "position";
+        point.axes.resize(2);
+        point.axes[0].path = "position/x";
+        point.axes[0].keys = {pxs::core::timeline::Key{0, 0.25, 0}};
+        point.axes[1].path = "position/y";
+        point.axes[1].keys = {pxs::core::timeline::Key{0, 0.75, 0}};
+        point.axes[0].enabled = point.axes[1].enabled = true;
+        a.tracks = {colour, point};
+        Recorder sink;
+        pxs::core::animation::Player player;
+        player.apply(a, 0, sink);
+        CHECK(sink.colors.size() == 1 && near(sink.colors[0][0], 1));
+        CHECK(sink.points.size() == 1 && near(sink.points[0][0], 0.25) && near(sink.points[0][1], 0.75));
+    }
+}
+
 int main()
 {
     // A curve and an oscillator: the values pxs-core gives
@@ -188,189 +395,7 @@ int main()
     CHECK(fallback && near(fallback->duration, 4) && fallback->loop == pxs::core::timeline::Loop::Loop && fallback->repeat == 0 && near(fallback->speed, 1));
     CHECK(pxs::timeline::waveKeys().size() == pxs::core::timeline::kWaveCount && pxs::timeline::waveKeys().at(5) == "smooth_random");
 
-    // The playback, shared by the applications: the sink records what a timeline writes and fires
-    {
-        struct Recorder : pxs::core::animation::Sink {
-            struct Event { std::uint64_t holder; std::string path; double value; std::vector<pxs::core::Value> args; };
-            std::vector<Event> events;
-            std::vector<std::pair<std::string, double>> numbers;
-            std::vector<std::array<double, 3>> colors;
-            std::vector<std::array<double, 2>> points;
-            bool setNumber(std::uint64_t, const std::string &path, double value) override { numbers.push_back({path, value}); return true; }
-            bool setColor(std::uint64_t, const std::string &, const std::array<double, 3> &rgb) override { colors.push_back(rgb); return true; }
-            bool setPoint(std::uint64_t, const std::string &, double x, double y) override { points.push_back({x, y}); return true; }
-            bool setEvent(std::uint64_t holder, const std::string &path, const pxs::core::timeline::Key &key) override { events.push_back({holder, path, key.v, key.args}); return true; }
-        };
-        auto eventTrack = [](std::vector<pxs::core::timeline::Key> keys, const std::string &path) {
-            pxs::core::animation::Track t;
-            t.mode = pxs::core::animation::Mode::Events;
-            t.holder = 3;
-            t.path = path;
-            t.keys = std::move(keys);
-            return t;
-        };
-        // Colour and point flags are sent once, where they go; seeking past them sends nothing, steps follow the playhead
-        {
-            pxs::core::animation::Animation a;
-            a.duration = 4;
-            a.loop = pxs::core::timeline::Loop::Once;
-            pxs::core::animation::Track color = eventTrack({pxs::core::timeline::Key{1, 0, 0}}, "tint");
-            color.color = true;
-            color.keys[0].rgb = {1, 0.5, 0};
-            pxs::core::animation::Track point;
-            point.path = "position";
-            point.axes.resize(2);
-            point.axes[0].mode = pxs::core::animation::Mode::Events;
-            point.axes[0].keys = {pxs::core::timeline::Key{1, 7, 0}};
-            point.axes[1].mode = pxs::core::animation::Mode::Events;
-            pxs::core::animation::Track steps = eventTrack({pxs::core::timeline::Key{0, 3, 0}, pxs::core::timeline::Key{1, 5, 0}}, "level");
-            steps.mode = pxs::core::animation::Mode::Steps;
-            a.tracks = {color, point, steps};
-            Recorder sink;
-            pxs::core::animation::Player player;
-            player.control(a, pxs::core::timeline::Action::Seek, 2, pxs::core::timeline::Loop::Once, 0, sink);
-            CHECK(sink.colors.empty() && sink.points.empty() && sink.events.empty());
-            CHECK(!sink.numbers.empty() && near(sink.numbers.back().second, 5));
-            player.control(a, pxs::core::timeline::Action::Stop, 0, pxs::core::timeline::Loop::Once, 0, sink);
-            player.control(a, pxs::core::timeline::Action::Play, 0, pxs::core::timeline::Loop::Once, 0, sink);
-            for (int i = 0; i < 30; ++i) player.advance(a, 0.1, sink);
-            CHECK(sink.colors.size() == 1 && near(sink.colors[0][1], 0.5));
-            CHECK(sink.points.size() == 1 && near(sink.points[0][0], 7) && std::isnan(sink.points[0][1]));
-            CHECK(sink.events.empty());
-        }
-        // Loop: the key at 0 starts the play (its start event), the one at 1 fires as the clock reaches it, then the next pass
-        {
-            pxs::core::animation::Animation a;
-            a.id = 9;
-            a.duration = 2;
-            a.loop = pxs::core::timeline::Loop::Loop;
-            a.tracks.push_back(eventTrack({pxs::core::timeline::Key{0, 1, 0}, pxs::core::timeline::Key{1, 0, 0}}, "flag"));
-            Recorder sink;
-            pxs::core::animation::Player player;
-            player.control(a, pxs::core::timeline::Action::Play, 0, pxs::core::timeline::Loop::Loop, 0, sink);
-            CHECK(sink.events.size() == 1 && near(sink.events[0].value, 1));
-            CHECK(player.advance(a, 1.5, sink) && sink.events.size() == 2 && near(sink.events[1].value, 0));
-            CHECK(player.advance(a, 1.0, sink) && sink.events.size() == 3 && near(sink.events[2].value, 1)); // the pass turns at 2
-        }
-        // No target yet: the events still fire, and the sink decides where they go
-        {
-            pxs::core::animation::Animation a;
-            a.id = 11;
-            a.duration = 2;
-            a.loop = pxs::core::timeline::Loop::Loop;
-            pxs::core::animation::Track t = eventTrack({pxs::core::timeline::Key{0, 1, 0}}, std::string());
-            t.holder = 0;
-            a.tracks.push_back(t);
-            Recorder sink;
-            pxs::core::animation::Player player;
-            player.control(a, pxs::core::timeline::Action::Play, 0, pxs::core::timeline::Loop::Loop, 0, sink);
-            CHECK(sink.events.size() == 1 && sink.events[0].path.empty() && near(sink.events[0].value, 1));
-        }
-        // PingPong: an event reached once on the way out and once on the way back, never twice at a turn
-        {
-            pxs::core::animation::Animation a;
-            a.id = 10;
-            a.duration = 1;
-            a.loop = pxs::core::timeline::Loop::PingPong;
-            a.tracks.push_back(eventTrack({pxs::core::timeline::Key{0.5, 1, 0}}, "flag"));
-            Recorder sink;
-            pxs::core::animation::Player player;
-            player.control(a, pxs::core::timeline::Action::Play, 0, pxs::core::timeline::Loop::PingPong, 0, sink);
-            for (int step = 0; step < 12; ++step) player.advance(a, 0.5, sink); // 6 seconds
-            CHECK(sink.events.size() == 6); // 0.5, 1.5, 2.5, 3.5, 4.5, 5.5
-        }
-        // Once: the events of a single pass, and nothing after it
-        {
-            pxs::core::animation::Animation a;
-            a.id = 11;
-            a.duration = 1;
-            a.loop = pxs::core::timeline::Loop::Once;
-            a.tracks.push_back(eventTrack({pxs::core::timeline::Key{0.5, 1, 0}}, "flag"));
-            Recorder sink;
-            pxs::core::animation::Player player;
-            player.control(a, pxs::core::timeline::Action::Play, 0, pxs::core::timeline::Loop::Once, 0, sink);
-            for (int step = 0; step < 8; ++step) player.advance(a, 0.5, sink);
-            CHECK(sink.events.size() == 1);
-            CHECK(a.state == pxs::core::timeline::State::Stopped && a.clock == 0); // over: stopped at its start, its values held
-        }
-        // Typed event arguments: each flag hands its own arguments to the sink, and two flags with the same value both fire
-        {
-            pxs::core::animation::Animation a;
-            a.id = 13;
-            a.duration = 1;
-            a.loop = pxs::core::timeline::Loop::Once;
-            pxs::core::timeline::Key text{0.2, 0, 0};
-            text.args = {pxs::core::Value(std::string("hello")), pxs::core::Value(pxs::core::Vec3{1, 2, 3})};
-            pxs::core::timeline::Key integer{0.4, 0, 0};
-            integer.args = {pxs::core::Value(std::int32_t(7))};
-            pxs::core::timeline::Key same{0.6, 0, 0};
-            same.args = {pxs::core::Value(std::int32_t(7))};
-            a.tracks.push_back(eventTrack({text, integer, same}, "flag"));
-            Recorder sink;
-            pxs::core::animation::Player player;
-            player.control(a, pxs::core::timeline::Action::Play, 0, pxs::core::timeline::Loop::Once, 0, sink);
-            for (int step = 0; step < 4; ++step) player.advance(a, 0.5, sink);
-            CHECK(sink.events.size() == 3);
-            CHECK(sink.events.size() == 3 && sink.events[0].args.size() == 2 && sink.events[0].args[0] == pxs::core::Value(std::string("hello")));
-            CHECK(sink.events.size() == 3 && sink.events[1].args.size() == 1 && sink.events[1].args[0] == pxs::core::Value(std::int32_t(7)));
-            CHECK(sink.events.size() == 3 && sink.events[2].args.size() == 1 && sink.events[2].args[0] == pxs::core::Value(std::int32_t(7)));
-            // Saved and read back: the typed arguments are the same
-            // (A vector is saved as its floats, so the round trip uses the types that come back as they went)
-            pxs::core::timeline::Key mixed{0.3, 0, 0};
-            mixed.args = {pxs::core::Value(std::string("hi")), pxs::core::Value(pxs::core::Blob{1, 2, 3}),
-                          pxs::core::Value(std::int64_t(1) << 40), pxs::core::Value(true)};
-            pxs::core::animation::Track savedTrack = eventTrack({mixed, integer}, "flag");
-            const pxs::core::animation::Track loaded = loadedTrack(saved(savedTrack), 1);
-            CHECK(loaded.keys.size() == 2 && loaded.keys[0].args == mixed.args && loaded.keys[1].args == integer.args);
-        }
-        // A curve: the values where the timeline is, through the sink's numbers (a holder's and its path)
-        {
-            pxs::core::animation::Animation a;
-            a.id = 12;
-            a.duration = 2;
-            a.loop = pxs::core::timeline::Loop::Loop;
-            pxs::core::animation::Track curve;
-            curve.holder = 7;
-            curve.path = "level";
-            curve.keys = {pxs::core::timeline::Key{0, 0, 0}, pxs::core::timeline::Key{2, 10, 0}};
-            a.tracks.push_back(curve);
-            Recorder sink;
-            pxs::core::animation::Player player;
-            std::vector<double> values;
-            player.control(a, pxs::core::timeline::Action::Play, 0, pxs::core::timeline::Loop::Loop, 0, sink);
-            player.advance(a, 1, sink, &values);
-            CHECK(sink.numbers.size() >= 1 && sink.numbers.back().first == "level" && near(sink.numbers.back().second, 5));
-            CHECK(values.size() == 1 && near(values[0], 5));
-        }
-        // A colour and a point: the sink gets each whole
-        {
-            pxs::core::animation::Animation a;
-            a.id = 13;
-            a.duration = 1;
-            pxs::core::animation::Track colour;
-            colour.color = true;
-            colour.holder = 2;
-            colour.path = "tint";
-            colour.keys = {pxs::core::timeline::Key{0, 0, 0}, pxs::core::timeline::Key{1, 0, 0}};
-            colour.keys[0].rgb = {1, 0, 0};
-            colour.keys[1].rgb = {1, 0, 0};
-            pxs::core::animation::Track point;
-            point.holder = 2;
-            point.path = "position";
-            point.axes.resize(2);
-            point.axes[0].path = "position/x";
-            point.axes[0].keys = {pxs::core::timeline::Key{0, 0.25, 0}};
-            point.axes[1].path = "position/y";
-            point.axes[1].keys = {pxs::core::timeline::Key{0, 0.75, 0}};
-            point.axes[0].enabled = point.axes[1].enabled = true;
-            a.tracks = {colour, point};
-            Recorder sink;
-            pxs::core::animation::Player player;
-            player.apply(a, 0, sink);
-            CHECK(sink.colors.size() == 1 && near(sink.colors[0][0], 1));
-            CHECK(sink.points.size() == 1 && near(sink.points[0][0], 0.25) && near(sink.points[0][1], 0.75));
-        }
-    }
+    playback();
 
     if (failures) std::fprintf(stderr, "anim: %d check(s) failed\n", failures);
     else std::printf("anim: ok\n");

@@ -7,7 +7,8 @@
 #include <pxs/core/net/discovery.h>
 #include <pxs/Midi.h>
 
-#include <OscCodec.h>
+#include "DmxBytes.h"
+#include "OscHeard.h"
 
 #include <QApplication>
 #include <QComboBox>
@@ -42,14 +43,14 @@ static void pump(const std::function<bool()> &until, int ms = 5000)
 }
 
 // The messages a socket received, decoded
-static std::vector<osc::Message> received(QUdpSocket &socket, size_t count)
+static std::vector<Heard> received(QUdpSocket &socket, size_t count)
 {
-    std::vector<osc::Message> out;
+    std::vector<Heard> out;
     pump([&] {
         while (socket.hasPendingDatagrams()) {
             QByteArray packet(qsizetype(socket.pendingDatagramSize()), '\0');
             socket.readDatagram(packet.data(), packet.size());
-            osc::decode(packet, out);
+            decodeHeard(packet, out);
         }
         return out.size() >= count;
     });
@@ -84,7 +85,7 @@ static void parameterMenu()
     QString path;
     addDeviceTargets(&menu, devices, &menu, [&](quint64 deviceId, const ParamInfo &p) {
         selected = deviceId;
-        path = p.path;
+        path = QString::fromStdString(p.path);
     }, id, "/color/red");
 
     CHECK(menu.actions().size() == 1);
@@ -455,7 +456,7 @@ static void directions()
         CHECK((device == only || device == id) && path == "/fader" && value == .75);
         ++updates;
     });
-    const auto packet = osc::encode({QStringLiteral("/fader"), QStringLiteral("f"), {0.75f}});
+    const auto packet = encodeHeard(QStringLiteral("/fader"), QStringLiteral("f"), {0.75f});
     CHECK(sender.writeDatagram(packet, QHostAddress::LocalHost, in.port) == packet.size());
     pump([&] { return updates >= 2; });
     double value = 0;
@@ -575,14 +576,14 @@ static void dmxReceive(pxs::dmx::Protocol protocol)
     Frame frame;
     frame.sacn = sacn;
     frame.universe = universe;
-    frame.cid = QUuid::createUuid().toRfc4122();
-    frame.name = QStringLiteral("External");
+    frame.cid = toBytes(QUuid::createUuid().toRfc4122());
+    frame.name = "External";
     frame.sequence = 1;
-    frame.values = QByteArray(channelCount, '\0');
+    frame.values.assign(size_t(channelCount), 0);
     frame.values[10] = 0x12;
     frame.values[11] = 0x34;
     QUdpSocket external;
-    const auto packet = encode(frame);
+    const auto packet = encodeFrame(frame);
     CHECK(!packet.isEmpty() && external.writeDatagram(packet, QHostAddress::LocalHost, quint16(output.port)) == packet.size());
     pump([&] { return updates > 0; });
     double value = 0;

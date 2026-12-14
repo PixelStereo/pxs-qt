@@ -5,6 +5,8 @@
 // `available()` is false, the lists are empty, and everything about messages still works.
 #include "Interactions.h"
 
+#include <pxs/core/midi/message.h>
+
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -93,12 +95,12 @@ std::vector<std::shared_ptr<SharedInput>> openVirtualInputs();
 // velocity 0 is an off), pitch bend, program change (value 1: a program chosen, then the caller sends 0). The port is the
 // caller's to fill. False for anything else (clock, SysEx, aftertouch…) or a message too short.
 bool parse(const uint8_t *msg, size_t len, interaction::InteractionEvent &event);
-// The bytes of a message (channel 1..16, number 0..127, value 0..1)
-std::vector<uint8_t> controlChange(int channel, int controller, double value);
-std::vector<uint8_t> noteOn(int channel, int note, double velocity);
-std::vector<uint8_t> noteOff(int channel, int note);
-std::vector<uint8_t> pitchBend(int channel, double value);
-std::vector<uint8_t> programChange(int channel, int program);
+// The bytes of a message (channel 1..16, number 0..127, value 0..1) are pxs-core's
+using pxs::core::midi::controlChange;
+using pxs::core::midi::noteOff;
+using pxs::core::midi::noteOn;
+using pxs::core::midi::pitchBend;
+using pxs::core::midi::programChange;
 // MIDI learn: makes the interaction listen for what the event is (its port, channel, kind and number)
 void learn(interaction::Interaction &interaction, const interaction::InteractionEvent &event);
 

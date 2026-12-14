@@ -33,7 +33,7 @@ public:
 };
 struct TimecodeExtra {
     QString label; // "ATC · NDI"
-    std::function<std::unique_ptr<TimecodeOutput>(const QString &name, std::function<TcReading()> read)> make;
+    std::function<std::unique_ptr<TimecodeOutput>(const QString &name, std::function<pxs::core::timecode::TcReading()> read)> make;
 };
 
 class Timecodes : public QObject
@@ -41,7 +41,7 @@ class Timecodes : public QObject
     Q_OBJECT
 public:
     struct Settings {
-        TcRate rate = TcRate::Fps25;
+        pxs::core::timecode::TcRate rate = pxs::core::timecode::TcRate::Fps25;
         QString start = QStringLiteral("01:00:00:00");
         bool run = false;
         QStringList extras; // the host's outputs switched on, by label
@@ -69,7 +69,7 @@ public:
     QJsonObject snapshot() const;                 // for a step to undo: without the transport (a clock is not stopped by an undo)
     void restore(const QJsonObject &saved);
 
-    std::function<void(const QString &protocol, const QString &from, const Timecode &tc)> heard;
+    std::function<void(const QString &protocol, const QString &from, const pxs::core::timecode::Timecode &tc)> heard;
 
 signals:
     void changed(); // the settings: to be saved

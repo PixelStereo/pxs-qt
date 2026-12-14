@@ -342,7 +342,7 @@ void Connections::buildLine(const Patch &patch)
             if (typed == shown) return;
             QString newHost = host;
             int newPort = port;
-            const int colon = typed.lastIndexOf(QLatin1Char(':'));
+            const int colon = int(typed.lastIndexOf(QLatin1Char(':')));
             bool number = false;
             if (colon >= 0) {
                 newHost = typed.left(colon);

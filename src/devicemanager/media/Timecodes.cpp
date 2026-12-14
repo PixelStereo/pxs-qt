@@ -79,9 +79,9 @@ QString Timecodes::text(quint64 id) const
 {
     const auto i = m_clocks.find(id);
     if (i == m_clocks.end()) return QStringLiteral("--:--:--:--");
-    const TcReading r = i->second.clock->shown();
+    const pxs::core::timecode::TcReading r = i->second.clock->shown();
     if (!i->second.inputKey.isEmpty() && !r.running) return i->second.last.isEmpty() ? QStringLiteral("--:--:--:--") : i->second.last;
-    return Timecode::fromFrames(int64_t(std::floor(r.frames + 1e-6)), r.rate).toString();
+    return QString::fromStdString(pxs::core::timecode::Timecode::fromFrames(int64_t(std::floor(r.frames + 1e-6)), r.rate).toString());
 }
 
 bool Timecodes::online(quint64 id) const
@@ -141,7 +141,7 @@ void Timecodes::fromJson(const QJsonObject &all)
     for (auto i = all.begin(); i != all.end(); ++i) {
         const QJsonObject o = i->toObject();
         Settings s;
-        s.rate = TcRate(std::clamp(o.value("rate").toInt(1), 0, 3));
+        s.rate = pxs::core::timecode::TcRate(std::clamp(o.value("rate").toInt(1), 0, 3));
         s.start = o.value("start").toString(s.start);
         s.run = o.value("run").toBool();
         for (const auto &v : o.value("extras").toArray()) s.extras << v.toString();
@@ -184,7 +184,11 @@ void Timecodes::sync()
         }
         openInput(t, *d);
         const Settings s = settings(id);
-        if (t.inputKey.isEmpty()) t.clock->generate(s.rate, Timecode::parse(s.start, s.rate).value_or(Timecode{0, 0, 0, 0, s.rate}), s.run);
+        if (t.inputKey.isEmpty())
+            t.clock->generate(s.rate,
+                              pxs::core::timecode::Timecode::parse(s.start.toStdString(), s.rate)
+                                  .value_or(pxs::core::timecode::Timecode{0, 0, 0, 0, s.rate}),
+                              s.run);
         else t.clock->follow();
 
         TimecodeRouter::Stream stream;
@@ -263,11 +267,11 @@ void Timecodes::openInput(Clock &t, const pxs::core::device::Device &d)
     if (muted) { t.listening = tr("Muted"); return; }
     const quint64 id = d.id;
     // On the owner's thread: the frame read
-    const auto got = [this, id](const QString &protocol, const QString &from, const Timecode &tc) {
+    const auto got = [this, id](const QString &protocol, const QString &from, const pxs::core::timecode::Timecode &tc) {
         const auto i = m_clocks.find(id);
         if (i == m_clocks.end()) return;
         i->second.clock->received(tc);
-        i->second.last = tc.toString();
+        i->second.last = QString::fromStdString(tc.toString());
         if (heard) heard(protocol, from, tc);
     };
     if (e->kind == Kind::Midi) {
@@ -277,7 +281,8 @@ void Timecodes::openInput(Clock &t, const pxs::core::device::Device &d)
                                 : pxs::midi::openInput(qs(e->midiPort), &error);
         if (!t.midi) { t.listening = error; return; }
         t.listening = t.midi->name();
-        t.token = t.midi->listen([this, got, decoder = std::make_shared<mtc::Decoder>(), name = t.listening](const uint8_t *msg, size_t len) {
+        t.token = t.midi->listen([this, got, decoder = std::make_shared<pxs::core::timecode::mtc::Decoder>(),
+                                  name = t.listening](const uint8_t *msg, size_t len) {
             if (!decoder->push(msg, len) || !decoder->current()) return;
             QMetaObject::invokeMethod(this, [got, name, tc = *decoder->current()] { got(QStringLiteral("MTC"), name, tc); }, Qt::QueuedConnection);
         });
@@ -286,7 +291,7 @@ void Timecodes::openInput(Clock &t, const pxs::core::device::Device &d)
         auto tap = std::make_unique<AudioTap>(device);
         if (!tap->ok()) { t.listening = tap->error(); return; }
         t.listening = ports::label(*e);
-        auto decoder = std::make_shared<ltc::Decoder>(tap->sampleRate());
+        auto decoder = std::make_shared<pxs::core::timecode::ltc::Decoder>(tap->sampleRate());
         // Pushed 10 ms at a time: the decoder keeps only the last frame between two takes
         const size_t step = size_t(std::max(100, tap->sampleRate() / 100));
         const QString name = qs(e->name);

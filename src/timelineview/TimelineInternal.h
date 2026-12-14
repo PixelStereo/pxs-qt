@@ -130,8 +130,7 @@ inline bool sameAnimation(const pxs::core::animation::Animation &a, const pxs::c
 
 inline QColor rgbColor(const std::array<double, 3> &rgb)
 {
-    return QColor::fromRgbF(std::clamp(rgb[0], 0.0, 1.0), std::clamp(rgb[1], 0.0, 1.0),
-                            std::clamp(rgb[2], 0.0, 1.0));
+    return QColor::fromRgbF(float(std::clamp(rgb[0], 0.0, 1.0)), float(std::clamp(rgb[1], 0.0, 1.0)), float(std::clamp(rgb[2], 0.0, 1.0)));
 }
 
 inline const QColor kEventFlag(255, 140, 66);

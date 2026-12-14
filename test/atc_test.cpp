@@ -19,7 +19,7 @@ int main(int argc, char **argv)
     CHECK(outputs.size() == 2);
     CHECK(outputs.at(0).label == QStringLiteral("ATC · NDI") && outputs.at(1).label == QStringLiteral("ATC · OMT"));
     for (const auto &extra : outputs) {
-        const auto output = extra.make(QStringLiteral("Test"), [] { return TcReading{}; });
+        const auto output = extra.make(QStringLiteral("Test"), [] { return pxs::core::timecode::TcReading{}; });
         CHECK(output && !output->status().isEmpty() && !output->status().contains(QStringLiteral("source")));
     }
     return failures ? 1 : 0;

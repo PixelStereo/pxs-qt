@@ -191,10 +191,10 @@ BlobField::BlobField(QWidget *parent) : QWidget(parent)
     });
 }
 
-void BlobField::setValue(const QByteArray &data)
+void BlobField::setValue(const QByteArray &bytes)
 {
     if (m_hex->hasFocus() && m_hex->isModified()) return;
-    m_hex->setText(QString::fromLatin1(data.toHex(' ')));
+    m_hex->setText(QString::fromLatin1(bytes.toHex(' ')));
 }
 
 QByteArray BlobField::value() const { return QByteArray::fromHex(m_hex->text().toLatin1()); }

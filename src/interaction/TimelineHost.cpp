@@ -2,11 +2,18 @@
 
 namespace pxs::timeline {
 
+namespace {
+std::string utf8(const QString &s)
+{
+    return pxs::convert::toUtf8(s);
+}
+} // namespace
+
 void TimelineHost::waveAround(quint64 holder, const QString &path, double *center, double *amplitude) const
 {
     double lo = 0, hi = 1;
     for (const ParamInfo &p : animatableParams(holder))
-        if (p.path == path) lo = p.min, hi = p.max;
+        if (p.path == utf8(path)) lo = p.min, hi = p.max;
     *center = (lo + hi) / 2;
     *amplitude = (hi - lo) / 2;
 }
@@ -14,7 +21,7 @@ void TimelineHost::waveAround(quint64 holder, const QString &path, double *cente
 bool TimelineHost::parameterInfo(quint64 holder, const QString &path, ParamInfo *info) const
 {
     for (const ParamInfo &p : animatableParams(holder))
-        if (p.path == path) {
+        if (p.path == utf8(path)) {
             *info = p;
             return true;
         }

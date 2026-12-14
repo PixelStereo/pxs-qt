@@ -1,6 +1,6 @@
-#include <pxs/InteractionCore.h>
+#include <Interactions.h>
+#include <InteractionGraph.h>
 
-using pxs::interaction::toCore;
 using pxs::core::interaction::Processor;
 
 #include <cmath>

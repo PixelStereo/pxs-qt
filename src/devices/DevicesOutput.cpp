@@ -130,10 +130,10 @@ bool Devices::send(quint64 id, const QString &path, double value, bool always)
             const Endpoint *e = endpointAt(endpoint);
             if (d->kind == Kind::OscQuery) {
                 const Link *l = linkOf(endpoint);
-                const RemoteNode *n = l && l->client ? l->client->tree().find(path) : nullptr;
+                const RemoteNode *n = l && l->client ? l->client->tree().find(utf8(path)) : nullptr;
                 if (!n) continue;
-                const QJsonValue arg = n->type == QLatin1String("T") || n->type == QLatin1String("F") ? QJsonValue(value >= 0.5) : QJsonValue(value);
-                done = l->client->write(path, QJsonArray{arg}) || done;
+                const pxs::core::Value arg = n->type == "T" || n->type == "F" ? pxs::core::Value(value >= 0.5) : pxs::core::Value(value);
+                done = l->client->write(path, {arg}) || done;
             } else if (d->kind == Kind::Osc) {
                 if (!address || !e) return false;
                 done = m_udp.writeDatagram(bytes(pxs::core::osc::encode(core::oscMessage(*address, value))), linkOf(endpoint)->address, e->port) > 0 || done;
@@ -180,27 +180,6 @@ pxs::core::osc::Message eventMessage(const std::string &address, const std::vect
     return m;
 }
 
-// The same arguments for an OSCQuery server: one JSON value each (a blob as base64)
-QJsonArray eventJson(const std::vector<pxs::core::Value> &args)
-{
-    QJsonArray out;
-    const auto floats = [&out](const auto &vec) { for (const float f : vec) out.append(double(f)); };
-    for (const pxs::core::Value &a : args) {
-        if (a.isNil()) out.append(QJsonValue::Null);
-        else if (const auto *b = a.get<bool>()) out.append(*b);
-        else if (const auto *i = a.get<std::int32_t>()) out.append(double(*i));
-        else if (const auto *h = a.get<std::int64_t>()) out.append(double(*h));
-        else if (const auto *f = a.get<float>()) out.append(double(*f));
-        else if (const auto *d = a.get<double>()) out.append(*d);
-        else if (const auto *s = a.get<std::string>()) out.append(QString::fromStdString(*s));
-        else if (const auto *blob = a.get<pxs::core::Blob>()) out.append(QString::fromLatin1(bytes(*blob).toBase64()));
-        else if (const auto *v2 = a.get<pxs::core::Vec2>()) floats(*v2);
-        else if (const auto *v3 = a.get<pxs::core::Vec3>()) floats(*v3);
-        else if (const auto *v4 = a.get<pxs::core::Vec4>()) floats(*v4);
-    }
-    return out;
-}
-
 } // namespace
 
 bool Devices::sendEvent(quint64 id, const QString &path, const std::vector<pxs::core::Value> &args)
@@ -217,7 +196,7 @@ bool Devices::sendEvent(quint64 id, const QString &path, const std::vector<pxs::
         if (d->kind == Kind::OscQuery) {
             const Link *l = linkOf(endpoint);
             if (!l || !l->client) continue;
-            done = l->client->write(path, eventJson(args)) || done;
+            done = l->client->write(path, args) || done;
         } else {
             const Endpoint *e = endpointAt(endpoint);
             if (!e) continue;

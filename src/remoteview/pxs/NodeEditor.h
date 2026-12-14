@@ -5,7 +5,7 @@
 // or four numbers said to be one), a pad for two bounded numbers, choices among numbers, a MIDI message, a character, binary data, a time
 // tag, an impulse; whatever is moved, the whole message is written.
 #include <pxs/ControlList.h>
-#include <pxs/RemoteTree.h>
+#include <pxs/core/oscquery/remote.h>
 
 #include <QJsonArray>
 #include <QWidget>
@@ -21,7 +21,7 @@ class NodeEditor : public QWidget
     Q_OBJECT
 public:
     // `read`: the node's arguments as last known; `write`: sends them all (oscquery::Client::write takes them), none: it cannot be written
-    NodeEditor(controls::ParameterSource &source, const oscquery::RemoteNode &node, std::function<QJsonArray()> read,
+    NodeEditor(controls::ParameterSource &source, const core::oscquery::RemoteNode &node, std::function<QJsonArray()> read,
                std::function<void(const QJsonArray &)> write, QWidget *parent = nullptr, bool compact = false); // see ArgumentsEditor
     void setNameVisible(bool visible); // the node's name before its widgets: shown, unless the row already says it
     void refresh(); // from the source or from `read`: what is being dragged or typed is not overwritten

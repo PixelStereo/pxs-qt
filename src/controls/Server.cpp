@@ -34,7 +34,7 @@ QByteArray hashOf(const QByteArray &text)
 // Same time whatever the digits: a wrong PIN says nothing of how close it was
 bool sameBytes(const QByteArray &a, const QByteArray &b)
 {
-    int diff = a.size() ^ b.size();
+    int diff = int(a.size() ^ b.size());
     for (int i = 0; i < std::max(a.size(), b.size()); ++i) diff |= (i < a.size() ? a[i] : 0) ^ (i < b.size() ? b[i] : 0);
     return diff == 0;
 }
@@ -332,7 +332,7 @@ void Server::onData(QTcpSocket *s)
     Client &c = *it;
     c.buffer += s->readAll();
     if (!c.websocket) {
-        const int end = c.buffer.indexOf("\r\n\r\n");
+        const int end = int(c.buffer.indexOf("\r\n\r\n"));
         if (end < 0) {
             if (c.buffer.size() > kMaxHeader) s->abort();
             return;
@@ -342,7 +342,7 @@ void Server::onData(QTcpSocket *s)
         const QList<QByteArray> request = lines.value(0).trimmed().split(' ');
         QHash<QByteArray, QByteArray> headers;
         for (int k = 1; k < lines.size(); ++k) {
-            const int colon = lines[k].indexOf(':');
+            const int colon = int(lines[k].indexOf(':'));
             if (colon > 0) headers.insert(lines[k].left(colon).trimmed().toLower(), lines[k].mid(colon + 1).trimmed());
         }
         if (request.value(0) != "GET" || request.size() < 2) {
@@ -465,15 +465,17 @@ void Server::onFrame(Client &c, int opcode, const QByteArray &payload)
             if (type == QLatin1String("copy") || type == QLatin1String("cut")) {
                 std::vector<Control> clip;
                 const std::vector<Control> all = m_backend->controls();
-                for (const Control &c : all) {
-                    const bool chosen = std::find(ids.begin(), ids.end(), c.id) != ids.end() || (c.group && std::find(ids.begin(), ids.end(), c.group) != ids.end());
-                    if (chosen && clip.size() < 512) clip.push_back(c);
+                for (const Control &each : all) {
+                    const bool chosen = std::find(ids.begin(), ids.end(), each.id) != ids.end() ||
+                                        (each.group && std::find(ids.begin(), ids.end(), each.group) != ids.end());
+                    if (chosen && clip.size() < 512) clip.push_back(each);
                 }
                 if (clip.empty()) return;
                 m_clipboard = clip;
                 if (type == QLatin1String("cut"))
-                    for (const Control &c : clip)
-                        if (std::find(ids.begin(), ids.end(), c.id) == ids.end()) ids.push_back(c.id); // what a cut section held goes with it
+                    for (const Control &each : clip)
+                        if (std::find(ids.begin(), ids.end(), each.id) == ids.end())
+                            ids.push_back(each.id); // what a cut section held goes with it
                 if (type == QLatin1String("copy")) return;
             }
             checkpoint(); // cut or remove several: one step of undo
@@ -640,7 +642,7 @@ bool Server::intercept(quint64 id, const QString &type, const QJsonObject &o)
         std::fill(mine.begin(), mine.end(), 0);
         for (const QJsonValue &k : o.value("h").toArray()) {
             const int ball = k.toInt(-1);
-            for (int j = 2 * ball; ball >= 0 && j < 2 * ball + 2 && j < int(mine.size()); ++j) mine[j] = 1;
+            for (int j = 2 * ball; ball >= 0 && j < 2 * ball + 2 && j < int(mine.size()); ++j) mine[size_t(j)] = 1;
         }
     }
     if (b.hand.size() != units.size()) b.hand.assign(units.size(), b.held ? 1 : 0);
@@ -662,7 +664,7 @@ void Server::released(quint64 id, int ball)
     auto found = m_bodies.find(id);
     if (found == m_bodies.end()) return;
     if (ball >= 0 && !found->hand.empty()) { // one finger up: that ball is thrown, the others are still held
-        for (int j = 2 * ball; j < 2 * ball + 2 && j < int(found->hand.size()); ++j) found->hand[j] = 0;
+        for (int j = 2 * ball; j < 2 * ball + 2 && j < int(found->hand.size()); ++j) found->hand[size_t(j)] = 0;
         found->held = std::any_of(found->hand.begin(), found->hand.end(), [](char h) { return h != 0; });
     } else
         found->held = false;

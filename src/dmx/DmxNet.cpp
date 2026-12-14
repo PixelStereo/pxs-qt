@@ -1,6 +1,7 @@
 #include "pxs/DmxNet.h"
 
 #include <QNetworkDatagram>
+#include <algorithm>
 #include <QTimer>
 #include <QVariant>
 #include <QUuid>
@@ -46,18 +47,18 @@ bool Transmitter::send(Frame frame, const QHostAddress &destination, QString *er
         if (error) *error = QStringLiteral("The output is not started");
         return false;
     }
-    frame.cid = m_cid;
+    frame.cid.assign(m_cid.cbegin(), m_cid.cend());
     // Art-Net's sequence runs 1..255 (0 means "not used"); sACN's wraps
     m_sequence = frame.sacn ? quint8(m_sequence + 1) : (m_sequence == 255 ? 1 : quint8(m_sequence + 1));
     frame.sequence = m_sequence;
-    const QByteArray packet = encode(frame);
-    if (packet.isEmpty()) {
+    const auto packet = encode(frame);
+    if (packet.empty()) {
         if (error) *error = QStringLiteral("Universe or priority out of range");
         return false;
     }
     const QHostAddress target = frame.sacn ? QHostAddress(sacnGroup(frame.universe)) : destination;
     const quint16 port = frame.sacn ? m_sacnPort : m_artPort;
-    if (m_socket.writeDatagram(packet, target, port) < 0) {
+    if (m_socket.writeDatagram(reinterpret_cast<const char *>(packet.data()), qint64(packet.size()), target, port) < 0) {
         if (error) *error = m_socket.errorString();
         return false;
     }
@@ -112,7 +113,7 @@ bool Monitor::start(const QNetworkInterface &network, QString *error, bool artNe
     if (artNet) m_art.setSocketOption(QAbstractSocket::ReceiveBufferSizeSocketOption, 1024 * 1024);
     if (sacn) m_sacn.setSocketOption(QAbstractSocket::ReceiveBufferSizeSocketOption, 1024 * 1024);
     m_stats = {};
-    m_streams.clear();
+    m_sources = pxs::core::dmx::Sources();
     return true;
 }
 
@@ -149,9 +150,7 @@ bool Monitor::listenToUniverses(const QSet<int> &universes, QString *error)
 
 void Monitor::prune()
 {
-    const qint64 now = elapsed();
-    for (auto i = m_streams.begin(); i != m_streams.end();)
-        i = now - i->seen > forgetMs ? m_streams.erase(i) : std::next(i);
+    m_sources.prune(elapsed());
 }
 
 void Monitor::drain(QUdpSocket *socket, bool sacn)
@@ -187,70 +186,45 @@ bool Monitor::ingest(const QByteArray &data, const QHostAddress &from, quint16 p
         }
     }
     Frame f;
-    if (!decode(data, isSacn, f)) {
+    if (!decode(reinterpret_cast<const std::uint8_t *>(data.constData()), size_t(data.size()), isSacn, f)) {
         ++m_stats.invalid;
         emit logged(QStringLiteral("RX unsupported · %1:%2 · %3 bytes").arg(from.toString()).arg(port).arg(data.size()));
         return false;
     }
-    const QString key = QStringLiteral("%1/%2/%3/%4/%5")
-                            .arg(isSacn ? "sACN" : "Art-Net")
-                            .arg(f.universe)
-                            .arg(isSacn ? QString() : from.toString(), QString::fromLatin1(f.cid.toHex()))
-                            .arg(isSacn ? 0 : port);
-    if (f.terminated) {
-        emit logged(QStringLiteral("RX · sACN · U%1 · %2 · CID %3 · stream terminated")
-                       .arg(f.universe)
-                       .arg(from.toString(), QString::fromLatin1(f.cid.toHex())));
-        m_streams.remove(key);
+    const QString cid = QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(f.cid.data()), qsizetype(f.cid.size())).toHex());
+    const auto isOwn = [&](const Frame &frame) {
+        const auto sameCid = [&frame](const QByteArray &mine) {
+            return frame.cid.size() == size_t(mine.size()) &&
+                   std::equal(frame.cid.begin(), frame.cid.end(), reinterpret_cast<const std::uint8_t *>(mine.constData()));
+        };
+        bool own = false;
+        if (m_transmitter)
+            own = isSacn ? sameCid(m_transmitter->cid())
+                         : port == m_transmitter->localPort() && m_transmitter->localPort() != 0 && from == m_transmitter->localAddress();
+        if (!own && isSacn && !m_ownCid.isEmpty() && sameCid(m_ownCid)) own = true;
+        if (!own && m_ownSource) own = m_ownSource(frame, from, port);
+        return own;
+    };
+    const auto result = m_sources.ingest(f, from.toString().toStdString(), port, elapsed(), isOwn, m_ownLabel.toStdString());
+    using Outcome = pxs::core::dmx::Sources::Outcome;
+    if (result.outcome == Outcome::Terminated) {
+        emit logged(QStringLiteral("RX · sACN · U%1 · %2 · CID %3 · stream terminated").arg(f.universe).arg(from.toString(), cid));
         return false;
     }
-    if (!m_streams.contains(key) && m_streams.size() >= maxStreams) return false;
-    Stream &s = m_streams[key];
-    if (s.packets && elapsed() - s.seen < staleMs) {
-        if (isSacn) {
-            const int diff = int(f.sequence) - int(s.frame.sequence);
-            if (diff <= 0 && diff > -20) {
-                ++m_stats.reordered;
-                return false;
-            }
-        } else if (f.sequence && s.frame.sequence) {
-            const int diff = (int(f.sequence) - int(s.frame.sequence) + 255) % 255;
-            if (diff == 0 || diff > 127) {
-                ++m_stats.reordered;
-                return false;
-            }
-        }
-    }
+    if (result.outcome != Outcome::Taken) return false;
+    const auto &s = *result.stream;
     QStringList changes;
-    int changedCount = 0;
-    ++m_arrival;
-    for (int ch = 0; ch < channelCount; ++ch) {
-        if (!s.packets || s.frame.values[ch] != f.values[ch]) {
-            s.changed[size_t(ch)] = m_arrival;
-            ++changedCount;
-            if (changes.size() < 8) changes << QStringLiteral("%1=%2").arg(ch + 1).arg(quint8(f.values[ch]));
-        }
-    }
-    s.frame = f;
-    s.ip = from.toString() + (isSacn ? QString() : QStringLiteral(":%1").arg(port));
-    if (m_transmitter && !s.own) {
-        s.own = isSacn ? f.cid == m_transmitter->cid()
-                       : port == m_transmitter->localPort() && m_transmitter->localPort() != 0 && from == m_transmitter->localAddress();
-    }
-    if (!s.own && isSacn && !m_ownCid.isEmpty() && f.cid == m_ownCid) s.own = true;
-    if (!s.own && m_ownSource) s.own = m_ownSource(f, from, port);
-    if (s.own) s.frame.name = m_ownLabel;
+    for (int ch : result.firstChanged) changes << QStringLiteral("%1=%2").arg(ch + 1).arg(f.values[size_t(ch)]);
+    const QString name = QString::fromStdString(s.frame.name);
     emit logged(QStringLiteral("RX · %1 · U%2 · %3%4 · seq %5%6 · %7")
-                   .arg(isSacn ? "sACN" : "Art-Net")
-                   .arg(f.universe)
-                   .arg(s.ip, s.frame.name.isEmpty() ? QString() : QStringLiteral(" · ") + s.frame.name)
-                   .arg(f.sequence)
-                   .arg(isSacn ? QStringLiteral(" · priority %1 · CID %2").arg(f.priority).arg(QString::fromLatin1(f.cid.toHex())) : QString())
-                   .arg(changes.isEmpty() ? QStringLiteral("unchanged")
-                                          : changes.join(QStringLiteral(", ")) +
-                                                (changedCount > 8 ? QStringLiteral(" … (%1 changed)").arg(changedCount) : QString())));
-    s.seen = elapsed();
-    ++s.packets;
+                    .arg(isSacn ? "sACN" : "Art-Net")
+                    .arg(f.universe)
+                    .arg(QString::fromStdString(s.ip), name.isEmpty() ? QString() : QStringLiteral(" · ") + name)
+                    .arg(f.sequence)
+                    .arg(isSacn ? QStringLiteral(" · priority %1 · CID %2").arg(f.priority).arg(cid) : QString())
+                    .arg(changes.isEmpty() ? QStringLiteral("unchanged")
+                                           : changes.join(QStringLiteral(", ")) +
+                                                 (result.changed > 8 ? QStringLiteral(" … (%1 changed)").arg(result.changed) : QString())));
     ++m_stats.received;
     if (!s.own) emit frameReceived(isSacn, f.universe);
     return true;
@@ -258,31 +232,8 @@ bool Monitor::ingest(const QByteArray &data, const QHostAddress &from, quint16 p
 
 QByteArray Monitor::merged(bool sacn, int universe, MergeMode mode, bool externalOnly, bool *liveOut) const
 {
-    if (liveOut) *liveOut = false;
-    QList<const Stream *> candidates;
-    int highest = -1;
-    for (const Stream &s : m_streams) {
-        if (s.frame.sacn != sacn || s.frame.universe != universe || !live(s) || (externalOnly && s.own)) continue;
-        if (s.frame.sacn && s.frame.priority < highest) continue;
-        if (s.frame.sacn && s.frame.priority > highest) {
-            candidates.clear();
-            highest = s.frame.priority;
-        }
-        candidates << &s;
-    }
-    if (candidates.isEmpty()) return {};
-    if (liveOut) *liveOut = true;
-    QByteArray result(channelCount, 0);
-    std::array<quint64, channelCount> latest{};
-    for (const Stream *s : candidates)
-        for (int ch = 0; ch < channelCount; ++ch)
-            if (mode == MergeMode::HTP) {
-                if (quint8(s->frame.values[ch]) > quint8(result[ch])) result[ch] = s->frame.values[ch];
-            } else if (s->changed[size_t(ch)] >= latest[size_t(ch)]) {
-                result[ch] = s->frame.values[ch];
-                latest[size_t(ch)] = s->changed[size_t(ch)];
-            }
-    return result;
+    const auto level = m_sources.merged(sacn, universe, mode, externalOnly, elapsed(), liveOut);
+    return QByteArray(reinterpret_cast<const char *>(level.data()), qsizetype(level.size()));
 }
 
 } // namespace pxs::dmx

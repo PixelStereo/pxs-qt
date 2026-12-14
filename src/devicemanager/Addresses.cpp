@@ -98,7 +98,7 @@ void Addresses::fill()
     if (!d) return;
     const bool editable = d->manual;
     m_table->setRowCount(0);
-    m_table->setColumnCount(columns(d->kind).size());
+    m_table->setColumnCount(int(columns(d->kind).size()));
     m_table->setHorizontalHeaderLabels(columns(d->kind));
     m_table->setEditTriggers(editable ? QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed : QAbstractItemView::NoEditTriggers);
     for (const auto &a : d->addresses) {

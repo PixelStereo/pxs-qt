@@ -355,8 +355,8 @@ struct Control {
     // range, step, unit and curve. Anything else it sends is ignored
     void applyProps(const QJsonObject &p)
     {
-        auto number = [&](const char *key, double &into) {
-            if (p.value(key).isDouble() && std::isfinite(p.value(key).toDouble())) into = p.value(key).toDouble();
+        auto number = [&](const char *field, double &into) {
+            if (p.value(field).isDouble() && std::isfinite(p.value(field).toDouble())) into = p.value(field).toDouble();
         };
         if (p.value("name").isString()) name = p.value("name").toString().left(60);
         if (p.contains("widget")) widget = cleanWidget(p.value("widget").toString());
@@ -371,8 +371,9 @@ struct Control {
                 const int i = t.value("i").toInt(-1);
                 if (i < 0 || size_t(i) >= targets.size()) continue;
                 Target n = targets[size_t(i)];
-                auto num = [&](const char *key, double lo, double hi, double &into) {
-                    if (t.value(key).isDouble() && std::isfinite(t.value(key).toDouble())) into = std::clamp(t.value(key).toDouble(), lo, hi);
+                auto num = [&](const char *field, double lo, double hi, double &into) {
+                    if (t.value(field).isDouble() && std::isfinite(t.value(field).toDouble()))
+                        into = std::clamp(t.value(field).toDouble(), lo, hi);
                 };
                 num("min", -1e9, 1e9, n.outMin);
                 num("max", -1e9, 1e9, n.outMax);

@@ -44,7 +44,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QString>
-#include "OnsetAnalysis.h"
+#include <pxs/core/interaction/onset_analysis.h>
 #include <array>
 #include <deque>
 #include <optional>
@@ -63,7 +63,6 @@ using MathOp = pxs::core::filter::MathOp;
 inline constexpr int kMathOpCount = pxs::core::filter::kMathOpCount;
 QString mathOpName(MathOp op); // "x + a", "x − a"…
 bool mathOpUsesValue(MathOp op);
-double applyMathOp(MathOp op, double x, double a);
 using MidiMessageKind = pxs::core::interaction::MidiKind;
 using Takeover = pxs::core::interaction::Takeover;
 using InteractionMode = pxs::core::interaction::Mode;
@@ -102,28 +101,21 @@ pxs::core::interaction::Stage interactionStageFromJson(const QJsonObject &o);
 
 // What came in from a source: pxs-core's own (address and port are UTF-8)
 using InteractionEvent = pxs::core::interaction::Event;
-QString describeEvent(const InteractionEvent &e); // "MIDI · ch 1 · CC 7", "Key Space", "OSC /fader/1"
 
 // A folder of the interactions list, as the layers' groups: it holds interactions and other groups (`parent`, 0: the list's
 // top level). Purely for putting the list in order: it changes nothing of how its interactions run.
 using InteractionGroup = pxs::core::interaction::Group;
-QJsonObject interactionGroupToJson(const InteractionGroup &g); // as saved
-InteractionGroup interactionGroupFromJson(const QJsonObject &o);
 
 // The interaction is pxs-core's own (pxs/core/interaction/interaction.h): holder and path address its target, sourceHolder and sourcePath its
-// Internal source; the texts are UTF-8. What the Qt side adds is below: a label, the JSON in Qt's types, what a snapshot keeps.
+// Internal source; the texts are UTF-8. What the Qt side adds is below: a label and the JSON in Qt's types.
 using Interaction = pxs::core::interaction::Interaction;
 
 QString interactionLabel(const Interaction &it); // its name, else its source ("Key Space", "MIDI ch 1 CC 7"…)
-// What a snapshot keeps of it: on / off and its chain (not its source, not its target, not its name)
-QJsonObject interactionStateJson(const Interaction &it);
-void applyInteractionState(Interaction &it, const QJsonObject &state);
 // As saved: pxs-core's format, in Qt's JSON types. A text that is not an interaction (or is past pxs-core's limits) reads as `fallback`
 QJsonObject interactionToJson(const Interaction &it);
 Interaction interactionFromJson(const QJsonObject &o, const Interaction &fallback = {});
 std::vector<pxs::core::interaction::Stage> interactionFiltersFromJson(const QJsonObject &o); // its "filters"
 QJsonArray interactionFiltersToJson(const std::vector<pxs::core::interaction::Stage> &filters);
-QJsonObject mergedJson(QJsonObject base, const QJsonObject &over); // `base` with `over`'s keys
 std::vector<pxs::core::timeline::Key> straightCurve(); // 0 → 0, 1 → 1
 
 // Live scalar values for UI telemetry; independent of curves and source definitions.

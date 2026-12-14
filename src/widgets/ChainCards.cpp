@@ -100,9 +100,9 @@ QProgressBar *ChainCard::createMeter(const QString &name, const QString &tooltip
     return meter;
 }
 
-QProgressBar *ChainCard::addMeter(const QString &name, const QString &tooltip)
+QProgressBar *ChainCard::addMeter(const QString &meterName, const QString &tooltip)
 {
-    auto *meter = createMeter(name, tooltip);
+    auto *meter = createMeter(meterName, tooltip);
     column->addWidget(meter);
     return meter;
 }
@@ -139,10 +139,10 @@ void ChainCard::mouseMoveEvent(QMouseEvent *event)
         QWidget::mouseMoveEvent(event);
         return;
     }
-    auto *data = new QMimeData;
-    data->setData(chainCardMime, QByteArray{});
+    auto *mime = new QMimeData;
+    mime->setData(chainCardMime, QByteArray{});
     auto *drag = new QDrag(this);
-    drag->setMimeData(data);
+    drag->setMimeData(mime);
     const QPixmap picture = grab();
     QPixmap faded(picture.size());
     faded.setDevicePixelRatio(picture.devicePixelRatio());

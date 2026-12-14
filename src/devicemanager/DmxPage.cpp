@@ -388,7 +388,8 @@ void DmxPage::show_()
     // The universes heard, one line each, of both inputs
     QMap<QString, QList<const pxs::dmx::Stream *>> heardNow;
     for (int p = 0; p < 2; ++p)
-        for (const auto &st : m_monitor[p].streams()) heardNow[QStringLiteral("%1/%2").arg(int(st.frame.sacn)).arg(st.frame.universe)] << &st;
+        for (const auto &entry : m_monitor[p].streams())
+            heardNow[QStringLiteral("%1/%2").arg(int(entry.second.frame.sacn)).arg(entry.second.frame.universe)] << &entry.second;
     const auto isLive = [this](const pxs::dmx::Stream *st) { return monitor(st->frame.sacn).live(*st); };
     const bool anyOn = m_inputList[0].enabled || m_inputList[1].enabled;
     if (m_autoSelect && anyOn) { // a single live universe is the one to look at
@@ -430,7 +431,8 @@ void DmxPage::show_()
             int row = 0;
             for (auto i = heardNow.cbegin(); i != heardNow.cend(); ++i, ++row) {
                 QStringList origins;
-                for (const auto *st : i.value()) origins << st->ip + QStringLiteral(" · ") + st->frame.name;
+                for (const auto *st : i.value())
+                    origins << QString::fromStdString(st->ip) + QStringLiteral(" · ") + QString::fromStdString(st->frame.name);
                 const auto &f = i.value().first()->frame;
                 auto *item = new QListWidgetItem(lines[row], m_sources);
                 item->setData(Qt::UserRole, int(f.sacn));

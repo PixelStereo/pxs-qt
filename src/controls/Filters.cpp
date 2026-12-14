@@ -1,6 +1,7 @@
 #include "pxs/Filters.h"
 #include "Anim.h"
-#include <pxs/InteractionCore.h>
+#include <Interactions.h>
+#include <pxs/core/interaction/graph.h>
 
 #include <QJsonDocument>
 #include <algorithm>

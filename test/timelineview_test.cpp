@@ -245,10 +245,10 @@ int main(int argc, char **argv)
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete); // what the rows let go of
         const auto chains = editor.findChildren<QWidget *>("animationFilters");
         CHECK(chains.size() == 2); // one for each track
-        QList<int> cards;
-        for (auto *chain : chains) cards.append(int(chain->findChildren<QWidget *>("filterCard").size()));
-        std::sort(cards.begin(), cards.end());
-        CHECK(cards == QList<int>({1, 2}));
+        QList<int> cardCounts;
+        for (auto *chain : chains) cardCounts.append(int(chain->findChildren<QWidget *>("filterCard").size()));
+        std::sort(cardCounts.begin(), cardCounts.end());
+        CHECK(cardCounts == QList<int>({1, 2}));
         for (auto *chain : chains) CHECK(!editor.filterPanel()->isAncestorOf(chain));
         CHECK(editor.filterPanel()->findChildren<QWidget *>("filterCard").empty());
         editor.setFiltersInRows(false);
@@ -319,8 +319,8 @@ int main(int argc, char **argv)
             timeline.tracks.front().keys = {pxs::core::timeline::Key{0, 0.25, 0}, pxs::core::timeline::Key{1, 0.75, 0}};
             editor.reload();
             app.processEvents();
-            const auto box = [&](const char *name) -> QCheckBox * {
-                for (auto *b : editor.findChildren<QCheckBox *>(name))
+            const auto box = [&](const char *objectName) -> QCheckBox * {
+                for (auto *b : editor.findChildren<QCheckBox *>(objectName))
                     if (b->isVisibleTo(&editor)) return b; // not the rows of before, hidden until they are deleted
                 return nullptr;
             };

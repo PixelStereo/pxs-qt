@@ -1,3 +1,4 @@
+#include "DmxBytes.h"
 #include "pxs/DmxOut.h"
 
 #include <QCoreApplication>
@@ -144,7 +145,7 @@ int main(int argc, char **argv)
         bool ordered = true;
         for (const QByteArray &packet : got) {
             Frame f;
-            CHECK(decode(packet, false, f) && f.length == 512 && quint8(f.values[0]) == 200);
+            CHECK(decodeFrame(packet, false, f) && f.length == 512 && quint8(f.values[0]) == 200);
             if (f.universe == 0) {
                 ++universe0;
                 if (last && f.sequence != quint8(last % 255 + 1)) ordered = false;
@@ -166,7 +167,7 @@ int main(int argc, char **argv)
         CHECK(!partial.isEmpty());
         for (const QByteArray &packet : partial) {
             Frame f;
-            CHECK(decode(packet, false, f) && f.length == 12 && f.universe == 0); // 11 rounded up to an even 12
+            CHECK(decodeFrame(packet, false, f) && f.length == 12 && f.universe == 0); // 11 rounded up to an even 12
         }
         // A bad output is an error, not a crash
         Output bad = o;
@@ -208,7 +209,8 @@ int main(int argc, char **argv)
                 continue;
             }
             Frame f;
-            CHECK(decode(packet, true, f) && f.universe == 4 && f.priority == 120 && f.name == "Test console" && f.cid == cid.toRfc4122());
+            CHECK(decodeFrame(packet, true, f) && f.universe == 4 && f.priority == 120 && f.name == "Test console" &&
+                  f.cid == toBytes(cid.toRfc4122()));
             CHECK(!f.terminated && quint8(f.values[2]) == 99);
             ++levelsSeen;
         }
@@ -220,7 +222,7 @@ int main(int argc, char **argv)
         int terminated = 0;
         for (const QByteArray &packet : end) {
             Frame f;
-            if (decode(packet, true, f) && f.terminated) ++terminated;
+            if (decodeFrame(packet, true, f) && f.terminated) ++terminated;
         }
         CHECK(terminated >= 3);
         sender.stop();
@@ -270,8 +272,8 @@ int main(int argc, char **argv)
         bool changed = false;
         for (const QByteArray &packet : got) {
             Frame f;
-            if (decode(packet, true, f) && !f.terminated && f.universe == 1) {
-                if (f.cid == later.toRfc4122()) {
+            if (decodeFrame(packet, true, f) && !f.terminated && f.universe == 1) {
+                if (f.cid == toBytes(later.toRfc4122())) {
                     changed = true;
                     ++seen;
                 } else {

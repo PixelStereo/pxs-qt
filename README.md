@@ -110,5 +110,5 @@ target_link_libraries(MyApp PRIVATE pxs::atc)
 
 ## Migrating an application
 
-An application migrates by removing its own copy of a module, linking the pxs one, and keeping its includes: `pxs::osc`
-is byte for byte the codec MpOsc and NyxMap carried (`#include "OscCodec.h"`, namespace `osc::`).
+An application migrates by removing its own copy of a module and linking the pxs one. OSC is pxs-core's (`pxs/core/osc/codec.h`, `pxs::core::osc`):
+the Qt codec (`OscCodec.h`, namespace `osc::`) is gone, so an application that carried it uses the core's messages, with `std::string` addresses.

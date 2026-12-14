@@ -1,4 +1,5 @@
-#include <pxs/InteractionCore.h>
+#include <Interactions.h>
+#include <InteractionGraph.h>
 #include <cmath>
 #include <cstdio>
 #include <chrono>
@@ -24,7 +25,6 @@ int main(int argc, char **argv)
     check(!graph.connect(1, 3), "ambiguous destination rejected");
     check(!graph.connect(1, 2), "duplicate cable rejected");
     check(!graph.connect(999, 2), "missing endpoint rejected");
-    using pxs::interaction::toCore;
     pxs::core::interaction::GraphProcessor processor;
     check(processor.configure(graph), "valid graph compiles");
     processor.step(1.0 / 60);
@@ -102,12 +102,12 @@ int main(int argc, char **argv)
         for (int branch = 0; branch < 256; ++branch) {
             Interaction settings;
             settings.filters = {pxs::core::interaction::Stage::made(InteractionFilter::Damper)};
-            const auto filter = next++;
-            load.nodes.push_back({filter, Kind::Filter, settings});
-            load.edges.push_back({1, filter});
+            const auto filterNode = next++;
+            load.nodes.push_back({filterNode, Kind::Filter, settings});
+            load.edges.push_back({1, filterNode});
             for (int target = 0; target < 4; ++target) {
                 load.nodes.push_back({next, Kind::Destination, {}});
-                load.edges.push_back({filter, next++});
+                load.edges.push_back({filterNode, next++});
             }
         }
         processor.configure(load);

@@ -39,7 +39,9 @@ QString EventLane::valueText(int key) const
     switch (m_target.type) {
     case ParamInfo::Type::Bool: return v >= .5 ? QStringLiteral("On") : QStringLiteral("Off");
     case ParamInfo::Type::Choice:
-        return m_target.choices.value(std::clamp(int(std::lround(v)), 0, std::max(0, int(m_target.choices.size()) - 1)));
+        return m_target.choices.empty()
+                   ? QString()
+                   : QString::fromStdString(m_target.choices[size_t(std::clamp(int(std::lround(v)), 0, int(m_target.choices.size()) - 1))]);
     default: return QString::number(v, 'g', 5);
     }
 }
@@ -242,9 +244,12 @@ void EventLane::editArguments(int key)
         else if (const auto *s = a.get<std::string>()) addRow(4, QString::fromStdString(*s));
         else if (const auto *blob = a.get<pxs::core::Blob>())
             addRow(5, QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(blob->data()), qsizetype(blob->size())).toBase64()));
-        else if (const auto *v3 = a.get<pxs::core::Vec3>()) for (const float f : *v3) addRow(0, QString::number(f, 'g', 9));
-        else if (const auto *v2 = a.get<pxs::core::Vec2>()) for (const float f : *v2) addRow(0, QString::number(f, 'g', 9));
-        else if (const auto *v4 = a.get<pxs::core::Vec4>()) for (const float f : *v4) addRow(0, QString::number(f, 'g', 9));
+        else if (const auto *v3 = a.get<pxs::core::Vec3>())
+            for (const float component : *v3) addRow(0, QString::number(component, 'g', 9));
+        else if (const auto *v2 = a.get<pxs::core::Vec2>())
+            for (const float component : *v2) addRow(0, QString::number(component, 'g', 9));
+        else if (const auto *v4 = a.get<pxs::core::Vec4>())
+            for (const float component : *v4) addRow(0, QString::number(component, 'g', 9));
     }
     auto *add = new QPushButton(QStringLiteral("Add argument"));
     QObject::connect(add, &QPushButton::clicked, &dialog, [addRow] { addRow(0, {}); });
@@ -315,8 +320,9 @@ void EventLane::contextMenuEvent(QContextMenuEvent *e)
                 }
             } else if (m_target.type == ParamInfo::Type::Choice) {
                 auto *sets = menu->addMenu(QStringLiteral("Sets"));
-                for (int c = 0; c < m_target.choices.size(); ++c) {
-                    auto *a = sets->addAction(m_target.choices[c], this, [this, key, c] { setKeyValue(key, c); });
+                for (int c = 0; c < int(m_target.choices.size()); ++c) {
+                    auto *a =
+                        sets->addAction(QString::fromStdString(m_target.choices[size_t(c)]), this, [this, key, c] { setKeyValue(key, c); });
                     a->setCheckable(true);
                     a->setChecked(int(std::lround(v)) == c);
                 }
@@ -325,7 +331,7 @@ void EventLane::contextMenuEvent(QContextMenuEvent *e)
                     if (key < 0 || key >= int(m_track.keys.size())) return;
                     bool ok = false;
                     const QPointer<EventLane> guard(this);
-                    const double x = QInputDialog::getDouble(window(), QStringLiteral("Event"), m_target.name(),
+                    const double x = QInputDialog::getDouble(window(), QStringLiteral("Event"), QString::fromStdString(m_target.name()),
                                                              m_track.keys[size_t(key)].v, m_target.lo, m_target.hi, 3, &ok);
                     if (guard && ok) setKeyValue(key, x);
                 });

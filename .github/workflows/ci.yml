@@ -45,7 +45,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m unittest discover -s test -p 'test_*.py'
-      - run: ctest --test-dir build -C Release --output-on-failure
+      - run: ctest --test-dir build -C Release --output-on-failure --timeout 300
         env:
           QT_QPA_PLATFORM: offscreen
 
@@ -65,6 +65,61 @@ jobs:
       - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build
       - run: python3 -m unittest discover -s test -p 'test_*.py'
-      - run: ctest --test-dir build --output-on-failure
+      - run: ctest --test-dir build --output-on-failure --timeout 300
         env:
           QT_QPA_PLATFORM: offscreen
+
+  # What pxs-core is built with, as errors: the library has none of these warnings, and a new one would hide behind the old ones
+  strict:
+    runs-on: ubuntu-latest
+    container: debian:bookworm
+    steps:
+      - name: Dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git build-essential cmake ninja-build qt6-base-dev libqt6websockets6-dev libqt6opengl6-dev libgl1-mesa-dev
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPXS_STRICT=ON -DPXS_WERROR=ON
+      - run: cmake --build build
+
+  # The whole suite under AddressSanitizer and UndefinedBehaviorSanitizer (Qt itself is not instrumented). clang 18, not GCC 12: the
+  # runner's kernel randomises addresses with 32 bits (vm.mmap_rnd_bits was 32 in a log), more than GCC 12's AddressSanitizer maps around,
+  # and a test then died at start-up, a different one each run (repeated AddressSanitizer:DEADLYSIGNAL, no report). LLVM 18's runtime
+  # restarts the program without randomisation when it has to
+  sanitizers:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-18 libclang-rt-18-dev cmake ninja-build qt6-base-dev qt6-websockets-dev libqt6opengl6-dev libgl1-mesa-dev
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - run: >
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18
+          -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
+      - run: cmake --build build
+      - run: |
+          echo "vm.mmap_rnd_bits = $(cat /proc/sys/vm/mmap_rnd_bits 2>/dev/null || echo unknown)"
+          ctest --test-dir build --output-on-failure --timeout 300
+        env:
+          QT_QPA_PLATFORM: offscreen
+          ASAN_OPTIONS: detect_leaks=0
+
+  # Only the lines a change touches: the code was not formatted by the tool
+  format:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: sudo apt-get install -y --no-install-recommends clang-format-18
+      - run: |
+          base=$(git merge-base origin/${{ github.base_ref }} HEAD)
+          out=$(git clang-format-18 --diff "$base" -- ':!third_party' '*.cpp' '*.h' || true)
+          if [ -n "$out" ] && ! echo "$out" | grep -q "did not modify any files"; then echo "$out"; exit 1; fi

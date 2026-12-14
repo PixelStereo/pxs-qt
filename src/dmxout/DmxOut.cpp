@@ -175,7 +175,11 @@ bool Sender::ownsFrame(const Frame &frame, const QHostAddress &from, quint16 por
     bool wildcard = false;
     {
         std::lock_guard<std::mutex> lk(m_mutex);
-        if (frame.sacn) return frame.cid == m_cid.toRfc4122();
+        if (frame.sacn) {
+            const QByteArray mine = m_cid.toRfc4122();
+            return frame.cid.size() == size_t(mine.size()) &&
+                   std::equal(frame.cid.begin(), frame.cid.end(), reinterpret_cast<const std::uint8_t *>(mine.constData()));
+        }
         if (!port) return false;
         for (const auto &entry : m_states) {
             const auto &state = entry.second;
@@ -201,16 +205,17 @@ void Sender::run()
         f.sacn = sacn;
         f.universe = universe;
         f.priority = o.priority;
-        f.cid = cid;
-        f.name = o.sourceName;
+        f.cid.assign(cid.cbegin(), cid.cend());
+        f.name = o.sourceName.toStdString();
         f.terminated = terminated;
         f.startCode = startCode;
-        f.values = data;
+        f.values.assign(data.cbegin(), data.cend());
         f.length = o.transmission == Transmission::Partial && startCode == 0 && !terminated ? int(data.size()) : channelCount;
         quint8 &seq = l.sequence[universe];
         seq = sacn ? quint8(seq + 1) : quint8(seq % 255 + 1); // Art-Net's 1..255: 0 turns reordering off
         f.sequence = seq;
-        const QByteArray packet = encode(f);
+        const auto bytes = encode(f);
+        const QByteArray packet(reinterpret_cast<const char *>(bytes.data()), qsizetype(bytes.size()));
         if (packet.isEmpty()) return QStringLiteral("Universe %1 is outside the protocol's range").arg(universe);
         std::vector<QHostAddress> to = l.destinations;
         if (sacn && to.empty()) to.emplace_back(sacnGroup(universe));

@@ -27,7 +27,7 @@ public:
         // The protocol's colour: a bar on the left of the row, full on the selected one
         if (const QColor tint = option.widget ? option.widget->property("protocolColor").value<QColor>() : QColor(); tint.isValid()) {
             QColor bar = tint;
-            bar.setAlphaF(option.state & QStyle::State_Selected ? 1.0 : 0.55);
+            bar.setAlphaF(option.state & QStyle::State_Selected ? 1.0f : 0.55f);
             painter->setPen(Qt::NoPen);
             painter->setBrush(bar);
             painter->drawRoundedRect(QRectF(r.left(), r.top() + 6, 3, r.height() - 12), 1.5, 1.5);

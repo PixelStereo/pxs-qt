@@ -38,9 +38,10 @@ void addParamMenu(QMenu *menu, const std::vector<ParamInfo> &params,
     QHash<QMenu *, QHash<QString, QMenu *>> submenus;
     for (const auto &p : params) {
         QMenu *into = menu;
-        const auto cut = p.label.lastIndexOf(separator);
+        const QString label = pxs::convert::fromUtf8(p.label);
+        const auto cut = label.lastIndexOf(separator);
         if (cut >= 0) {
-            const QString category = p.label.left(cut);
+            const QString category = label.left(cut);
             const auto parts = nested ? category.split(separator) : QStringList{category};
             for (const auto &part : parts) {
                 auto &submenu = submenus[into][part];
@@ -48,7 +49,7 @@ void addParamMenu(QMenu *menu, const std::vector<ParamInfo> &params,
                 into = submenu;
             }
         }
-        item(into, p, p.label.mid(cut < 0 ? 0 : cut + separator.size()));
+        item(into, p, label.mid(cut < 0 ? 0 : cut + separator.size()));
     }
 }
 

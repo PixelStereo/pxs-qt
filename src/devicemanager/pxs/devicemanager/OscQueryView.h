@@ -32,7 +32,7 @@ public:
 
 private:
     void fill();
-    void add(const pxs::oscquery::RemoteNode &node, QTreeWidgetItem *parent);
+    void add(const pxs::core::oscquery::RemoteNode &node, QTreeWidgetItem *parent);
     void filter();
     void flush();
     void furnish(); // gives its widgets to every row on screen that has none yet

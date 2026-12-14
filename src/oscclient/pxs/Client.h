@@ -1,17 +1,12 @@
 #pragma once
-// A client of one OSCQuery device, in Qt's types and signals: reads its description (HOST_INFO, then the tree), follows the values it is
-// asked to (LISTEN over the device's WebSocket; on a device that does not push, the values are asked for a few times a second) and writes to
-// it over OSC (UDP, to the OSC_PORT its HOST_INFO gives). The tree and the values are in tree().
+// A client of one OSCQuery device, with Qt's signals: reads its description (HOST_INFO, then the tree), follows the values it is asked to
+// (LISTEN over the device's WebSocket; on a device that does not push, the values are asked for a few times a second) and writes to it
+// over OSC (UDP, to the OSC_PORT its HOST_INFO gives). The tree and the values are pxs-core's own (tree()).
 //
 // What does it is pxs-core's net::OscQueryClient, on the loop the application runs (pxs::LoopPump, or pxs::App's own): its sockets, its
-// WebSocket, its polling. This keeps the tree in Qt's types and turns its callbacks into signals.
-#include "RemoteTree.h"
-
-#include <OscCodec.h>
-
+// WebSocket, its polling. This turns its callbacks into signals; nothing of the tree is kept or converted here.
 #include <pxs/core/net/client.h>
 
-#include <QJsonArray>
 #include <QObject>
 #include <QString>
 
@@ -20,7 +15,7 @@ namespace pxs::oscquery {
 class Client : public QObject {
     Q_OBJECT
 public:
-    enum class State { Idle, Connecting, Ready, Failed };
+    using State = pxs::core::net::OscQueryClient::State;
 
     // `loop` outlives the client; the signals come from it, on the thread that runs it
     explicit Client(pxs::core::net::Loop &loop, QObject *parent = nullptr);
@@ -29,8 +24,8 @@ public:
     // `host`: a name or an address; the device's OSCQuery HTTP port. The tree arrives with ready()
     void open(const QString &host, quint16 httpPort);
     void close();
-    State state() const;
-    const RemoteTree &tree() const { return m_tree; }
+    State state() const { return m_core.state(); }
+    const pxs::core::oscquery::RemoteTree &tree() const { return m_core.tree(); }
     QString name() const;                          // HOST_INFO NAME
     QString host() const { return m_host; }
     quint16 oscPort() const { return m_core.oscPort(); }
@@ -40,24 +35,17 @@ public:
     void listen(const QString &path);
     void ignore(const QString &path);
     // Writes: the arguments of a node, over OSC (false: no such leaf, not writable, or not ready)
-    bool write(const QString &path, const QJsonArray &values);
+    bool write(const QString &path, const pxs::core::ValueList &values);
     void refresh(); // the tree again
-
-    // The values of a node's arguments as OSC arguments of its type tags, and back (public for tests)
-    static osc::Message toMessage(const RemoteNode &node, const QJsonArray &values);
-    static QJsonArray toJson(const osc::Message &message);
 
 signals:
     void ready();                                                  // the tree is here
     void treeChanged();                                            // and it changed
-    void valueChanged(const QString &path, const QJsonArray &value);
+    void valueChanged(const QString &path, const pxs::core::ValueList &value);
     void failed(const QString &reason);
 
 private:
-    void syncTree();
-
     pxs::core::net::OscQueryClient m_core;
-    RemoteTree m_tree; // pxs-core's, converted: what the signals have said
     QString m_host;
 };
 

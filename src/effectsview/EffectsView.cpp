@@ -98,7 +98,7 @@ protected:
         QPainterPath curve;
         for(size_t i = 0; i < m_curve.size(); ++i)
         {
-            const QPointF point(area.left() + area.width() * i / std::max<size_t>(1, m_curve.size() - 1), yAt(m_curve[i]));
+            const QPointF point(area.left() + area.width() * double(i) / double(std::max<size_t>(1, m_curve.size() - 1)), yAt(m_curve[i]));
             if(i == 0) curve.moveTo(point);
             else curve.lineTo(point);
         }
