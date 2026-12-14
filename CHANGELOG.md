@@ -13,6 +13,11 @@ application must write to build against it is listed under **Breaking**, with wh
   `claude/exciting-dirac-g3eh9d` (PixelStereo/pxs-core#63), not yet on its `main`.
 
 ### Breaking
+- **`Devices` takes pxs-core's network loop, and finds devices through it.** `Devices(core::net::Loop &loop, selfName = {}, selfPort = 0, parent = nullptr)`: the loop
+  is the one the application already runs (`pxs::LoopPump`, or `pxs::App`'s); it outlives the `Devices`. `startDiscovery()` uses `core::net::Discovery` on it
+  (`Devices::discovery()` gives it), and `pxs::oscquery::Discovery` (`pxs/Discovery.h`) is gone with its `Device` and `DnsRecord`: write `pxs::core::net::Discovery` and
+  `pxs::core::mdns::Device` (name and host as UTF-8, `address` an IPv4 in host order, 0 for none). The announcements' parsing and the choice of the routable address
+  are pxs-core's own (its mdns tests).
 - **One interaction model: pxs-core's.** `Interaction`, `InteractionGraph`, `InteractionEvent`, `InteractionCondition`, `InteractionConsequence`, `InteractionGroup`,
   `InteractionTelemetry` and the enumerations (`InteractionSource`, `MidiMessageKind`, `Takeover`, `InteractionMode`, `ConditionOp`, `Interaction::AudioFeature`)
   are aliases of `pxs::core::interaction`'s: no second copy, no `toCore` / `fromCore`. Their texts are UTF-8 `std::string`, and some fields are renamed:

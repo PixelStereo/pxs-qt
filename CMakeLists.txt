@@ -21,7 +21,7 @@ add_library(pxs_devices STATIC src/devices/Devices.cpp src/devices/DevicesReceiv
 add_library(pxs::devices ALIAS pxs_devices)
 set_target_properties(pxs_devices PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_devices PUBLIC src/devices)
-target_link_libraries(pxs_devices PUBLIC pxs-core::device pxs::params pxs::dmxout Qt6::Core Qt6::Network PRIVATE pxs::oscclient pxs::midi pxs::dmxnet pxs-core::osc pxs-core::dmx)
+target_link_libraries(pxs_devices PUBLIC pxs-core::device pxs-core::net pxs::params pxs::dmxout Qt6::Core Qt6::Network PRIVATE pxs::oscclient pxs::midi pxs::dmxnet pxs-core::osc pxs-core::dmx)
 
 # SMPTE timecode values, LTC audio encoding and decoding, and MIDI timecode messages.
 add_library(pxs_timecode STATIC src/timecode/pxs/Timecode.h
@@ -293,8 +293,8 @@ endif()
 
 # OSCQuery client: finds the devices of the network (mDNS), reads a device's tree, follows its values (WebSocket LISTEN when Qt WebSockets is
 # there, else polled), writes over OSC, and offers the device to the controls as a ParameterSource.
-add_library(pxs_oscclient STATIC src/oscclient/RemoteTree.cpp src/oscclient/Discovery.cpp src/oscclient/Client.cpp
-    src/oscclient/pxs/RemoteTree.h src/oscclient/pxs/Discovery.h src/oscclient/pxs/Client.h src/oscclient/pxs/RemoteSource.h)
+add_library(pxs_oscclient STATIC src/oscclient/RemoteTree.cpp src/oscclient/Client.cpp
+    src/oscclient/pxs/RemoteTree.h src/oscclient/pxs/Client.h src/oscclient/pxs/RemoteSource.h)
 add_library(pxs::oscclient ALIAS pxs_oscclient)
 set_target_properties(pxs_oscclient PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_oscclient PUBLIC src/oscclient)

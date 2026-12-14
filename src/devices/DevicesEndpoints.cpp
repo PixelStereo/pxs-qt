@@ -2,7 +2,7 @@
 #include <pxs/Devices.h>
 
 #include <pxs/Client.h>
-#include <pxs/Discovery.h>
+#include <pxs/core/net/discovery.h>
 #include <pxs/DmxNet.h>
 #include <pxs/Midi.h>
 #include <pxs/core/dmx/frame.h>
@@ -58,12 +58,12 @@ std::vector<const Endpoint *> Devices::endpointList() const
 void Devices::startDiscovery()
 {
     if (m_discovery) return;
-    m_discovery = new pxs::oscquery::Discovery(this);
-    connect(m_discovery, &pxs::oscquery::Discovery::deviceFound, this, [this](const pxs::oscquery::Device &d) { found(d); });
-    connect(m_discovery, &pxs::oscquery::Discovery::deviceLost, this, [this](const pxs::oscquery::Device &lost) {
-        if (!m_announced.erase(lost.name)) return;
+    m_discovery = std::make_unique<pxs::core::net::Discovery>(m_loop);
+    m_discovery->found = [this](const pxs::core::mdns::Device &d) { found(d); };
+    m_discovery->lost = [this](const pxs::core::mdns::Device &lost) {
+        if (!m_announced.erase(text(lost.name))) return;
         for (const Endpoint *e : endpointList())
-            if (e->kind == Kind::OscQuery && !e->manual && e->name == utf8(lost.name)) {
+            if (e->kind == Kind::OscQuery && !e->manual && e->name == lost.name) {
                 auto &connection = link(e->id);
                 if (connection.client) connection.client->close();
                 connection.ready = false;
@@ -71,20 +71,22 @@ void Devices::startDiscovery()
                 emit changed();
                 break;
             }
-    });
+    };
     m_discovery->start();
 }
 
-void Devices::found(const pxs::oscquery::Device &device)
+void Devices::found(const pxs::core::mdns::Device &device)
 {
+    const QString deviceName = text(device.name);
+    const QHostAddress address = device.address ? QHostAddress(quint32(device.address)) : QHostAddress(); // host order; none: null
     // Not the application itself: its own name, or its own port on one of this computer's addresses (a loopback, or one the
     // interfaces hold). A host name that starts like this one's is not enough: "studio" also starts "studio-rehearsal".
-    if (device.name == m_selfName ||
-        (m_selfPort && device.port == m_selfPort && (device.address.isLoopback() || QNetworkInterface::allAddresses().contains(device.address))))
+    if (deviceName == m_selfName ||
+        (m_selfPort && device.port == m_selfPort && (address.isLoopback() || QNetworkInterface::allAddresses().contains(address))))
         return;
-    const QString host = device.address.isNull() ? device.host : device.address.toString();
-    const bool appeared = m_announced.insert(device.name).second;
-    const std::string name = utf8(device.name);
+    const QString host = address.isNull() ? text(device.host) : address.toString();
+    const bool appeared = m_announced.insert(deviceName).second;
+    const std::string name = device.name;
     for (const Endpoint *e : endpointList()) {
         if (e->kind != Kind::OscQuery || e->manual || e->name != name) continue;
         const quint64 id = e->id;

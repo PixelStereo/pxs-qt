@@ -11,6 +11,7 @@
 #include <QSpinBox>
 #include <QLabel>
 #include <cstdio>
+#include "TestLoop.h"
 
 static int failures = 0;
 #define CHECK(cond)                                                                                            \
@@ -58,7 +59,7 @@ static std::vector<Patch> outs(const dev::Devices &devices, quint64 id, Directio
 // Muting stops what is sent, not only what the screen says; and a removed clock leaves nothing for the next one
 static void timecodes()
 {
-    dev::Devices devices(QStringLiteral("DmTest"));
+    dev::Devices devices(pxs::testing::testLoop(), QStringLiteral("DmTest"));
     Context context(devices, QStringLiteral("DmTest"));
     Timecodes clocks(context);
     TimecodePage page(context, clocks);
@@ -142,7 +143,7 @@ static void timecodes()
     auto kept = clocks.settings(again);
     kept.start = QStringLiteral("02:00:00:00");
     clocks.setSettings(again, kept);
-    dev::Devices other(QStringLiteral("DmTest"));
+    dev::Devices other(pxs::testing::testLoop(), QStringLiteral("DmTest"));
     Context loadedContext(other, QStringLiteral("DmTest"));
     Timecodes loaded(loadedContext);
     loaded.fromJson(clocks.toJson());
@@ -153,7 +154,7 @@ static void timecodes()
 // The audio page: what each device is, and another one chosen keeps what is connected
 static void audio()
 {
-    dev::Devices devices(QStringLiteral("DmTest"));
+    dev::Devices devices(pxs::testing::testLoop(), QStringLiteral("DmTest"));
     devices.setAudioLister([](bool inputs) {
         return inputs ? QStringList{QStringLiteral("Mic"), QStringLiteral("Both")} : QStringList{QStringLiteral("Both"), QStringLiteral("Spk"), QStringLiteral("Spk 2")};
     });

@@ -41,6 +41,7 @@
 #include <QtTest/QSignalSpy>
 #include <QTableWidget>
 #include <cstdio>
+#include "TestLoop.h"
 
 using namespace pxs;
 
@@ -96,7 +97,7 @@ static std::vector<Patch> outs(const dev::Devices &devices, quint64 id, Directio
 // Two devices made by + never share a port, and removing one leaves what another uses
 static void oscPorts()
 {
-    dev::Devices devices(QStringLiteral("DeviceManagerTest"));
+    dev::Devices devices(pxs::testing::testLoop(), QStringLiteral("DeviceManagerTest"));
     Context context(devices, QStringLiteral("DeviceManagerTest"));
     OscPage page(context);
     page.show();
@@ -126,7 +127,7 @@ static void oscPorts()
 // The addresses of an OSC device, a MIDI device and a DMX fixture are edited in a table, applied as one step, and refused with a reason
 static void addresses()
 {
-    dev::Devices devices(QStringLiteral("DeviceManagerTest"));
+    dev::Devices devices(pxs::testing::testLoop(), QStringLiteral("DeviceManagerTest"));
     Context context(devices, QStringLiteral("DeviceManagerTest"));
     OscPage page(context);
     page.show();
@@ -183,7 +184,7 @@ static void addresses()
 // A DMX fixture: its circuits, its patches on a DMX output, the universe it takes
 static void fixtures()
 {
-    dev::Devices devices(QStringLiteral("DeviceManagerTest"));
+    dev::Devices devices(pxs::testing::testLoop(), QStringLiteral("DeviceManagerTest"));
     pxs::dmx::Output output;
     output.name = QStringLiteral("Art-Net 1");
     devices.setDmxOutputs({output});
@@ -222,7 +223,7 @@ static void fixtures()
 // The ports: what is on each, one device unpatched, all of them moved, one removed
 static void portsPage()
 {
-    dev::Devices devices(QStringLiteral("DeviceManagerTest"));
+    dev::Devices devices(pxs::testing::testLoop(), QStringLiteral("DeviceManagerTest"));
     Context context(devices, QStringLiteral("DeviceManagerTest"));
     OscPage osc(context);
     osc.show();
@@ -255,7 +256,7 @@ static void portsPage()
 // One undo for the application: the steps go on its stack, and the manager no longer answers the keys itself
 static void applicationUndo()
 {
-    dev::Devices devices(QStringLiteral("DeviceManagerTest"));
+    dev::Devices devices(pxs::testing::testLoop(), QStringLiteral("DeviceManagerTest"));
     Context context(devices, QStringLiteral("DeviceManagerTest"));
     QUndoStack application;
     CHECK(context.history.ownsStack());
@@ -291,7 +292,7 @@ static void nestedPage()
             return new QLabel(QStringLiteral("page"));
         }
     };
-    dev::Devices devices(QStringLiteral("DeviceManagerTest"));
+    dev::Devices devices(pxs::testing::testLoop(), QStringLiteral("DeviceManagerTest"));
     Context context(devices, QStringLiteral("DeviceManagerTest"));
     Page page(context);
     page.resize(600, 400);
@@ -312,7 +313,7 @@ static void nestedPage()
 // removed, and an output is one step to undo
 static void timecodeOutputsPage()
 {
-    dev::Devices devices(QStringLiteral("DeviceManagerTest"));
+    dev::Devices devices(pxs::testing::testLoop(), QStringLiteral("DeviceManagerTest"));
     Context context(devices, QStringLiteral("DeviceManagerTest"));
     const quint64 id = devices.add(Kind::Timecode);
     TimecodeOutputsPage page(context);
@@ -343,7 +344,7 @@ static void timecodeOutputsPage()
 // changes them is shown, and the two network inputs are there and tell a host when they change
 static void dmxPageWithoutSender()
 {
-    dev::Devices devices(QStringLiteral("DeviceManagerTest"));
+    dev::Devices devices(pxs::testing::testLoop(), QStringLiteral("DeviceManagerTest"));
     Context context(devices, QStringLiteral("DeviceManagerTest"));
     DmxPage page(context);
     page.resize(1000, 700);
@@ -523,7 +524,7 @@ static void dmxOutputs()
 // Reconnecting moves this device only; the others are taken along when asked, and the port left empty goes
 static void relink()
 {
-    dev::Devices devices(QStringLiteral("DeviceManagerTest"));
+    dev::Devices devices(pxs::testing::testLoop(), QStringLiteral("DeviceManagerTest"));
     Context context(devices, QStringLiteral("DeviceManagerTest"));
     OscPage page(context);
     page.add();
@@ -558,7 +559,7 @@ static void relink()
 // A note that is sounding when MIDI is muted is released first
 static void heldNotes()
 {
-    dev::Devices devices(QStringLiteral("DeviceManagerTest"));
+    dev::Devices devices(pxs::testing::testLoop(), QStringLiteral("DeviceManagerTest"));
     Context context(devices, QStringLiteral("DeviceManagerTest"));
     std::vector<std::vector<uint8_t>> sent;
     context.router.sentMidi = [&](const QString &, const std::vector<uint8_t> &m) { sent.push_back(m); };
@@ -571,7 +572,7 @@ static void heldNotes()
 // One send, every output: two receivers get it over UDP; muted, nothing leaves
 static void fanOut()
 {
-    dev::Devices devices(QStringLiteral("DeviceManagerTest"));
+    dev::Devices devices(pxs::testing::testLoop(), QStringLiteral("DeviceManagerTest"));
     Context context(devices, QStringLiteral("DeviceManagerTest"));
     QUdpSocket first, second;
     CHECK(first.bind(QHostAddress::LocalHost, 0) && second.bind(QHostAddress::LocalHost, 0));
@@ -615,7 +616,7 @@ static void fanOut()
 // A MIDI device with no connection left can be connected again, and removing it leaves no port behind
 static void midiConnections()
 {
-    dev::Devices devices(QStringLiteral("DeviceManagerTest"));
+    dev::Devices devices(pxs::testing::testLoop(), QStringLiteral("DeviceManagerTest"));
     Context context(devices, QStringLiteral("DeviceManagerTest"));
     MidiPage page(context);
     page.add();
@@ -640,7 +641,7 @@ static void midiConnections()
 // by the refresh that came inside must not be shown beside those of the one it came in
 static void midiNestedRefresh()
 {
-    dev::Devices devices(QStringLiteral("DeviceManagerTest"));
+    dev::Devices devices(pxs::testing::testLoop(), QStringLiteral("DeviceManagerTest"));
     devices.setApplicationMidi(QStringLiteral("DeviceManagerTest"));
     Context context(devices, QStringLiteral("DeviceManagerTest"));
     MidiPage page(context);
@@ -675,7 +676,7 @@ static void midiNestedRefresh()
 // The MIDI ports as boxes: each switches its port on or off, and the popup stays while the lines are made again
 static void midiPortBoxes()
 {
-    dev::Devices devices(QStringLiteral("DeviceManagerTest"));
+    dev::Devices devices(pxs::testing::testLoop(), QStringLiteral("DeviceManagerTest"));
     devices.setApplicationMidi(QStringLiteral("DeviceManagerTest"));
     Context context(devices, QStringLiteral("DeviceManagerTest"));
     MidiPage page(context);
@@ -765,7 +766,7 @@ static void oscQuery()
     CHECK(host.serve());
     pxs::core::net::OscService &service = host.core().service();
 
-    dev::Devices devices(QStringLiteral("DeviceManagerTest"));
+    dev::Devices devices(pxs::testing::testLoop(), QStringLiteral("DeviceManagerTest"));
     Context context(devices, QStringLiteral("DeviceManagerTest"));
     QStringList wrote;
     context.remoteWrote = [&](const QString &, const QString &path, const QJsonArray &) { wrote << path; };
@@ -837,7 +838,7 @@ static void oscQuery()
 // The rail: Alt-click mutes a kind and again unmutes it, and the page says so
 static void manager()
 {
-    dev::Devices devices(QStringLiteral("DeviceManagerTest"));
+    dev::Devices devices(pxs::testing::testLoop(), QStringLiteral("DeviceManagerTest"));
     Context context(devices, QStringLiteral("DeviceManagerTest"));
     Manager window(context);
     window.addPage({QStringLiteral("OSC"), QString(), railicons::osc, new OscPage(context), Kind::Osc, QStringLiteral("Nothing is sent."), {}, {}});

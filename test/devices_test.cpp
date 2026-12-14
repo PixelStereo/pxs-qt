@@ -4,8 +4,7 @@
 #include <pxs/Devices.h>
 #include <pxs/DeviceTargetMenu.h>
 #include <pxs/DeviceManagerWindow.h>
-#include <pxs/Discovery.h>
-#include <MdnsResponse.h>
+#include <pxs/core/net/discovery.h>
 #include <pxs/Midi.h>
 
 #include <OscCodec.h>
@@ -26,6 +25,7 @@
 
 #include <cstdio>
 #include <functional>
+#include "TestLoop.h"
 
 using namespace pxs;
 
@@ -67,7 +67,7 @@ static pxs::dmx::Output dmxOutput(quint64 id, const QString &name)
 
 static void parameterMenu()
 {
-    Devices devices;
+    Devices devices(pxs::testing::testLoop());
     devices.setDmxOutputs({dmxOutput(1, QStringLiteral("Art-Net"))});
     Device device;
     device.kind = Kind::Dmx;
@@ -105,7 +105,7 @@ static void parameterMenu()
 // and the device takes it (a path twice, or one that does not hold, is refused with its reason)
 static void declareAddress()
 {
-    Devices devices;
+    Devices devices(pxs::testing::testLoop());
     pxs::core::device::Endpoint out = *pxs::core::device::defaultEndpoint(Kind::Osc);
     out.host = "127.0.0.1";
     out.port = 9001;
@@ -189,7 +189,7 @@ static void oscDevices()
 {
     QUdpSocket receiver;
     CHECK(receiver.bind(QHostAddress::LocalHost, 0));
-    Devices devices(QStringLiteral("Test"));
+    Devices devices(pxs::testing::testLoop(), QStringLiteral("Test"));
     pxs::core::device::Endpoint out = *pxs::core::device::defaultEndpoint(Kind::Osc);
     out.host = "127.0.0.1";
     out.port = receiver.localPort();
@@ -247,7 +247,7 @@ static void oscDevices()
 
 static void dmxDevices()
 {
-    Devices devices;
+    Devices devices(pxs::testing::testLoop());
     devices.setDmxOutputs({dmxOutput(7, QStringLiteral("Art-Net"))});
     int told = 0;
     QObject::connect(&devices, &Devices::dmxChanged, [&] { ++told; });
@@ -311,7 +311,7 @@ static void dmxDevices()
 
 static void saved()
 {
-    Devices one;
+    Devices one(pxs::testing::testLoop());
     one.setDmxOutputs({dmxOutput(3, QStringLiteral("Stage"))});
     Device midi;
     midi.kind = Kind::Midi;
@@ -338,7 +338,7 @@ static void saved()
     one.setDmxOutputs({stage});
     const QJsonObject json = one.toJson();
 
-    Devices two;
+    Devices two(pxs::testing::testLoop());
     CHECK(two.fromJson(json));
     CHECK(two.dmxOutputs().size() == 1 && two.dmxOutputs()[0].id == 3 && two.dmxOutputs()[0].name == QStringLiteral("Stage")); // saved with the devices
     CHECK(two.find(b) && two.find(b)->name == "Synth" && two.find(b)->addresses.size() == 1);
@@ -348,7 +348,7 @@ static void saved()
     Device moved = *two.find(b);
     moved.addresses[0].midiChannel = 5;
     CHECK(two.set(moved));
-    Devices repatched;
+    Devices repatched(pxs::testing::testLoop());
     CHECK(repatched.fromJson(two.toJson()));
     const auto *reopened = repatched.find(b);
     CHECK(reopened && reopened->addresses[0].midiChannel == 5 && reopened->patches == moved.patches);
@@ -356,17 +356,18 @@ static void saved()
 
 static void discoveryLifecycle()
 {
-    Devices devices;
+    Devices devices(pxs::testing::testLoop());
     devices.startDiscovery();
-    auto *discovery = devices.findChild<pxs::oscquery::Discovery *>();
+    pxs::core::net::Discovery *discovery = devices.discovery();
     CHECK(discovery);
     if (!discovery) return;
-    discovery->stop(); // use only the packets below
-    const auto announcement = [](quint32 ttl) {
-        return pxs::testing::buildResponse(QStringLiteral("PXS discovery lifecycle"), QStringLiteral("lifecycle-test.local"),
-            {{QStringLiteral("_oscjson._tcp"), 12345}}, {QHostAddress::LocalHost}, ttl);
-    };
-    discovery->handle(announcement(120));
+    discovery->stop(); // what is found comes only from the calls below (the announcements themselves are pxs-core's mdns tests)
+    pxs::core::mdns::Device peer;
+    peer.name = "PXS discovery lifecycle";
+    peer.host = "lifecycle-test.local";
+    peer.address = 0x7F000001; // 127.0.0.1, host order
+    peer.port = 12345;
+    discovery->found(peer);
     CHECK(devices.all().size() == 1 && devices.endpoints().size() == 1);
     const auto visible = devices.all();
     if (visible.empty()) return;
@@ -375,27 +376,24 @@ static void discoveryLifecycle()
     devices.remove(id); // found on the network: not removed by hand
     CHECK(devices.find(id));
 
-    discovery->handle(announcement(0));
+    discovery->lost(peer);
     CHECK(devices.all().empty());
-    discovery->handle(announcement(120));
+    discovery->found(peer);
     CHECK(devices.all().size() == 1 && devices.all().front()->id == id);
     devices.setReferencedDevices({id});
-    discovery->handle(announcement(0));
+    discovery->lost(peer);
     CHECK(devices.all().size() == 1 && !devices.online(id) && devices.status(id) == QStringLiteral("Gone from the network"));
 
-    Devices reopened;
+    Devices reopened(pxs::testing::testLoop());
     CHECK(reopened.fromJson(devices.toJson()));
     reopened.setReferencedDevices({id});
     CHECK(reopened.all().size() == 1 && reopened.nameOf(id) == QStringLiteral("PXS discovery lifecycle") && !reopened.online(id));
     devices.setReferencedDevices({});
     CHECK(devices.all().empty());
 
-    discovery->handle(announcement(1));
+    discovery->found(peer);
     CHECK(devices.all().size() == 1);
-    QEventLoop wait;
-    QTimer::singleShot(1100, Qt::PreciseTimer, &wait, &QEventLoop::quit);
-    wait.exec();
-    discovery->handle({});
+    discovery->lost(peer); // an announcement that expires says the same
     CHECK(devices.all().empty());
 }
 
@@ -403,7 +401,7 @@ static void discoveryLifecycle()
 // not fit its endpoint is refused. The direction is the patch's: one endpoint may be an input for one device and an output for another
 static void directions()
 {
-    Devices devices;
+    Devices devices(pxs::testing::testLoop());
     QUdpSocket sender;
     QUdpSocket probe;
     CHECK(probe.bind(QHostAddress::LocalHost, 0));
@@ -488,7 +486,7 @@ static void midiReceive()
     if (!QFile::exists(QStringLiteral("/dev/snd/seq"))) return;
 #endif
     if (!pxs::midi::available() || !pxs::midi::virtualPorts()) return;
-    Devices devices;
+    Devices devices(pxs::testing::testLoop());
     const QString name = QStringLiteral("pxs-receive %1").arg(QCoreApplication::applicationPid());
     auto endpoint = *pxs::core::device::defaultEndpoint(Kind::Midi);
     endpoint.name = name.toStdString();
@@ -550,7 +548,7 @@ static void dmxReceive(pxs::dmx::Protocol protocol)
     output.destinations = {QStringLiteral("127.0.0.1")};
     probe.close();
     Sender own;
-    Devices devices;
+    Devices devices(pxs::testing::testLoop());
     devices.setDmxSender(&own);
     devices.setDmxOutputs({output});
     Device d;
@@ -612,7 +610,7 @@ static void managerWindow()
 static void applicationMidi()
 {
     const QString app = QStringLiteral("pxs-test %1").arg(QCoreApplication::applicationPid());
-    Devices one;
+    Devices one(pxs::testing::testLoop());
     const quint64 id = one.setApplicationMidi(app);
     const Device *device = one.find(id);
     CHECK(device && device->kind == Kind::Midi && device->name == app.toStdString() && device->patches.size() == 2);
@@ -629,25 +627,25 @@ static void applicationMidi()
     Device outOnly = *device;
     outOnly.patches.erase(outOnly.patches.begin());
     CHECK(one.set(outOnly));
-    Devices two;
+    Devices two(pxs::testing::testLoop());
     two.setApplicationMidi(app);
     CHECK(two.fromJson(one.toJson()));
     CHECK(two.find(id) && two.find(id)->patches.size() == 1 && two.find(id)->patches[0].direction == Direction::Out);
     CHECK(two.all().size() == 1);
     // Removed: not made again
     two.remove(id);
-    Devices three;
+    Devices three(pxs::testing::testLoop());
     three.setApplicationMidi(app);
     CHECK(three.fromJson(two.toJson()) && three.all().empty() && three.applicationMidiDevice() == 0);
     // A show that never had them gets them
-    Devices four;
+    Devices four(pxs::testing::testLoop());
     four.setApplicationMidi(app);
     CHECK(four.fromJson(QJsonObject{}) && four.applicationMidiDevice() != 0 && four.all().size() == 1);
     // Its endpoint removed: the device loses its patches, the endpoint is gone
     four.removeEndpoint(four.find(four.applicationMidiDevice())->patches[0].endpoint);
     CHECK(four.endpoints().empty() && four.find(four.applicationMidiDevice())->patches.empty());
     // No application name: nothing made
-    Devices none;
+    Devices none(pxs::testing::testLoop());
     CHECK(none.fromJson(QJsonObject{}) && none.all().empty() && none.applicationMidiDevice() == 0);
 }
 
@@ -656,7 +654,7 @@ static void applicationMidi()
 static void undoAndRestore()
 {
     const QString app = QStringLiteral("pxs-undo %1").arg(QCoreApplication::applicationPid());
-    Devices devices;
+    Devices devices(pxs::testing::testLoop());
     const quint64 device = devices.setApplicationMidi(app);
     const quint64 port = devices.find(device)->patches[0].endpoint;
     const bool wasOnline = devices.endpointOnline(port);

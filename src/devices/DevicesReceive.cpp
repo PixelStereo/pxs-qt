@@ -2,7 +2,6 @@
 #include <pxs/Devices.h>
 
 #include <pxs/Client.h>
-#include <pxs/Discovery.h>
 #include <pxs/DmxNet.h>
 #include <pxs/Midi.h>
 #include <pxs/core/dmx/frame.h>
@@ -49,8 +48,8 @@ void Devices::setMuted(Kind kind, bool muted)
     if (m_mute.set(kind, muted)) emit muteChanged();
 }
 
-Devices::Devices(const QString &selfName, quint16 selfPort, QObject *parent)
-    : QObject(parent), m_selfName(selfName), m_selfPort(selfPort), m_store(std::make_unique<DevicesStore>(*this))
+Devices::Devices(pxs::core::net::Loop &loop, const QString &selfName, quint16 selfPort, QObject *parent)
+    : QObject(parent), m_loop(loop), m_selfName(selfName), m_selfPort(selfPort), m_store(std::make_unique<DevicesStore>(*this))
 {
     m_udp.bind(QHostAddress::AnyIPv4, 0);
     connect(this, &Devices::changed, this, &Devices::syncReceivers, Qt::DirectConnection);

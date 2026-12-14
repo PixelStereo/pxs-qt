@@ -2,7 +2,6 @@
 #include <pxs/Devices.h>
 
 #include <pxs/Client.h>
-#include <pxs/Discovery.h>
 #include <pxs/DmxNet.h>
 #include <pxs/Midi.h>
 #include <pxs/core/dmx/frame.h>
