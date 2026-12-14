@@ -1,7 +1,7 @@
 #pragma once
-// The interactions of this layer (Interactions.h, InteractionGraph.h: Qt types) and pxs-core's (pxs/core/interaction: no Qt), field by
-// field. pxs-core runs them (InteractionRunner); this layer keeps the Qt face the applications and the editors are written on. Nothing is
-// read through JSON on the way: what the application holds is taken as it is, never refused by a file's limits.
+// What stays of the conversions between this layer's Qt types and pxs-core's: the declaration of what is at an address (ParamInfo, Qt strings) and the
+// audio flux. The interaction, the graph, the event, the condition, the consequence, the group and the telemetry are pxs-core's own types
+// (Interactions.h names them for this layer; the texts are UTF-8).
 //
 // This header names pxs-core's types: an application includes it only where it speaks to pxs-core itself.
 #include "InteractionGraph.h"
@@ -19,19 +19,6 @@ namespace pxs::interaction {
 
 namespace core = pxs::core::interaction;
 
-core::Interaction toCore(const Interaction &it);
-Interaction fromCore(const core::Interaction &it);
-core::Consequence toCore(const InteractionConsequence &c);
-InteractionConsequence fromCore(const core::Consequence &c);
-core::Condition toCore(const InteractionCondition &c);
-InteractionCondition fromCore(const core::Condition &c);
-core::Event toCore(const InteractionEvent &e);
-InteractionEvent fromCore(const core::Event &e);
-core::Group toCore(const InteractionGroup &g);
-InteractionGroup fromCore(const core::Group &g);
-core::Graph toCore(const InteractionGraph &g);
-InteractionGraph fromCore(const core::Graph &g);
-InteractionTelemetry fromCore(const core::Telemetry &t);
 core::OnsetFlux toCore(const OnsetFlux &f);
 
 // What is at an address, as the runner needs it

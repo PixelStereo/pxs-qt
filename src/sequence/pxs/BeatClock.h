@@ -13,6 +13,8 @@
 #include <cstdint>
 #include <mutex>
 
+namespace pxs {
+
 class BeatClock
 {
 public:
@@ -69,3 +71,5 @@ private:
     double m_tapIntervals[4] = {0, 0, 0, 0};
     int m_taps = 0;
 };
+
+} // namespace pxs

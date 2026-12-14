@@ -10,6 +10,8 @@
 #include <QToolButton>
 #include <QtTest/QTest>
 
+using namespace pxs;
+
 namespace {
 
 class TestHost : public pxs::EffectsHost {

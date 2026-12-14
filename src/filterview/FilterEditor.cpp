@@ -25,6 +25,9 @@
 #include <pxs/ResetLabel.h>
 #include <tuple>
 
+using namespace pxs;
+using namespace pxs::interaction;
+
 namespace pxs::filterview {
 
 namespace {
@@ -84,7 +87,6 @@ protected:
     }
 };
 }
-
 
 QStringList filterGroups() { return {QStringLiteral("Smooth"), QStringLiteral("Time"), QStringLiteral("Trigger"), QStringLiteral("Shape")}; }
 
@@ -547,7 +549,7 @@ void FilterEditor::addCard(int index)
         straight->setToolTip("Back to a straight line");
         addExtra(straight, 26);
         connect(straight, &QPushButton::clicked, this, [this, index] {
-            editStage(index, [](pxs::core::interaction::Stage &s) { s.curve = Interaction::straightCurve(); }, "Reset Curve", {}, true);
+            editStage(index, [](pxs::core::interaction::Stage &s) { s.curve = straightCurve(); }, "Reset Curve", {}, true);
             QTimer::singleShot(0, this, [this] { rebuild(); });
         });
         auto *lane = new curveview::CurveLane;

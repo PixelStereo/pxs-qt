@@ -18,6 +18,9 @@
 #include <cmath>
 #include <cstdio>
 
+using namespace pxs;
+using namespace pxs::interaction;
+
 using namespace pxs::filterview;
 
 static int failures = 0;
@@ -300,7 +303,6 @@ static void curveSelection()
         CHECK(lane.visibleLo() <= 0.2 && lane.visibleHi() >= 0.8 && lane.visibleHi() - lane.visibleLo() < 1.2);
     }
 }
-
 
 // The Add filter menu starts with a search field: typing lists the filters that match, flat; Return adds the first; empty, the groups
 static void menuSearch()

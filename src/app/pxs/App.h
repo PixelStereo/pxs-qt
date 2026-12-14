@@ -3,7 +3,7 @@
 // An application in a few lines, in Qt: pxs-core's app::App (the declared parameters, the animations, the presets, the project file, and
 // its network: OSC, OSCQuery, mDNS), run by Qt's loop. Qt only lends its wait: the core says which sockets and which time to wait on
 // (App::waitingOn, nextDueMs), a QSocketNotifier per socket and one timer sleep on them, and App::pump() does what is ready. Nothing
-// polls: an idle application wakes once per frame of the core's. Nothing here knows a widget: the widgets are
+// polls: an application at rest sleeps until a packet or a timer of its own (the core's frames run only while something moves). Nothing here knows a widget: the widgets are
 // exposed by Bind.h, or the code declares parameters on core() and reads their handles.
 //
 //     QApplication qt(argc, argv);
@@ -19,14 +19,12 @@
 
 #include <QObject>
 #include <QString>
-#include <QTimer>
 
-#include <map>
 #include <memory>
 
-class QSocketNotifier;
-
 namespace pxs {
+
+class LoopPump;
 
 class App : public QObject {
     Q_OBJECT
@@ -43,18 +41,9 @@ public:
     quint16 httpPort() const { return m_core.httpPort(); }
 
 private:
-    // Sleeps on what the core waits on, and again after each pump
-    void pump();
-    void resync();
-    void resyncLater();
-
-    struct Watch {
-        std::unique_ptr<QSocketNotifier> read, write;
-    };
     core::app::App m_core;
-    QTimer m_due;
-    std::map<qintptr, Watch> m_watches;
-    bool m_serving = false, m_resyncQueued = false;
+    std::unique_ptr<LoopPump> m_pump; // Qt sleeps on what the core waits on: sockets and the time it says
+    bool m_serving = false;
 };
 
 } // namespace pxs

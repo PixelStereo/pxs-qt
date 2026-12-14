@@ -1,9 +1,15 @@
+#include <pxs/Convert.h>
+#include <QJsonDocument>
+#include <tuple>
 #include "Interactions.h"
+#include "InteractionGraph.h"
 #include "Anim.h"
 
 #include <QJsonArray>
 #include <algorithm>
 #include <cmath>
+
+namespace pxs::interaction {
 
 // ---------------------------------------------------------------------------
 // Names
@@ -34,37 +40,6 @@ QString conditionOpName(ConditionOp op)
     return QString();
 }
 
-bool InteractionCondition::test(double x) const
-{
-    const bool same = std::abs(x - a) <= 1e-6 * std::max(1.0, std::abs(a));
-    const double lo = std::min(a, b), hi = std::max(a, b);
-    switch (op) {
-    case ConditionOp::Equal: return same;
-    case ConditionOp::NotEqual: return !same;
-    case ConditionOp::Greater: return x > a && !same;
-    case ConditionOp::GreaterOrEqual: return x >= a || same;
-    case ConditionOp::Less: return x < a && !same;
-    case ConditionOp::LessOrEqual: return x <= a || same;
-    case ConditionOp::InRange: return x >= lo && x <= hi;
-    case ConditionOp::OutOfRange: return x < lo || x > hi;
-    }
-    return false;
-}
-
-bool Interaction::movesOverTime() const
-{
-    return std::any_of(filters.begin(), filters.end(), [](const pxs::core::interaction::Stage &f) {
-        return f.enabled && f.kind != InteractionFilter::Curve && f.kind != InteractionFilter::Math &&
-               f.kind != InteractionFilter::Clamp && f.kind != InteractionFilter::Steps && f.kind != InteractionFilter::Threshold;
-    });
-}
-
-bool Interaction::conditionsMet(double x) const
-{
-    if (conditions.empty()) return true;
-    if (conditionsAll) return std::all_of(conditions.begin(), conditions.end(), [x](const auto &c) { return c.test(x); });
-    return std::any_of(conditions.begin(), conditions.end(), [x](const auto &c) { return c.test(x); });
-}
 
 QString interactionSourceName(InteractionSource s)
 {
@@ -114,8 +89,10 @@ FilterSetting interactionFilterSetting(InteractionFilter f, int which)
     return FilterSetting{QString::fromUtf8(c.name), QString::fromUtf8(c.suffix), c.min, c.max, c.def};
 }
 
-QString InteractionEvent::describe() const
+QString describeEvent(const InteractionEvent &e)
 {
+    const auto &[source, channel, message, number, argument, holder] = std::tie(e.source, e.channel, e.message, e.number, e.argument, e.holder);
+    const QString address = pxs::convert::fromUtf8(e.address);
     switch (source) {
     case InteractionSource::Keyboard: return QStringLiteral("Key %1").arg(address);
     case InteractionSource::Midi: {
@@ -134,36 +111,22 @@ QString InteractionEvent::describe() const
 // ---------------------------------------------------------------------------
 // Model
 // ---------------------------------------------------------------------------
-bool Interaction::matches(const InteractionEvent &e) const
+QString interactionLabel(const Interaction &it)
 {
-    if (e.source != source) return false;
+    using pxs::convert::fromUtf8;
+    const auto &[name, source, key, midiChannel, midiMessage, midiNumber, oscAddress, sourcePath, audioFeature, audioLow, audioHigh, audioInput, id] =
+        std::tie(it.name, it.source, it.key, it.midiChannel, it.midiMessage, it.midiNumber, it.oscAddress, it.sourcePath, it.audioFeature, it.audioLow, it.audioHigh, it.audioInput, it.id);
+    using AudioFeature = pxs::core::interaction::AudioFeature;
+    if (!name.empty()) return fromUtf8(name);
     switch (source) {
-    case InteractionSource::Keyboard: return !key.isEmpty() && e.address.compare(key, Qt::CaseInsensitive) == 0;
-    case InteractionSource::Midi:
-        if (!midiPort.isEmpty() && e.port != midiPort) return false;
-        if (midiChannel && e.channel != midiChannel) return false;
-        if (e.message != midiMessage) return false;
-        return midiMessage == MidiMessageKind::PitchBend || e.number == midiNumber;
-    case InteractionSource::Osc: return !oscAddress.isEmpty() && e.address == oscAddress && e.argument == oscArgument;
-    case InteractionSource::Device: return sourceLayer && e.holder == sourceLayer && !sourceParam.isEmpty() && e.address == sourceParam;
-    case InteractionSource::Audio:
-    case InteractionSource::Internal: return false; // read from the show each frame, not sent
-    }
-    return false;
-}
-
-QString Interaction::label() const
-{
-    if (!name.isEmpty()) return name;
-    switch (source) {
-    case InteractionSource::Keyboard: return key.isEmpty() ? QStringLiteral("Key") : QStringLiteral("Key %1").arg(key);
+    case InteractionSource::Keyboard: return key.empty() ? QStringLiteral("Key") : QStringLiteral("Key %1").arg(fromUtf8(key));
     case InteractionSource::Midi:
         return QStringLiteral("MIDI %1 %2%3")
             .arg(midiChannel ? QStringLiteral("ch %1").arg(midiChannel) : QStringLiteral("any ch"), midiMessageName(midiMessage),
                  midiMessage == MidiMessageKind::PitchBend ? QString() : QStringLiteral(" %1").arg(midiNumber));
-    case InteractionSource::Osc: return oscAddress.isEmpty() ? QStringLiteral("OSC") : QStringLiteral("OSC %1").arg(oscAddress);
+    case InteractionSource::Osc: return oscAddress.empty() ? QStringLiteral("OSC") : QStringLiteral("OSC %1").arg(fromUtf8(oscAddress));
     case InteractionSource::Internal: return QStringLiteral("Internal %1").arg(id);
-    case InteractionSource::Device: return sourceParam.isEmpty() ? QStringLiteral("Device") : QStringLiteral("Device %1").arg(sourceParam);
+    case InteractionSource::Device: return sourcePath.empty() ? QStringLiteral("Device") : QStringLiteral("Device %1").arg(fromUtf8(sourcePath));
     case InteractionSource::Audio: {
         const QString what = audioFeature==AudioFeature::Band ? QStringLiteral("%1–%2 Hz").arg(audioLow,0,'f',0).arg(audioHigh,0,'f',0) : audioFeature==AudioFeature::Level ? QStringLiteral("level") : audioFeature==AudioFeature::Hit ? QStringLiteral("hits %1–%2 Hz").arg(audioLow,0,'f',0).arg(audioHigh,0,'f',0) : QStringLiteral("attacks");
         return (audioInput ? QStringLiteral("Audio in ") : QStringLiteral("Audio ")) + what;
@@ -179,25 +142,25 @@ static const char *const kNotState[] = {
     "layer",       "param",        "mode",
     "conditions",   "conditions_all", "if_true",         "if_false"}; // an Action's: its definition
 
-QJsonObject Interaction::stateJson() const
+QJsonObject interactionStateJson(const Interaction &it)
 {
-    QJsonObject o = toJson();
+    QJsonObject o = interactionToJson(it);
     for (const char *k : kNotState) o.remove(QLatin1String(k));
     o.remove("xy_y"); // source definitions remain unchanged during snapshot recall
-    if (!xyInputs.empty()) o["xy_y_state"] = xyInputs.front().stateJson();
+    if (!it.xyInputs.empty()) o["xy_y_state"] = interactionStateJson(it.xyInputs.front());
     return o;
 }
 
-void Interaction::applyState(const QJsonObject &state)
+void applyInteractionState(Interaction &it, const QJsonObject &state)
 {
     QJsonObject kept;
-    for (auto it = state.begin(); it != state.end(); ++it) {
+    for (auto k = state.begin(); k != state.end(); ++k) {
         bool keep = true;
-        for (const char *k : kNotState) keep = keep && it.key() != QLatin1String(k);
-        if (keep && it.key() != QLatin1String("xy_y") && it.key() != QLatin1String("xy_y_state")) kept[it.key()] = it.value();
+        for (const char *n : kNotState) keep = keep && k.key() != QLatin1String(n);
+        if (keep && k.key() != QLatin1String("xy_y") && k.key() != QLatin1String("xy_y_state")) kept[k.key()] = k.value();
     }
-    *this = fromJson(merged(toJson(), kept));
-    if (!xyInputs.empty() && state.contains("xy_y_state")) xyInputs.front().applyState(state.value("xy_y_state").toObject());
+    it = interactionFromJson(mergedJson(interactionToJson(it), kept), it);
+    if (!it.xyInputs.empty() && state.contains("xy_y_state")) applyInteractionState(it.xyInputs.front(), state.value("xy_y_state").toObject());
 }
 
 // ---------------------------------------------------------------------------
@@ -232,7 +195,7 @@ static std::vector<pxs::core::timeline::Key> curveFromJson(const QJsonArray &a)
         curve.push_back(k);
     }
     std::sort(curve.begin(), curve.end(), [](const pxs::core::timeline::Key &x, const pxs::core::timeline::Key &y) { return x.t < y.t; });
-    if (curve.empty()) curve = Interaction::straightCurve();
+    if (curve.empty()) curve = straightCurve();
     return curve;
 }
 
@@ -287,14 +250,14 @@ pxs::core::interaction::Stage interactionStageFromJson(const QJsonObject &o)
     return s;
 }
 
-QJsonArray Interaction::filtersToJson(const std::vector<pxs::core::interaction::Stage> &filters)
+QJsonArray interactionFiltersToJson(const std::vector<pxs::core::interaction::Stage> &filters)
 {
     QJsonArray a;
     for (const pxs::core::interaction::Stage &s : filters) a.append(interactionStageToJson(s));
     return a;
 }
 
-std::vector<pxs::core::interaction::Stage> Interaction::filtersFromJson(const QJsonObject &o)
+std::vector<pxs::core::interaction::Stage> interactionFiltersFromJson(const QJsonObject &o)
 {
     std::vector<pxs::core::interaction::Stage> out;
     for (const QJsonValue &v : o.value("filters").toArray())
@@ -302,13 +265,13 @@ std::vector<pxs::core::interaction::Stage> Interaction::filtersFromJson(const QJ
     return out;
 }
 
-QJsonObject Interaction::merged(QJsonObject base, const QJsonObject &over)
+QJsonObject mergedJson(QJsonObject base, const QJsonObject &over)
 {
     for (auto it = over.begin(); it != over.end(); ++it) base[it.key()] = it.value();
     return base;
 }
 
-std::vector<pxs::core::timeline::Key> Interaction::straightCurve()
+std::vector<pxs::core::timeline::Key> straightCurve()
 {
     pxs::core::timeline::Key a, b;
     a.t = 0;
@@ -318,178 +281,49 @@ std::vector<pxs::core::timeline::Key> Interaction::straightCurve()
     return {a, b};
 }
 
-Interaction Interaction::made(InteractionSource s)
+QJsonObject interactionGroupToJson(const InteractionGroup &g)
 {
-    Interaction it;
-    it.source = s;
-    // A fader or a knob: it waits to meet the value (pick-up); a key, a link: it sets it
-    it.takeover = s == InteractionSource::Midi || s == InteractionSource::Osc ? Takeover::PickUp : Takeover::Jump;
-    return it;
-}
-
-QJsonObject InteractionGroup::toJson() const
-{
-    QJsonObject o{{"id", QString::number(id)}, {"name", name}};
-    if (parent) o["parent"] = QString::number(parent);
+    QJsonObject o{{"id", QString::number(g.id)}, {"name", pxs::convert::fromUtf8(g.name)}};
+    if (g.parent) o["parent"] = QString::number(g.parent);
     return o;
 }
 
-InteractionGroup InteractionGroup::fromJson(const QJsonObject &o)
+InteractionGroup interactionGroupFromJson(const QJsonObject &o)
 {
     InteractionGroup g;
     g.id = o.value("id").toString().toULongLong();
-    g.name = o.value("name").toString();
+    g.name = pxs::convert::toUtf8(o.value("name").toString());
     g.parent = o.value("parent").toString().toULongLong();
     return g;
 }
 
-QJsonObject Interaction::toJson() const
+QJsonObject interactionToJson(const Interaction &it)
 {
-    QJsonObject o;
-    o["id"] = QString::number(id); // ids are strings in files
-    if (!name.isEmpty()) o["name"] = name;
-    if (group) o["group"] = QString::number(group);
-    o["enabled"] = enabled;
-    o["source"] = kSources[int(source)];
-    switch (source) {
-    case InteractionSource::Keyboard: o["key"] = key; break;
-    case InteractionSource::Midi:
-        if (!midiPort.isEmpty()) o["port"] = midiPort;
-        o["channel"] = midiChannel;
-        o["message"] = kMidi[int(midiMessage)];
-        o["number"] = midiNumber;
-        break;
-    case InteractionSource::Osc:
-        o["address"] = oscAddress;
-        o["argument"] = oscArgument;
-        break;
-    case InteractionSource::Internal:
-        o["source_layer"] = QString::number(sourceLayer);
-        o["source_param"] = sourceParam;
-        break;
-    case InteractionSource::Device:
-        o["source_device"] = QString::number(sourceLayer);
-        o["source_param"] = sourceParam;
-        break;
-    case InteractionSource::Audio:
-        o["audio_low"] = audioLow;
-        o["audio_high"] = audioHigh;
-        o["audio_feature"] = int(audioFeature);
-        o["audio_input"] = audioInput;
-        if (audioFeature == AudioFeature::Hit) {
-            o["audio_sensitivity"] = audioSensitivity;
-            o["audio_gap"] = audioGap;
-        }
-        break;
+    return QJsonDocument::fromJson(QByteArray::fromStdString(pxs::core::interaction::toJson(it))).object();
+}
+
+Interaction interactionFromJson(const QJsonObject &o, const Interaction &fallback)
+{
+    const auto parsed = pxs::core::interaction::interactionFromJson(QJsonDocument(o).toJson(QJsonDocument::Compact).toStdString());
+    return parsed ? *parsed : fallback;
+}
+
+QJsonObject interactionGraphToJson(const InteractionGraph &graph)
+{
+    return QJsonDocument::fromJson(QByteArray::fromStdString(pxs::core::interaction::toJson(graph))).object();
+}
+
+bool interactionGraphFromJson(const QJsonObject &json, InteractionGraph *result, QString *error)
+{
+    std::string why;
+    auto parsed = pxs::core::interaction::graphFromJson(QJsonDocument(json).toJson(QJsonDocument::Compact).toStdString(), &why);
+    if (!parsed || !result) {
+        if (error) *error = why.empty() ? QStringLiteral("Invalid graph document") : pxs::convert::fromUtf8(why);
+        return false;
     }
-    o["layer"] = QString::number(layer);
-    o["param"] = param;
-    o["color_map_alpha"] = colorMapAlpha;
-    if (!xyInputs.empty()) {
-        Interaction y = xyInputs.front();
-        y.xyInputs.clear();
-        o["xy_y"] = y.toJson();
-    }
-    o["master"] = master;
-    o["filters"] = filtersToJson(filters);
-    if (!sharedFilters.empty()) o["shared_filters"] = filtersToJson(sharedFilters);
-    o["takeover"] = takeover == Takeover::PickUp ? "pickup" : "jump";
-    if (isAction()) {
-        o["mode"] = QStringLiteral("action");
-        QJsonArray conds;
-        for (const InteractionCondition &c : conditions)
-            conds.append(QJsonObject{{"op", kOps[std::clamp(int(c.op), 0, kConditionOpCount - 1)]}, {"a", c.a}, {"b", c.b}});
-        o["conditions"] = conds;
-        o["conditions_all"] = conditionsAll;
-        auto list = [](const std::vector<InteractionConsequence> &v) {
-            QJsonArray a;
-            for (const InteractionConsequence &c : v) {
-                if (c.sendsOsc())
-                    a.append(QJsonObject{{"osc_destination", c.oscDestination}, {"osc_address", c.oscAddress},
-                                         {"osc_arguments", c.oscArguments}});
-                else
-                    a.append(QJsonObject{{"layer", QString::number(c.layer)}, {"param", c.param}, {"value", c.value},
-                                         {"time", c.time}, {"curve", c.curve}});
-            }
-            return a;
-        };
-        o["if_true"] = list(onTrue);
-        o["if_false"] = list(onFalse);
-    }
-    return o;
+    *result = std::move(*parsed);
+    return true;
 }
 
 
-Interaction Interaction::fromJson(const QJsonObject &o)
-{
-    Interaction it;
-    it.id = o.value("id").toString().toULongLong();
-    it.name = o.value("name").toString();
-    it.group = o.value("group").toString().toULongLong();
-    it.enabled = o.value("enabled").toBool(true);
-    it.source = InteractionSource(keyIndex(kSources, o.value("source").toString(), 0));
-    it.key = o.value("key").toString();
-    it.midiPort = o.value("port").toString();
-    it.midiChannel = std::clamp(o.value("channel").toInt(0), 0, 16);
-    it.midiMessage = MidiMessageKind(keyIndex(kMidi, o.value("message").toString(), 0));
-    it.midiNumber = std::clamp(o.value("number").toInt(0), 0, 127);
-    it.oscAddress = o.value("address").toString();
-    it.oscArgument = std::max(0, o.value("argument").toInt(0));
-    it.sourceLayer = o.value(it.source == InteractionSource::Device ? "source_device" : "source_layer").toString().toULongLong();
-    it.sourceParam = o.value("source_param").toString();
-    auto bounded=[](double v,double fallback){return std::isfinite(v)?std::clamp(v,20.,20000.):fallback;};
-    it.audioLow=bounded(o.value("audio_low").toDouble(20),20);
-    it.audioHigh=bounded(o.value("audio_high").toDouble(20000),20000);
-    if(it.audioLow>it.audioHigh)std::swap(it.audioLow,it.audioHigh);
-    it.audioFeature=AudioFeature(std::clamp(o.value("audio_feature").toInt(),0,3));
-    { const double s=o.value("audio_sensitivity").toDouble(0.5),g=o.value("audio_gap").toDouble(0.08);
-      it.audioSensitivity=std::isfinite(s)?std::clamp(s,0.,1.):0.5; it.audioGap=std::isfinite(g)?std::clamp(g,0.04,2.):0.08; }
-    it.audioInput=o.value("audio_input").toBool(false);
-    it.layer = o.value("layer").toString().toULongLong();
-    it.param = o.value("param").toString();
-    it.colorMapAlpha = o.value("color_map_alpha").toBool(false);
-    if (o.value("xy_y").isObject()) {
-        auto y = o.value("xy_y").toObject();
-        y.remove("xy_y"); // fixed arity; never parse nested interactions
-        it.xyInputs.push_back(fromJson(y));
-    }
-    it.master = std::clamp(o.value("master").toDouble(1), 0.0, 1.0);
-    it.filters = filtersFromJson(o);
-    it.sharedFilters = filtersFromJson(QJsonObject{{"filters", o.value("shared_filters")}});
-    it.takeover = o.value("takeover").toString() == QLatin1String("pickup") ? Takeover::PickUp : Takeover::Jump;
-    // An XY mapping drives its point: never an Action
-    it.mode = o.value("mode").toString() == QLatin1String("action") && it.xyInputs.empty() ? InteractionMode::Action
-                                                                                           : InteractionMode::Mapping;
-    for (const QJsonValue &v : o.value("conditions").toArray()) {
-        const QJsonObject c = v.toObject();
-        InteractionCondition cond;
-        cond.op = ConditionOp(keyIndex(kOps, c.value("op").toString(), int(ConditionOp::GreaterOrEqual)));
-        const double a = c.value("a").toDouble(0.5), b = c.value("b").toDouble(1);
-        cond.a = std::isfinite(a) ? a : 0.5;
-        cond.b = std::isfinite(b) ? b : 1;
-        it.conditions.push_back(cond);
-    }
-    it.conditionsAll = o.value("conditions_all").toBool(true);
-    auto list = [](const QJsonValue &v) {
-        std::vector<InteractionConsequence> out;
-        for (const QJsonValue &x : v.toArray()) {
-            const QJsonObject c = x.toObject();
-            InteractionConsequence q;
-            q.layer = c.value("layer").toString().toULongLong();
-            q.param = c.value("param").toString();
-            const double value = c.value("value").toDouble(1);
-            q.value = std::isfinite(value) ? value : 1;
-            const double time = c.value("time").toDouble(0);
-            q.time = std::isfinite(time) ? std::clamp(time, 0.0, 600.0) : 0;
-            q.curve = std::clamp(c.value("curve").toInt(3), 0, 5);
-            q.oscDestination = c.value("osc_destination").toString();
-            q.oscAddress = c.value("osc_address").toString();
-            q.oscArguments = c.value("osc_arguments").toArray();
-            if (q.sendsOsc() || !q.param.isEmpty()) out.push_back(q);
-        }
-        return out;
-    };
-    it.onTrue = list(o.value("if_true"));
-    it.onFalse = list(o.value("if_false"));
-    return it;
-}
+} // namespace pxs::interaction

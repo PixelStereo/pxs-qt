@@ -16,7 +16,8 @@ find_package(Qt6 6.4 QUIET COMPONENTS WebSockets)
 # Devices: what an application drives (OSCQuery found or added, plain OSC, DMX fixtures on 8 or 16 bits, MIDI instruments), the same in
 # every application: pxs-core's device model with its transport (OSCQuery clients and discovery, UDP, the universes for the DMX outputs,
 # the MIDI ports). From OSCQlock's destinations. Qt Core and Network.
-add_library(pxs_devices STATIC src/devices/Devices.cpp src/devices/pxs/Devices.h)
+add_library(pxs_devices STATIC src/devices/Devices.cpp src/devices/DevicesReceive.cpp src/devices/DevicesEndpoints.cpp
+    src/devices/DevicesOutput.cpp src/devices/DevicesState.cpp src/devices/DevicesInternal.h src/devices/pxs/Devices.h)
 add_library(pxs::devices ALIAS pxs_devices)
 set_target_properties(pxs_devices PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_devices PUBLIC src/devices)
@@ -131,7 +132,7 @@ target_link_libraries(pxs_tree INTERFACE pxs::params pxs::osc)
 
 # Widgets used by several applications: the slider field (drag, type, snap) and the color picker
 # An application in a few lines: pxs-core's app::App (its network included) run by Qt's loop
-add_library(pxs_app STATIC src/app/App.cpp src/app/pxs/App.h)
+add_library(pxs_app STATIC src/app/App.cpp src/app/pxs/App.h src/app/LoopPump.cpp src/app/pxs/LoopPump.h)
 add_library(pxs::app ALIAS pxs_app)
 set_target_properties(pxs_app PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_app PUBLIC src/app)
@@ -177,7 +178,7 @@ target_link_libraries(pxs_interaction PUBLIC Qt6::Core pxs-core::timeline pxs-co
 # Sequences, the cue lists of a show (from NyxMap): ordered steps that recall a snapshot or a preset or drive a timeline, played by GO,
 # with their waits, follows, groups, tracking and clocks. The application answers what a step needs (SequencerHost.h); the musical
 # clock (BeatClock.h) and the timings are here too
-add_library(pxs_sequence STATIC src/sequence/Sequencer.cpp src/sequence/BeatClock.cpp src/sequence/TimingHistogram.cpp
+add_library(pxs_sequence STATIC src/sequence/Sequencer.cpp src/sequence/SequencerAdvance.cpp src/sequence/SequencerData.cpp src/sequence/SequencerInternal.h src/sequence/BeatClock.cpp src/sequence/TimingHistogram.cpp
     src/sequence/pxs/Sequencer.h src/sequence/pxs/SequencerHost.h src/sequence/pxs/BeatClock.h src/sequence/pxs/AnnotatedMutex.h
     src/sequence/pxs/TimingHistogram.h)
 add_library(pxs::sequence ALIAS pxs_sequence)
@@ -260,7 +261,7 @@ target_link_libraries(pxs_filterview PUBLIC pxs::interaction pxs::widgets pxs::c
 
 # The editor of a timeline (from NyxMap): its transport, its ruler and zoom, and a row per track (keys or a wave, colours, events, points,
 # filters), on what an application tells it through a TimelineHost. Qt Widgets.
-add_library(pxs_timelineview STATIC src/timelineview/TimelineEditor.cpp src/timelineview/pxs/TimelineEditor.h)
+add_library(pxs_timelineview STATIC src/timelineview/AnimEditor.cpp src/timelineview/TrackRow.cpp src/timelineview/EventLane.cpp src/timelineview/ColorLane.cpp src/timelineview/TimeRuler.cpp src/timelineview/XyPathPreview.cpp src/timelineview/Menus.cpp src/timelineview/TimelineInternal.h src/timelineview/pxs/TimelineEditor.h)
 add_library(pxs::timelineview ALIAS pxs_timelineview)
 set_target_properties(pxs_timelineview PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_timelineview PUBLIC src/timelineview)

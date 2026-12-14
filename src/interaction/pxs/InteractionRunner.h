@@ -31,6 +31,8 @@
 #include <optional>
 #include <vector>
 
+namespace pxs::interaction {
+
 class InteractionHost
 {
 public:
@@ -124,3 +126,5 @@ private:
     struct Private;
     std::unique_ptr<Private> d;
 };
+
+} // namespace pxs::interaction

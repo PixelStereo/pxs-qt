@@ -10,6 +10,9 @@
 
 class QLabel;
 class QStackedLayout;
+
+namespace pxs {
+
 class SliderField;
 class HueWheelWidget;
 class ColorSwatch;
@@ -118,3 +121,5 @@ private:
     bool m_withAlpha;
     bool m_readOnly = false;
 };
+
+} // namespace pxs

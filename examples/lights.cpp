@@ -13,7 +13,7 @@ int main(int argc, char **argv)
 {
     QApplication qt(argc, argv);
     pxs::App app("Lights");
-    SliderField level;
+    pxs::SliderField level;
     level.setRange(0, 1);
     QCheckBox on("On");
     pxs::bindNumber(app.tree(), "/mix/level", &level);

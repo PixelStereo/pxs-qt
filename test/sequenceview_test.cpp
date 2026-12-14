@@ -19,6 +19,8 @@
 
 #include <cstdio>
 
+using namespace pxs;
+
 namespace {
 
 int failures = 0;

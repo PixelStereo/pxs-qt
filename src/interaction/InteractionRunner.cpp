@@ -4,6 +4,8 @@
 #include <pxs/Convert.h>
 #include <pxs/InteractionCore.h>
 
+namespace pxs::interaction {
+
 namespace core = pxs::core::interaction;
 using pxs::convert::fromUtf8;
 using pxs::convert::toUtf8;
@@ -38,10 +40,10 @@ public:
     bool rewritesEachFrame(const std::string &path) const override { return m_host.rewritesEachFrame(fromUtf8(path)); }
     void runConsequence(const core::Consequence &c, double sourceValue) override
     {
-        if (!c.sendsOsc() && m_host.runConsequence(fromCore(c), sourceValue)) return;
+        if (!c.sendsOsc() && m_host.runConsequence(c, sourceValue)) return;
         Host::runConsequence(c, sourceValue);
     }
-    void sendOsc(const core::Consequence &c, double sourceValue) override { m_host.sendOsc(fromCore(c), sourceValue); }
+    void sendOsc(const core::Consequence &c, double sourceValue) override { m_host.sendOsc(c, sourceValue); }
     double audioBand(bool input, double low, double high) override { return m_host.audioBand(input, low, high); }
     double audioLevel(bool input) override { return m_host.audioLevel(input); }
     double audioOnset(bool input) override { return m_host.audioOnset(input); }
@@ -52,14 +54,6 @@ public:
 private:
     InteractionHost &m_host;
 };
-
-std::vector<core::Interaction> toCoreList(const std::vector<Interaction> &list)
-{
-    std::vector<core::Interaction> out;
-    out.reserve(list.size());
-    for (const Interaction &it : list) out.push_back(pxs::interaction::toCore(it));
-    return out;
-}
 
 } // namespace
 
@@ -72,47 +66,35 @@ struct InteractionRunner::Private {
 InteractionRunner::InteractionRunner(InteractionHost &host) : d(std::make_unique<Private>(host)) {}
 InteractionRunner::~InteractionRunner() = default;
 
-std::vector<Interaction> InteractionRunner::interactions() const
-{
-    std::vector<Interaction> out;
-    out.reserve(d->runner.interactions().size());
-    for (const core::Interaction &it : d->runner.interactions()) out.push_back(fromCore(it));
-    return out;
-}
+std::vector<Interaction> InteractionRunner::interactions() const { return d->runner.interactions(); }
 
 std::vector<InteractionGroup> InteractionRunner::groups() const
 {
-    std::vector<InteractionGroup> out;
-    for (const core::Group &g : d->runner.groups()) out.push_back(fromCore(g));
-    return out;
+    return d->runner.groups();
 }
 
-void InteractionRunner::setInteractions(const std::vector<Interaction> &list) { d->runner.setInteractions(toCoreList(list)); }
+void InteractionRunner::setInteractions(const std::vector<Interaction> &list) { d->runner.setInteractions(list); }
 
 void InteractionRunner::setInteractions(const std::vector<Interaction> &list, const std::vector<InteractionGroup> &groups)
 {
-    std::vector<core::Group> g;
-    for (const InteractionGroup &x : groups) g.push_back(pxs::interaction::toCore(x));
-    d->runner.setInteractions(toCoreList(list), g);
+    d->runner.setInteractions(list, groups);
 }
 
-quint64 InteractionRunner::addInteraction(const Interaction &it) { return d->runner.addInteraction(pxs::interaction::toCore(it)); }
-bool InteractionRunner::setInteraction(const Interaction &it) { return d->runner.setInteraction(pxs::interaction::toCore(it)); }
+quint64 InteractionRunner::addInteraction(const Interaction &it) { return d->runner.addInteraction(it); }
+bool InteractionRunner::setInteraction(const Interaction &it) { return d->runner.setInteraction(it); }
 bool InteractionRunner::removeInteraction(quint64 id) { return d->runner.removeInteraction(id); }
 
 void InteractionRunner::configureTarget(Interaction &it, quint64 holder, const QString &path) const
 {
-    core::Interaction c = pxs::interaction::toCore(it);
-    d->runner.configureTarget(c, holder, toUtf8(path));
-    it = fromCore(c);
+    d->runner.configureTarget(it, holder, toUtf8(path));
 }
 
-InteractionGraph InteractionRunner::graph() const { return fromCore(d->runner.graph()); }
+InteractionGraph InteractionRunner::graph() const { return d->runner.graph(); }
 
 bool InteractionRunner::setGraph(const InteractionGraph &graph, QString *error)
 {
     std::string why;
-    const bool ok = d->runner.setGraph(pxs::interaction::toCore(graph), &why);
+    const bool ok = d->runner.setGraph(graph, &why);
     if (error) *error = ok ? QString() : fromUtf8(why);
     return ok;
 }
@@ -127,20 +109,18 @@ bool InteractionRunner::load(const QByteArray &json, QString *error)
     return ok;
 }
 
-void InteractionRunner::feed(const InteractionEvent &e) { d->runner.feed(pxs::interaction::toCore(e)); }
+void InteractionRunner::feed(const InteractionEvent &e) { d->runner.feed(e); }
 
 void InteractionRunner::setLearning(bool on, std::optional<InteractionSource> kind)
 {
-    d->runner.setLearning(on, kind ? std::optional<core::Source>(core::Source(int(*kind))) : std::nullopt);
+    d->runner.setLearning(on, kind ? kind : std::nullopt);
 }
 
 bool InteractionRunner::learning() const { return d->runner.learning(); }
 
 std::vector<InteractionEvent> InteractionRunner::takeLearned(double settleSeconds)
 {
-    std::vector<InteractionEvent> out;
-    for (const core::Event &e : d->runner.takeLearned(settleSeconds)) out.push_back(fromCore(e));
-    return out;
+    return d->runner.takeLearned(settleSeconds);
 }
 
 std::uint64_t InteractionRunner::droppedEvents() const { return d->runner.droppedEvents(); }
@@ -165,14 +145,12 @@ bool InteractionRunner::levels(quint64 id, double *level, double *output, double
 void InteractionRunner::sampleLevels(std::vector<InteractionTelemetry> *out) const
 {
     if (!out) return;
-    std::vector<core::Telemetry> levels;
-    d->runner.sampleLevels(&levels);
-    out->clear();
-    out->reserve(levels.size());
-    for (const core::Telemetry &t : levels) out->push_back(fromCore(t));
+    d->runner.sampleLevels(out);
 }
 
 bool InteractionRunner::oscAddressClaimed(const QString &address) const { return d->runner.oscAddressClaimed(toUtf8(address)); }
 bool InteractionRunner::wantsMidi() const { return d->runner.wantsMidi(); }
 std::optional<double> InteractionRunner::lastOutput(quint64 id) const { return d->runner.lastOutput(id); }
 std::optional<double> InteractionRunner::sharedOutput(quint64 id) const { return d->runner.sharedOutput(id); }
+
+} // namespace pxs::interaction

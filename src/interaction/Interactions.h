@@ -49,8 +49,11 @@
 #include <deque>
 #include <optional>
 
-enum class InteractionSource { Keyboard = 0, Midi, Osc, Internal, Audio, Device };
-inline constexpr int kInteractionSourceCount = 6;
+namespace pxs::interaction {
+
+// The enumerations and the condition are pxs-core's own (pxs/core/interaction/interaction.h), under the names of this layer
+using InteractionSource = pxs::core::interaction::Source;
+inline constexpr int kInteractionSourceCount = pxs::core::interaction::kSourceCount;
 // The filters and their operations are pxs-core's (pxs/core/filter/filter.h): the chain is run there; this is their Qt face
 using InteractionFilter = pxs::core::filter::Kind;
 inline constexpr int kInteractionFilterCount = pxs::core::filter::kKindCount;
@@ -61,42 +64,22 @@ inline constexpr int kMathOpCount = pxs::core::filter::kMathOpCount;
 QString mathOpName(MathOp op); // "x + a", "x − a"…
 bool mathOpUsesValue(MathOp op);
 double applyMathOp(MathOp op, double x, double a);
-enum class MidiMessageKind { ControlChange = 0, Note, PitchBend, ProgramChange };
-enum class Takeover { PickUp = 0, Jump };
-enum class InteractionMode { Mapping = 0, Action };
+using MidiMessageKind = pxs::core::interaction::MidiKind;
+using Takeover = pxs::core::interaction::Takeover;
+using InteractionMode = pxs::core::interaction::Mode;
 // A test of the source's value: Equal (within a millionth), Not Equal, Greater, Greater or Equal, Less, Less or Equal,
 // In Range [a, b], Out of Range
-enum class ConditionOp { Equal = 0, NotEqual, Greater, GreaterOrEqual, Less, LessOrEqual, InRange, OutOfRange };
-inline constexpr int kConditionOpCount = 8;
+using ConditionOp = pxs::core::interaction::ConditionOp;
+inline constexpr int kConditionOpCount = pxs::core::interaction::kConditionOpCount;
 QString conditionOpName(ConditionOp op); // "=", "≠", ">", "≥", "<", "≤", "in range", "out of range"
 
-struct InteractionCondition {
-    ConditionOp op = ConditionOp::GreaterOrEqual;
-    double a = 0.5, b = 1; // b: the range's upper end
-    bool test(double x) const;
-    bool operator==(const InteractionCondition &o) const { return op == o.op && a == o.a && b == o.b; }
-};
+using InteractionCondition = pxs::core::interaction::Condition;
 
 // What an Action does: sets a value of the show (a layer's id, 0: the composition) — fires an action, sets a switch
 // (0 / 1), a choice (its index) or a number. A number goes there over its time (seconds; 0: at once), from where it
 // is, eased by its curve (Engine::easingKeys) and the way its ramp says (an angle: the shortest way round); an action,
 // a switch, a choice are set at once.
-struct InteractionConsequence {
-    quint64 layer = 0;
-    QString param;
-    double value = 1;
-    double time = 0;
-    int curve = 3; // ease in-out
-    QString oscDestination;
-    QString oscAddress;
-    QJsonArray oscArguments;
-    bool sendsOsc() const { return !oscDestination.isEmpty(); }
-    bool operator==(const InteractionConsequence &o) const
-    {
-        return layer == o.layer && param == o.param && value == o.value && time == o.time && curve == o.curve &&
-               oscDestination == o.oscDestination && oscAddress == o.oscAddress && oscArguments == o.oscArguments;
-    }
-};
+using InteractionConsequence = pxs::core::interaction::Consequence; // holder, path, UTF-8 texts, the OSC arguments as JSON text
 
 QString interactionSourceName(InteractionSource s); // "Keyboard", "MIDI", "OSC", "Internal"
 QString interactionFilterName(InteractionFilter f); // "Average"…
@@ -117,117 +100,33 @@ std::pair<double, double> interactionStageSpan(const pxs::core::interaction::Sta
 QJsonObject interactionStageToJson(const pxs::core::interaction::Stage &stage);
 pxs::core::interaction::Stage interactionStageFromJson(const QJsonObject &o);
 
-// What came in from a source
-struct InteractionEvent {
-    InteractionSource source = InteractionSource::Keyboard;
-    QString address;   // Keyboard: the key ("Space", "Shift+A"); OSC: the address
-    QString port;      // MIDI: the input it came from
-    int channel = 0;   // MIDI: 1..16
-    MidiMessageKind message = MidiMessageKind::ControlChange;
-    int number = 0;    // MIDI: the controller, the note, the program
-    int argument = 0;  // OSC: which argument of the message
-    double value = 0;  // Keyboard: 1 pressed, 0 released; MIDI: 0..1; OSC: the value as sent
-    // A composite OSC color (native type 'r' or an RGB/RGBA number tuple).
-    // 0: scalar event, 3: RGB with target alpha preserved, 4: RGBA.
-    std::array<double, 4> color{{0, 0, 0, 1}};
-    int colorComponents = 0;
-    quint64 holder = 0; // the device id for Device events
-    QString describe() const; // "MIDI · ch 1 · CC 7", "Key Space", "OSC /fader/1"
-};
+// What came in from a source: pxs-core's own (address and port are UTF-8)
+using InteractionEvent = pxs::core::interaction::Event;
+QString describeEvent(const InteractionEvent &e); // "MIDI · ch 1 · CC 7", "Key Space", "OSC /fader/1"
 
 // A folder of the interactions list, as the layers' groups: it holds interactions and other groups (`parent`, 0: the list's
 // top level). Purely for putting the list in order: it changes nothing of how its interactions run.
-struct InteractionGroup {
-    quint64 id = 0;
-    QString name;
-    quint64 parent = 0;
-    bool operator==(const InteractionGroup &o) const { return id == o.id && name == o.name && parent == o.parent; }
-    QJsonObject toJson() const;
-    static InteractionGroup fromJson(const QJsonObject &o);
-};
+using InteractionGroup = pxs::core::interaction::Group;
+QJsonObject interactionGroupToJson(const InteractionGroup &g); // as saved
+InteractionGroup interactionGroupFromJson(const QJsonObject &o);
 
-struct Interaction {
-    quint64 id = 0;
-    QString name; // its own (empty: described by its source and its target)
-    quint64 group = 0; // the InteractionGroup it is in (0: the list's top level)
-    bool enabled = true;
-    InteractionSource source = InteractionSource::Keyboard;
+// The interaction is pxs-core's own (pxs/core/interaction/interaction.h): holder and path address its target, sourceHolder and sourcePath its
+// Internal source; the texts are UTF-8. What the Qt side adds is below: a label, the JSON in Qt's types, what a snapshot keeps.
+using Interaction = pxs::core::interaction::Interaction;
 
-    // The source
-    QString key;          // Keyboard
-    QString midiPort;     // MIDI: an input by name ("": any)
-    int midiChannel = 0;  // MIDI: 1..16 (0: any)
-    MidiMessageKind midiMessage = MidiMessageKind::ControlChange;
-    int midiNumber = 0;
-    QString oscAddress;   // OSC
-    int oscArgument = 0;
-    quint64 sourceLayer = 0; // Internal: a value of the show (a layer's id, 0: the composition) and its address
-    QString sourceParam;
-    // Audio is the program mix before the master fader, or the live input (AudioInput); band limits in Hz.
-    double audioLow = 20, audioHigh = 20000;
-    // Band: the level of the frequency region; Level: overall; Onset: how much attack there is (a smooth amount); Hit: a
-    // trigger at each hit in the frequency region, with its velocity (OnsetAnalysis.h), for an Envelope or an Action
-    enum class AudioFeature { Band = 0, Level, Onset, Hit };
-    AudioFeature audioFeature = AudioFeature::Band;
-    double audioSensitivity = 0.5; // Hit: how faint a hit it hears (0..1)
-    double audioGap = 0.08;        // Hit: the shortest time between two hits (seconds)
-    bool audioInput = false;
-
-    // The target: a value of the show (a layer's id, 0: the composition) and its address
-    quint64 layer = 0;
-    QString param;
-    // A complete color target normally changes RGB only. OSC 'r' and RGBA
-    // tuples can carry an unused/zero alpha; opt in explicitly to map it.
-    bool colorMapAlpha = false;
-    // An XY mapping keeps X in this interaction and Y in one scalar child.
-    // Each axis has its own input, range, filters and pick-up state.
-    // The child has no independent ID or target and cannot contain children.
-    std::vector<Interaction> xyInputs;
-    bool drives(const QString &path) const
-    {
-        if (path == param) return true;
-        if (!xyInputs.empty()) return path == param + "/x" || (xyInputs.front().enabled && path == param + "/y");
-        return path == param + "/r" || path == param + "/g" || path == param + "/b" ||
-               (colorMapAlpha && path == param + "/a");
-    }
-
-    // Action mode: its conditions on the source's value, all of them (or any) true, and what it does when that becomes
-    // true, and when it becomes false (Mapping: the chain below drives the target)
-    InteractionMode mode = InteractionMode::Mapping;
-    std::vector<InteractionCondition> conditions;
-    bool conditionsAll = true;
-    std::vector<InteractionConsequence> onTrue, onFalse;
-    bool isAction() const { return mode == InteractionMode::Action; }
-    bool conditionsMet(double x) const; // none: true (and then each value does the "if true" actions)
-
-    // The chain: its filters in their order, then the master level
-    double master = 1;    // 0..1
-    std::vector<pxs::core::interaction::Stage> sharedFilters; // before the target branches
-    std::vector<pxs::core::interaction::Stage> filters; // in their order
-    bool movesOverTime() const; // a filter on that moves by itself between values (Average, Damper, Delay…)
-    Takeover takeover = Takeover::Jump;
-
-    bool matches(const InteractionEvent &e) const; // the event is from its source
-    QString label() const; // its name, else its source ("Key Space", "MIDI ch 1 CC 7"…)
-    // What a snapshot keeps of it: on / off and its chain (not its source, not its target, not its name)
-    QJsonObject stateJson() const;
-    void applyState(const QJsonObject &state);
-    QJsonObject toJson() const;
-    static Interaction fromJson(const QJsonObject &o);
-    static std::vector<pxs::core::interaction::Stage> filtersFromJson(const QJsonObject &o); // its "filters"
-    static QJsonArray filtersToJson(const std::vector<pxs::core::interaction::Stage> &filters);
-    static QJsonObject merged(QJsonObject base, const QJsonObject &over); // `base` with `over`'s keys
-    static std::vector<pxs::core::timeline::Key> straightCurve(); // 0 → 0, 1 → 1
-    // A new one, set for its kind of source (MIDI and OSC: pick-up; a source range that suits it)
-    static Interaction made(InteractionSource s);
-};
+QString interactionLabel(const Interaction &it); // its name, else its source ("Key Space", "MIDI ch 1 CC 7"…)
+// What a snapshot keeps of it: on / off and its chain (not its source, not its target, not its name)
+QJsonObject interactionStateJson(const Interaction &it);
+void applyInteractionState(Interaction &it, const QJsonObject &state);
+// As saved: pxs-core's format, in Qt's JSON types. A text that is not an interaction (or is past pxs-core's limits) reads as `fallback`
+QJsonObject interactionToJson(const Interaction &it);
+Interaction interactionFromJson(const QJsonObject &o, const Interaction &fallback = {});
+std::vector<pxs::core::interaction::Stage> interactionFiltersFromJson(const QJsonObject &o); // its "filters"
+QJsonArray interactionFiltersToJson(const std::vector<pxs::core::interaction::Stage> &filters);
+QJsonObject mergedJson(QJsonObject base, const QJsonObject &over); // `base` with `over`'s keys
+std::vector<pxs::core::timeline::Key> straightCurve(); // 0 → 0, 1 → 1
 
 // Live scalar values for UI telemetry; independent of curves and source definitions.
-struct InteractionTelemetry {
-    quint64 id = 0;
-    double input = 0, output = 0, curveInput = 0;
-    double yInput = 0, yOutput = 0, yCurveInput = 0;
-    bool hasY = false;
-    int met = -1; // an Action: its conditions held (1) or not (0) at the last value; -1: none yet, or a Mapping
-    std::vector<double> stages, yStages; // the value after each filter (X's, Y's), in their order
-};
+using InteractionTelemetry = pxs::core::interaction::Telemetry;
+
+} // namespace pxs::interaction

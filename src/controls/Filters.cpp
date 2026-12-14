@@ -6,6 +6,9 @@
 #include <algorithm>
 #include <cmath>
 
+using namespace pxs;
+using namespace pxs::interaction;
+
 namespace pxs::controls {
 
 namespace {

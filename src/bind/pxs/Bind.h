@@ -18,9 +18,9 @@
 class QAbstractButton;
 class QComboBox;
 class QLineEdit;
-class SliderField;
 
 namespace pxs {
+class SliderField;
 
 core::tree::Node &bindToggle(core::tree::Tree &tree, const QString &path, QAbstractButton *button, const QString &description = {});
 // Float, or Int when the field has no decimals; the range is the field's own

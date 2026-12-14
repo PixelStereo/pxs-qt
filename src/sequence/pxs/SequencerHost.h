@@ -12,6 +12,8 @@
 #include <QtGlobal>
 #include <map>
 
+namespace pxs {
+
 // How a step times the snapshot or preset it recalls (Sequencer::Step::fade()). The content keeps its own times; the step says
 // how long the recall takes and how those times follow:
 //  - Follow: the values with a time of their own keep it, the others take `seconds` (a step's fade until now);
@@ -113,3 +115,5 @@ public:
     virtual void resumeAfterStop() {}
     virtual void noteCueInput() {}
 };
+
+} // namespace pxs

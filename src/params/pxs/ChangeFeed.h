@@ -10,6 +10,8 @@
 
 #include <QString>
 
+namespace pxs {
+
 inline pxs::core::ChangeFeed &changeFeed()
 {
     static pxs::core::ChangeFeed feed;
@@ -47,18 +49,18 @@ public:
 
 private:
     struct Adapter final : pxs::core::ChangeFeed::Observer {
-        std::atomic<::ChangeFeed::Observer *> target{nullptr};
+        std::atomic<ChangeFeed::Observer *> target{nullptr};
         void parameterWritten(std::uint64_t holder, std::string_view path) override
         {
-            if (::ChangeFeed::Observer *o = target.load(std::memory_order_acquire)) o->parameterWritten(holder, pxs::convert::fromUtf8(std::string(path)));
+            if (ChangeFeed::Observer *o = target.load(std::memory_order_acquire)) o->parameterWritten(holder, pxs::convert::fromUtf8(std::string(path)));
         }
         void layerChanged(std::uint64_t layer) override
         {
-            if (::ChangeFeed::Observer *o = target.load(std::memory_order_acquire)) o->layerChanged(layer);
+            if (ChangeFeed::Observer *o = target.load(std::memory_order_acquire)) o->layerChanged(layer);
         }
         void addressChanged(std::string_view address) override
         {
-            if (::ChangeFeed::Observer *o = target.load(std::memory_order_acquire)) o->addressChanged(pxs::convert::fromUtf8(std::string(address)));
+            if (ChangeFeed::Observer *o = target.load(std::memory_order_acquire)) o->addressChanged(pxs::convert::fromUtf8(std::string(address)));
         }
     };
     static Adapter &adapter()
@@ -67,3 +69,5 @@ private:
         return a;
     }
 };
+
+} // namespace pxs

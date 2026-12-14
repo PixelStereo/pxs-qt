@@ -32,6 +32,8 @@
 #include <functional>
 #include <vector>
 
+namespace pxs {
+
 namespace {
 constexpr double kPi = 3.14159265358979323846;
 constexpr auto kDefaultViewKey = "ui/colorPickerDefaultView";
@@ -969,3 +971,4 @@ void ColorChip::contextMenuEvent(QContextMenuEvent *event)
     menu.exec(event->globalPos());
 }
 
+} // namespace pxs

@@ -13,6 +13,8 @@
 #include <utility>
 #include <vector>
 
+namespace pxs::timeline {
+
 // Where a timeline is, for the editor (what it shows while it plays; its tracks and keys are the editor's own copy)
 struct AnimationPlayback {
     quint64 id = 0;
@@ -55,3 +57,5 @@ public:
     // own animation: 0) and the track (Player::Key: its index, and a point's axis). false: none
     virtual bool animationFilterSignal(const pxs::core::animation::Player::Key &, double *, std::vector<double> *) const { return false; }
 };
+
+} // namespace pxs::timeline

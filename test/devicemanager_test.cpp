@@ -42,6 +42,8 @@
 #include <QTableWidget>
 #include <cstdio>
 
+using namespace pxs;
+
 static int failures = 0;
 #define CHECK(cond)                                                                                            \
     do {                                                                                                       \

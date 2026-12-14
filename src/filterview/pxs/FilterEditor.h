@@ -32,12 +32,12 @@ using FilterChain = std::vector<pxs::core::interaction::Stage>;
 struct FilterInfo {
   QString group, summary, detail;
 };
-FilterInfo filterInfo(InteractionFilter kind);
+FilterInfo filterInfo(interaction::InteractionFilter kind);
 QStringList filterGroups(); // in the order the menus list them
 
 // The filters in a menu: a search field first (typing lists the filters whose name, group or description match; Return adds the
 // first), then by group, each with what it does in a line and, in its tooltip, when to use it
-void addFilterActions(QMenu *menu, const std::vector<InteractionFilter> &kinds, const std::function<void(InteractionFilter)> &chosen);
+void addFilterActions(QMenu *menu, const std::vector<interaction::InteractionFilter> &kinds, const std::function<void(interaction::InteractionFilter)> &chosen);
 // A menu made here is handed to this function first: an application shows the tooltips of menu entries in its status bar there
 void setMenuWatcher(std::function<void(QMenu *)> watcher);
 
@@ -48,7 +48,7 @@ struct Signal {
   double lo = 0, hi = 1;                          // the range of its bars
   std::function<double(double)> sent;             // what a value becomes when it is sent: a switch is 0 or 1, a count is rounded (none: as is)
   std::function<QString(double)> text;            // a value as text, in the bars
-  std::vector<InteractionFilter> offered;         // the filters worth adding to it (empty: all of them)
+  std::vector<interaction::InteractionFilter> offered;         // the filters worth adding to it (empty: all of them)
   // An application can attach to each control of a card (the key: a, b, c, d for the settings, "op" for a Math's operation, "enable" for its box;
   // the label is null for the last two): a preset, a link…
   std::function<void(int index, const QString &key, QWidget *label, QWidget *field)> decorate;
@@ -101,7 +101,7 @@ private:
   std::pair<double, double> spanBefore(int index) const;
   void fitItems();
   void alignInputBar();
-  void addFilter(InteractionFilter kind);
+  void addFilter(interaction::InteractionFilter kind);
   void showInput(bool available, double value);
 
   Signal spec;

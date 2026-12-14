@@ -6,11 +6,25 @@ application must write to build against it is listed under **Breaking**, with wh
 ## Unreleased
 
 ### Added
+- `pxs::LoopPump` (`pxs/LoopPump.h`, in `pxs::app`): any pxs-core `net::Loop` run by Qt's loop; `pxs::App` is built on it. An application at rest sleeps until a
+  packet or a timer of its own (pxs-core's frames run only while something moves).
 - `pxs::App` (`pxs/App.h`, target `pxs::app`, `examples/lights.cpp`): pxs-core's `app::App` (parameters, animations, presets, project file and its
   network) run by Qt's loop. Qt only lends its wait: a `QSocketNotifier` per socket and one timer sleep on what the core says (`waitingOn()`, `nextDueMs()`), and `App::pump(0)` does what is ready; nothing polls. The submodule is pinned on pxs-core's
   `claude/exciting-dirac-g3eh9d` (PixelStereo/pxs-core#63), not yet on its `main`.
 
 ### Breaking
+- **One interaction model: pxs-core's.** `Interaction`, `InteractionGraph`, `InteractionEvent`, `InteractionCondition`, `InteractionConsequence`, `InteractionGroup`,
+  `InteractionTelemetry` and the enumerations (`InteractionSource`, `MidiMessageKind`, `Takeover`, `InteractionMode`, `ConditionOp`, `Interaction::AudioFeature`)
+  are aliases of `pxs::core::interaction`'s: no second copy, no `toCore` / `fromCore`. Their texts are UTF-8 `std::string`, and some fields are renamed:
+  `layer` / `param` → `holder` / `path` (of an interaction and of a consequence), `sourceLayer` / `sourceParam` → `sourceHolder` / `sourcePath`; the OSC
+  arguments of a consequence are JSON text. What was a member is a function of Interactions.h: `interactionLabel`, `interactionToJson` / `interactionFromJson`,
+  `interactionStateJson` / `applyInteractionState`, `interactionFiltersToJson` / `interactionFiltersFromJson`, `mergedJson`, `straightCurve`,
+  `describeEvent`, `interactionGroupToJson` / `interactionGroupFromJson`, `interactionGraphToJson` / `interactionGraphFromJson` (a graph's `compile` and `connect` are
+  pxs-core's); `Interaction::made(source)` is pxs-core's, as is `matches`. The JSON is pxs-core's (read through its limits).
+- **No header of this repository declares a name in the global namespace any more.** `ParamInfo`, `Parameter`, `ChangeFeed`, `changeFeed()`, `Published`,
+  `BeatClock`, `Sequencer`, `SequencerHost`, `SliderField`, `RangeField`, `NumberBox`, `IntBox`, `ColorPicker`, the onset analysis are in `pxs`; the interaction
+  model (`Interaction`, `InteractionGraph`, `InteractionEvent`, `InteractionFilter`, `MathOp`, `InteractionRunner`, `InteractionHost`…) is in `pxs::interaction`;
+  `TimelineHost`, `AnimationPlayback`, `TrackModes` are in `pxs::timeline`. Write `using namespace pxs;` (and `pxs::interaction`), or qualify.
 - **One network stack: pxs-core's.** `pxs::OscService`, `pxs::QueryServer` and `pxs::MdnsResponder` and the target `pxs::oscquery` are deleted (700 lines of
   Qt sockets around pxs-core's own rules). An application runs `pxs::App` (Qt's loop on `core::net`) and reaches the service with `core().service()`:
   `start(oscPort, httpPort, announce)` is `core::app::Options`, `setLocalOnly` is `Options::localOnly`, `setBindAddress`, `setExtensions` and

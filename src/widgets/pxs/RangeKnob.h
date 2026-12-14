@@ -3,7 +3,7 @@
 #include <QString>
 #include <QWidget>
 
-class SliderField;
+namespace pxs { class SliderField; }
 class QLabel;
 
 namespace pxs {

@@ -10,7 +10,11 @@
 #ifdef Q_OS_MACOS
 #include <CoreFoundation/CoreFoundation.h>
 #include <functional>
+
 #endif
+
+using namespace pxs;
+using namespace pxs::interaction;
 
 using namespace pxs::midi;
 
@@ -130,7 +134,7 @@ int main(int argc, char **argv)
         inputs.setCallback([&](const InteractionEvent &event) {
             Interaction binding = Interaction::made(InteractionSource::Osc);
             learn(binding, event);
-            if (binding.midiPort == inName && binding.midiChannel == 1 && binding.midiNumber == 21 &&
+            if (binding.midiPort == inName.toStdString() && binding.midiChannel == 1 && binding.midiNumber == 21 &&
                 binding.matches(event))
                 ++learned;
         });

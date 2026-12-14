@@ -52,6 +52,8 @@
 class QThread;
 class QTimer;
 
+namespace pxs {
+
 class Sequencer : public QObject
 {
     Q_OBJECT
@@ -320,3 +322,5 @@ private:
     CueTiming m_timing;                // under m_mutex
     CueWorkTiming m_workTiming;         // under m_mutex
 };
+
+} // namespace pxs
