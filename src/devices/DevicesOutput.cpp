@@ -75,11 +75,14 @@ void Devices::rebuildDmxLater()
     m_dmxStale = true;
     if (m_dmxQueued) return;
     m_dmxQueued = true;
-    QMetaObject::invokeMethod(this, [this] {
-        m_dmxQueued = false;
-        computeDmx();
-        sayDmx();
-    }, Qt::QueuedConnection);
+    QMetaObject::invokeMethod(
+        this,
+        [this] {
+            m_dmxQueued = false;
+            computeDmx();
+            sayDmx();
+        },
+        Qt::QueuedConnection);
 }
 
 void Devices::sayDmx()
