@@ -1,3 +1,4 @@
+#include <pxs/core/interaction/describe.h>
 #include <pxs/Convert.h>
 #include <QJsonDocument>
 #include <tuple>
@@ -14,44 +15,14 @@ namespace pxs::interaction {
 // ---------------------------------------------------------------------------
 // Names
 // ---------------------------------------------------------------------------
-static const char *const kSources[] = {"keyboard", "midi", "osc", "internal", "audio", "device"};
-template <size_t N> static int keyIndex(const char *const (&keys)[N], const QString &k, int def)
-{
-    for (size_t i = 0; i < N; ++i)
-        if (k == QLatin1String(keys[i])) return int(i);
-    return def;
-}
-static const char *const kMidi[] = {"cc", "note", "pitch_bend", "program"};
-
-static const char *const kOps[] = {"eq", "ne", "gt", "ge", "lt", "le", "in", "out"};
-
 QString conditionOpName(ConditionOp op)
 {
-    switch (op) {
-    case ConditionOp::Equal: return QStringLiteral("=");
-    case ConditionOp::NotEqual: return QStringLiteral("≠");
-    case ConditionOp::Greater: return QStringLiteral(">");
-    case ConditionOp::GreaterOrEqual: return QStringLiteral("≥");
-    case ConditionOp::Less: return QStringLiteral("<");
-    case ConditionOp::LessOrEqual: return QStringLiteral("≤");
-    case ConditionOp::InRange: return QStringLiteral("in range");
-    case ConditionOp::OutOfRange: return QStringLiteral("out of range");
-    }
-    return QString();
+    return QString::fromStdString(pxs::core::interaction::conditionOpName(op));
 }
-
 
 QString interactionSourceName(InteractionSource s)
 {
-    switch (s) {
-    case InteractionSource::Keyboard: return QStringLiteral("Keyboard");
-    case InteractionSource::Midi: return QStringLiteral("MIDI");
-    case InteractionSource::Osc: return QStringLiteral("OSC");
-    case InteractionSource::Internal: return QStringLiteral("Internal");
-    case InteractionSource::Audio: return QStringLiteral("Audio");
-    case InteractionSource::Device: return QStringLiteral("Device");
-    }
-    return QString();
+    return QString::fromStdString(pxs::core::interaction::sourceName(s));
 }
 
 QString interactionFilterName(InteractionFilter f) { return QString::fromUtf8(pxs::core::filter::name(f)); }
@@ -73,13 +44,7 @@ double applyMathOp(MathOp op, double x, double a) { return pxs::core::filter::ap
 
 QString midiMessageName(MidiMessageKind k)
 {
-    switch (k) {
-    case MidiMessageKind::ControlChange: return QStringLiteral("CC");
-    case MidiMessageKind::Note: return QStringLiteral("Note");
-    case MidiMessageKind::PitchBend: return QStringLiteral("Pitch Bend");
-    case MidiMessageKind::ProgramChange: return QStringLiteral("Program");
-    }
-    return QString();
+    return QString::fromStdString(pxs::core::interaction::midiKindName(k));
 }
 
 FilterSetting interactionFilterSetting(InteractionFilter f, int which)
@@ -91,21 +56,7 @@ FilterSetting interactionFilterSetting(InteractionFilter f, int which)
 
 QString describeEvent(const InteractionEvent &e)
 {
-    const auto &[source, channel, message, number, argument, holder] = std::tie(e.source, e.channel, e.message, e.number, e.argument, e.holder);
-    const QString address = pxs::convert::fromUtf8(e.address);
-    switch (source) {
-    case InteractionSource::Keyboard: return QStringLiteral("Key %1").arg(address);
-    case InteractionSource::Midi: {
-        QString s = QStringLiteral("MIDI · ch %1 · %2").arg(channel).arg(midiMessageName(message));
-        if (message != MidiMessageKind::PitchBend) s += QStringLiteral(" %1").arg(number);
-        return s;
-    }
-    case InteractionSource::Osc: return QStringLiteral("OSC %1").arg(address) + (argument ? QStringLiteral(" [%1]").arg(argument) : QString());
-    case InteractionSource::Internal: return QStringLiteral("Internal");
-    case InteractionSource::Audio: return QStringLiteral("Audio");
-    case InteractionSource::Device: return QStringLiteral("Device %1 %2").arg(holder).arg(address);
-    }
-    return QString();
+    return QString::fromStdString(pxs::core::interaction::describe(e));
 }
 
 // ---------------------------------------------------------------------------
@@ -113,26 +64,7 @@ QString describeEvent(const InteractionEvent &e)
 // ---------------------------------------------------------------------------
 QString interactionLabel(const Interaction &it)
 {
-    using pxs::convert::fromUtf8;
-    const auto &[name, source, key, midiChannel, midiMessage, midiNumber, oscAddress, sourcePath, audioFeature, audioLow, audioHigh, audioInput, id] =
-        std::tie(it.name, it.source, it.key, it.midiChannel, it.midiMessage, it.midiNumber, it.oscAddress, it.sourcePath, it.audioFeature, it.audioLow, it.audioHigh, it.audioInput, it.id);
-    using AudioFeature = pxs::core::interaction::AudioFeature;
-    if (!name.empty()) return fromUtf8(name);
-    switch (source) {
-    case InteractionSource::Keyboard: return key.empty() ? QStringLiteral("Key") : QStringLiteral("Key %1").arg(fromUtf8(key));
-    case InteractionSource::Midi:
-        return QStringLiteral("MIDI %1 %2%3")
-            .arg(midiChannel ? QStringLiteral("ch %1").arg(midiChannel) : QStringLiteral("any ch"), midiMessageName(midiMessage),
-                 midiMessage == MidiMessageKind::PitchBend ? QString() : QStringLiteral(" %1").arg(midiNumber));
-    case InteractionSource::Osc: return oscAddress.empty() ? QStringLiteral("OSC") : QStringLiteral("OSC %1").arg(fromUtf8(oscAddress));
-    case InteractionSource::Internal: return QStringLiteral("Internal %1").arg(id);
-    case InteractionSource::Device: return sourcePath.empty() ? QStringLiteral("Device") : QStringLiteral("Device %1").arg(fromUtf8(sourcePath));
-    case InteractionSource::Audio: {
-        const QString what = audioFeature==AudioFeature::Band ? QStringLiteral("%1–%2 Hz").arg(audioLow,0,'f',0).arg(audioHigh,0,'f',0) : audioFeature==AudioFeature::Level ? QStringLiteral("level") : audioFeature==AudioFeature::Hit ? QStringLiteral("hits %1–%2 Hz").arg(audioLow,0,'f',0).arg(audioHigh,0,'f',0) : QStringLiteral("attacks");
-        return (audioInput ? QStringLiteral("Audio in ") : QStringLiteral("Audio ")) + what;
-    }
-    }
-    return QString();
+    return QString::fromStdString(pxs::core::interaction::label(it));
 }
 
 static const char *const kNotState[] = {
@@ -201,25 +133,12 @@ static std::vector<pxs::core::timeline::Key> curveFromJson(const QJsonArray &a)
 
 std::pair<double, double> interactionStageSpan(const pxs::core::interaction::Stage &stage, std::pair<double, double> input)
 {
-    if (!stage.enabled) return input;
-    switch (stage.kind) {
-    case InteractionFilter::Remap: return {std::min(stage.c, stage.d), std::max(stage.c, stage.d)};
-    case InteractionFilter::Clamp: return {std::min(stage.a, stage.b), std::max(stage.a, stage.b)};
-    case InteractionFilter::Curve:
-    case InteractionFilter::Steps:
-    case InteractionFilter::Threshold:
-    case InteractionFilter::Toggle:
-    case InteractionFilter::PulseDetection:
-    case InteractionFilter::Envelope:
-    case InteractionFilter::Speed:
-    case InteractionFilter::Physics: return {0.0, 1.0};
-    default: return input;
-    }
+    return pxs::core::interaction::stageSpan(stage, input);
 }
 
 QString interactionStageName(const pxs::core::interaction::Stage &stage)
 {
-    return stage.name.empty() ? interactionFilterName(stage.kind) : QString::fromStdString(stage.name);
+    return QString::fromStdString(pxs::core::interaction::stageName(stage));
 }
 
 QJsonObject interactionStageToJson(const pxs::core::interaction::Stage &stage)
