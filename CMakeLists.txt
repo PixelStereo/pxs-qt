@@ -260,7 +260,7 @@ target_link_libraries(pxs_filterview PUBLIC pxs::interaction pxs::widgets pxs::c
 
 # The editor of a timeline (from NyxMap): its transport, its ruler and zoom, and a row per track (keys or a wave, colours, events, points,
 # filters), on what an application tells it through a TimelineHost. Qt Widgets.
-add_library(pxs_timelineview STATIC src/timelineview/TimelineEditor.cpp src/timelineview/pxs/TimelineEditor.h)
+add_library(pxs_timelineview STATIC src/timelineview/AnimEditor.cpp src/timelineview/TrackRow.cpp src/timelineview/EventLane.cpp src/timelineview/ColorLane.cpp src/timelineview/TimeRuler.cpp src/timelineview/XyPathPreview.cpp src/timelineview/Menus.cpp src/timelineview/TimelineInternal.h src/timelineview/pxs/TimelineEditor.h)
 add_library(pxs::timelineview ALIAS pxs_timelineview)
 set_target_properties(pxs_timelineview PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_timelineview PUBLIC src/timelineview)
