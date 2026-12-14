@@ -106,7 +106,7 @@ ArgumentsEditor::ArgumentsEditor(const oscquery::RemoteNode &node, std::function
             v->addWidget(pad);
             const double x0 = rx.value("MIN").toDouble(), x1 = rx.value("MAX").toDouble(), y0 = ry.value("MIN").toDouble(), y1 = ry.value("MAX").toDouble();
             connect(pad, &pxs::widgets::XYPad::moved, this, [this, x0, x1, y0, y1](double x, double y) {
-                const auto at = [this](int k, double v) { return whole(m_tags[k]) ? std::round(v) : v; };
+                const auto at = [this](int k, double val) { return whole(m_tags[k]) ? std::round(val) : val; };
                 m_held[0] = at(0, x0 + x * (x1 - x0));
                 m_held[1] = at(1, y0 + y * (y1 - y0));
                 send();

@@ -52,8 +52,8 @@ void TimeRuler::paintEvent(QPaintEvent *)
     const double step = tickStep(m_t1 - m_t0, w, std::max(50, labelSpace));
     const int decimals = step < 0.5 ? 2 : step < 1 ? 1 : 0;
     double lastLabelRight = -10;
-    for (long long i = std::max(0LL, (long long)std::ceil(m_t0 / step)); i * step <= std::min(m_t1, m_duration) + 1e-9; ++i) {
-        const double t = i * step;
+    for (long long i = std::max(0LL, (long long)std::ceil(m_t0 / step)); double(i) * step <= std::min(m_t1, m_duration) + 1e-9; ++i) {
+        const double t = double(i) * step;
         p.setPen(QColor(90, 90, 98));
         p.drawLine(QPointF(x(t), height() - 6), QPointF(x(t), height()));
         const QString label = QString::number(t, 'f', decimals);

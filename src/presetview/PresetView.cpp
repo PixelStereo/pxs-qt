@@ -46,9 +46,9 @@ namespace {
 class PresetList : public QListWidget {
     QMimeData *mimeData(const QList<QListWidgetItem *> &items) const override
     {
-        auto *data = new QMimeData;
-        if (!items.empty()) data->setData("application/x-pxs-preset", items.front()->data(Qt::UserRole).toByteArray());
-        return data;
+        auto *mime = new QMimeData;
+        if (!items.empty()) mime->setData("application/x-pxs-preset", items.front()->data(Qt::UserRole).toByteArray());
+        return mime;
     }
 };
 
@@ -215,9 +215,9 @@ void addParameterEditors(QTreeWidget &tree, QTreeWidgetItem &item, const std::st
                     if (scalar.isString()) args.append(edit->text());
                     else if (scalar.isDouble()) {
                         bool ok = false;
-                        const double number = text.toDouble(&ok);
-                        if (!ok || !std::isfinite(number)) return;
-                        args.append(number);
+                        const double parsed = text.toDouble(&ok);
+                        if (!ok || !std::isfinite(parsed)) return;
+                        args.append(parsed);
                     } else if (scalar.isBool()) {
                         if (text != QStringLiteral("true") && text != QStringLiteral("false")) return;
                         args.append(text == QStringLiteral("true"));
@@ -295,8 +295,8 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, pxs::core::tree::PresetLibra
     m_scopeCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     m_scopeCombo->setMinimumContentsLength(12);
     connect(m_scopeCombo, &QComboBox::currentIndexChanged, this, [this](int index) {
-        const auto data = m_scopeCombo->itemData(index);
-        if (data.isValid()) m_captureScope = data.toString();
+        const auto picked = m_scopeCombo->itemData(index);
+        if (picked.isValid()) m_captureScope = picked.toString();
     });
     connect(m_scopeCombo, &QComboBox::activated, this, [this](int index) {
         if (m_scopeCombo->itemData(index).isValid()) return;
@@ -325,7 +325,7 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, pxs::core::tree::PresetLibra
     auto *timer = new QTimer(this);
     timer->setInterval(16);
     connect(timer, &QTimer::timeout, this, [this, timer] {
-        const double seconds = m_recallClock.restart() / 1000.0;
+        const double seconds = double(m_recallClock.restart()) / 1000.0;
         m_playback.advance(m_tree, seconds);
         if (!m_playback.active()) timer->stop();
     });

@@ -103,7 +103,9 @@ protected:
             const QRectF box(r.center().x() - 10, r.top() + 9, 20, 20);
             // At rest the icon already leans to its colour, so that the pages are told apart without being opened
             const QColor tint = accent(i, pal);
-            const QColor leaning = QColor::fromRgbF(ink.redF() * 0.45 + tint.redF() * 0.55, ink.greenF() * 0.45 + tint.greenF() * 0.55, ink.blueF() * 0.45 + tint.blueF() * 0.55);
+            const QColor leaning =
+                QColor::fromRgbF(float(ink.redF() * 0.45 + tint.redF() * 0.55), float(ink.greenF() * 0.45 + tint.greenF() * 0.55),
+                                 float(ink.blueF() * 0.45 + tint.blueF() * 0.55));
             p.setPen(QPen(s.off ? ink : current ? tint : leaning, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
             p.setBrush(Qt::NoBrush);
             if (m_items[size_t(i)].icon) m_items[size_t(i)].icon(p, box);

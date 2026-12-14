@@ -304,7 +304,7 @@ static double *physicsField(Control &c, const QString &key, double *lo, double *
     QString name = key;
     Physics *p = &c.physics;
     QString who;
-    const int dot = key.indexOf(QLatin1Char('.'));
+    const int dot = int(key.indexOf(QLatin1Char('.')));
     if (dot > 0) {
         const int ball = key.left(dot).toInt() - 1;
         if (c.kind != Kind::Points || ball < 0 || size_t(ball) >= c.balls.size()) return nullptr;
@@ -563,7 +563,7 @@ void fillBound(Control &c, const ParameterSource &source)
     case Kind::Toggle: c.value = now.toBool() ? 1.0 : 0.0; break;
     case Kind::Choice:
         if (!info.choices.empty()) c.choices = choicesOf(info);
-        c.value = std::max<qsizetype>(0, c.choices.indexOf(now.toString()));
+        c.value = double(std::max<qsizetype>(0, c.choices.indexOf(now.toString())));
         break;
     case Kind::Text:
         if (now.isString()) c.text = now.toString().left(Control::kTextMax);

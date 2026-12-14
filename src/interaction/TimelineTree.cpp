@@ -80,7 +80,7 @@ void declareFields(core::tree::Tree &tree, const std::string &path, const pxs::c
         QJsonObject data = trackToJson(t);
         data["keys"] = keys.array();
         const auto axes = t.axes;
-        if (const auto read = trackFromJson(data, 36000)) t = *read;
+        if (const auto parsed = trackFromJson(data, 36000)) t = *parsed;
         if (t.isPoint()) t.axes = axes;
     });
     std::set<std::string> points;

@@ -764,7 +764,6 @@ static void oscQuery()
         tree.add("/other/n" + std::to_string(k), std::move(other));
     }
     CHECK(host.serve());
-    pxs::core::net::OscService &service = host.core().service();
 
     dev::Devices devices(pxs::testing::testLoop(), QStringLiteral("DeviceManagerTest"));
     Context context(devices, QStringLiteral("DeviceManagerTest"));

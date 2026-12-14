@@ -326,8 +326,8 @@ void CurveLane::paintEvent(QPaintEvent *)
     // Seconds, and the values shown (their bounds and their middle, or zero)
     p.setPen(QColor(44, 44, 50));
     const double step = tickStep(m_t1 - m_t0, width() - 2 * kMargin, 50);
-    for (long long i = std::max(0LL, (long long)std::ceil(m_t0 / step)); i * step <= std::min(m_t1, m_duration) + 1e-9; ++i)
-        p.drawLine(QPointF(xOf(i * step), 0), QPointF(xOf(i * step), height()));
+    for (long long i = std::max(0LL, (long long)std::ceil(m_t0 / step)); double(i) * step <= std::min(m_t1, m_duration) + 1e-9; ++i)
+        p.drawLine(QPointF(xOf(double(i) * step), 0), QPointF(xOf(double(i) * step), height()));
     const double mid = (m_vlo < 0 && m_vhi > 0) ? 0.0 : (m_vlo + m_vhi) / 2;
     for (double v : {m_vlo, mid, m_vhi}) p.drawLine(QPointF(x0, yOf(v)), QPointF(x1, yOf(v)));
     QFont f = font();
@@ -833,13 +833,13 @@ void CurveLane::contextMenuEvent(QContextMenuEvent *e)
         QAction *cur = menu->addAction(QStringLiteral("Key here with the current value"), this, [this, t] {
             m_track.keys.push_back(pxs::core::timeline::Key{t, m_current(), 3});
             sortKeys(m_track.keys);
-            for (size_t k = 1; k < m_track.keys.size(); ++k) m_track.keys[k].isCurrentValue = false;
+            for (size_t n = 1; n < m_track.keys.size(); ++n) m_track.keys[n].isCurrentValue = false;
             update();
             emitEdited();
         });
         cur->setEnabled(bool(m_current));
         QAction *smooth = menu->addAction(QStringLiteral("Every key: Bézier"), this, [this] {
-            for (pxs::core::timeline::Key &k : m_track.keys) k.curve = pxs::core::timeline::kBezier;
+            for (pxs::core::timeline::Key &key : m_track.keys) key.curve = pxs::core::timeline::kBezier;
             update();
             emitEdited();
         });

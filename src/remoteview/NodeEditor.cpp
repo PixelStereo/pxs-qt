@@ -123,11 +123,11 @@ NodeEditor::NodeEditor(controls::ParameterSource &source, const oscquery::Remote
     } else if (m_control.kind == Kind::Color) {
         name->setText(node.path.section(QLatin1Char('/'), -2, -2)); // the colour's own name, not its channel's
         name->setText(name->text().left(1).toUpper() + name->text().mid(1));
-        const auto write = [this](const QColor &c) {
+        const auto writeColor = [this](const QColor &c) {
             m_control.rgb = {double(c.redF()), double(c.greenF()), double(c.blueF())};
             controls::setBoundColor(m_control, m_source, m_control.rgb[0], m_control.rgb[1], m_control.rgb[2]);
         };
-        const auto read = [this] {
+        const auto readColor = [this] {
             return QColor::fromRgbF(float(m_control.rgb[0]), float(m_control.rgb[1]), float(m_control.rgb[2]));
         };
         if (compact) {
@@ -135,17 +135,17 @@ NodeEditor::NodeEditor(controls::ParameterSource &source, const oscquery::Remote
             chip->setObjectName(QStringLiteral("color"));
             h->addWidget(chip);
             h->addStretch(1);
-            connect(chip, &ColorChip::colorEdited, this, write);
-            m_show = [chip, read] { chip->setColor(read()); };
+            connect(chip, &ColorChip::colorEdited, this, writeColor);
+            m_show = [chip, readColor] { chip->setColor(readColor()); };
         } else {
             auto *picker = new ColorPicker(false);
             picker->setCompact(true);
             picker->setObjectName(QStringLiteral("color"));
             h->addWidget(picker, 1);
-            connect(picker, &ColorPicker::colorEdited, this, write);
-            m_show = [picker, read] {
+            connect(picker, &ColorPicker::colorEdited, this, writeColor);
+            m_show = [picker, readColor] {
                 if (picker->underMouse() && QApplication::mouseButtons() != Qt::NoButton) return; // not while it is dragged
-                picker->setColor(read());
+                picker->setColor(readColor());
             };
         }
     } else if (m_control.kind == Kind::Text) {

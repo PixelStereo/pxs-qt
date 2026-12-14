@@ -102,12 +102,12 @@ int main(int argc, char **argv)
         for (int branch = 0; branch < 256; ++branch) {
             Interaction settings;
             settings.filters = {pxs::core::interaction::Stage::made(InteractionFilter::Damper)};
-            const auto filter = next++;
-            load.nodes.push_back({filter, Kind::Filter, settings});
-            load.edges.push_back({1, filter});
+            const auto filterNode = next++;
+            load.nodes.push_back({filterNode, Kind::Filter, settings});
+            load.edges.push_back({1, filterNode});
             for (int target = 0; target < 4; ++target) {
                 load.nodes.push_back({next, Kind::Destination, {}});
-                load.edges.push_back({filter, next++});
+                load.edges.push_back({filterNode, next++});
             }
         }
         processor.configure(load);

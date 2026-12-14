@@ -1,0 +1,31 @@
+# The style this code is written in. The code was not formatted by the tool: CI checks only the lines a change touches
+# (git clang-format), so a new or edited line follows this and the rest is left alone until it is edited.
+BasedOnStyle: LLVM
+Language: Cpp
+Standard: c++20
+IndentWidth: 4
+ColumnLimit: 140
+BreakBeforeBraces: Custom
+BraceWrapping:
+  AfterFunction: true
+  AfterNamespace: false
+  AfterClass: false
+  AfterStruct: false
+  AfterEnum: false
+  AfterControlStatement: Never
+  BeforeElse: false
+AccessModifierOffset: -4
+AllowShortFunctionsOnASingleLine: InlineOnly
+AllowShortIfStatementsOnASingleLine: AllIfsAndElse
+AllowShortLoopsOnASingleLine: true
+AllowShortLambdasOnASingleLine: All
+AllowShortEnumsOnASingleLine: true
+AllowShortCaseLabelsOnASingleLine: true
+PointerAlignment: Right
+DerivePointerAlignment: false
+NamespaceIndentation: None
+FixNamespaceComments: false
+SortIncludes: Never
+ReflowComments: false
+IndentCaseLabels: false
+PackConstructorInitializers: NextLine

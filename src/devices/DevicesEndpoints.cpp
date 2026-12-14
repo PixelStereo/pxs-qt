@@ -180,13 +180,13 @@ void Devices::resolve(quint64 endpoint)
     QHostInfo::lookupHost(host, this, [this, endpoint, host](const QHostInfo &info) {
         const Endpoint *x = endpointAt(endpoint);
         if (!x || text(x->host) != host) return;
-        Link &l = link(endpoint);
+        Link &lk = link(endpoint);
         for (const QHostAddress &a : info.addresses())
             if (a.protocol() == QAbstractSocket::IPv4Protocol) {
-                l.address = a;
+                lk.address = a;
                 break;
             }
-        l.error = l.address.isNull() ? QStringLiteral("Cannot find ") + host : QString();
+        lk.error = lk.address.isNull() ? QStringLiteral("Cannot find ") + host : QString();
         emit changed();
     });
 }

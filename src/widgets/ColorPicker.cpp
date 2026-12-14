@@ -64,7 +64,7 @@ QGradientStops hueGradient()
 
 QColor withAlpha(QColor c, double alpha)
 {
-    c.setAlphaF(std::clamp(alpha, 0.0, 1.0));
+    c.setAlphaF(float(std::clamp(alpha, 0.0, 1.0)));
     return c;
 }
 
@@ -157,7 +157,7 @@ protected:
 
         for (int i = 0; i < int(m_items.size()); ++i) {
             const QRectF cell = segment(i);
-            const bool on = m_items[i].view == m_current;
+            const bool on = m_items[size_t(i)].view == m_current;
             const bool hover = i == m_hover;
             if (on || hover) {
                 p.setPen(Qt::NoPen);
@@ -166,7 +166,7 @@ protected:
             }
             const QColor ink = on ? palette().color(QPalette::Text)
                                   : withAlpha(palette().color(QPalette::Text), hover ? 0.95 : 0.62);
-            paintItem(p, cell, m_items[i], ink);
+            paintItem(p, cell, m_items[size_t(i)], ink);
         }
         if (hasFocus()) {
             p.setBrush(Qt::NoBrush);
@@ -182,7 +182,7 @@ protected:
     {
         if (e->button() != Qt::LeftButton) return;
         const int i = indexAt(e->position());
-        if (i >= 0 && onPicked) onPicked(m_items[i].view);
+        if (i >= 0 && onPicked) onPicked(m_items[size_t(i)].view);
         e->accept();
     }
 
@@ -192,9 +192,9 @@ protected:
         if (!step) return QWidget::keyPressEvent(e);
         int at = 0;
         for (int i = 0; i < int(m_items.size()); ++i)
-            if (m_items[i].view == m_current) at = i;
+            if (m_items[size_t(i)].view == m_current) at = i;
         at = std::clamp(at + step, 0, int(m_items.size()) - 1);
-        if (onPicked) onPicked(m_items[at].view);
+        if (onPicked) onPicked(m_items[size_t(at)].view);
     }
 
     bool event(QEvent *e) override
@@ -202,7 +202,7 @@ protected:
         if (e->type() == QEvent::ToolTip) {
             const auto *help = static_cast<QHelpEvent *>(e);
             const int i = indexAt(help->pos());
-            if (i >= 0) QToolTip::showText(help->globalPos(), m_items[i].tip, this);
+            if (i >= 0) QToolTip::showText(help->globalPos(), m_items[size_t(i)].tip, this);
             else QToolTip::hideText();
             return true;
         }
@@ -282,7 +282,7 @@ public:
         update();
     }
 
-    QColor color() const { return QColor::fromHsvF(m_hue / 360.0, m_s, m_v, m_alpha / 255.0); }
+    QColor color() const { return QColor::fromHsvF(float(m_hue / 360.0), float(m_s), float(m_v), float(m_alpha / 255.0)); }
 
     // Where a hue is drawn on the ring, for tests and hit-testing alike (clockwise from 3 o'clock).
     QPointF ringPoint(int hue) const
@@ -437,9 +437,9 @@ protected:
         for (int i = 0; i < int(m_colors.size()); ++i) {
             const QRectF cell = cellRect(i);
             p.setPen(QPen(withAlpha(Qt::black, 0.35), 1));
-            p.setBrush(m_colors[i]);
+            p.setBrush(m_colors[size_t(i)]);
             p.drawRoundedRect(cell.adjusted(0.5, 0.5, -0.5, -0.5), 3, 3);
-            const bool on = QColor(m_colors[i].red(), m_colors[i].green(), m_colors[i].blue()) == m_current;
+            const bool on = QColor(m_colors[size_t(i)].red(), m_colors[size_t(i)].green(), m_colors[size_t(i)].blue()) == m_current;
             if (on || i == m_hover) {
                 p.setBrush(Qt::NoBrush);
                 p.setPen(QPen(on ? palette().color(QPalette::Link) : withAlpha(Qt::white, 0.7), on ? 2 : 1));
@@ -455,7 +455,7 @@ protected:
     {
         if (e->button() != Qt::LeftButton) return;
         const int i = indexAt(e->position());
-        if (i >= 0 && onPicked) onPicked(m_colors[i]);
+        if (i >= 0 && onPicked) onPicked(m_colors[size_t(i)]);
         e->accept();
     }
 
@@ -464,7 +464,7 @@ protected:
         if (e->type() == QEvent::ToolTip) {
             const auto *help = static_cast<QHelpEvent *>(e);
             const int i = indexAt(help->pos());
-            if (i >= 0) QToolTip::showText(help->globalPos(), m_colors[i].name().toUpper(), this);
+            if (i >= 0) QToolTip::showText(help->globalPos(), m_colors[size_t(i)].name().toUpper(), this);
             else QToolTip::hideText();
             return true;
         }
@@ -551,13 +551,14 @@ ColorPicker::ColorPicker(bool withAlpha, QWidget *parent) : QWidget(parent), m_w
     channels->setHorizontalSpacing(6);
     channels->setVerticalSpacing(3);
     for (int i = 0; i < channelCount; ++i) {
-        m_labels[i] = makeChannelLabel();
-        m_fields[i] = makeChannelField();
-        channels->addWidget(m_labels[i], i, 0, Qt::AlignVCenter);
-        channels->addWidget(m_fields[i], i, 1, Qt::AlignVCenter);
+        m_labels[size_t(i)] = makeChannelLabel();
+        m_fields[size_t(i)] = makeChannelField();
+        channels->addWidget(m_labels[size_t(i)], i, 0, Qt::AlignVCenter);
+        channels->addWidget(m_fields[size_t(i)], i, 1, Qt::AlignVCenter);
         channels->setRowStretch(i, 1);
-        connect(m_fields[i], &SliderField::valueEdited, this,
-                [this, i](double v) { if (!m_syncing) editChannel(i, v); });
+        connect(m_fields[size_t(i)], &SliderField::valueEdited, this, [this, i](double v) {
+            if (!m_syncing) editChannel(i, v);
+        });
     }
     channels->setColumnStretch(1, 1);
     stack->addWidget(m_channelPage);
@@ -715,19 +716,19 @@ void ColorPicker::editChannel(int channel, double value)
 {
     QColor c = m_color;
     if (channel == 3) {
-        c.setAlphaF(std::clamp(value / 100.0, 0.0, 1.0));
+        c.setAlphaF(float(std::clamp(value / 100.0, 0.0, 1.0)));
     } else if (m_view == HSL) {
         double saturation = m_hslSaturation, lightness = c.lightnessF();
         if (channel == 0) m_hue = std::clamp(int(std::lround(value)), 0, 359);
         if (channel == 1) m_hslSaturation = saturation = std::clamp(value / 100.0, 0.0, 1.0);
         if (channel == 2) lightness = std::clamp(value / 100.0, 0.0, 1.0);
-        c.setHslF(m_hue / 360.0, saturation, lightness, c.alphaF());
+        c.setHslF(float(m_hue / 360.0), float(saturation), float(lightness), c.alphaF());
     } else if (m_view == HSV) {
         double saturation = m_hsvSaturation, brightness = c.valueF();
         if (channel == 0) m_hue = std::clamp(int(std::lround(value)), 0, 359);
         if (channel == 1) m_hsvSaturation = saturation = std::clamp(value / 100.0, 0.0, 1.0);
         if (channel == 2) brightness = std::clamp(value / 100.0, 0.0, 1.0);
-        c.setHsvF(m_hue / 360.0, saturation, brightness, c.alphaF());
+        c.setHsvF(float(m_hue / 360.0), float(saturation), float(brightness), c.alphaF());
     } else {
         int rgb[3] = {c.red(), c.green(), c.blue()};
         rgb[channel] = std::clamp(int(std::lround(value)), 0, 255);
@@ -745,13 +746,15 @@ void ColorPicker::updateControls()
     const bool hsl = m_view == HSL;
     for (int i = 0; i < (m_withAlpha ? 4 : 3); ++i) {
         const bool percent = i == 3 || ((hsv || hsl) && i > 0);
-        m_labels[i]->setText(QString::fromLatin1(hsl ? "HSLA" : hsv ? "HSVA" : "RGBA").mid(i, 1));
-        m_fields[i]->setRange(0, i == 3 ? 100 : percent ? 100 : (hsv || hsl) ? 359 : 255);
-        m_fields[i]->setSuffix(i == 0 && (hsv || hsl) ? QStringLiteral("°") : percent ? QStringLiteral(" %") : QString());
-        m_fields[i]->setValue(i == 3 ? m_color.alphaF() * 100.0
-                                      : hsl ? (i == 0 ? m_hue : 100.0 * (i == 1 ? m_hslSaturation : m_color.lightnessF()))
-                                      : hsv ? (i == 0 ? m_hue : 100.0 * (i == 1 ? m_hsvSaturation : m_color.valueF()))
-                                            : (i == 0 ? m_color.red() : i == 1 ? m_color.green() : m_color.blue()));
+        m_labels[size_t(i)]->setText(QString::fromLatin1(hsl ? "HSLA" : hsv ? "HSVA" : "RGBA").mid(i, 1));
+        m_fields[size_t(i)]->setRange(0, i == 3 ? 100 : percent ? 100 : (hsv || hsl) ? 359 : 255);
+        m_fields[size_t(i)]->setSuffix(i == 0 && (hsv || hsl) ? QStringLiteral("°") : percent ? QStringLiteral(" %") : QString());
+        m_fields[size_t(i)]->setValue(i == 3 ? m_color.alphaF() * 100.0
+                                      : hsl  ? (i == 0 ? m_hue : 100.0 * (i == 1 ? m_hslSaturation : m_color.lightnessF()))
+                                      : hsv  ? (i == 0 ? m_hue : 100.0 * (i == 1 ? m_hsvSaturation : m_color.valueF()))
+                                             : (i == 0   ? m_color.red()
+                                                : i == 1 ? m_color.green()
+                                                         : m_color.blue()));
     }
     m_wheel->setHsv(m_hue, m_hsvSaturation, m_color.valueF(), m_color.alpha());
     if (m_wheelAlpha) {
@@ -774,12 +777,12 @@ void ColorPicker::updateGradients()
             opaque.setAlpha(255);
             stops = channelGradient(transparent, opaque);
         } else if (m_view == HSL) {
-            const double h = m_hue / 360.0, s = m_hslSaturation, l = m_color.lightnessF();
+            const float h = float(m_hue / 360.0), s = float(m_hslSaturation), l = m_color.lightnessF();
             if (i == 0) stops = hueGradient();
             else if (i == 1) stops = channelGradient(QColor::fromHslF(h, 0, l), QColor::fromHslF(h, 1, l));
             else stops = {{0, Qt::black}, {0.5, QColor::fromHslF(h, s, 0.5)}, {1, Qt::white}};
         } else if (m_view == HSV) {
-            const double h = m_hue / 360.0, s = m_hsvSaturation, v = m_color.valueF();
+            const float h = float(m_hue / 360.0), s = float(m_hsvSaturation), v = m_color.valueF();
             if (i == 0) stops = hueGradient();
             else if (i == 1) stops = channelGradient(QColor::fromHsvF(h, 0, v), QColor::fromHsvF(h, 1, v));
             else stops = channelGradient(Qt::black, QColor::fromHsvF(h, s, 1));
@@ -793,7 +796,7 @@ void ColorPicker::updateGradients()
             hi.setRgb(high[0], high[1], high[2]);
             stops = channelGradient(lo, hi);
         }
-        m_fields[i]->setGradient(stops);
+        m_fields[size_t(i)]->setGradient(stops);
     }
     if (m_wheelAlpha) {
         QColor lo = m_color, hi = m_color;
@@ -845,19 +848,19 @@ QColor ColorChip::parse(const QString &text)
 
 void ColorChip::copy() const
 {
-    auto *data = new QMimeData;
-    data->setText(text());
-    data->setColorData(m_color);
-    QGuiApplication::clipboard()->setMimeData(data);
+    auto *mime = new QMimeData;
+    mime->setText(text());
+    mime->setColorData(m_color);
+    QGuiApplication::clipboard()->setMimeData(mime);
 }
 
 bool ColorChip::paste()
 {
     if (m_readOnly) return false;
-    const QMimeData *data = QGuiApplication::clipboard()->mimeData();
-    if (!data) return false;
-    QColor c = data->hasColor() ? qvariant_cast<QColor>(data->colorData()) : QColor();
-    if (!c.isValid()) c = parse(data->text());
+    const QMimeData *mime = QGuiApplication::clipboard()->mimeData();
+    if (!mime) return false;
+    QColor c = mime->hasColor() ? qvariant_cast<QColor>(mime->colorData()) : QColor();
+    if (!c.isValid()) c = parse(mime->text());
     if (!c.isValid()) return false;
     edit(c);
     return true;
@@ -966,8 +969,8 @@ void ColorChip::contextMenuEvent(QContextMenuEvent *event)
     QMenu menu(this);
     menu.addAction(tr("Copy color"), this, &ColorChip::copy);
     auto *pasting = menu.addAction(tr("Paste color"), this, [this] { paste(); });
-    const QMimeData *data = QGuiApplication::clipboard()->mimeData();
-    pasting->setEnabled(!m_readOnly && data && (data->hasColor() || parse(data->text()).isValid()));
+    const QMimeData *mime = QGuiApplication::clipboard()->mimeData();
+    pasting->setEnabled(!m_readOnly && mime && (mime->hasColor() || parse(mime->text()).isValid()));
     menu.exec(event->globalPos());
 }
 

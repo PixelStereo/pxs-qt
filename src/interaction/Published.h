@@ -30,7 +30,7 @@ public:
     void publish(const T &value) {
         const unsigned current = m_published.load(std::memory_order_relaxed);
         for (unsigned offset = 1; offset < m_slots.size(); ++offset) {
-            const unsigned next = (current + offset) % m_slots.size();
+            const unsigned next = (current + offset) % unsigned(m_slots.size());
             auto &slot = m_slots[next];
             unsigned empty = 0;
             if (!slot.users.compare_exchange_strong(empty, writing,

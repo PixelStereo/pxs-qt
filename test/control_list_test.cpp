@@ -168,8 +168,8 @@ int main()
     const auto choice = forParameter(fake, 0, "mode", 0);
     check(choice && choice->kind == Control::Kind::Choice && choice->value == 1, "a choice");
     {
-        const auto ro = forParameter(fake, 0, "ro", 0);
-        check(ro && ro->widget == "meter" && ro->boundParam == "ro", "a read-only number is a view: a meter");
+        const auto readOnlyView = forParameter(fake, 0, "ro", 0);
+        check(readOnlyView && readOnlyView->widget == "meter" && readOnlyView->boundParam == "ro", "a read-only number is a view: a meter");
     }
     check(!forParameter(fake, 0, "nope", 0), "nor an unknown one");
     const auto color = forParameter(fake, 0, "tint/r", 0);
@@ -205,15 +205,18 @@ int main()
         target.balls[1].physics.friction = 7;
         target.points = {{0.5, 0.5}, {0.5, 0.5}};
         check(!forPhysics(target, "nonsense") && !forPhysics(target, "3.friction"), "a setting that is not there has no widget");
-        const auto view = forPhysics(target, "2.friction");
-        check(view && view->physTarget == 5 && view->max == 30 && view->value == 7 && view->name.contains("ball 2"), "a slider for a ball's friction");
-        std::vector<Control> list{target, *view};
-        list[1].id = 6;
-        fillPhysics(list);
-        check(list[1].value == 7, "its value is the setting");
-        check(setPhysics(list, 6, 12.5) && list[0].balls[1].physics.friction == 12.5 && list[0].balls[0].physics.friction == 5, "setting it sets that ball's physics only");
-        check(setPhysics(list, 6, 1e9) && list[0].balls[1].physics.friction == 30, "within the setting's range");
-        const Control again = Control::fromJson(list[1].toJson());
+        const auto frictionView = forPhysics(target, "2.friction");
+        check(frictionView && frictionView->physTarget == 5 && frictionView->max == 30 && frictionView->value == 7 &&
+                  frictionView->name.contains("ball 2"),
+              "a slider for a ball's friction");
+        std::vector<Control> views{target, *frictionView};
+        views[1].id = 6;
+        fillPhysics(views);
+        check(views[1].value == 7, "its value is the setting");
+        check(setPhysics(views, 6, 12.5) && views[0].balls[1].physics.friction == 12.5 && views[0].balls[0].physics.friction == 5,
+              "setting it sets that ball's physics only");
+        check(setPhysics(views, 6, 1e9) && views[0].balls[1].physics.friction == 30, "within the setting's range");
+        const Control again = Control::fromJson(views[1].toJson());
         check(again.physTarget == 5 && again.physKey == "2.friction", "it goes through JSON");
     }
     { // A macro: one value sent to several parameters, each in its own range, with its own curve
@@ -254,12 +257,12 @@ int main()
         check(setTargets(scene, f, 1, 0, false) && f.values["/a"].toDouble() == 80, "a button sends its high value when pressed");
         check(!setTargets(scene, f, 0, 0, false) && f.values["/a"].toDouble() == 80, "a scene button sends nothing when let go");
         check(setTargets(scene, f, 0, 0, true) && f.values["/a"].toDouble() == 20, "a hold button sends its low value when let go");
-        Control pad;
-        pad.kind = Control::Kind::Pad;
-        pad.targets = {{1, "/a", 0, 100, 1, 0, {}}, {1, "/d", 0, 1, 1, 1, {}}};
+        Control padMacro;
+        padMacro.kind = Control::Kind::Pad;
+        padMacro.targets = {{1, "/a", 0, 100, 1, 0, {}}, {1, "/d", 0, 1, 1, 1, {}}};
         f.values["/a"] = 0.0;
         f.values["/d"] = 0.0;
-        setTargets(pad, f, 0.4, 0);
+        setTargets(padMacro, f, 0.4, 0);
         check(std::abs(f.values["/a"].toDouble() - 40) < 1e-9 && f.values["/d"].toDouble() == 0.0, "a pad's X goes to the X targets only");
     }
     if (!failures) std::printf("control_list: ok\n");

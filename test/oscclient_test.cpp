@@ -90,9 +90,11 @@ int main(int argc, char **argv)
                               {"EXTENDED_TYPE", QJsonArray{"position.cartesian.x", QJsonValue()}}, {"TAGS", QJsonArray{"a"}},
                               {"DEFAULT_VALUE", QJsonArray{0.5, 0.5}}}}}}};
         CHECK(shorthand.load(doc));
-        const RemoteNode *p = shorthand.find("/p");
-        CHECK(p && p->range.size() == 2 && p->range.at(1).toObject().value("MAX").toInt() == 1 && p->unit == QStringList({"distance.m", "distance.m"}));
-        CHECK(p->extendedType == QStringList({"position.cartesian.x", ""}) && p->tags == QStringList{"a"} && p->defaultValue.size() == 2);
+        const RemoteNode *shorthandNode = shorthand.find("/p");
+        CHECK(shorthandNode && shorthandNode->range.size() == 2 && shorthandNode->range.at(1).toObject().value("MAX").toInt() == 1 &&
+              shorthandNode->unit == QStringList({"distance.m", "distance.m"}));
+        CHECK(shorthandNode->extendedType == QStringList({"position.cartesian.x", ""}) && shorthandNode->tags == QStringList{"a"} &&
+              shorthandNode->defaultValue.size() == 2);
     }
     const RemoteNode *level_ = remote.find("/mix/level");
     CHECK(level_ && level_->type == "f" && level_->access == 3 && level_->value.at(0).toDouble() == 0.25);
@@ -272,9 +274,10 @@ int main(int argc, char **argv)
         CHECK(t.load(QJsonDocument::fromJson(R"({"FULL_PATH": "/", "CONTENTS": {
           "next": {"FULL_PATH": "/next", "ACCESS": 2, "DESCRIPTION": "Launch Next Column"},
           "group": {"FULL_PATH": "/group", "ACCESS": 2, "CONTENTS": {"x": {"FULL_PATH": "/group/x", "TYPE": "f", "ACCESS": 3}}}}})").object()));
-        core::tree::ParamInfo info;
+        core::tree::ParamInfo paramInfo;
         const RemoteNode *next = t.find("/next");
-        CHECK(next && next->isMomentaryAction() && next->toParamInfo(&info) && info.type == core::tree::ParamInfo::Type::Trigger && info.action);
+        CHECK(next && next->isMomentaryAction() && next->toParamInfo(&paramInfo) &&
+              paramInfo.type == core::tree::ParamInfo::Type::Trigger && paramInfo.action);
         CHECK(Client::toMessage(*next, {}).types.isEmpty() && Client::toMessage(*next, {}).args.isEmpty());
         CHECK(!t.find("/group")->isMomentaryAction());
     }

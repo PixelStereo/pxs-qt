@@ -220,7 +220,7 @@ std::vector<ListPage::Row> OscQueryPage::list() const
 
 quint64 OscQueryPage::addServer(const QString &hostPort)
 {
-    const int colon = hostPort.lastIndexOf(QLatin1Char(':'));
+    const int colon = int(hostPort.lastIndexOf(QLatin1Char(':')));
     bool number = false;
     const int port = colon > 0 ? hostPort.mid(colon + 1).toInt(&number) : 0;
     const QString host = hostPort.left(colon).trimmed();
@@ -267,7 +267,7 @@ QWidget *OscQueryPage::inspect(quint64 id)
         connect(address, &QLineEdit::editingFinished, page, [this, address, eid] {
             const Endpoint *now = m_context.devices.endpoint(eid);
             if (!now || address->text() == ports::label(*now)) return;
-            const int colon = address->text().lastIndexOf(QLatin1Char(':'));
+            const int colon = int(address->text().lastIndexOf(QLatin1Char(':')));
             bool number = false;
             const int port = colon > 0 ? address->text().mid(colon + 1).toInt(&number) : 0;
             if (!number || port < 1 || port > 65535) return address->setText(ports::label(*now));

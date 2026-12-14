@@ -68,3 +68,53 @@ jobs:
       - run: ctest --test-dir build --output-on-failure
         env:
           QT_QPA_PLATFORM: offscreen
+
+  # What pxs-core is built with, as errors: the library has none of these warnings, and a new one would hide behind the old ones
+  strict:
+    runs-on: ubuntu-latest
+    container: debian:bookworm
+    steps:
+      - name: Dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git build-essential cmake ninja-build qt6-base-dev libqt6websockets6-dev libqt6opengl6-dev libgl1-mesa-dev
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPXS_STRICT=ON -DPXS_WERROR=ON
+      - run: cmake --build build
+
+  # The whole suite under AddressSanitizer and UndefinedBehaviorSanitizer (Qt itself is not instrumented)
+  sanitizers:
+    runs-on: ubuntu-latest
+    container: debian:bookworm
+    steps:
+      - name: Dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git build-essential cmake ninja-build qt6-base-dev libqt6websockets6-dev libqt6opengl6-dev libgl1-mesa-dev python3
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - run: >
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
+      - run: cmake --build build
+      - run: ctest --test-dir build --output-on-failure
+        env:
+          QT_QPA_PLATFORM: offscreen
+          ASAN_OPTIONS: detect_leaks=0
+
+  # Only the lines a change touches: the code was not formatted by the tool
+  format:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: sudo apt-get install -y --no-install-recommends clang-format-18
+      - run: |
+          base=$(git merge-base origin/${{ github.base_ref }} HEAD)
+          out=$(git clang-format-18 --diff "$base" -- ':!third_party' '*.cpp' '*.h' || true)
+          if [ -n "$out" ] && ! echo "$out" | grep -q "did not modify any files"; then echo "$out"; exit 1; fi

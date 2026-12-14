@@ -58,7 +58,7 @@ public:
             ++v->second.fires;
             return true;
         }
-        if (v->second.info.type == ParamInfo::Type::Choice) v->second.number = v->second.info.choices.indexOf(value.toString());
+        if (v->second.info.type == ParamInfo::Type::Choice) v->second.number = double(v->second.info.choices.indexOf(value.toString()));
         else v->second.number = value.toDouble();
         ++v->second.writes;
         return true;

@@ -101,8 +101,8 @@ public:
             const bool autoFollow = idx.data(Qt::UserRole).toBool();
             const QColor ink = autoFollow ? QColor("#b7a1d9") : QColor("#d5bd82");
             QColor fill = ink, edge = ink;
-            fill.setAlphaF(.12);
-            edge.setAlphaF(.6);
+            fill.setAlphaF(.12f);
+            edge.setAlphaF(.6f);
             const QRectF r = QRectF(opt.rect).adjusted(8, 6, -8, -6);
             p->save();
             p->setRenderHint(QPainter::Antialiasing);
@@ -120,7 +120,7 @@ public:
         const QVariant fraction = idx.data(kFractionRole);
         if (fraction.isValid()) { // a time on its way: the part gone by, in its colour
             QColor c = idx.column() == PreWaitColumn ? kPreWait : idx.column() == PostWaitColumn ? kPostWait : kAction;
-            c.setAlphaF(.32);
+            c.setAlphaF(.32f);
             QRect r = opt.rect.adjusted(1, 1, -1, -1);
             r.setWidth(int(r.width() * std::clamp(fraction.toDouble(), 0.0, 1.0)));
             p->fillRect(r, c);
@@ -484,7 +484,7 @@ QWidget *SequenceView::stepInspector(int row, QWidget *parent)
     auto *layout = new QVBoxLayout(panel);
     const auto current = sequence();
     if (row < 0 || row >= int(current.steps.size())) return panel;
-    auto step = std::make_shared<Sequencer::Step>(current.steps[row]);
+    auto step = std::make_shared<Sequencer::Step>(current.steps[size_t(row)]);
     auto *form = new QFormLayout;
     layout->addLayout(form);
     auto *description = new QLineEdit(QString::fromStdString(step->description));
@@ -535,13 +535,14 @@ QWidget *SequenceView::stepInspector(int row, QWidget *parent)
                 const auto group = path.substr(0, path.find('/', 1));
                 QTreeWidgetItem *item;
                 if (group != path) {
-                    auto &parent = groups[group];
-                    if (!parent) {
-                        parent = new QTreeWidgetItem(tree, {QString::fromStdString(group)});
-                        parent->setExpanded(true);
-                        pxs::presetview::addParameterEditors(*tree, *parent, group, preset, step->presetOverrides, step->fade.seconds, true, update);
+                    auto &holder = groups[group];
+                    if (!holder) {
+                        holder = new QTreeWidgetItem(tree, {QString::fromStdString(group)});
+                        holder->setExpanded(true);
+                        pxs::presetview::addParameterEditors(*tree, *holder, group, preset, step->presetOverrides, step->fade.seconds, true,
+                                                             update);
                     }
-                    item = new QTreeWidgetItem(parent, {QString::fromStdString(path.substr(group.size() + 1))});
+                    item = new QTreeWidgetItem(holder, {QString::fromStdString(path.substr(group.size() + 1))});
                 } else item = new QTreeWidgetItem(tree, {QString::fromStdString(path)});
                 pxs::presetview::addParameterEditors(*tree, *item, path, preset, step->presetOverrides, step->fade.seconds, true, update);
             }

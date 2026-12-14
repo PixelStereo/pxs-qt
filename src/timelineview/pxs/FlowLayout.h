@@ -23,7 +23,7 @@ public:
         addChildWidget(w);
         m_items.append(new QWidgetItem(w));
     }
-    int count() const override { return m_items.size(); }
+    int count() const override { return int(m_items.size()); }
     QLayoutItem *itemAt(int i) const override { return i >= 0 && i < m_items.size() ? m_items.at(i) : nullptr; }
     QLayoutItem *takeAt(int i) override { return i >= 0 && i < m_items.size() ? m_items.takeAt(i) : nullptr; }
     Qt::Orientations expandingDirections() const override { return {}; }

@@ -242,9 +242,12 @@ void EventLane::editArguments(int key)
         else if (const auto *s = a.get<std::string>()) addRow(4, QString::fromStdString(*s));
         else if (const auto *blob = a.get<pxs::core::Blob>())
             addRow(5, QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(blob->data()), qsizetype(blob->size())).toBase64()));
-        else if (const auto *v3 = a.get<pxs::core::Vec3>()) for (const float f : *v3) addRow(0, QString::number(f, 'g', 9));
-        else if (const auto *v2 = a.get<pxs::core::Vec2>()) for (const float f : *v2) addRow(0, QString::number(f, 'g', 9));
-        else if (const auto *v4 = a.get<pxs::core::Vec4>()) for (const float f : *v4) addRow(0, QString::number(f, 'g', 9));
+        else if (const auto *v3 = a.get<pxs::core::Vec3>())
+            for (const float component : *v3) addRow(0, QString::number(component, 'g', 9));
+        else if (const auto *v2 = a.get<pxs::core::Vec2>())
+            for (const float component : *v2) addRow(0, QString::number(component, 'g', 9));
+        else if (const auto *v4 = a.get<pxs::core::Vec4>())
+            for (const float component : *v4) addRow(0, QString::number(component, 'g', 9));
     }
     auto *add = new QPushButton(QStringLiteral("Add argument"));
     QObject::connect(add, &QPushButton::clicked, &dialog, [addRow] { addRow(0, {}); });

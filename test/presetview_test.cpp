@@ -290,31 +290,31 @@ int main(int argc, char **argv)
 
     // A color kept as its channels: one square on their group's row, the channels folded under it, what is put on it written to all
     {
-        Tree tree;
+        Tree colorTree;
         std::array<Cell, 3> cells{Cell{Value(1.0)}, Cell{Value(0.0)}, Cell{Value(0.0)}};
         for (int k = 0; k < 3; ++k) {
             const std::string name(1, "rgb"[k]);
-            auto p = makeParam(cells[size_t(k)], name, Type::Float);
-            p->range(0, 1).colorComponent(k);
-            tree.add("/layer/tint/" + name, std::move(p));
+            auto channel = makeParam(cells[size_t(k)], name, Type::Float);
+            channel->range(0, 1).colorComponent(k);
+            colorTree.add("/layer/tint/" + name, std::move(channel));
         }
-        pxs::presetview::PresetView view(tree);
-        view.captureCurrent("Colors");
-        auto *details = view.inspector()->findChild<QTreeWidget *>();
-        auto *compact = view.findChild<QPushButton *>("compactValues");
+        pxs::presetview::PresetView colorView(colorTree);
+        colorView.captureCurrent("Colors");
+        auto *colorDetails = colorView.inspector()->findChild<QTreeWidget *>();
+        auto *compact = colorView.findChild<QPushButton *>("compactValues");
         check(compact && compact->isChecked(), "the values are compact unless chosen otherwise");
-        const auto groups = details->findItems("Tint", Qt::MatchExactly | Qt::MatchRecursive);
+        const auto groups = colorDetails->findItems("Tint", Qt::MatchExactly | Qt::MatchRecursive);
         check(!groups.empty() && !groups.front()->isExpanded() && groups.front()->childCount() == 3, "a color's channels are folded");
-        auto *chip = groups.empty() ? nullptr : qobject_cast<ColorChip *>(details->itemWidget(groups.front(), 1));
+        auto *chip = groups.empty() ? nullptr : qobject_cast<ColorChip *>(colorDetails->itemWidget(groups.front(), 1));
         check(chip && chip->color() == QColor(255, 0, 0), "its group's row shows the color");
         if (chip) {
             int changes = 0;
-            QObject::connect(&view, &pxs::presetview::PresetView::presetsChanged, [&] { ++changes; });
+            QObject::connect(&colorView, &pxs::presetview::PresetView::presetsChanged, [&] { ++changes; });
             QGuiApplication::clipboard()->setText(QStringLiteral("#0000FF"));
             check(chip->paste() && changes == 1, "a paste is one change");
-            const auto &values = view.presets().front().values;
+            const auto &values = colorView.presets().front().values;
             check(values.at("/layer/tint/r") == "[0]" && values.at("/layer/tint/b") == "[1]", "all the channels are written");
-            auto *red = details->itemWidget(groups.front()->child(2), 1); // sorted: b, g, r
+            auto *red = colorDetails->itemWidget(groups.front()->child(2), 1); // sorted: b, g, r
             auto *field = red ? red->findChild<QDoubleSpinBox *>() : nullptr;
             check(field && field->value() == 0.0, "the channels' rows follow the square");
             if (field) {
@@ -323,30 +323,30 @@ int main(int argc, char **argv)
             }
         }
         if (compact) compact->click();
-        const auto full = details->findItems("Tint", Qt::MatchExactly | Qt::MatchRecursive);
-        check(!full.empty() && !details->itemWidget(full.front(), 1), "not compact: the channels are rows of their own");
+        const auto full = colorDetails->findItems("Tint", Qt::MatchExactly | Qt::MatchRecursive);
+        check(!full.empty() && !colorDetails->itemWidget(full.front(), 1), "not compact: the channels are rows of their own");
         if (compact) compact->click();
     }
 
     // On the application's library: what the application stores is listed after refresh(), and what the view does is the application's
     {
-        pxs::core::tree::Tree tree;
+        pxs::core::tree::Tree libraryTree;
         Cell cell;
         cell.value = pxs::core::Value(0.5);
-        auto p = makeParam(cell, "Level", Type::Float);
-        p->range(0, 1);
-        tree.add("/level", std::move(p));
+        auto levelParam = makeParam(cell, "Level", Type::Float);
+        levelParam->range(0, 1);
+        libraryTree.add("/level", std::move(levelParam));
         pxs::core::tree::PresetLibrary library;
-        library.capture(tree, "/", "From the app");
-        pxs::presetview::PresetView view(tree, library);
-        check(view.presets().size() == 1 && view.currentPresetIndex() == 0, "a view on a library lists what it holds");
-        library.capture(tree, "/", "Stored later");
-        view.refresh();
-        auto *list = view.findChild<QListWidget *>();
+        library.capture(libraryTree, "/", "From the app");
+        pxs::presetview::PresetView libraryView(libraryTree, library);
+        check(libraryView.presets().size() == 1 && libraryView.currentPresetIndex() == 0, "a view on a library lists what it holds");
+        library.capture(libraryTree, "/", "Stored later");
+        libraryView.refresh();
+        auto *list = libraryView.findChild<QListWidget *>();
         check(list && list->count() == 2, "refresh() lists what the application stored since");
-        view.captureCurrent("From the view");
+        libraryView.captureCurrent("From the view");
         check(library.size() == 3 && library.presets().back().name == "From the view", "the view's capture is in the application's library");
-        view.setLocked(0, true);
+        libraryView.setLocked(0, true);
         check(library.isLocked(0), "and so is a lock");
     }
 

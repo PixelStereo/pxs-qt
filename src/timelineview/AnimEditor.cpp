@@ -232,12 +232,12 @@ AnimEditor::AnimEditor(TimelineHost *host, QUndoStack *undo, Layout layout, bool
         scroll->setFrameShape(QFrame::NoFrame);
         scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
         scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        auto *host = new QWidget;
-        m_tracks = new QVBoxLayout(host);
+        auto *content = new QWidget;
+        m_tracks = new QVBoxLayout(content);
         m_tracks->setContentsMargins(0, 0, 0, 0);
         m_tracks->setSpacing(1);
         m_tracks->addStretch();
-        scroll->setWidget(host);
+        scroll->setWidget(content);
         v->addWidget(scroll, 1);
     } else {
         m_tracks = new QVBoxLayout;
@@ -488,7 +488,7 @@ void AnimEditor::rebuildRows()
     {
         const QSignalBlocker block(m_trackPick);
         m_trackPick->clear();
-        for (int k = 0; k < int(m_edit.tracks.size()); ++k) m_trackPick->addItem(trackLabel(m_edit.tracks[k]), k);
+        for (int k = 0; k < int(m_edit.tracks.size()); ++k) m_trackPick->addItem(trackLabel(m_edit.tracks[size_t(k)]), k);
         const int at = m_trackPick->findData(m_selectedTrack);
         if (at >= 0) m_trackPick->setCurrentIndex(at);
     }
@@ -496,8 +496,7 @@ void AnimEditor::rebuildRows()
         const QSignalBlocker block(m_editTrack);
         m_editTrack->clear();
         for (int k = 0; k < int(m_edit.tracks.size()); ++k)
-            if (canOverlay(m_edit.tracks[k]))
-                m_editTrack->addItem(trackLabel(m_edit.tracks[k]), k);
+            if (canOverlay(m_edit.tracks[size_t(k)])) m_editTrack->addItem(trackLabel(m_edit.tracks[size_t(k)]), k);
         const int selection = m_editTrack->findData(previous);
         if (selection >= 0) m_editTrack->setCurrentIndex(selection);
         m_overlay->setEnabled(m_editTrack->count() > 1); // there is a track to overlay: the box is shown either way
@@ -539,11 +538,11 @@ void AnimEditor::updateOverlay()
     for (int i = 0; i < m_editTrack->count(); ++i) {
         const int index = m_editTrack->itemData(i).toInt();
         if (index >= int(m_rows.size()) || index >= int(m_edit.tracks.size())) continue;
-        const auto &track = m_edit.tracks[index];
+        const auto &track = m_edit.tracks[size_t(index)];
         m_editTrack->setItemText(i, trackLabel(track));
         m_editTrack->setItemData(i, index == m_overlayIndex ? QVariant{} : QVariant(color(index)), Qt::ForegroundRole);
         if (!active) continue;
-        const auto [lo, hi] = m_rows[index]->fullRange();
+        const auto [lo, hi] = m_rows[size_t(index)]->fullRange();
         if (!m_overlayRange) m_overlayRange = std::pair{lo, hi};
         else {
             m_overlayRange->first = std::min(m_overlayRange->first, lo);
@@ -552,13 +551,13 @@ void AnimEditor::updateOverlay()
         if (index == m_overlayIndex) continue;
         auto shown = track;
         if (!shown.keys.empty() && shown.keys.front().isCurrentValue && !std::isfinite(shown.captured))
-            shown.captured = m_rows[index]->currentValue();
+            shown.captured = m_rows[size_t(index)]->currentValue();
         overlays.push_back({index, std::move(shown), color(index)});
     }
     for (int i = 0; i < int(m_rows.size()); ++i) {
         if (i >= int(m_edit.tracks.size())) break;
-        auto *row = m_rows[i];
-        row->setVisible(!active || i == m_overlayIndex || !canOverlay(m_edit.tracks[i]));
+        auto *row = m_rows[size_t(i)];
+        row->setVisible(!active || i == m_overlayIndex || !canOverlay(m_edit.tracks[size_t(i)]));
         if (i == m_overlayIndex) row->m_lane->setOverlays(std::move(overlays), m_pickCurve->isChecked());
         else row->m_lane->setOverlays({}, false);
         if (row->isVisibleTo(this)) row->applyView();
@@ -727,7 +726,7 @@ void AnimEditor::fitView()
         lv.center = (lo + hi) / 2;
     }
     if (m_zoomY) {
-        const QSignalBlocker b(m_zoomY);
+        const QSignalBlocker zoomBlock(m_zoomY);
         m_zoomY->setValue(0);
     }
     applyView();

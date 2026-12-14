@@ -243,7 +243,7 @@ protected:
 private:
     void step()
     {
-        const double dt = m_clock.restart() * 0.001;
+        const double dt = double(m_clock.restart()) * 0.001;
         m_time += dt;
         const double low = hasFinal ? m_v.finalLevel : 0;
         if (m_stage == 1) {

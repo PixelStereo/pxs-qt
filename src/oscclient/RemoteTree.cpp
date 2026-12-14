@@ -188,10 +188,11 @@ bool RemoteNode::toParamInfo(core::tree::ParamInfo *out) const
     c.extendedType = utf8(extendedType);
     if (!c.toParamInfo(out)) return false;
     // A channel of a colour published one node each ("…/r" said "color.rgb.r"): a view of it is then a view of the whole colour
-    const QString kind = extendedType.value(0);
+    const QString colorKind = extendedType.value(0);
     for (int k = 0; k < 3; ++k) {
         const QLatin1Char letter("rgb"[k]);
-        if (out->isNumber() && kind == QStringLiteral("color.rgb.") + letter && path.endsWith(QStringLiteral("/") + letter)) out->colorComponent = k;
+        if (out->isNumber() && colorKind == QStringLiteral("color.rgb.") + letter && path.endsWith(QStringLiteral("/") + letter))
+            out->colorComponent = k;
     }
     return true;
 }

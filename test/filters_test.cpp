@@ -124,8 +124,9 @@ int main()
         FilterRunner tr;
         check(!tr.trace(5).has_value(), "nothing set: no trace");
         tr.input(5, QJsonArray{stage("clamp", 0.2, 0.8), stage("clamp", 0.3, 0.5)}, 1.0);
-        const auto t = tr.trace(5);
-        check(t && t->in == 1.0 && t->stages.size() == 2 && t->stages[0] == 0.8 && t->stages[1] == 0.5, "the value after each stage");
+        const auto traced = tr.trace(5);
+        check(traced && traced->in == 1.0 && traced->stages.size() == 2 && traced->stages[0] == 0.8 && traced->stages[1] == 0.5,
+              "the value after each stage");
     }
 
     // Over time: a smoothing starts where the value is, then follows it, and stops when it got there

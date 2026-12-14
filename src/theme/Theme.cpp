@@ -52,16 +52,16 @@ Palette nyxmap()
 QColor signalColor(const QColor &accent)
 {
     const QColor hsv = accent.toHsv();
-    return QColor::fromHsvF(hsv.hsvHueF(), hsv.hsvSaturationF() * 0.62, hsv.valueF() * 0.82, hsv.alphaF());
+    return QColor::fromHsvF(hsv.hsvHueF(), float(hsv.hsvSaturationF() * 0.62), float(hsv.valueF() * 0.82), hsv.alphaF());
 }
 
 QColor textOnFill(const Palette &p) { return qGray(p.fill.rgb()) >= 128 ? p.dark : p.text; }
 
 QString resolve(QString s, const Palette &p)
 {
-    const QColor selection = QColor::fromRgbF(p.base.redF() * 0.7 + p.link.redF() * 0.3,
-                                               p.base.greenF() * 0.7 + p.link.greenF() * 0.3,
-                                               p.base.blueF() * 0.7 + p.link.blueF() * 0.3);
+    const QColor selection =
+        QColor::fromRgbF(float(p.base.redF() * 0.7 + p.link.redF() * 0.3), float(p.base.greenF() * 0.7 + p.link.greenF() * 0.3),
+                         float(p.base.blueF() * 0.7 + p.link.blueF() * 0.3));
     return s.replace("@midlight", p.midlight.name()).replace("@alternate", p.alternate.name())
         .replace("@shadow", p.shadow.name()).replace("@dark", p.dark.name())
         .replace("@window", p.window.name()).replace("@light", p.light.name())
@@ -81,8 +81,9 @@ QString resolve(QString s, const Palette &p)
 namespace {
 QColor mix(const QColor &from, const QColor &to, qreal amount)
 {
-    return QColor::fromRgbF(from.redF() + (to.redF() - from.redF()) * amount, from.greenF() + (to.greenF() - from.greenF()) * amount,
-                            from.blueF() + (to.blueF() - from.blueF()) * amount);
+    return QColor::fromRgbF(float(from.redF() + (to.redF() - from.redF()) * amount),
+                            float(from.greenF() + (to.greenF() - from.greenF()) * amount),
+                            float(from.blueF() + (to.blueF() - from.blueF()) * amount));
 }
 
 // The contour of a button that is on in a colour other than the accent: in full, and dimmed once disabled
