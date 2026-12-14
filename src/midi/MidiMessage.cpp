@@ -27,12 +27,6 @@ bool parse(const uint8_t *m, size_t n, InteractionEvent &e)
     return true;
 }
 
-std::vector<uint8_t> controlChange(int channel, int controller, double value) { return core::midi::controlChange(channel, controller, value); }
-std::vector<uint8_t> noteOn(int channel, int note, double velocity) { return core::midi::noteOn(channel, note, velocity); }
-std::vector<uint8_t> noteOff(int channel, int note) { return core::midi::noteOff(channel, note); }
-std::vector<uint8_t> pitchBend(int channel, double value) { return core::midi::pitchBend(channel, value); }
-std::vector<uint8_t> programChange(int channel, int program) { return core::midi::programChange(channel, program); }
-
 void learn(Interaction &it, const InteractionEvent &e)
 {
     it.source = InteractionSource::Midi;
