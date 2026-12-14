@@ -16,7 +16,8 @@ find_package(Qt6 6.4 QUIET COMPONENTS WebSockets)
 # Devices: what an application drives (OSCQuery found or added, plain OSC, DMX fixtures on 8 or 16 bits, MIDI instruments), the same in
 # every application: pxs-core's device model with its transport (OSCQuery clients and discovery, UDP, the universes for the DMX outputs,
 # the MIDI ports). From OSCQlock's destinations. Qt Core and Network.
-add_library(pxs_devices STATIC src/devices/Devices.cpp src/devices/pxs/Devices.h)
+add_library(pxs_devices STATIC src/devices/Devices.cpp src/devices/DevicesReceive.cpp src/devices/DevicesEndpoints.cpp
+    src/devices/DevicesOutput.cpp src/devices/DevicesState.cpp src/devices/DevicesInternal.h src/devices/pxs/Devices.h)
 add_library(pxs::devices ALIAS pxs_devices)
 set_target_properties(pxs_devices PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_devices PUBLIC src/devices)
