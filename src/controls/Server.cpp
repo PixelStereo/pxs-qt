@@ -174,7 +174,9 @@ bool Server::message(ClientId, const QString &, const QJsonObject &)
 {
     return false;
 }
-void Server::tick() {}
+void Server::tick()
+{
+}
 void Server::clientGone(ClientId)
 {
 }
