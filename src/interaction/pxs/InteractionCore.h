@@ -21,8 +21,6 @@ namespace core = pxs::core::interaction;
 
 core::Interaction toCore(const Interaction &it);
 Interaction fromCore(const core::Interaction &it);
-core::Consequence toCore(const InteractionConsequence &c);
-InteractionConsequence fromCore(const core::Consequence &c);
 core::Graph toCore(const InteractionGraph &g);
 InteractionGraph fromCore(const core::Graph &g);
 InteractionTelemetry fromCore(const core::Telemetry &t);

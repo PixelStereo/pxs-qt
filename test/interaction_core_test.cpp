@@ -110,15 +110,15 @@ std::vector<Interaction> sample()
     action.conditionsAll = false;
     action.conditions = {{ConditionOp::InRange, 0.2, 0.8}, {ConditionOp::NotEqual, 0.5, 1}};
     InteractionConsequence set;
-    set.layer = 9;
-    set.param = "speed";
+    set.holder = 9;
+    set.path = "speed";
     set.value = 2.5;
     set.time = 1.5;
     set.curve = 1;
     InteractionConsequence send;
     send.oscDestination = "10.0.0.2:9000";
     send.oscAddress = "/cue/go";
-    send.oscArguments = QJsonArray{"$value", 3, 2.5, "go", true, QJsonValue()};
+    send.oscArguments = R"(["$value",3,2.5,"go",true,null])";
     action.onTrue = {set, send};
     action.onFalse = {set};
     list.push_back(action);

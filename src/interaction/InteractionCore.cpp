@@ -26,35 +26,6 @@ static_assert(onset::kBands == core::onset::kBands && onset::kHistory == core::o
 
 // ---- a stage, a consequence, a condition
 
-core::Consequence toCore(const InteractionConsequence &q)
-{
-    core::Consequence c;
-    c.holder = q.layer;
-    c.path = toUtf8(q.param);
-    c.value = q.value;
-    c.time = q.time;
-    c.curve = q.curve;
-    c.oscDestination = toUtf8(q.oscDestination);
-    c.oscAddress = toUtf8(q.oscAddress);
-    c.oscArguments = q.oscArguments.isEmpty() ? std::string() : QJsonDocument(q.oscArguments).toJson(QJsonDocument::Compact).toStdString();
-    return c;
-}
-
-InteractionConsequence fromCore(const core::Consequence &c)
-{
-    InteractionConsequence q;
-    q.layer = c.holder;
-    q.param = fromUtf8(c.path);
-    q.value = c.value;
-    q.time = c.time;
-    q.curve = c.curve;
-    q.oscDestination = fromUtf8(c.oscDestination);
-    q.oscAddress = fromUtf8(c.oscAddress);
-    if (!c.oscArguments.empty()) q.oscArguments = QJsonDocument::fromJson(QByteArray::fromStdString(c.oscArguments)).array();
-    return q;
-}
-
-
 // ---- an interaction
 
 core::Interaction toCore(const Interaction &it)
@@ -87,8 +58,8 @@ core::Interaction toCore(const Interaction &it)
     c.mode = it.mode;
     c.conditions = it.conditions;
     c.conditionsAll = it.conditionsAll;
-    for (const InteractionConsequence &q : it.onTrue) c.onTrue.push_back(toCore(q));
-    for (const InteractionConsequence &q : it.onFalse) c.onFalse.push_back(toCore(q));
+    c.onTrue = it.onTrue;
+    c.onFalse = it.onFalse;
     c.master = it.master;
     c.sharedFilters = it.sharedFilters;
     c.filters = it.filters;
@@ -126,8 +97,8 @@ Interaction fromCore(const core::Interaction &c)
     it.mode = c.mode;
     it.conditions = c.conditions;
     it.conditionsAll = c.conditionsAll;
-    for (const core::Consequence &q : c.onTrue) it.onTrue.push_back(fromCore(q));
-    for (const core::Consequence &q : c.onFalse) it.onFalse.push_back(fromCore(q));
+    it.onTrue = c.onTrue;
+    it.onFalse = c.onFalse;
     it.master = c.master;
     it.sharedFilters = c.sharedFilters;
     it.filters = c.filters;

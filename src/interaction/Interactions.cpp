@@ -1,4 +1,5 @@
 #include <pxs/Convert.h>
+#include <QJsonDocument>
 #include <tuple>
 #include "Interactions.h"
 #include "Anim.h"
@@ -397,10 +398,10 @@ QJsonObject Interaction::toJson() const
             QJsonArray a;
             for (const InteractionConsequence &c : v) {
                 if (c.sendsOsc())
-                    a.append(QJsonObject{{"osc_destination", c.oscDestination}, {"osc_address", c.oscAddress},
-                                         {"osc_arguments", c.oscArguments}});
+                    a.append(QJsonObject{{"osc_destination", pxs::convert::fromUtf8(c.oscDestination)}, {"osc_address", pxs::convert::fromUtf8(c.oscAddress)},
+                                         {"osc_arguments", c.oscArguments.empty() ? QJsonArray() : QJsonDocument::fromJson(QByteArray::fromStdString(c.oscArguments)).array()}});
                 else
-                    a.append(QJsonObject{{"layer", QString::number(c.layer)}, {"param", c.param}, {"value", c.value},
+                    a.append(QJsonObject{{"layer", QString::number(c.holder)}, {"param", pxs::convert::fromUtf8(c.path)}, {"value", c.value},
                                          {"time", c.time}, {"curve", c.curve}});
             }
             return a;
@@ -466,17 +467,18 @@ Interaction Interaction::fromJson(const QJsonObject &o)
         for (const QJsonValue &x : v.toArray()) {
             const QJsonObject c = x.toObject();
             InteractionConsequence q;
-            q.layer = c.value("layer").toString().toULongLong();
-            q.param = c.value("param").toString();
+            q.holder = c.value("layer").toString().toULongLong();
+            q.path = pxs::convert::toUtf8(c.value("param").toString());
             const double value = c.value("value").toDouble(1);
             q.value = std::isfinite(value) ? value : 1;
             const double time = c.value("time").toDouble(0);
             q.time = std::isfinite(time) ? std::clamp(time, 0.0, 600.0) : 0;
             q.curve = std::clamp(c.value("curve").toInt(3), 0, 5);
-            q.oscDestination = c.value("osc_destination").toString();
-            q.oscAddress = c.value("osc_address").toString();
-            q.oscArguments = c.value("osc_arguments").toArray();
-            if (q.sendsOsc() || !q.param.isEmpty()) out.push_back(q);
+            q.oscDestination = pxs::convert::toUtf8(c.value("osc_destination").toString());
+            q.oscAddress = pxs::convert::toUtf8(c.value("osc_address").toString());
+            const QJsonArray arguments = c.value("osc_arguments").toArray();
+            if (!arguments.isEmpty()) q.oscArguments = QJsonDocument(arguments).toJson(QJsonDocument::Compact).toStdString();
+            if (q.sendsOsc() || !q.path.empty()) out.push_back(q);
         }
         return out;
     };

@@ -40,10 +40,10 @@ public:
     bool rewritesEachFrame(const std::string &path) const override { return m_host.rewritesEachFrame(fromUtf8(path)); }
     void runConsequence(const core::Consequence &c, double sourceValue) override
     {
-        if (!c.sendsOsc() && m_host.runConsequence(fromCore(c), sourceValue)) return;
+        if (!c.sendsOsc() && m_host.runConsequence(c, sourceValue)) return;
         Host::runConsequence(c, sourceValue);
     }
-    void sendOsc(const core::Consequence &c, double sourceValue) override { m_host.sendOsc(fromCore(c), sourceValue); }
+    void sendOsc(const core::Consequence &c, double sourceValue) override { m_host.sendOsc(c, sourceValue); }
     double audioBand(bool input, double low, double high) override { return m_host.audioBand(input, low, high); }
     double audioLevel(bool input) override { return m_host.audioLevel(input); }
     double audioOnset(bool input) override { return m_host.audioOnset(input); }

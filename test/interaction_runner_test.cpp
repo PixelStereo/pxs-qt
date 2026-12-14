@@ -227,8 +227,8 @@ int main()
         it.mode = InteractionMode::Action;
         it.conditions = {InteractionCondition{ConditionOp::GreaterOrEqual, 0.5, 1}};
         InteractionConsequence toC;
-        toC.layer = 3;
-        toC.param = "mode";
+        toC.holder = 3;
+        toC.path = "mode";
         toC.value = 2;
         InteractionConsequence toA = toC;
         toA.value = 0;
