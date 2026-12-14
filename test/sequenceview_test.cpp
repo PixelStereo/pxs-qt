@@ -32,16 +32,15 @@ void check(bool ok, const char *what)
     }
 }
 
-class Host : public SequencerHost, public pxs::sequenceview::SequenceViewHost
+class Host : public pxs::core::sequence::Host, public pxs::sequenceview::SequenceViewHost
 {
 public:
     std::vector<std::pair<quint64, pxs::core::timeline::Action>> controlled;
     BeatClock clock;
-    void controlAnimation(quint64 id, pxs::core::timeline::Action a, double, pxs::core::timeline::Loop, int) override { controlled.emplace_back(id, a); }
-    double animationPlayTime(quint64) const override { return 0; }
-    double animationRemaining(quint64) const override { return 0; }
+    void controlTimeline(std::uint64_t id, pxs::core::timeline::Action a, double, pxs::core::timeline::Loop, int) override { controlled.emplace_back(id, a); }
+    double timelinePlayTime(std::uint64_t) const override { return 0; }
+    double timelineRemaining(std::uint64_t) const override { return 0; }
     const BeatClock &beatClock() const override { return clock; }
-    bool fadesManual() const override { return true; }
     std::vector<std::pair<quint64, QString>> timelines() const override { return {{5, QStringLiteral("Intro")}, {6, QStringLiteral("Song")}}; }
     quint64 currentTimeline() const override { return 6; }
 };
@@ -52,11 +51,11 @@ int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
     Host host;
-    pxs::Annotated<QRecursiveMutex> mutex;
-    Sequencer seq(host, mutex);
+    Sequencer seq(host);
+    seq.setTimeScale(0); // the test moves time by hand
     Sequencer::Sequence s;
     Sequencer::Step a;
-    a.description = QStringLiteral("Intro");
+    a.description = "Intro";
     a.timeline = 5;
     a.preWait = 1;
     s.steps = {a};
@@ -118,7 +117,7 @@ int main(int argc, char **argv)
     // Load as Next
     seq.stopAll();
     Sequencer::Step b;
-    b.description = QStringLiteral("Outro");
+    b.description = "Outro";
     b.timeline = 6;
     s = seq.sequence(0);
     s.steps.push_back(b);

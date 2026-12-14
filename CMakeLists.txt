@@ -176,15 +176,13 @@ target_include_directories(pxs_interaction PUBLIC src/interaction)
 target_link_libraries(pxs_interaction PUBLIC Qt6::Core pxs-core::timeline pxs-core::animation pxs-core::filter pxs-core::interaction pxs::params PRIVATE pxs-core::device)
 
 # Sequences, the cue lists of a show (from NyxMap): ordered steps that recall a snapshot or a preset or drive a timeline, played by GO,
-# with their waits, follows, groups, tracking and clocks. The application answers what a step needs (SequencerHost.h); the musical
-# clock (BeatClock.h) and the timings are here too
-add_library(pxs_sequence STATIC src/sequence/Sequencer.cpp src/sequence/SequencerAdvance.cpp src/sequence/SequencerData.cpp src/sequence/SequencerInternal.h src/sequence/BeatClock.cpp src/sequence/TimingHistogram.cpp
-    src/sequence/pxs/Sequencer.h src/sequence/pxs/SequencerHost.h src/sequence/pxs/BeatClock.h src/sequence/pxs/AnnotatedMutex.h
-    src/sequence/pxs/TimingHistogram.h)
+# with their waits, follows, groups, tracking and clocks. All of that is pxs-core's (pxs-core::sequence): this is its Qt face, with the
+# signals of its changes and the timer that moves its time (Sequencer.h), and the musical clock with the application's change feed (BeatClock.h)
+add_library(pxs_sequence STATIC src/sequence/Sequencer.cpp src/sequence/BeatClock.cpp src/sequence/pxs/Sequencer.h src/sequence/pxs/BeatClock.h)
 add_library(pxs::sequence ALIAS pxs_sequence)
 set_target_properties(pxs_sequence PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_sequence PUBLIC src/sequence)
-target_link_libraries(pxs_sequence PUBLIC pxs-core::tree pxs-core::sequence pxs::interaction pxs::params Qt6::Core)
+target_link_libraries(pxs_sequence PUBLIC pxs-core::sequence pxs::params Qt6::Core)
 
 # A sequence as a cue list on screen, for an application whose steps drive timelines (OSCQlock): GO, the step on standby, the times
 # of the steps on their way in NyxMap's colours, undo steps. Qt Widgets
@@ -423,9 +421,6 @@ if(PXS_BUILD_TESTS)
     add_executable(pxs_sequence_test test/sequence_test.cpp)
     target_link_libraries(pxs_sequence_test PRIVATE pxs::sequence)
     add_test(NAME sequence COMMAND pxs_sequence_test)
-    add_executable(pxs_sequence_threads_test test/sequence_threads_test.cpp)
-    target_link_libraries(pxs_sequence_threads_test PRIVATE pxs::sequence)
-    add_test(NAME sequence_threads COMMAND pxs_sequence_threads_test)
     add_executable(pxs_sequenceview_test test/sequenceview_test.cpp)
     target_link_libraries(pxs_sequenceview_test PRIVATE pxs::sequenceview)
     add_test(NAME sequenceview COMMAND pxs_sequenceview_test)

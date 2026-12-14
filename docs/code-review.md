@@ -20,7 +20,9 @@ the applications themselves (NyxMap builds against this layer; it was read, not 
 
 ## Findings
 
-### F1 · The cue clock thread had no test and no written contract — **fixed**
+### F1 · The cue clock thread had no test and no written contract — **fixed**, then **removed**
+> Later, the sequencer moved into pxs-core and lost its clock thread: it runs on its owner's thread, so this finding and the references to `SequencerHost` and `sequence_threads_test` below describe the code as it was at review time.
+
 `Sequencer` runs a thread of its own that calls the application's `SequencerHost`. Every existing test uses a host with `fadesManual() == true`,
 which returns at the first line of `startTimer()`: no test ever left the calling thread. With pxs-core 0c7a608 a `pxs::core::tree::Tree`
 used from a thread other than its owner's aborts in every build, so *which thread calls the host* became a safety contract.

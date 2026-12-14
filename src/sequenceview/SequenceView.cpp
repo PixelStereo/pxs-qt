@@ -287,8 +287,8 @@ SequenceView::SequenceView(Sequencer &sequencer, SequenceViewHost *host, QUndoSt
         Sequencer::Sequence s = sequence();
         if (row >= int(s.steps.size())) return;
         auto &next = s.steps[size_t(row)].next;
-        next = next == Sequencer::StepContinue::AutoFollow ? Sequencer::StepContinue::Wait : Sequencer::StepContinue::AutoFollow;
-        apply(s, next == Sequencer::StepContinue::AutoFollow ? QStringLiteral("Auto Follow") : QStringLiteral("Wait for GO"));
+        next = next == Sequencer::Continue::AutoFollow ? Sequencer::Continue::Wait : Sequencer::Continue::AutoFollow;
+        apply(s, next == Sequencer::Continue::AutoFollow ? QStringLiteral("Auto Follow") : QStringLiteral("Wait for GO"));
     });
     connect(m_table, &QTableWidget::itemChanged, this, [this] {
         if (!m_filling) QTimer::singleShot(0, this, [this] { store(); }); // not from inside the item's own change
@@ -331,7 +331,7 @@ void SequenceView::rebuild()
     for (int row = 0; row < int(s.steps.size()); ++row) {
         const Sequencer::Step &st = s.steps[size_t(row)];
         const bool group = !st.actions.empty();
-        m_table->setItem(row, TextColumn, new QTableWidgetItem(st.description));
+        m_table->setItem(row, TextColumn, new QTableWidgetItem(QString::fromStdString(st.description)));
         m_table->setItem(row, PreWaitColumn, timeItem(st.preWait));
         m_table->setItem(row, PostWaitColumn, timeItem(st.postWait));
         const bool valued = !group && (st.action == pxs::core::timeline::Action::Seek || st.action == pxs::core::timeline::Action::Speed);
@@ -339,7 +339,7 @@ void SequenceView::rebuild()
         if (!valued) value->setText(QString());
         m_table->setItem(row, ValueColumn, value);
         auto *next = new QTableWidgetItem;
-        next->setData(Qt::UserRole, st.next == Sequencer::StepContinue::AutoFollow);
+        next->setData(Qt::UserRole, st.next == Sequencer::Continue::AutoFollow);
         next->setFlags(next->flags() & ~Qt::ItemIsEditable);
         m_table->setItem(row, NextColumn, next);
 
@@ -403,7 +403,7 @@ void SequenceView::refresh()
         mark(PostWaitColumn, ph != phases.end() ? ph->second.post : -1);
     }
     m_go->setEnabled(next >= 0);
-    m_next->setText(next >= 0 && next < int(s.steps.size()) ? QStringLiteral("%1   %2").arg(next + 1).arg(s.steps[size_t(next)].description)
+    m_next->setText(next >= 0 && next < int(s.steps.size()) ? QStringLiteral("%1   %2").arg(next + 1).arg(QString::fromStdString(s.steps[size_t(next)].description))
                                                             : QStringLiteral("— end of the sequence —"));
     QString state = QStringLiteral("%1 step(s)").arg(s.steps.size());
     if (!phases.empty()) {
@@ -420,7 +420,7 @@ void SequenceView::store()
     Sequencer::Sequence s = sequence();
     for (int row = 0; row < m_table->rowCount() && row < int(s.steps.size()); ++row) {
         Sequencer::Step &st = s.steps[size_t(row)];
-        if (const QTableWidgetItem *text = m_table->item(row, TextColumn)) st.description = text->text();
+        if (const QTableWidgetItem *text = m_table->item(row, TextColumn)) st.description = text->text().toStdString();
         if (const QTableWidgetItem *pre = m_table->item(row, PreWaitColumn)) st.preWait = pre->data(Qt::EditRole).toDouble();
         if (const QTableWidgetItem *post = m_table->item(row, PostWaitColumn)) st.postWait = post->data(Qt::EditRole).toDouble();
         if (!st.actions.empty() || st.preset) continue; // a group: its actions as they are
@@ -437,9 +437,9 @@ void SequenceView::store()
 void SequenceView::apply(const Sequencer::Sequence &after, const QString &text)
 {
     const Sequencer::Sequence before = sequence();
-    QJsonArray a, b;
-    for (const auto &st : before.steps) a.append(Sequencer::stepToJson(st));
-    for (const auto &st : after.steps) b.append(Sequencer::stepToJson(st));
+    std::vector<std::string> a, b; // as the document writes them: what a step says, not what the list holds of it while it plays
+    for (const auto &st : before.steps) a.push_back(core::sequence::toJson(st));
+    for (const auto &st : after.steps) b.push_back(core::sequence::toJson(st));
     if (a == b) return; // nothing changed: no step
     const int index = std::max(0, m_seq.current());
     if (m_undo) m_undo->push(new SetSequence(m_seq, index, before, after, text));
@@ -487,7 +487,7 @@ QWidget *SequenceView::stepInspector(int row, QWidget *parent)
     auto step = std::make_shared<Sequencer::Step>(current.steps[row]);
     auto *form = new QFormLayout;
     layout->addLayout(form);
-    auto *description = new QLineEdit(step->description);
+    auto *description = new QLineEdit(QString::fromStdString(step->description));
     form->addRow(QStringLiteral("Step"), description);
     const auto waitField = [form](const QString &label, double value) {
         auto *field = new QDoubleSpinBox;
@@ -502,7 +502,7 @@ QWidget *SequenceView::stepInspector(int row, QWidget *parent)
     auto *post = waitField(QStringLiteral("Post-wait") + unit, step->postWait);
     auto *follow = new QComboBox;
     follow->addItems({QStringLiteral("GO"), QStringLiteral("AUTO")});
-    follow->setCurrentIndex(step->next == Sequencer::StepContinue::AutoFollow ? 1 : 0);
+    follow->setCurrentIndex(step->next == Sequencer::Continue::AutoFollow ? 1 : 0);
     form->addRow(QStringLiteral("Next"), follow);
     post->setEnabled(follow->currentIndex() == 1);
     connect(follow, &QComboBox::currentIndexChanged, post, [post](int index) { post->setEnabled(index == 1); });
@@ -511,7 +511,7 @@ QWidget *SequenceView::stepInspector(int row, QWidget *parent)
     if (source) {
         const auto preset = *source;
         form->addRow(QStringLiteral("Preset"), new QLabel(QString::fromStdString(preset.name)));
-        auto *fade = new QLineEdit(step->fadeOverride < 0 ? QString() : QString::number(step->fadeOverride));
+        auto *fade = new QLineEdit(step->fade.seconds < 0 ? QString() : QString::number(step->fade.seconds));
         fade->setPlaceholderText(QStringLiteral("%1 · inherited").arg(preset.fade));
         form->addRow(QStringLiteral("Default fade (s)"), fade);
         auto *tree = new QTreeWidget;
@@ -525,8 +525,8 @@ QWidget *SequenceView::stepInspector(int row, QWidget *parent)
         const auto update = [step, preset, fade, duration] {
             bool ok = false;
             const auto seconds = fade->text().toDouble(&ok);
-            step->fadeOverride = ok && seconds >= 0 && seconds <= 3600 ? seconds : -1;
-            duration->setText(QStringLiteral("Effective duration: %1 s").arg(preset.resolved(step->presetOverrides, step->fadeOverride).duration()));
+            step->fade.seconds = ok && seconds >= 0 && seconds <= 3600 ? seconds : -1;
+            duration->setText(QStringLiteral("Effective duration: %1 s").arg(preset.resolved(step->presetOverrides, step->fade.seconds).duration()));
         };
         const auto populate = [step, preset, tree, update] {
             tree->clear();
@@ -539,11 +539,11 @@ QWidget *SequenceView::stepInspector(int row, QWidget *parent)
                     if (!parent) {
                         parent = new QTreeWidgetItem(tree, {QString::fromStdString(group)});
                         parent->setExpanded(true);
-                        pxs::presetview::addParameterEditors(*tree, *parent, group, preset, step->presetOverrides, step->fadeOverride, true, update);
+                        pxs::presetview::addParameterEditors(*tree, *parent, group, preset, step->presetOverrides, step->fade.seconds, true, update);
                     }
                     item = new QTreeWidgetItem(parent, {QString::fromStdString(path.substr(group.size() + 1))});
                 } else item = new QTreeWidgetItem(tree, {QString::fromStdString(path)});
-                pxs::presetview::addParameterEditors(*tree, *item, path, preset, step->presetOverrides, step->fadeOverride, true, update);
+                pxs::presetview::addParameterEditors(*tree, *item, path, preset, step->presetOverrides, step->fade.seconds, true, update);
             }
         };
         populate();
@@ -562,12 +562,12 @@ QWidget *SequenceView::stepInspector(int row, QWidget *parent)
         auto after = sequence();
         const auto found = std::find_if(after.steps.begin(), after.steps.end(), [step](const auto &item) { return item.runtimeId == step->runtimeId; });
         if (found == after.steps.end()) return;
-        found->description = description->text();
+        found->description = description->text().toStdString();
         found->preWait = pre->value();
         found->postWait = post->value();
-        found->next = follow->currentIndex() ? Sequencer::StepContinue::AutoFollow : Sequencer::StepContinue::Wait;
+        found->next = follow->currentIndex() ? Sequencer::Continue::AutoFollow : Sequencer::Continue::Wait;
         if (found->preset == step->preset) {
-            found->setFade(step->fade());
+            found->fade = step->fade;
             found->presetOverrides = step->presetOverrides;
         }
         apply(after, QStringLiteral("Edit Step"));
@@ -624,12 +624,12 @@ bool SequenceView::eventFilter(QObject *o, QEvent *e)
                     step.preset = mime->data("application/x-pxs-preset").toULongLong();
                     step.timeline = mime->data("application/x-pxs-timeline").toULongLong();
                     if (step.preset && m_host) {
-                        if (const auto *preset = m_host->preset(step.preset)) step.description = QString::fromStdString(preset->name);
+                        if (const auto *preset = m_host->preset(step.preset)) step.description = preset->name;
                         else return true;
                     } else if (step.timeline && m_host) {
                         for (const auto &[id, name] : m_host->timelines())
-                            if (id == step.timeline) step.description = name;
-                        if (step.description.isEmpty()) return true;
+                            if (id == step.timeline) step.description = name.toStdString();
+                        if (step.description.empty()) return true;
                     } else return true;
                     auto after = sequence();
                     after.steps.insert(after.steps.begin() + target, step);
