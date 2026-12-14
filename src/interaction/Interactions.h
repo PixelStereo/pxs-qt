@@ -49,6 +49,8 @@
 #include <deque>
 #include <optional>
 
+namespace pxs::interaction {
+
 enum class InteractionSource { Keyboard = 0, Midi, Osc, Internal, Audio, Device };
 inline constexpr int kInteractionSourceCount = 6;
 // The filters and their operations are pxs-core's (pxs/core/filter/filter.h): the chain is run there; this is their Qt face
@@ -231,3 +233,5 @@ struct InteractionTelemetry {
     int met = -1; // an Action: its conditions held (1) or not (0) at the last value; -1: none yet, or a Mapping
     std::vector<double> stages, yStages; // the value after each filter (X's, Y's), in their order
 };
+
+} // namespace pxs::interaction

@@ -21,6 +21,8 @@
 #include <QVariant>
 #include <functional>
 
+namespace pxs {
+
 // What a parameter is, copied out of its holder (the interface works on these: a layer's parameters may be made again
 // when its source or its effects change)
 struct ParamInfo {
@@ -147,3 +149,5 @@ template <class List> void parametersFromJson(const List &params, const QJsonObj
     }
     if (unknown) *unknown = left;
 }
+
+} // namespace pxs

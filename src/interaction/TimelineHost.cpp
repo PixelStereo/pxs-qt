@@ -1,5 +1,7 @@
 #include <pxs/TimelineHost.h>
 
+namespace pxs::timeline {
+
 void TimelineHost::waveAround(quint64 holder, const QString &path, double *center, double *amplitude) const
 {
     double lo = 0, hi = 1;
@@ -26,3 +28,5 @@ TrackModes TimelineHost::trackModes(quint64 holder, const QString &path) const
     if (info.type == ParamInfo::Type::Trigger) return {false, false};
     return {info.type != ParamInfo::Type::Bool && info.type != ParamInfo::Type::Choice, true};
 }
+
+} // namespace pxs::timeline

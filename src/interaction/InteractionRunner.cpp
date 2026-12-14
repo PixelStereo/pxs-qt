@@ -4,6 +4,8 @@
 #include <pxs/Convert.h>
 #include <pxs/InteractionCore.h>
 
+namespace pxs::interaction {
+
 namespace core = pxs::core::interaction;
 using pxs::convert::fromUtf8;
 using pxs::convert::toUtf8;
@@ -176,3 +178,5 @@ bool InteractionRunner::oscAddressClaimed(const QString &address) const { return
 bool InteractionRunner::wantsMidi() const { return d->runner.wantsMidi(); }
 std::optional<double> InteractionRunner::lastOutput(quint64 id) const { return d->runner.lastOutput(id); }
 std::optional<double> InteractionRunner::sharedOutput(quint64 id) const { return d->runner.sharedOutput(id); }
+
+} // namespace pxs::interaction

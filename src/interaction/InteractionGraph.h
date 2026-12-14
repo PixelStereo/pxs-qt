@@ -3,6 +3,8 @@
 #include <QJsonArray>
 #include <vector>
 
+namespace pxs::interaction {
+
 // Edited off the render path. Stable node IDs identify state independently of
 // layout and fan-out. Only explicit combiners may have more than one input.
 struct InteractionGraph {
@@ -67,3 +69,5 @@ struct InteractionGraph {
         return false;
     }
 };
+
+} // namespace pxs::interaction

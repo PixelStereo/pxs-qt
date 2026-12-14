@@ -13,6 +13,10 @@ application must write to build against it is listed under **Breaking**, with wh
   `claude/exciting-dirac-g3eh9d` (PixelStereo/pxs-core#63), not yet on its `main`.
 
 ### Breaking
+- **No header of this repository declares a name in the global namespace any more.** `ParamInfo`, `Parameter`, `ChangeFeed`, `changeFeed()`, `Published`,
+  `BeatClock`, `Sequencer`, `SequencerHost`, `SliderField`, `RangeField`, `NumberBox`, `IntBox`, `ColorPicker`, the onset analysis are in `pxs`; the interaction
+  model (`Interaction`, `InteractionGraph`, `InteractionEvent`, `InteractionFilter`, `MathOp`, `InteractionRunner`, `InteractionHost`…) is in `pxs::interaction`;
+  `TimelineHost`, `AnimationPlayback`, `TrackModes` are in `pxs::timeline`. Write `using namespace pxs;` (and `pxs::interaction`), or qualify.
 - **`pxs::OscService`, `pxs::QueryServer` and `pxs::MdnsResponder`, and the target `pxs::oscquery`, are gone**: the network is pxs-core's. An application
   that served its tree writes `pxs::App` (its own parameters) or, for a `core::tree::Tree` of its own, `core::net::Loop`, `pxs::LoopPump(loop)` and
   `core::net::OscService(loop, tree, name).start(options)` (`ServiceOptions::localOnly` for `setLocalOnly(true)`; `addTarget("127.0.0.1", port)`).

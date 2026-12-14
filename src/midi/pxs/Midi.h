@@ -90,7 +90,7 @@ std::vector<std::shared_ptr<SharedInput>> openVirtualInputs();
 // A message as an interaction's event (source MIDI; channel 1..16; value 0..1): control change, note on and off (a note on at
 // velocity 0 is an off), pitch bend, program change (value 1: a program chosen, then the caller sends 0). The port is the
 // caller's to fill. False for anything else (clock, SysEx, aftertouch…) or a message too short.
-bool parse(const uint8_t *msg, size_t len, InteractionEvent &event);
+bool parse(const uint8_t *msg, size_t len, interaction::InteractionEvent &event);
 // The bytes of a message (channel 1..16, number 0..127, value 0..1)
 std::vector<uint8_t> controlChange(int channel, int controller, double value);
 std::vector<uint8_t> noteOn(int channel, int note, double velocity);
@@ -98,7 +98,7 @@ std::vector<uint8_t> noteOff(int channel, int note);
 std::vector<uint8_t> pitchBend(int channel, double value);
 std::vector<uint8_t> programChange(int channel, int program);
 // MIDI learn: makes the interaction listen for what the event is (its port, channel, kind and number)
-void learn(Interaction &interaction, const InteractionEvent &event);
+void learn(interaction::Interaction &interaction, const interaction::InteractionEvent &event);
 
 // --- Inputs -----------------------------------------------------------------------------------------------------------
 
@@ -108,7 +108,7 @@ void learn(Interaction &interaction, const InteractionEvent &event);
 class Inputs : public QObject
 {
 public:
-    using Callback = std::function<void(const InteractionEvent &)>;
+    using Callback = std::function<void(const interaction::InteractionEvent &)>;
     explicit Inputs(QObject *parent = nullptr);
     ~Inputs() override;
     void setCallback(Callback callback);

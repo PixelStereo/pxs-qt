@@ -3,6 +3,9 @@
 #include <cstdio>
 #include <chrono>
 #include <cstring>
+
+using namespace pxs;
+using namespace pxs::interaction;
 int main(int argc, char **argv)
 {
     int failures = 0;

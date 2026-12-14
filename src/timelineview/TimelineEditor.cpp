@@ -40,7 +40,11 @@
 #include <algorithm>
 #include <cmath>
 
+using namespace pxs;
+using namespace pxs::interaction;
+
 namespace pxs::timelineview {
+using namespace pxs::timeline;
 
 namespace {
 
@@ -89,7 +93,6 @@ QString animWaveName(pxs::core::timeline::Wave w)
     }
     return {};
 }
-
 
 void addParamMenu(QMenu *menu, const std::vector<ParamInfo> &params,
                   const std::function<void(QMenu *, const ParamInfo &, const QString &)> &item,
@@ -383,7 +386,6 @@ void XyPathPreview::mouseReleaseEvent(QMouseEvent *event)
 {
     if (event->button() == Qt::LeftButton) { if (m_dragging) seekAt(event->position()); m_dragging = false; }
 }
-
 
 // ---------------------------------------------------------------------------
 // TimeRuler
@@ -1106,7 +1108,6 @@ pxs::core::animation::Track &TrackRow::track() { return m_ed->m_edit.tracks[size
 const pxs::core::animation::Track &TrackRow::track() const { return m_ed->m_edit.tracks[size_t(m_i)]; }
 pxs::core::animation::Track &TrackRow::editedTrack() { return track().isPoint() ? track().axes[size_t(m_axisIndex)] : track(); }
 const pxs::core::animation::Track &TrackRow::editedTrack() const { return track().isPoint() ? track().axes[size_t(m_axisIndex)] : track(); }
-
 
 class TrackSignalMeter : public QWidget
 {

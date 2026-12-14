@@ -43,6 +43,8 @@
 #include <QTableWidget>
 #include <cstdio>
 
+using namespace pxs;
+
 static int failures = 0;
 #define CHECK(cond)                                                                                            \
     do {                                                                                                       \
@@ -633,7 +635,6 @@ static void midiConnections()
     page.removeCurrent();
     CHECK(countOf(devices, Kind::Midi) == 0 && portsOf(devices, Kind::Midi) == 0);
 }
-
 
 // What a line asks of the application while the lines are made (CoreMIDI lets the events run when the ports are asked for): the lines made
 // by the refresh that came inside must not be shown beside those of the one it came in

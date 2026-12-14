@@ -2,6 +2,8 @@
 #include <array>
 #include <atomic>
 
+namespace pxs {
+
 // A value one producer publishes and readers copy, never waiting for one another (see publish())
 template <class T> class Published {
 public:
@@ -52,3 +54,5 @@ private:
     std::array<SnapshotSlot, 3> m_slots{};
     std::atomic<unsigned> m_published{0};
 };
+
+} // namespace pxs

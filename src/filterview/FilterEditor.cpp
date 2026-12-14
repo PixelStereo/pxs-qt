@@ -25,6 +25,9 @@
 #include <pxs/ResetLabel.h>
 #include <tuple>
 
+using namespace pxs;
+using namespace pxs::interaction;
+
 namespace pxs::filterview {
 
 namespace {
@@ -84,7 +87,6 @@ protected:
     }
 };
 }
-
 
 QStringList filterGroups() { return {QStringLiteral("Smooth"), QStringLiteral("Time"), QStringLiteral("Trigger"), QStringLiteral("Shape")}; }
 

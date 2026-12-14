@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cmath>
 
+namespace pxs {
+
 namespace {
 constexpr int64_t kExternalTimeout = 2'000'000'000; // ns
 }
@@ -168,3 +170,5 @@ void BeatClock::fromJson(const QJsonObject &o)
     m_taps = 0;
     ChangeFeed::address(QStringLiteral("/clock")); // the OSC feedback
 }
+
+} // namespace pxs

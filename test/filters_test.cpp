@@ -5,6 +5,9 @@
 #include <cmath>
 #include <cstdio>
 
+using namespace pxs;
+using namespace pxs::interaction;
+
 using pxs::controls::Control;
 using namespace pxs::controls;
 

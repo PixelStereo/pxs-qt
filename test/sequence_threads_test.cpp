@@ -19,6 +19,8 @@
 #include <utility>
 #include <vector>
 
+using namespace pxs;
+
 namespace {
 
 int failures = 0;

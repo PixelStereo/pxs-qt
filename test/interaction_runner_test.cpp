@@ -6,6 +6,9 @@
 #include <cstdio>
 #include <map>
 
+using namespace pxs;
+using namespace pxs::interaction;
+
 namespace {
 
 struct Value {

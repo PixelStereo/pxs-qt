@@ -23,6 +23,8 @@
 #include <complex>
 #include <cstdint>
 
+namespace pxs {
+
 namespace onset {
 inline constexpr int kWindow = 1024, kHop = 256, kBins = kWindow / 2 + 1, kBands = 24, kHistory = 32;
 inline constexpr float kLowHz = 30, kHighHz = 18000;
@@ -162,3 +164,5 @@ private:
     OnsetFlux m_history;
     Published<OnsetFlux> m_published;
 };
+
+} // namespace pxs

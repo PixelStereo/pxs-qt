@@ -10,7 +10,11 @@
 #ifdef Q_OS_MACOS
 #include <CoreFoundation/CoreFoundation.h>
 #include <functional>
+
 #endif
+
+using namespace pxs;
+using namespace pxs::interaction;
 
 using namespace pxs::midi;
 

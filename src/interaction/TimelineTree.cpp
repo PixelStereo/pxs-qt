@@ -9,6 +9,7 @@
 #include <map>
 
 namespace pxs::timeline {
+using namespace pxs::interaction;
 namespace {
 using core::Value;
 using core::tree::Parameter;

@@ -9,6 +9,8 @@
 #include <cmath>
 #include <QTimer>
 
+namespace pxs {
+
 // A named slot avoids publishing a newly allocated functor through an
 // uninstrumented Qt event queue on every GO. The callback is constructed before
 // QThread::start, whose thread creation establishes its publication ordering.
@@ -1468,9 +1470,6 @@ double Sequencer::stepDuration(const Step &st, double unit) const
     return st.action == pxs::core::timeline::Action::Play ? m_engine.animationPlayTime(st.timeline) : 0;
 }
 
-#include "Sequencer.moc"
-
-
 bool Sequencer::requestSnapshot(quint64 id, double fadeOverride)
 {
     StepFade fade;
@@ -1499,3 +1498,7 @@ void Sequencer::deliverRecalls()
         if (index >= 0) recorder(index, record.before);
     }
 }
+
+} // namespace pxs
+
+#include "Sequencer.moc"

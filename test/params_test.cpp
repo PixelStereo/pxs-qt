@@ -7,6 +7,8 @@
 #include <cstdio>
 #include <cstdlib>
 
+using namespace pxs;
+
 namespace {
 int failures = 0;
 void check(bool ok, const char *what)

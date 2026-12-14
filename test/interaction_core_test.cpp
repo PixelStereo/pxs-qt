@@ -10,6 +10,8 @@
 
 #include <cstdio>
 
+using namespace pxs;
+
 using namespace pxs::interaction;
 
 namespace {
@@ -167,12 +169,12 @@ int main()
     const auto list = sample();
     for (const Interaction &it : list) {
         // What pxs-core writes of it is what this layer writes
-        check(parsed(core::toJson(toCore(it))) == it.toJson(), "pxs-core writes the interaction as this layer does");
+        check(parsed(pxs::core::interaction::toJson(toCore(it))) == it.toJson(), "pxs-core writes the interaction as this layer does");
         // There and back: nothing lost
         check(fromCore(toCore(it)).toJson() == it.toJson(), "converted there and back, the same interaction");
     }
     const InteractionGraph graph = sampleGraph(list[2]);
-    check(parsed(core::toJson(toCore(graph))) == graph.toJson(), "pxs-core writes the graph as this layer does");
+    check(parsed(pxs::core::interaction::toJson(toCore(graph))) == graph.toJson(), "pxs-core writes the graph as this layer does");
     check(fromCore(toCore(graph)).toJson() == graph.toJson(), "the graph there and back");
     const InteractionGroup group{7, "Wings", 2};
     check(fromCore(toCore(group)) == group, "a group there and back");

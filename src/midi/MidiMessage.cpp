@@ -2,6 +2,9 @@
 
 #include <pxs/core/midi/message.h>
 
+using namespace pxs;
+using namespace pxs::interaction;
+
 namespace pxs::midi {
 
 // The bytes of the messages, and how they are read, are pxs-core's (pxs::core::midi); this layer only fills the

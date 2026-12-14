@@ -30,19 +30,18 @@ class QScrollBar;
 class QSlider;
 class QUndoStack;
 class QVBoxLayout;
-class NumberBox;
-class IntBox;
 
 class QMenu;
 class QCheckBox;
 class QSlider;
 class QTimer;
 
+namespace pxs { class NumberBox; class IntBox; }
+
 namespace pxs::timelineview {
 
 class AnimEditor;
 class TrackSignalMeter;
-
 
 // A sampled projection of both axis curves over the current pass. Seeking here
 // uses the same transport as the time ruler; it never changes the keys.
@@ -170,7 +169,7 @@ void addParamMenu(QMenu *menu, const std::vector<ParamInfo> &params,
                   const std::function<void(QMenu *into, const ParamInfo &p, const QString &text)> &item,
                   bool nested = false);
 // Keep a whole color beside its component entries in the same Source / Color / FX category.
-std::vector<ParamInfo> animationMenuParams(const TimelineHost *host, quint64 layer);
+std::vector<ParamInfo> animationMenuParams(const timeline::TimelineHost *host, quint64 layer);
 
 // The curve of a track (click, drag, draw, bend) is pxs's
 using pxs::curveview::CurveLane;
@@ -228,7 +227,7 @@ protected:
     double currentValue() const;
     friend class AnimEditor;
     AnimEditor *m_ed;
-    TimelineHost *m_host;
+    timeline::TimelineHost *m_host;
     int m_i;
     bool m_filling = false;
     // The track's own line, above what a subclass adds: on (drives its lane), its name, delete
@@ -269,7 +268,7 @@ public:
     void addOverlayControls();
     // Side: a track's settings left of its lane (a wide window); Stacked: above it (the narrow inspector)
     enum class Layout { Side, Stacked };
-    AnimEditor(TimelineHost *host, QUndoStack *undo, Layout layout, bool scrollTracks, QWidget *parent = nullptr);
+    AnimEditor(timeline::TimelineHost *host, QUndoStack *undo, Layout layout, bool scrollTracks, QWidget *parent = nullptr);
     ~AnimEditor() override;
     // The inspector's panel: a track picker, then the selected track's shared filters and targets. The track is chosen in the
     // picker, or by a click on its row.
@@ -285,7 +284,7 @@ public:
     void deleteTrack(int index); // one undoable step: the track leaves the timeline, the selection stays on a track that exists
     void poll(); // where it is: the playhead, the time, the buttons
     bool isCommitting() const { return m_committing; } // its own edit is going to the engine
-    TimelineHost *host() const { return m_host; }
+    timeline::TimelineHost *host() const { return m_host; }
     Layout layout() const { return m_layout; }
     int headerWidth() const { return m_layout == Layout::Side ? kHeader : 0; }
     // The numbers a track can drive on its layer, and the range of its number
@@ -301,7 +300,7 @@ protected:
     bool eventFilter(QObject *watched, QEvent *event) override; // a click on a track's row selects it
     static constexpr int kHeader = 300; // width of a track's settings, left of its lane (Side)
     // Where the animation lives
-    virtual bool fetchPlayback(AnimationPlayback *a) const = 0;
+    virtual bool fetchPlayback(timeline::AnimationPlayback *a) const = 0;
     virtual bool fetch(pxs::core::animation::Animation *a) const = 0; // as the engine has it now (false: none)
     // m_edit replacing `before`, as an undo step. Edits with the same non-empty key that follow one another (a drag,
     // the arrows of a number) form one step.
@@ -336,7 +335,7 @@ protected:
     void fitView();   // the time from the first key to the last, each lane from its lowest value to its highest
     void resetView();
 
-    TimelineHost *m_host;
+    timeline::TimelineHost *m_host;
     QUndoStack *m_undo;
     Layout m_layout;
     pxs::core::animation::Animation m_edit;

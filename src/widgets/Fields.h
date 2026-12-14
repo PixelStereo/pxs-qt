@@ -17,6 +17,8 @@
 
 class QCoreApplication;
 
+namespace pxs {
+
 // One number, one control: a bar that is dragged, graduated with tick marks, and the value shown and typed
 // at its right end. Replaces the slider + spin box + separate value label of the earlier panels.
 // A click on the bar jumps to that value, a drag follows the cursor, the wheel steps, and the field at the
@@ -142,3 +144,5 @@ public:
 
 // The application's check box (it replaces QCheckBox everywhere): a small square that fills with the accent when it
 // is on, as the switches of MadMapper or Ableton Live. It is a QCheckBox, so the code that reads it is unchanged.
+
+} // namespace pxs

@@ -22,6 +22,8 @@
 #include <cstdio>
 #include <memory>
 
+using namespace pxs;
+
 using namespace pxs::core;
 using namespace pxs::core::tree;
 using Type = ParamInfo::Type;

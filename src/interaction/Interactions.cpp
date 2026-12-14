@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cmath>
 
+namespace pxs::interaction {
+
 // ---------------------------------------------------------------------------
 // Names
 // ---------------------------------------------------------------------------
@@ -419,7 +421,6 @@ QJsonObject Interaction::toJson() const
     return o;
 }
 
-
 Interaction Interaction::fromJson(const QJsonObject &o)
 {
     Interaction it;
@@ -493,3 +494,5 @@ Interaction Interaction::fromJson(const QJsonObject &o)
     it.onFalse = list(o.value("if_false"));
     return it;
 }
+
+} // namespace pxs::interaction

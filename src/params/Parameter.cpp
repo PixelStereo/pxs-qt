@@ -1,6 +1,8 @@
 #include <pxs/ChangeFeed.h>
 #include <pxs/Parameter.h>
 
+namespace pxs {
+
 using pxs::convert::fromUtf8;
 using pxs::convert::toUtf8;
 using pxs::convert::toValue;
@@ -117,3 +119,5 @@ ParamInfo Parameter::info() const
 {
     return ParamInfo::fromCore(m_core.info());
 }
+
+} // namespace pxs

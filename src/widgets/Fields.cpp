@@ -15,6 +15,8 @@
 #include <algorithm>
 #include <cmath>
 
+namespace pxs {
+
 namespace {
 QColor accentColor() { return QApplication::palette().color(QPalette::Link); }
 bool g_snapping = true;
@@ -164,7 +166,6 @@ QSize IntBox::sizeHint() const
     return boxHint(this, prefix() + (minimum() < 0 ? QStringLiteral("-") : QString()) + QString::number(big) + suffix());
 }
 
-
 namespace {
 constexpr int kFieldHeight = 20;
 const QColor kTrack(28, 28, 31);
@@ -190,7 +191,6 @@ int fieldWidth(const QDoubleSpinBox *s)
     return s->fontMetrics().horizontalAdvance(longest) + 16;
 }
 } // namespace
-
 
 SliderField::SliderField(QWidget *parent) : QWidget(parent)
 {
@@ -436,7 +436,6 @@ void ignoreWheelOnFields(QCoreApplication *app)
     app->installEventFilter(new WheelPassThrough(app));
 }
 
-
 // --- RangeField
 
 RangeField::RangeField(QWidget *parent) : QWidget(parent)
@@ -582,3 +581,5 @@ bool SliderField::isEditing() const
 void SliderField::setSpecialValueText(const QString &text) { m_spin->setSpecialValueText(text); resizeEvent(nullptr); }
 void SliderField::setSnappingEnabled(bool on) { g_snapping = on; }
 bool SliderField::snappingEnabled() { return g_snapping; }
+
+} // namespace pxs

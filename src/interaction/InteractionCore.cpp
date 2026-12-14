@@ -284,7 +284,7 @@ QVariant toVariant(const pxs::core::Value &v)
 
 } // namespace pxs::interaction
 
-bool InteractionGraph::compile(std::vector<size_t> *order, QString *error) const
+bool pxs::interaction::InteractionGraph::compile(std::vector<size_t> *order, QString *error) const
 {
     using namespace pxs::interaction;
     std::string message;
