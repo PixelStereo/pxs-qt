@@ -100,18 +100,15 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
           -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
       - run: cmake --build build
-      - run: ctest --test-dir build --output-on-failure --timeout 300
+      # The runner's kernel randomises addresses with 32 bits, more than GCC 12's AddressSanitizer maps around: a test then dies at
+      # start-up, which test varies from run to run (repeated AddressSanitizer:DEADLYSIGNAL, no report, never on a developer's machine).
+      # setarch -R switches the randomisation off for this process tree only. The bit count is printed to confirm the cause.
+      - run: |
+          echo "vm.mmap_rnd_bits = $(cat /proc/sys/vm/mmap_rnd_bits 2>/dev/null || echo unknown)"
+          setarch "$(uname -m)" -R ctest --test-dir build --output-on-failure --timeout 300
         env:
           QT_QPA_PLATFORM: offscreen
           ASAN_OPTIONS: detect_leaks=0
-      # A test that crashed under ASan here (repeated DEADLYSIGNAL, no report): where it stopped, from the debugger
-      - if: failure()
-        run: |
-          apt-get install -y --no-install-recommends gdb
-          gdb -batch -ex run -ex bt -ex "info registers rip rsp" --args build/pxs_filterview_test 2>&1 | grep -vE "propagateSizeHints|raise\(\)|grabbing" | tail -40
-        env:
-          QT_QPA_PLATFORM: offscreen
-          ASAN_OPTIONS: detect_leaks=0:handle_segv=0:handle_sigfpe=0
 
   # Only the lines a change touches: the code was not formatted by the tool
   format:
