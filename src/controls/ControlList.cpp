@@ -598,8 +598,9 @@ bool setBound(const Control &c, ParameterSource &source, double value)
     case Kind::Toggle: ok = source.setJson(c.boundScope, c.boundParam, value >= 0.5); break;
     case Kind::Choice: {
         const std::vector<std::string> &keys = info.choices;
+        if (keys.empty()) break; // nothing to pick from, and no range to clamp to
         const int k = std::clamp(int(std::lround(value)), 0, int(keys.size()) - 1);
-        ok = !keys.empty() && source.setJson(c.boundScope, c.boundParam, qs(keys[std::size_t(k)]));
+        ok = source.setJson(c.boundScope, c.boundParam, qs(keys[std::size_t(k)]));
         break;
     }
     case Kind::Button: ok = value >= 0.5 && source.setJson(c.boundScope, c.boundParam, true); break; // a trigger: sent when pressed
@@ -628,8 +629,9 @@ bool setTargets(const Control &c, ParameterSource &source, double value, int axi
         case ParamInfo::Type::Int: ok = source.setNumber(t.scope, t.path, out); break;
         case ParamInfo::Type::Bool: ok = source.setJson(t.scope, t.path, out >= 0.5); break;
         case ParamInfo::Type::Choice: {
+            if (info.choices.empty()) break; // nothing to pick from, and no range to clamp to
             const int k = std::clamp(int(std::lround(out)), 0, int(info.choices.size()) - 1);
-            ok = !info.choices.empty() && source.setJson(t.scope, t.path, qs(info.choices[std::size_t(k)]));
+            ok = source.setJson(t.scope, t.path, qs(info.choices[std::size_t(k)]));
             break;
         }
         case ParamInfo::Type::Trigger: ok = info.action && out >= 0.5 && n >= 0.5 && source.setJson(t.scope, t.path, true); break; // sent when pressed

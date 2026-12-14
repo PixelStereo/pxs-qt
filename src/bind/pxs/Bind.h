@@ -10,6 +10,8 @@
 //     pxs::bindAction(tree, "/video/stop", stopButton);          // a message: no state
 //
 // All on the GUI thread (the OscService runs there). A widget destroyed before the tree is simply no longer exposed.
+// The tree must outlive the widgets bound to it: each binding keeps the tree to take its observer out when the widget goes, and
+// the tree has no way to tell it is gone. Destroy the windows first, then the tree.
 
 #include <pxs/core/tree/model.h>
 
