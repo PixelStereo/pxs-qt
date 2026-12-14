@@ -18,6 +18,7 @@
 #include <QTimer>
 
 #include <map>
+#include <set>
 #include <memory>
 
 class QSocketNotifier;
@@ -37,6 +38,7 @@ public:
 
 private:
     void pump();
+    void forget(const std::set<qintptr> &wanted); // retires the notifiers of the others
     void drop(); // the notifiers of the sockets the loop no longer watches
     void resyncLater();
 

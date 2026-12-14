@@ -8,6 +8,17 @@
 
 namespace pxs {
 
+namespace {
+// A notifier is not destroyed from inside its own signal (the loop may let a socket go while the pump it triggered runs): it is turned off
+// and Qt deletes it when the event that is running is done
+void retire(std::unique_ptr<QSocketNotifier> &notifier)
+{
+    if (!notifier) return;
+    notifier->setEnabled(false);
+    notifier.release()->deleteLater();
+}
+} // namespace
+
 LoopPump::LoopPump(core::net::Loop &loop, QObject *parent) : QObject(parent), m_loop(loop)
 {
     m_due.setSingleShot(true);
@@ -25,7 +36,11 @@ LoopPump::~LoopPump()
 {
     m_loop.onChange({});
     m_due.stop();
-    m_watches.clear(); // the notifiers go before the sockets they watch
+    for (auto &entry : m_watches) { // the notifiers go before the sockets they watch
+        entry.second.read.reset();
+        entry.second.write.reset();
+    }
+    m_watches.clear();
 }
 
 void LoopPump::pump()
@@ -34,11 +49,24 @@ void LoopPump::pump()
     resync();
 }
 
+void LoopPump::forget(const std::set<qintptr> &wanted)
+{
+    for (auto it = m_watches.begin(); it != m_watches.end();) {
+        if (wanted.count(it->first)) {
+            ++it;
+            continue;
+        }
+        retire(it->second.read);
+        retire(it->second.write);
+        it = m_watches.erase(it);
+    }
+}
+
 void LoopPump::drop()
 {
     std::set<qintptr> wanted;
     for (const auto &interest : m_loop.interest()) wanted.insert(qintptr(interest.fd));
-    for (auto it = m_watches.begin(); it != m_watches.end();) it = wanted.count(it->first) ? std::next(it) : m_watches.erase(it);
+    forget(wanted);
 }
 
 void LoopPump::resyncLater()
@@ -60,8 +88,8 @@ void LoopPump::resync()
         Watch &w = m_watches[fd];
         // Qt disables a notifier whose socket was closed under it. The number may since be another socket's: a notifier that was disabled is
         // made again, or that socket would never be read
-        if (w.read && !w.read->isEnabled()) w.read.reset();
-        if (w.write && !w.write->isEnabled()) w.write.reset();
+        if (w.read && !w.read->isEnabled()) retire(w.read);
+        if (w.write && !w.write->isEnabled()) retire(w.write);
         if (!w.read) {
             w.read = std::make_unique<QSocketNotifier>(fd, QSocketNotifier::Read, this);
             connect(w.read.get(), &QSocketNotifier::activated, this, &LoopPump::pump);
@@ -70,10 +98,10 @@ void LoopPump::resync()
             w.write = std::make_unique<QSocketNotifier>(fd, QSocketNotifier::Write, this);
             connect(w.write.get(), &QSocketNotifier::activated, this, &LoopPump::pump);
         } else if (!interest.write) {
-            w.write.reset(); // a socket that can be written is always ready: only watched while it has something to send
+            retire(w.write); // a socket that can be written is always ready: only watched while it has something to send
         }
     }
-    for (auto it = m_watches.begin(); it != m_watches.end();) it = wanted.count(it->first) ? std::next(it) : m_watches.erase(it);
+    forget(wanted);
 
     const int due = m_loop.nextDueMs();
     if (due < 0) m_due.stop();
