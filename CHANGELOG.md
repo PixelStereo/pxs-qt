@@ -17,6 +17,8 @@ application must write to build against it is listed under **Breaking**, with wh
 
 ### Breaking
 
+- **`pxs/Timecode.h` and `pxs::ChangeFeed` are gone.** `Timecode`, `TcRate`, `TcReading`, `TcSequence`, `ltc::` and `mtc::` were pxs-core's types under a subclass that only added `QString`: use `pxs::core::timecode::…` (`pxs/core/timecode/timecode.h`) and convert at the edge (`QString::fromStdString(tc.toString())`, `Timecode::parse(text.toStdString(), rate)`). `pxs::ChangeFeed` (a `QString` adapter of the core's) is replaced by `pxs::core::ChangeFeed::Observer` on `pxs::changeFeed()`: `changeFeed().observe(&observer)`, with UTF-8 `string_view` paths.
+
 - **`OnsetAnalysis`, `OnsetFlux` and `Published<T>` are pxs-core's.** They had no Qt in them, and sat next to a copy of the core's onset constants. Write `#include <pxs/core/interaction/onset_analysis.h>`, `pxs::core::interaction::OnsetAnalysis` / `OnsetFlux`, and `pxs::core::feed::Published<T>` (`pxs/core/feed/published.h`); `pxs/OnsetAnalysis.h` and `pxs/Published.h` are gone, and `InteractionHost::audioFlux` returns the core's `OnsetFlux`.
 
 - **`PresetView` can show an application's library**: `PresetView(tree, library)` works on a `tree::PresetLibrary` (an `App`'s `library()`), so there is one list of presets, not a copy in the view; `refresh()` shows what the application changed in it.

@@ -25,7 +25,7 @@ target_include_directories(pxs_devices PUBLIC src/devices)
 target_link_libraries(pxs_devices PUBLIC pxs-core::device pxs-core::net pxs::params pxs::dmxout Qt6::Core Qt6::Network PRIVATE pxs::oscclient pxs::midi pxs::dmxnet pxs-core::osc pxs-core::dmx)
 
 # SMPTE timecode values, LTC audio encoding and decoding, and MIDI timecode messages.
-add_library(pxs_timecode STATIC src/timecode/pxs/Timecode.h
+add_library(pxs_timecode STATIC
     src/timecode/TimecodeOutputs.cpp src/timecode/pxs/TimecodeOutputs.h)
 add_library(pxs::timecode ALIAS pxs_timecode)
 set_target_properties(pxs_timecode PROPERTIES POSITION_INDEPENDENT_CODE ON)

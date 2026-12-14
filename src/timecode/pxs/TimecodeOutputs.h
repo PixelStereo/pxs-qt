@@ -9,7 +9,7 @@
 // TimecodeRouter sends MTC and LTC: it is pxs-core's (its threads, what is sent and when), given the MIDI ports of pxs::midi
 // and the host's audio devices; none of its threads takes the engine's lock. The host reads ATC when producing a video frame.
 
-#include <pxs/Timecode.h>
+#include <pxs/core/timecode/timecode.h>
 #include <pxs/core/timecode/router.h>
 
 #include <QJsonObject>
@@ -73,8 +73,8 @@ using MtcSender = pxs::core::timecode::MtcSender;
 class TimecodeRouter
 {
 public:
-    using Reading = std::function<std::optional<TcReading>()>;
-    using AtcReading = std::function<std::optional<Timecode>()>;
+    using Reading = std::function<std::optional<pxs::core::timecode::TcReading>()>;
+    using AtcReading = std::function<std::optional<pxs::core::timecode::Timecode>()>;
     using AtcPatch = std::map<quint64, AtcReading>;
 
     // One source and its patch. The host supplies clock reads and consumes ATC at video frame time.

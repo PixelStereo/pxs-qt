@@ -7,7 +7,7 @@
 //
 // This is the Qt face of pxs-core's parameter (pxs::core::tree::Parameter, one implementation for every application): the same
 // declaration, the same behaviour, with QString / QVariant / QJsonValue at the edge, converted by pxs::convert. NyxMap's code
-// keeps working on Qt types; what a parameter is and does is pxs-core's. The global names (ParamInfo, Parameter, ChangeFeed) are those
+// keeps working on Qt types; what a parameter is and does is pxs-core's. The global names (ParamInfo, Parameter) are those
 // the Qt applications have always used.
 
 #include <pxs/Convert.h>
