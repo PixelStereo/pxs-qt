@@ -148,23 +148,6 @@ InteractionGraph fromCore(const core::Graph &c)
     return g;
 }
 
-InteractionTelemetry fromCore(const core::Telemetry &c)
-{
-    InteractionTelemetry t;
-    t.id = c.id;
-    t.input = c.input;
-    t.output = c.output;
-    t.curveInput = c.curveInput;
-    t.yInput = c.yInput;
-    t.yOutput = c.yOutput;
-    t.yCurveInput = c.yCurveInput;
-    t.hasY = c.hasY;
-    t.met = c.met;
-    t.stages = c.stages;
-    t.yStages = c.yStages;
-    return t;
-}
-
 core::OnsetFlux toCore(const OnsetFlux &f)
 {
     core::OnsetFlux c;

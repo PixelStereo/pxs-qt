@@ -23,7 +23,6 @@ core::Interaction toCore(const Interaction &it);
 Interaction fromCore(const core::Interaction &it);
 core::Graph toCore(const InteractionGraph &g);
 InteractionGraph fromCore(const core::Graph &g);
-InteractionTelemetry fromCore(const core::Telemetry &t);
 core::OnsetFlux toCore(const OnsetFlux &f);
 
 // What is at an address, as the runner needs it

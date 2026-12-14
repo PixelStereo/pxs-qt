@@ -187,13 +187,6 @@ struct Interaction {
 };
 
 // Live scalar values for UI telemetry; independent of curves and source definitions.
-struct InteractionTelemetry {
-    quint64 id = 0;
-    double input = 0, output = 0, curveInput = 0;
-    double yInput = 0, yOutput = 0, yCurveInput = 0;
-    bool hasY = false;
-    int met = -1; // an Action: its conditions held (1) or not (0) at the last value; -1: none yet, or a Mapping
-    std::vector<double> stages, yStages; // the value after each filter (X's, Y's), in their order
-};
+using InteractionTelemetry = pxs::core::interaction::Telemetry;
 
 } // namespace pxs::interaction

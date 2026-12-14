@@ -161,11 +161,7 @@ bool InteractionRunner::levels(quint64 id, double *level, double *output, double
 void InteractionRunner::sampleLevels(std::vector<InteractionTelemetry> *out) const
 {
     if (!out) return;
-    std::vector<core::Telemetry> levels;
-    d->runner.sampleLevels(&levels);
-    out->clear();
-    out->reserve(levels.size());
-    for (const core::Telemetry &t : levels) out->push_back(fromCore(t));
+    d->runner.sampleLevels(out);
 }
 
 bool InteractionRunner::oscAddressClaimed(const QString &address) const { return d->runner.oscAddressClaimed(toUtf8(address)); }
