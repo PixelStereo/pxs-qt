@@ -25,8 +25,7 @@ static int failures = 0;
 namespace {
 
 // One number to drive, "level", from 0 to 10
-class Host : public TimelineHost
-{
+class Host : public pxs::core::animation::Host {
 public:
     std::vector<double> filterValues;
     bool animationFilterSignal(const pxs::core::animation::Player::Key &, double *input, std::vector<double> *after) const override
@@ -36,7 +35,7 @@ public:
         *after = filterValues;
         return true;
     }
-    std::vector<ParamInfo> animatableParams(quint64) const override
+    std::vector<ParamInfo> animatableParams(std::uint64_t) const override
     {
         ParamInfo p;
         p.path = "level";
@@ -46,7 +45,7 @@ public:
         p.animatable = true;
         return {p};
     }
-    bool animParamValue(quint64, const QString &path, double *value) const override
+    bool animParamValue(std::uint64_t, const std::string &path, double *value) const override
     {
         if (path != "level") return false;
         *value = 2.5;
@@ -58,7 +57,10 @@ public:
 class Editor : public AnimEditor
 {
 public:
-    Editor(TimelineHost *host, pxs::core::animation::Animation *timeline) : AnimEditor(host, nullptr, Layout::Side, false), m_timeline(timeline) {}
+    Editor(pxs::core::animation::Host *host, pxs::core::animation::Animation *timeline)
+        : AnimEditor(host, nullptr, Layout::Side, false), m_timeline(timeline)
+    {
+    }
     int stores = 0;
     std::vector<pxs::core::timeline::Action> actions;
     double lastTime = 0;

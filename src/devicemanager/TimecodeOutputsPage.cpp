@@ -68,7 +68,8 @@ std::vector<Endpoint> TimecodeOutputsPage::midiPorts(bool inputs) const
     std::vector<Endpoint> out;
     std::set<std::string> keys;
     const auto offer = [&](const Endpoint &e) { if (keys.insert(e.key()).second) out.push_back(e); };
-    for (const QString &name : inputs ? pxs::midi::inputNames() : pxs::midi::outputNames()) offer(ports::midi(name));
+    for (const std::string &name : inputs ? pxs::midi::inputNames() : pxs::midi::outputNames())
+        offer(ports::midi(QString::fromStdString(name)));
     for (const Endpoint *e : m_context.devices.endpoints())
         if (e->kind == Kind::Midi) offer(*e); // the virtual ones, and the ports that are used but not here now
     offer(ports::virtualMidi(m_context.appName + QStringLiteral(" Midi")));

@@ -7,13 +7,17 @@
 // AnimEditor holds what is common. A subclass says where the animation lives (fetch, store, control) and what a
 // track's settings show besides the common ones (makeRow: a TrackRow subclass).
 
-#include <pxs/TimelineHost.h>
+#include <Anim.h>
+#include <pxs/core/animation/host.h>
+#include <pxs/Parameter.h>
 #include <pxs/CurveLane.h>
 #include <pxs/FilterEditor.h>
 #include <Interactions.h>
 
 #include <QComboBox>
+#include <QString>
 #include <QWidget>
+#include <array>
 #include <functional>
 #include <limits>
 #include <map>
@@ -37,6 +41,24 @@ class QSlider;
 class QTimer;
 
 namespace pxs { class NumberBox; class IntBox; }
+
+namespace pxs::timeline {
+
+// Where a timeline is, for the editor (what it shows while it plays; its tracks and keys are the editor's own copy)
+struct AnimationPlayback {
+    quint64 id = 0;
+    QString name;
+    pxs::core::timeline::State state = pxs::core::timeline::State::Stopped;
+    pxs::core::timeline::Loop loop = pxs::core::timeline::Loop::Once;
+    double position = 0, duration = 0, clock = 0, played = 0, speed = 1, length = 0;
+    bool backwards = false;
+    int tracks = 0, pass = 1;
+    std::vector<double> captured;
+    std::vector<std::array<double, 3>> capturedRgb;
+    std::vector<std::array<double, 2>> capturedXy;
+};
+
+} // namespace pxs::timeline
 
 namespace pxs::timelineview {
 
@@ -177,7 +199,7 @@ void addParamMenu(QMenu *menu, const std::vector<ParamInfo> &params,
                   const std::function<void(QMenu *into, const ParamInfo &p, const QString &text)> &item,
                   bool nested = false);
 // Keep a whole color beside its component entries in the same Source / Color / FX category.
-std::vector<ParamInfo> animationMenuParams(const timeline::TimelineHost *host, quint64 layer);
+std::vector<ParamInfo> animationMenuParams(const pxs::core::animation::Host *host, quint64 layer);
 
 // The curve of a track (click, drag, draw, bend) is pxs's
 using pxs::curveview::CurveLane;
@@ -235,7 +257,7 @@ protected:
     double currentValue() const;
     friend class AnimEditor;
     AnimEditor *m_ed;
-    timeline::TimelineHost *m_host;
+    pxs::core::animation::Host *m_host;
     int m_i;
     bool m_filling = false;
     // The track's own line, above what a subclass adds: on (drives its lane), its name, delete
@@ -276,7 +298,7 @@ public:
     void addOverlayControls();
     // Side: a track's settings left of its lane (a wide window); Stacked: above it (the narrow inspector)
     enum class Layout { Side, Stacked };
-    AnimEditor(timeline::TimelineHost *host, QUndoStack *undo, Layout layout, bool scrollTracks, QWidget *parent = nullptr);
+    AnimEditor(pxs::core::animation::Host *host, QUndoStack *undo, Layout layout, bool scrollTracks, QWidget *parent = nullptr);
     ~AnimEditor() override;
     // The inspector's panel: a track picker, then the selected track's shared filters and targets. The track is chosen in the
     // picker, or by a click on its row.
@@ -292,7 +314,7 @@ public:
     void deleteTrack(int index); // one undoable step: the track leaves the timeline, the selection stays on a track that exists
     void poll(); // where it is: the playhead, the time, the buttons
     bool isCommitting() const { return m_committing; } // its own edit is going to the engine
-    timeline::TimelineHost *host() const { return m_host; }
+    pxs::core::animation::Host *host() const { return m_host; }
     Layout layout() const { return m_layout; }
     int headerWidth() const { return m_layout == Layout::Side ? kHeader : 0; }
     // The numbers a track can drive on its layer, and the range of its number
@@ -343,7 +365,7 @@ protected:
     void fitView();   // the time from the first key to the last, each lane from its lowest value to its highest
     void resetView();
 
-    timeline::TimelineHost *m_host;
+    pxs::core::animation::Host *m_host;
     QUndoStack *m_undo;
     Layout m_layout;
     pxs::core::animation::Animation m_edit;

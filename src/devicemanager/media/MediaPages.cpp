@@ -159,12 +159,12 @@ QWidget *TimecodePage::inspect(quint64 id)
         form->addRow(tr("Start"), start);
         form->addRow(QString(), row);
         const auto apply = [this, id, rate, start, run] {
-            auto s = m_timecodes.settings(id);
-            s.rate = pxs::core::timecode::TcRate(rate->currentIndex());
-            if (pxs::core::timecode::Timecode::parse(start->text().toStdString(), s.rate)) s.start = start->text();
-            else start->setText(s.start);
-            s.run = run->isChecked();
-            m_context.history.edit(tr("Edit Timecode"), [&] { m_timecodes.setSettings(id, s); });
+            auto edited = m_timecodes.settings(id);
+            edited.rate = pxs::core::timecode::TcRate(rate->currentIndex());
+            if (pxs::core::timecode::Timecode::parse(start->text().toStdString(), edited.rate)) edited.start = start->text();
+            else start->setText(edited.start);
+            edited.run = run->isChecked();
+            m_context.history.edit(tr("Edit Timecode"), [&] { m_timecodes.setSettings(id, edited); });
             refresh();
         };
         connect(rate, &QComboBox::activated, page, apply);

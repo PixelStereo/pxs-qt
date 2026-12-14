@@ -63,7 +63,10 @@ std::shared_ptr<pxs::midi::Output> Router::output(const Endpoint &port, QString 
 {
     const bool isVirtual = port.isVirtual();
     QString wanted = isVirtual ? qs(pxs::core::device::virtualPortName(port, Direction::Out)) : qs(port.midiPort);
-    if (wanted.isEmpty()) wanted = pxs::midi::outputNames().value(0);
+    if (wanted.isEmpty()) {
+        const auto names = pxs::midi::outputNames();
+        if (!names.empty()) wanted = qs(names.front());
+    }
     if (name) *name = wanted;
     if (wanted.isEmpty()) {
         if (error) *error = tr("No MIDI output on this machine");
@@ -71,12 +74,14 @@ std::shared_ptr<pxs::midi::Output> Router::output(const Endpoint &port, QString 
     }
     if (auto held = m_outputs.value(wanted)) return held; // asked for once: opening takes the lock of the ports
     std::shared_ptr<pxs::midi::Output> out;
+    std::string why;
     if (isVirtual) {
-        out = pxs::midi::virtualOutput(wanted, error);
+        out = pxs::midi::virtualOutput(wanted.toStdString(), &why);
     } else {
         auto opened = std::make_shared<pxs::midi::Output>();
-        if (opened->open(wanted, error)) out = std::move(opened);
+        if (opened->open(wanted.toStdString(), &why)) out = std::move(opened);
     }
+    if (!out && error) *error = qs(why);
     if (out) m_outputs.insert(wanted, out);
     return out;
 }
@@ -117,7 +122,7 @@ void Router::prune()
 {
     if (m_outputs.isEmpty()) return;
     QSet<QString> own, machine;
-    const QStringList present = pxs::midi::outputNames();
+    const QStringList present = pxs::midi::qtNames(pxs::midi::outputNames());
     for (const Endpoint *e : m_devices.endpoints()) {
         if (e->kind != Kind::Midi) continue;
         if (e->isVirtual()) own.insert(qs(pxs::core::device::virtualPortName(*e, Direction::Out)));

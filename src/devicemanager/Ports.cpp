@@ -36,7 +36,10 @@ bool missing(const dev::Devices &devices, const Endpoint &e)
     if (e.kind == Kind::Midi) {
         if (e.isVirtual() || e.midiPort.empty()) return false;
         const QString port = qs(e.midiPort);
-        return !pxs::midi::inputNames().contains(port) && !pxs::midi::outputNames().contains(port);
+        const auto has = [&](const std::vector<std::string> &names) {
+            return std::find(names.begin(), names.end(), e.midiPort) != names.end();
+        };
+        return !has(pxs::midi::inputNames()) && !has(pxs::midi::outputNames());
     }
     if (e.kind == Kind::Audio) {
         if (e.audioDevice.empty() || e.audioDevice == "@default") return false;
@@ -88,8 +91,7 @@ int freeOscPort(const dev::Devices &devices, Direction direction) { return core:
 
 QString freeMidiPort(const dev::Devices &devices, Direction direction)
 {
-    std::vector<std::string> names;
-    for (const QString &name : direction == Direction::In ? pxs::midi::inputNames() : pxs::midi::outputNames()) names.push_back(ss(name));
+    const std::vector<std::string> names = direction == Direction::In ? pxs::midi::inputNames() : pxs::midi::outputNames();
     return qs(core::patching::freeMidiPort(devices.store(), names));
 }
 

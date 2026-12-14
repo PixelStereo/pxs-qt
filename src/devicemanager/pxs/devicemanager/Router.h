@@ -14,7 +14,12 @@
 #include <set>
 #include <vector>
 
-namespace pxs::midi { class Output; }
+namespace pxs::core::midi {
+class Output;
+}
+namespace pxs::midi {
+using pxs::core::midi::Output;
+}
 
 namespace pxs::devicemanager {
 

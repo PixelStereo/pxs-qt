@@ -182,7 +182,7 @@ void TrackRow::build()
     // Their resets: a period of a second, no phase, the way a wave goes around this number (Engine::waveAround)
     auto around = [this](bool center) {
         double c = 0, a = 0;
-        m_host->waveAround(editedTrack().holder, qpath(editedTrack()), &c, &a);
+        m_host->waveAround(editedTrack().holder, editedTrack().path, &c, &a);
         (center ? m_center : m_amp)->setValue(center ? c : a);
     };
     og->addWidget(small(QStringLiteral("Period"), [this] { m_period->setValue(pxs::core::timeline::Oscillator().period); }), 0, 0);
@@ -218,7 +218,7 @@ void TrackRow::build()
         auto &key = editedTrack().keys.front();
         key.isCurrentValue = on;
         if (on) {
-            if (editedTrack().color) m_host->animColorValue(editedTrack().holder, qpath(editedTrack()), &key.rgb);
+            if (editedTrack().color) m_host->animColorValue(editedTrack().holder, editedTrack().path, &key.rgb);
             else key.v = currentValue();
         }
         updateStartMode();
@@ -260,7 +260,7 @@ void TrackRow::build()
     m_colorLane = new ColorLane;
     m_colorLane->setCurrentColor([this] {
         std::array<double, 3> rgb{1, 1, 1};
-        m_host->animColorValue(editedTrack().holder, qpath(editedTrack()), &rgb);
+        m_host->animColorValue(editedTrack().holder, editedTrack().path, &rgb);
         return rgb;
     });
     m_colorLane->setFixedHeight(kLaneHeight);
@@ -294,8 +294,9 @@ void TrackRow::build()
     connect(m_interpolate, &QCheckBox::toggled, this, [this](bool on) {
         if (m_filling) return;
         pxs::core::animation::Track &t = editedTrack();
-        t.mode = on ? pxs::core::animation::Mode::Interpolated
-                    : m_host->trackModes(t.holder, qpath(t)).hold ? pxs::core::animation::Mode::Steps : pxs::core::animation::Mode::Events;
+        t.mode = on                                          ? pxs::core::animation::Mode::Interpolated
+                 : m_host->trackModes(t.holder, t.path).hold ? pxs::core::animation::Mode::Steps
+                                                             : pxs::core::animation::Mode::Events;
         fill();
         changed();
     });
@@ -451,7 +452,7 @@ void TrackRow::fill()
     m_eventLane->setVisible(!t.color && t.isEvents());
     m_kind->setCurrentIndex(t.oscillating ? 1 : 0);
     // What its target allows; a track that does not comply can still be brought to what it does
-    const TrackModes modes = m_host->trackModes(t.holder, qpath(t));
+    const pxs::core::animation::TrackModes modes = m_host->trackModes(t.holder, t.path);
     m_interpolate->setVisible(!t.oscillating);
     m_interpolate->setChecked(t.mode == pxs::core::animation::Mode::Interpolated);
     m_interpolate->setEnabled(modes.interpolate || t.mode == pxs::core::animation::Mode::Interpolated);
@@ -498,13 +499,13 @@ void TrackRow::setLive(double captured, const std::array<double, 3> &capturedRgb
 {
     if (track().isPoint() && m_pointPreview->isVisible()) {
         std::array<double, 2> live{};
-        for (size_t c = 0; c < 2; ++c) m_host->animParamValue(track().holder, qpath(track().axes[c]), &live[c]);
+        for (size_t c = 0; c < 2; ++c) m_host->animParamValue(track().holder, track().axes[c].path, &live[c]);
         m_pointPreview->setLive(capturedXy, live);
     }
     if (track().isPoint()) captured = capturedXy[size_t(m_axisIndex)];
     if (editedTrack().color) {
         auto rgb = capturedRgb;
-        if (!running) m_host->animColorValue(editedTrack().holder, qpath(editedTrack()), &rgb);
+        if (!running) m_host->animColorValue(editedTrack().holder, editedTrack().path, &rgb);
         else if (!std::all_of(rgb.begin(), rgb.end(), [](double v) { return std::isfinite(v); }) && !editedTrack().keys.empty())
             rgb = editedTrack().keys.front().rgb; // enabled mid-play: the engine uses this placeholder until the next start
         m_colorLane->setLive(rgb);
@@ -525,7 +526,7 @@ double TrackRow::currentValue() const
 {
     const pxs::core::animation::Track &t = editedTrack();
     double v = 0;
-    if (!m_host->animParamValue(t.holder, qpath(t), &v)) return range().first;
+    if (!m_host->animParamValue(t.holder, t.path, &v)) return range().first;
     return v;
 }
 
@@ -536,7 +537,7 @@ void TrackRow::updateLane()
     m_colorLane->setTrack(editedTrack(), m_ed->m_edit.duration);
     ParamInfo target = triggerTarget();
     const pxs::core::animation::Track &flagged = editedTrack();
-    if (flagged.isEvents() && !m_host->parameterInfo(flagged.holder, qpath(flagged), &target) && !qpath(flagged).isEmpty())
+    if (flagged.isEvents() && !m_host->parameterInfo(flagged.holder, flagged.path, &target) && !flagged.path.empty())
         target.type = ParamInfo::Type::Float; // not declared (a point's axis, a port of the application): its flags set numbers
     m_eventLane->setTrack(flagged, m_ed->m_edit.duration, target);
     if (track().isPoint())

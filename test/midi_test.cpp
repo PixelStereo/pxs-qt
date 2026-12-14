@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "pxs/Midi.h"
 
 #include <QCoreApplication>
@@ -108,12 +109,12 @@ int main(int argc, char **argv)
         CHECK(!inputs.wanted());
         inputs.setWanted(true);
         CHECK(inputs.wanted());
-        if (!available()) CHECK(inputs.open().isEmpty() && inputNames().isEmpty() && outputNames().isEmpty());
+        if (!available()) CHECK(inputs.open().isEmpty() && inputNames().empty() && outputNames().empty());
         inputs.setWanted(false);
         CHECK(!inputs.wanted() && inputs.open().isEmpty());
         Output out;
-        QString err;
-        if (!available()) CHECK(!out.open({}, &err) && !err.isEmpty());
+        std::string err;
+        if (!available()) CHECK(!out.open({}, &err) && !err.empty());
     }
 
     // The application's own ports: one per name, shared, never listed as a port of the machine, gone with the last holder; what another
@@ -123,9 +124,9 @@ int main(int argc, char **argv)
     sequencer = QFile::exists(QStringLiteral("/dev/snd/seq")); // no ALSA sequencer in CI containers
 #endif
     if (available() && virtualPorts() && sequencer) {
-        const QString outName = QStringLiteral("pxs-test %1 Midi Out").arg(QCoreApplication::applicationPid());
-        const QString inName = QStringLiteral("pxs-test %1 Midi In").arg(QCoreApplication::applicationPid());
-        QString err;
+        const std::string outName = QStringLiteral("pxs-test %1 Midi Out").arg(QCoreApplication::applicationPid()).toStdString();
+        const std::string inName = QStringLiteral("pxs-test %1 Midi In").arg(QCoreApplication::applicationPid()).toStdString();
+        std::string err;
         auto first = virtualOutput(outName, &err);
         auto second = virtualOutput(outName, &err);
         CHECK(first && first == second && first->name() == outName);
@@ -134,18 +135,19 @@ int main(int argc, char **argv)
         inputs.setCallback([&](const InteractionEvent &event) {
             Interaction binding = Interaction::made(InteractionSource::Osc);
             learn(binding, event);
-            if (binding.midiPort == inName.toStdString() && binding.midiChannel == 1 && binding.midiNumber == 21 &&
-                binding.matches(event))
-                ++learned;
+            if (binding.midiPort == inName && binding.midiChannel == 1 && binding.midiNumber == 21 && binding.matches(event)) ++learned;
         });
         inputs.setWanted(true);
         auto in = virtualInput(inName, &err);
         CHECK(in && in == virtualInput(inName, &err) && in->name() == inName);
         if (!in || !first) return 1;
-        CHECK(isOwnPort(outName) && isOwnPort(inName) && !isOwnPort(QStringLiteral("Someone else's port")));
-        CHECK(!inputNames().contains(outName) && !outputNames().contains(inName));
+        CHECK(isOwnPort(outName) && isOwnPort(inName) && !isOwnPort("Someone else's port"));
+        const auto listed = [](const std::vector<std::string> &names, const std::string &name) {
+            return std::find(names.begin(), names.end(), name) != names.end();
+        };
+        CHECK(!listed(inputNames(), outName) && !listed(outputNames(), inName));
         inputs.rescan();
-        CHECK(inputs.open().contains(inName) && !inputs.open().contains(outName));
+        CHECK(inputs.open().contains(QString::fromStdString(inName)) && !inputs.open().contains(QString::fromStdString(outName)));
 
         std::atomic<int> heard{0}, alsoHeard{0};
         const int token = in->listen([&](const uint8_t *msg, size_t len) {

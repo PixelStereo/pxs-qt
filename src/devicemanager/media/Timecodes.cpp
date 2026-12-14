@@ -200,7 +200,10 @@ void Timecodes::sync()
             if (!e || m_context.router.muted(e->kind)) continue;
             if (e->kind == Kind::Midi && !loops(id, p.endpoint)) {
                 QString port = qs(e->midiPort); // "@virtual": the router takes the application's own port of that name
-                if (port.isEmpty()) port = pxs::midi::outputNames().value(0); // the first port of the machine
+                if (port.isEmpty()) {           // the first port of the machine
+                    const auto names = pxs::midi::outputNames();
+                    if (!names.empty()) port = qs(names.front());
+                }
                 midi[p.endpoint] = MidiOutput{p.endpoint, qs(e->name), port};
                 stream.routes << tcroute::midi(p.endpoint);
             } else if (e->kind == Kind::Audio) {
@@ -258,8 +261,9 @@ void Timecodes::openInput(Clock &t, const pxs::core::device::Device &d)
     if (!e) return closeInput(t);
     const bool muted = m_context.router.muted(e->kind);
     // Part of the key: a port pulled out is let go, and opened again once it is back
-    const bool there = e->kind == Kind::Audio ? !AudioTap::input(qs(e->audioDevice)).isNull()
-                                              : e->isVirtual() || e->midiPort.empty() || pxs::midi::inputNames().contains(qs(e->midiPort));
+    const bool there = e->kind == Kind::Audio
+                           ? !AudioTap::input(qs(e->audioDevice)).isNull()
+                           : e->isVirtual() || e->midiPort.empty() || pxs::midi::qtNames(pxs::midi::inputNames()).contains(qs(e->midiPort));
     const QString key = QStringLiteral("%1/%2/%3/%4/%5/%6").arg(e->id).arg(qs(e->name), qs(e->midiPort), qs(e->audioDevice)).arg(muted).arg(there);
     if (key == t.inputKey && (t.midi || t.audio)) return;
     closeInput(t);
@@ -275,12 +279,15 @@ void Timecodes::openInput(Clock &t, const pxs::core::device::Device &d)
         if (heard) heard(protocol, from, tc);
     };
     if (e->kind == Kind::Midi) {
-        QString error;
+        std::string error;
         // A virtual port is the one the devices hold already, by the same name
-        t.midi = e->isVirtual() ? pxs::midi::virtualInput(qs(pxs::core::device::virtualPortName(*e, Direction::In)), &error)
-                                : pxs::midi::openInput(qs(e->midiPort), &error);
-        if (!t.midi) { t.listening = error; return; }
-        t.listening = t.midi->name();
+        t.midi = e->isVirtual() ? pxs::midi::virtualInput(pxs::core::device::virtualPortName(*e, Direction::In), &error)
+                                : pxs::midi::openInput(e->midiPort, &error);
+        if (!t.midi) {
+            t.listening = qs(error);
+            return;
+        }
+        t.listening = qs(t.midi->name());
         t.token = t.midi->listen([this, got, decoder = std::make_shared<pxs::core::timecode::mtc::Decoder>(),
                                   name = t.listening](const uint8_t *msg, size_t len) {
             if (!decoder->push(msg, len) || !decoder->current()) return;

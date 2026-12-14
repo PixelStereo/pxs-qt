@@ -15,6 +15,14 @@ static_assert(int(MidiMessageKind::ControlChange) == int(core::midi::Kind::Contr
               int(MidiMessageKind::PitchBend) == int(core::midi::Kind::PitchBend) &&
               int(MidiMessageKind::ProgramChange) == int(core::midi::Kind::ProgramChange));
 
+QStringList qtNames(const std::vector<std::string> &names)
+{
+    QStringList out;
+    out.reserve(qsizetype(names.size()));
+    for (const std::string &name : names) out << QString::fromStdString(name);
+    return out;
+}
+
 bool parse(const uint8_t *m, size_t n, InteractionEvent &e)
 {
     core::midi::Message message;
@@ -42,93 +50,42 @@ Inputs::Inputs(QObject *parent) : QObject(parent)
     connect(&m_scan, &QTimer::timeout, this, &Inputs::rescan);
 }
 
-Inputs::~Inputs()
-{
-    setCallback({});
-    stopInputs();
-}
+Inputs::~Inputs() = default;
 
 void Inputs::setCallback(Callback callback)
 {
-    std::lock_guard<std::mutex> lock(m_listener->mutex);
-    m_listener->callback = std::move(callback);
-}
-
-void Inputs::stopInputs()
-{
-    for (const auto &[input, token] : m_inputs) input->stop(token);
-    m_inputs.clear();
-    for (const auto &[name, subscription] : m_virtualInputs)
-        if (auto input = subscription.first.lock()) input->stop(subscription.second);
-    m_virtualInputs.clear();
+    if (!callback) {
+        m_listener.setCallback({});
+        return;
+    }
+    m_listener.setCallback([callback = std::move(callback)](const std::string &port, const uint8_t *m, size_t n) {
+        InteractionEvent e;
+        e.port = port;
+        if (!parse(m, n, e)) return;
+        callback(e);
+        if (e.message == MidiMessageKind::ProgramChange) {
+            e.value = 0.0;
+            callback(e);
+        }
+    });
 }
 
 void Inputs::setWanted(bool on)
 {
-    if (on == m_wanted) return;
-    m_wanted = on;
-    if (!on) {
-        m_scan.stop();
-        stopInputs();
-        m_names.clear();
-        m_tried.clear();
-        return;
-    }
-    m_scan.start();
-    rescan();
-}
-
-Input::Callback Inputs::listener(const QString &name)
-{
-    return [listener = m_listener, name](const uint8_t *m, size_t n) {
-        InteractionEvent e;
-        e.port = pxs::convert::toUtf8(name);
-        if (!parse(m, n, e)) return;
-        std::lock_guard<std::mutex> lock(listener->mutex);
-        if (!listener->callback) return;
-        listener->callback(e);
-        if (e.message == MidiMessageKind::ProgramChange) {
-            e.value = 0.0;
-            listener->callback(e);
-        }
-    };
+    if (on == m_listener.wanted()) return;
+    m_listener.setWanted(on);
+    if (on) m_scan.start();
+    else m_scan.stop();
 }
 
 QStringList Inputs::open() const
 {
-    QStringList names = m_names;
-    for (const auto &[name, subscription] : m_virtualInputs)
-        if (!subscription.first.expired()) names << name;
-    return names;
+    return qtNames(m_listener.open());
 }
 
 void Inputs::rescan()
 {
-    if (!m_wanted) return;
-    for (auto it = m_virtualInputs.begin(); it != m_virtualInputs.end();) {
-        if (it->second.first.expired()) it = m_virtualInputs.erase(it);
-        else ++it;
-    }
-    for (const auto &input : openVirtualInputs()) {
-        const auto name = input->name();
-        if (!m_virtualInputs.count(name))
-            m_virtualInputs.emplace(name, std::make_pair(input, input->listen(listener(name))));
-    }
-    const QStringList names = inputNames();
-    // A port that failed to open is not tried again every scan (that would close and reopen all the others, losing their
-    // messages), only when the list of devices changes
-    if (names == m_tried) return;
-    for (const auto &[input, token] : m_inputs) input->stop(token);
-    m_inputs.clear();
-    m_names.clear();
-    for (const QString &name : names) {
-        auto in = openInput(name, nullptr);
-        if (!in) continue;
-        const int subscription = in->listen(listener(name));
-        m_inputs.emplace_back(std::move(in), subscription);
-        m_names << name;
-    }
-    m_tried = names;
+    m_listener.rescan();
 }
 
 } // namespace pxs::midi

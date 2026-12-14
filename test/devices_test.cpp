@@ -518,8 +518,8 @@ static void midiReceive()
         }
     });
     pxs::midi::Output other;
-    QString error;
-    const bool opened = other.open(name + QStringLiteral(" In"), &error);
+    std::string error;
+    const bool opened = other.open((name + QStringLiteral(" In")).toStdString(), &error);
     CHECK(opened);
     if (!opened) return;
     other.send(pxs::midi::controlChange(1, 21, .5));

@@ -25,16 +25,16 @@ private:
 std::shared_ptr<core::TimecodeRouter::MidiPort> openPort(const core::MidiOutput &m, std::string *error)
 {
     std::shared_ptr<pxs::midi::Output> out;
-    QString why;
+    std::string why;
     if (m.port == core::MidiOutput::kVirtualPort) {
         // The output of the application's own ports, shared with the devices patched on them (one port for others to see)
-        out = pxs::midi::virtualOutput(MidiOutput::virtualPortName(QString::fromStdString(m.name)), &why);
+        out = pxs::midi::virtualOutput(MidiOutput::virtualPortName(QString::fromStdString(m.name)).toStdString(), &why);
     } else {
         out = std::make_shared<pxs::midi::Output>();
-        if (!out->open(QString::fromStdString(m.port), &why)) out.reset();
+        if (!out->open(m.port, &why)) out.reset();
     }
     if (!out) {
-        *error = utf8(why);
+        *error = why;
         return nullptr;
     }
     return std::make_shared<Port>(std::move(out));

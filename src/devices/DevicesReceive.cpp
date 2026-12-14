@@ -109,7 +109,7 @@ void Devices::syncReceivers()
             if (port == m_virtualIn.end() || !port->second) continue;
             receiver->port = port->second;
         } else {
-            receiver->port = pxs::midi::openInput(key, nullptr);
+            receiver->port = pxs::midi::openInput(key.toStdString(), nullptr);
         }
         if (!receiver->port) continue;
         receiver->subscription = receiver->port->listen(callback);

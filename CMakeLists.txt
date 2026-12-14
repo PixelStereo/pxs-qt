@@ -63,6 +63,20 @@ find_package(Qt6 6.4 QUIET COMPONENTS Multimedia)
 # keeps the Qt-facing API; each target below is an adapter over a pxs-core module. The wire formats are converted at its boundary; the shared
 # model (Tree, Parameter, Preset, the interaction and timeline types) is pxs-core's own and appears in its headers.
 # An application that already added pxs-core itself shares that one (a second copy would define the targets twice).
+# The ports need an RtMidi, which pxs does not carry: an application that has one (it may patch or vendor it) names its target before
+# add_subdirectory, set(PXS_RTMIDI_TARGET rtmidi). Otherwise pxs-core's bundled backend when enabled (PXS_CORE_BUILD_RTMIDI), then the
+# system package. pxs-core's midi_ports module is built over what is chosen here.
+if(NOT TARGET pxs-core::osc)
+    if(NOT PXS_RTMIDI_TARGET AND NOT PXS_CORE_BUILD_RTMIDI)
+        find_package(RtMidi CONFIG QUIET)
+        if(TARGET RtMidi::rtmidi)
+            set(PXS_RTMIDI_TARGET RtMidi::rtmidi)
+        endif()
+    endif()
+    if(PXS_RTMIDI_TARGET AND NOT PXS_CORE_RTMIDI_TARGET)
+        set(PXS_CORE_RTMIDI_TARGET ${PXS_RTMIDI_TARGET})
+    endif()
+endif()
 if(NOT TARGET pxs-core::osc)
     if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/pxs-core/CMakeLists.txt")
         message(FATAL_ERROR "third_party/pxs-core is empty. It is a submodule of this repository's own submodule: run\n"
@@ -169,7 +183,7 @@ target_link_libraries(pxs_animview PUBLIC pxs::widgets pxs-core::animation pxs-c
 # Interactions: a value driven from outside (a key, a MIDI controller, an OSC message, a signal) through a chain of
 # filters (remap, average, attack-release, curve, threshold, toggle, envelope…), with pick-up and an Action mode; the
 # graph of them. From NyxMap, where it is the Interaction panel's model. Qt Core only.
-add_library(pxs_interaction STATIC src/interaction/Interactions.cpp src/interaction/Anim.cpp src/interaction/TimelineHost.cpp src/interaction/TimelineTree.cpp src/interaction/TimelineTree.h src/interaction/pxs/TimelineHost.h src/interaction/Interactions.h
+add_library(pxs_interaction STATIC src/interaction/Interactions.cpp src/interaction/Anim.cpp src/interaction/TimelineTree.cpp src/interaction/TimelineTree.h src/interaction/Interactions.h
     src/interaction/InteractionGraph.h src/interaction/Anim.h)
 add_library(pxs::interaction ALIAS pxs_interaction)
 target_include_directories(pxs_interaction PUBLIC src/interaction)
@@ -258,7 +272,7 @@ target_include_directories(pxs_filterview PUBLIC src/filterview)
 target_link_libraries(pxs_filterview PUBLIC pxs::interaction pxs::widgets pxs::curveview Qt6::Widgets)
 
 # The editor of a timeline (from NyxMap): its transport, its ruler and zoom, and a row per track (keys or a wave, colours, events, points,
-# filters), on what an application tells it through a TimelineHost. Qt Widgets.
+# filters), on what an application tells it through a Host. Qt Widgets.
 add_library(pxs_timelineview STATIC src/timelineview/AnimEditor.cpp src/timelineview/TrackRow.cpp src/timelineview/EventLane.cpp src/timelineview/ColorLane.cpp src/timelineview/TimeRuler.cpp src/timelineview/XyPathPreview.cpp src/timelineview/Menus.cpp src/timelineview/TimelineInternal.h src/timelineview/pxs/TimelineEditor.h)
 add_library(pxs::timelineview ALIAS pxs_timelineview)
 set_target_properties(pxs_timelineview PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
@@ -266,28 +280,13 @@ target_include_directories(pxs_timelineview PUBLIC src/timelineview)
 target_link_libraries(pxs_timelineview PUBLIC pxs::interaction pxs::params pxs::curveview pxs::widgets pxs::filterview Qt6::Widgets)
 
 
-# MIDI: the messages as interaction events (parse, build, learn), the ports and the inputs to listen to. The ports need an RtMidi,
-# which pxs does not carry: an application that has one (it may patch or vendor it) names its target before add_subdirectory,
-#   set(PXS_RTMIDI_TARGET rtmidi)
-# Otherwise use the bundled backend when enabled in pxs-core, then try the system package.
-if(NOT PXS_RTMIDI_TARGET AND TARGET pxs-core::rtmidi)
-    set(PXS_RTMIDI_TARGET pxs-core::rtmidi)
-endif()
-if(NOT PXS_RTMIDI_TARGET AND NOT PXS_CORE_BUILD_RTMIDI)
-    find_package(RtMidi CONFIG QUIET)
-    if(TARGET RtMidi::rtmidi)
-        set(PXS_RTMIDI_TARGET RtMidi::rtmidi)
-    endif()
-endif()
-add_library(pxs_midi STATIC src/midi/Midi.cpp src/midi/MidiMessage.cpp src/midi/pxs/Midi.h)
+# MIDI: the messages as interaction events (parse, build, learn) and the inputs to listen to. The ports are pxs-core's (module
+# pxs-core::midi_ports): its RtMidi is chosen where pxs-core is added (above).
+add_library(pxs_midi STATIC src/midi/MidiMessage.cpp src/midi/pxs/Midi.h)
 add_library(pxs::midi ALIAS pxs_midi)
 set_target_properties(pxs_midi PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_midi PUBLIC src/midi)
-target_link_libraries(pxs_midi PUBLIC pxs::interaction Qt6::Core PRIVATE pxs-core::midi)
-if(PXS_RTMIDI_TARGET)
-    target_link_libraries(pxs_midi PUBLIC ${PXS_RTMIDI_TARGET})
-    target_compile_definitions(pxs_midi PUBLIC PXS_HAS_RTMIDI)
-endif()
+target_link_libraries(pxs_midi PUBLIC pxs::interaction pxs-core::midi_ports Qt6::Core PRIVATE pxs-core::midi)
 
 # OSCQuery client: reads a device's tree, follows its values (pxs-core's net::OscQueryClient on the application's loop: WebSocket LISTEN, else polled),
 # writes over OSC, and offers the device to the controls as a ParameterSource.

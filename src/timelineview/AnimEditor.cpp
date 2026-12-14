@@ -5,7 +5,7 @@ namespace pxs::timelineview {
 // ---------------------------------------------------------------------------
 // AnimEditor
 
-AnimEditor::AnimEditor(TimelineHost *host, QUndoStack *undo, Layout layout, bool scrollTracks, QWidget *parent)
+AnimEditor::AnimEditor(pxs::core::animation::Host *host, QUndoStack *undo, Layout layout, bool scrollTracks, QWidget *parent)
     : QWidget(parent), m_host(host), m_undo(undo), m_layout(layout), m_scrollTracks(scrollTracks)
 {
     const bool side = layout == Layout::Side;
@@ -370,7 +370,7 @@ std::pair<double, double> AnimEditor::rangeOf(const pxs::core::animation::Track 
     if (t.unitCurve) return {0.0, 1.0};
     for (const ParamInfo &p : paramsOf(t.holder))
         if (p.path == pxs::convert::toUtf8(qpath(t))) return {p.min, p.max};
-    if (const auto range = m_host->externalAnimationRange(t.holder, qpath(t))) return *range;
+    if (const auto range = m_host->externalAnimationRange(t.holder, t.path)) return *range;
     return {0.0, 1.0};
 }
 

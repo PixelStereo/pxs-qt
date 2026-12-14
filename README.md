@@ -45,7 +45,7 @@ That is all it takes for any OSCQuery client to find the app, read its tree, lis
 
 | Module | What it gives you |
 |---|---|
-| `pxs::timelineview` | the editor of a timeline (from NyxMap): transport, ruler and zoom, a row per track (keys or a wave, colours, events, points, filters), on what the application says through a `TimelineHost` |
+| `pxs::timelineview` | the editor of a timeline (from NyxMap): transport, ruler and zoom, a row per track (keys or a wave, colours, events, points, filters), on what the application says through a `pxs::core::animation::Host` |
 | `pxs::theme` | colour tokens (a colour for each protocol too), the `graphite` and `nyxmap` dark palettes, the shared style sheet |
 | `pxs::devicesview` | what an application needs around the manager: the **Device Manager window** (a tool window that holds the manager, opened from the Window menu, keeping its place) and the **menus of targets and sources** (the devices' addresses, with "New address…") |
 | `pxs::devicemanager` | the **device manager**, the same everywhere: a rail of pages (OSC, OSCQuery, MIDI, DMX outputs and inputs, DMX fixtures, Ports, and the host's own), each the list of what there is of a kind with the page of the selected one. A device is connected to an address, a port of the machine or an audio device, and its port is made for it (the MIDI ports of a device are switched on in a popup, as the outputs of a timecode are); the router knows what is muted; every change is one step of a history, on its own stack or the application's. Ports from Synop; its DMX outputs are edited there too (the list, the settings of the selected one, what it is doing). It replaces the Devices panel and the DMX outputs panel |

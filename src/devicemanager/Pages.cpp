@@ -147,7 +147,7 @@ quint64 MidiPage::create()
     // A machine with no port: the application's own, which other programs see
     const Endpoint to = port.isEmpty() ? ports::virtualMidi(m_context.appName + QStringLiteral(" Midi")) : ports::midi(port);
     std::vector<Direction> directions{Direction::Out};
-    if (port.isEmpty() || pxs::midi::inputNames().contains(port)) directions.push_back(Direction::In);
+    if (port.isEmpty() || pxs::midi::qtNames(pxs::midi::inputNames()).contains(port)) directions.push_back(Direction::In);
     return make(m_context, Kind::Midi, to, directions);
 }
 

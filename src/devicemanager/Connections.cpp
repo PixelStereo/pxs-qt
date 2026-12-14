@@ -83,7 +83,7 @@ std::vector<Endpoint> Connections::midiChoices() const
     const auto offer = [&](const Endpoint &e) {
         if (keys.insert(e.key()).second) choices.push_back(e);
     };
-    const QStringList names = m_direction == Direction::In ? pxs::midi::inputNames() : pxs::midi::outputNames();
+    const QStringList names = pxs::midi::qtNames(m_direction == Direction::In ? pxs::midi::inputNames() : pxs::midi::outputNames());
     for (const QString &name : names) offer(ports::midi(name));
     for (const Endpoint *e : m_context.devices.endpoints())
         if (e->kind == Kind::Midi && e->isVirtual()) offer(*e);

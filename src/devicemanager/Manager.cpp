@@ -50,15 +50,17 @@ Manager::Manager(Context &context, QWidget *parent) : QWidget(parent), m_context
 
     // A MIDI port plugged in again: the endpoints that wait for one are opened again, without the user doing anything
     auto *ports = new QTimer(this);
-    connect(ports, &QTimer::timeout, this, [this, was = std::make_shared<QStringList>(pxs::midi::inputNames() + pxs::midi::outputNames())] {
-        const QStringList now = pxs::midi::inputNames() + pxs::midi::outputNames();
-        if (now == *was) return;
-        *was = now;
-        std::vector<quint64> waiting;
-        for (const Endpoint *e : m_context.devices.endpoints())
-            if (e->kind == Kind::Midi && !e->isVirtual()) waiting.push_back(e->id);
-        for (const quint64 id : waiting) m_context.devices.refreshEndpoint(id);
-    });
+    connect(ports, &QTimer::timeout, this,
+            [this, was = std::make_shared<QStringList>(pxs::midi::qtNames(pxs::midi::inputNames()) +
+                                                       pxs::midi::qtNames(pxs::midi::outputNames()))] {
+                const QStringList now = pxs::midi::qtNames(pxs::midi::inputNames()) + pxs::midi::qtNames(pxs::midi::outputNames());
+                if (now == *was) return;
+                *was = now;
+                std::vector<quint64> waiting;
+                for (const Endpoint *e : m_context.devices.endpoints())
+                    if (e->kind == Kind::Midi && !e->isVirtual()) waiting.push_back(e->id);
+                for (const quint64 id : waiting) m_context.devices.refreshEndpoint(id);
+            });
     ports->start(2000);
 }
 
