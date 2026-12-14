@@ -1,5 +1,6 @@
 // Every OSC type tag has a widget, and what is done to it arrives as that type: a device that only answers its tree, and listens in UDP.
 #include <pxs/Client.h>
+#include <pxs/LoopPump.h>
 #include <pxs/NodeEditor.h>
 #include <pxs/RemoteSource.h>
 #include <pxs/ValueFields.h>
@@ -83,7 +84,9 @@ int main(int argc, char **argv)
         }
     });
 
-    pxs::oscquery::Client client;
+    pxs::core::net::Loop loop; // the client's sockets are pxs-core's: Qt runs the loop
+    pxs::LoopPump pumper(loop);
+    pxs::oscquery::Client client(loop);
     client.open(QStringLiteral("127.0.0.1"), http.serverPort());
     CHECK(pump([&] { return client.tree().loaded(); }));
     pxs::oscquery::RemoteSource source(&client);

@@ -1,22 +1,19 @@
 #pragma once
-// A client of one OSCQuery device: reads its description (HOST_INFO, then the tree), follows the values it is asked to
-// (LISTEN over the device's WebSocket; without WebSockets, or on a device that does not push, the values are asked for a few times a
-// second), and writes to it over OSC (UDP, to the OSC_PORT its HOST_INFO gives). The tree and the values are in tree().
+// A client of one OSCQuery device, in Qt's types and signals: reads its description (HOST_INFO, then the tree), follows the values it is
+// asked to (LISTEN over the device's WebSocket; on a device that does not push, the values are asked for a few times a second) and writes to
+// it over OSC (UDP, to the OSC_PORT its HOST_INFO gives). The tree and the values are in tree().
+//
+// What does it is pxs-core's net::OscQueryClient, on the loop the application runs (pxs::LoopPump, or pxs::App's own): its sockets, its
+// WebSocket, its polling. This keeps the tree in Qt's types and turns its callbacks into signals.
 #include "RemoteTree.h"
 
 #include <OscCodec.h>
 
-#include <pxs/core/oscquery/client.h>
+#include <pxs/core/net/client.h>
 
-#include <QHostAddress>
-#include <QNetworkAccessManager>
+#include <QJsonArray>
 #include <QObject>
-#include <QTimer>
-#include <QUdpSocket>
-
-#ifdef PXS_HAS_WEBSOCKETS
-class QWebSocket;
-#endif
+#include <QString>
 
 namespace pxs::oscquery {
 
@@ -25,18 +22,19 @@ class Client : public QObject {
 public:
     enum class State { Idle, Connecting, Ready, Failed };
 
-    explicit Client(QObject *parent = nullptr);
+    // `loop` outlives the client; the signals come from it, on the thread that runs it
+    explicit Client(pxs::core::net::Loop &loop, QObject *parent = nullptr);
     ~Client() override;
 
     // `host`: a name or an address; the device's OSCQuery HTTP port. The tree arrives with ready()
     void open(const QString &host, quint16 httpPort);
     void close();
-    State state() const { return m_state; }
+    State state() const;
     const RemoteTree &tree() const { return m_tree; }
-    QString name() const { return m_name; }        // HOST_INFO NAME
+    QString name() const;                          // HOST_INFO NAME
     QString host() const { return m_host; }
-    quint16 oscPort() const { return m_oscPort; }
-    bool pushes() const { return m_pushes; }       // the device sends the values it is asked to listen to (else they are polled)
+    quint16 oscPort() const { return m_core.oscPort(); }
+    bool pushes() const { return m_core.pushes(); } // the device sends the values it is asked to listen to (else they are polled)
 
     // The values of these addresses are followed: valueChanged() says each change
     void listen(const QString &path);
@@ -56,27 +54,11 @@ signals:
     void failed(const QString &reason);
 
 private:
-    void get(const QString &target, std::function<void(const QJsonDocument &)> done, std::function<void()> missing = {});
-    void fail(const QString &reason);
-    void openSocket(quint16 port);
-    void poll();
-    void onPacket(const QByteArray &packet);
+    void syncTree();
 
-    QNetworkAccessManager m_net;
-    QUdpSocket m_udp;
-    QTimer m_poll;
-    State m_state = State::Idle;
-    RemoteTree m_tree;
-    QString m_host, m_name;
-    quint16 m_httpPort = 0, m_oscPort = 0;
-    bool m_pushes = false;
-    bool m_refreshing = false;
-    int m_generation = 0; // answers of an earlier open() are dropped
-    core::oscquery::Follow m_follow; // what is listened to and when to ask again: pxs-core's
-    QHostAddress m_address;
-#ifdef PXS_HAS_WEBSOCKETS
-    QWebSocket *m_socket = nullptr;
-#endif
+    pxs::core::net::OscQueryClient m_core;
+    RemoteTree m_tree; // pxs-core's, converted: what the signals have said
+    QString m_host;
 };
 
 } // namespace pxs::oscquery

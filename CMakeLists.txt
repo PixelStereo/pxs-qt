@@ -291,18 +291,14 @@ if(PXS_RTMIDI_TARGET)
     target_compile_definitions(pxs_midi PUBLIC PXS_HAS_RTMIDI)
 endif()
 
-# OSCQuery client: finds the devices of the network (mDNS), reads a device's tree, follows its values (WebSocket LISTEN when Qt WebSockets is
-# there, else polled), writes over OSC, and offers the device to the controls as a ParameterSource.
+# OSCQuery client: reads a device's tree, follows its values (pxs-core's net::OscQueryClient on the application's loop: WebSocket LISTEN, else polled),
+# writes over OSC, and offers the device to the controls as a ParameterSource.
 add_library(pxs_oscclient STATIC src/oscclient/RemoteTree.cpp src/oscclient/Client.cpp
     src/oscclient/pxs/RemoteTree.h src/oscclient/pxs/Client.h src/oscclient/pxs/RemoteSource.h)
 add_library(pxs::oscclient ALIAS pxs_oscclient)
 set_target_properties(pxs_oscclient PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_oscclient PUBLIC src/oscclient)
-target_link_libraries(pxs_oscclient PUBLIC pxs::osc pxs::params pxs::controls pxs-core::oscquery pxs-core::mdns Qt6::Core Qt6::Network)
-if(Qt6WebSockets_FOUND)
-    target_link_libraries(pxs_oscclient PUBLIC Qt6::WebSockets)
-    target_compile_definitions(pxs_oscclient PUBLIC PXS_HAS_WEBSOCKETS)
-endif()
+target_link_libraries(pxs_oscclient PUBLIC pxs::osc pxs::params pxs::controls pxs-core::oscquery pxs-core::net pxs-core::mdns Qt6::Core)
 
 # The widgets of a node of an OSCQuery device, for every type it can announce
 add_library(pxs_remoteview STATIC src/remoteview/NodeEditor.cpp src/remoteview/ArgumentsEditor.cpp
@@ -357,7 +353,7 @@ if(PXS_BUILD_TESTS)
         target_link_libraries(pxs_midi_test PRIVATE "-framework CoreFoundation")
     endif()
     add_executable(pxs_devices_test test/devices_test.cpp)
-    target_link_libraries(pxs_devices_test PRIVATE pxs::devicesview pxs::oscclient pxs::osc pxs::midi pxs-core::mdns)
+    target_link_libraries(pxs_devices_test PRIVATE pxs::devicesview pxs::oscclient pxs::osc pxs::midi pxs::app pxs-core::mdns)
     target_include_directories(pxs_devices_test PRIVATE test)
     add_test(NAME devices COMMAND pxs_devices_test)
     set_tests_properties(devices PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
@@ -373,16 +369,20 @@ if(PXS_BUILD_TESTS)
     endif()
     if(TARGET pxs_devicemanager_media)
         add_executable(pxs_devicemanager_media_test test/devicemanager_media_test.cpp)
-        target_link_libraries(pxs_devicemanager_media_test PRIVATE pxs::devicemanager_media Qt6::Test)
+        target_link_libraries(pxs_devicemanager_media_test PRIVATE pxs::devicemanager_media pxs::app Qt6::Test)
         add_test(NAME devicemanager_media COMMAND pxs_devicemanager_media_test)
         set_tests_properties(devicemanager_media PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     endif()
     add_executable(pxs_oscclient_test test/oscclient_test.cpp)
     target_link_libraries(pxs_oscclient_test PRIVATE pxs::oscclient pxs::tree pxs::app pxs-core::mdns)
+    if(Qt6WebSockets_FOUND) # a device that pushes: the test stands in for its WebSocket
+        target_link_libraries(pxs_oscclient_test PRIVATE Qt6::WebSockets)
+        target_compile_definitions(pxs_oscclient_test PRIVATE PXS_HAS_WEBSOCKETS)
+    endif()
     target_include_directories(pxs_oscclient_test PRIVATE test)
     add_test(NAME oscclient COMMAND pxs_oscclient_test)
     add_executable(pxs_remoteview_test test/remoteview_test.cpp)
-    target_link_libraries(pxs_remoteview_test PRIVATE pxs::remoteview pxs::osc)
+    target_link_libraries(pxs_remoteview_test PRIVATE pxs::remoteview pxs::osc pxs::app)
     add_test(NAME remoteview COMMAND pxs_remoteview_test)
     set_tests_properties(remoteview PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     add_executable(pxs_controls_server_test test/server_test.cpp)

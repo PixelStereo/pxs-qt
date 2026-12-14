@@ -68,7 +68,7 @@ static bool channel(const pxs::oscquery::RemoteNode &node)
 static QString shown(const QJsonArray &v) { return v.isEmpty() ? QString() : QString::fromUtf8(QJsonDocument(v).toJson(QJsonDocument::Compact)); }
 
 OscQueryView::OscQueryView(Context &context, const QString &host, quint16 port, QWidget *parent)
-    : QWidget(parent), m_source(std::make_unique<Source>(*this, context)), m_label(QStringLiteral("%1:%2").arg(host).arg(port))
+    : QWidget(parent), m_client(context.devices.loop()), m_source(std::make_unique<Source>(*this, context)), m_label(QStringLiteral("%1:%2").arg(host).arg(port))
 {
     auto *l = new QVBoxLayout(this);
     l->setContentsMargins(0, 0, 0, 0);

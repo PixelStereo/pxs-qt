@@ -128,7 +128,7 @@ void Devices::openClient(quint64 endpoint)
         return;
     }
     if (!l.client) {
-        l.client = std::make_unique<Client>();
+        l.client = std::make_unique<Client>(m_loop);
         Client *c = l.client.get();
         connect(c, &Client::ready, this, [this, endpoint, c] {
             Link &x = link(endpoint);

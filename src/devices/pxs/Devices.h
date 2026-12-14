@@ -78,6 +78,7 @@ public:
     void setMuted(Kind kind, bool muted);
 
     void startDiscovery(); // the OSCQuery servers of the network come and go
+    pxs::core::net::Loop &loop() const { return m_loop; } // the one it was given: what else wants a client of a device takes it too
     pxs::core::net::Discovery *discovery() const { return m_discovery.get(); } // null before startDiscovery(); its found / lost are what tests call
     void setOwnOscPort(quint16 port); // reserve the application's UDP port for its OSC server
 

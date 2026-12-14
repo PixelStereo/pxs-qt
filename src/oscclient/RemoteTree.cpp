@@ -89,6 +89,14 @@ bool RemoteTree::load(const QJsonObject &root)
     return true;
 }
 
+void RemoteTree::assign(const core::oscquery::RemoteTree &tree)
+{
+    RemoteNode node;
+    fill(tree.root(), &node);
+    m_root = std::move(node);
+    m_loaded = tree.loaded();
+}
+
 const RemoteNode *RemoteTree::find(const QString &path) const
 {
     const RemoteNode *n = &m_root;

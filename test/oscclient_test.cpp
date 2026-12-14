@@ -104,7 +104,7 @@ int main(int argc, char **argv)
     CHECK(remote.leaves() == QStringList({"/mix/level", "/mix/on", "/show/go", "/show/infinitum", "/show/nil"}));
 
     // The client: tree, polled values, writes
-    Client client;
+    Client client(host.core().loop());
     bool ready = false;
     QString failure;
     QObject::connect(&client, &Client::ready, [&] { ready = true; });
@@ -211,7 +211,7 @@ int main(int argc, char **argv)
         says.extensionsJson = R"({"ACCESS":true,"VALUE":true,"RANGE":true,"LISTEN":true})";
         says.moreJson = "{\"WS_PORT\":" + std::to_string(wss.serverPort()) + "}";
         CHECK(service.start(says));
-        Client pushed;
+        Client pushed(host.core().loop());
         bool up = false;
         QObject::connect(&pushed, &Client::ready, [&] { up = true; });
         pushed.open("127.0.0.1", service.httpPort());
@@ -240,7 +240,7 @@ int main(int argc, char **argv)
 
     // A device by its name, not its number
     {
-        Client named;
+        Client named(host.core().loop());
         bool up = false;
         QObject::connect(&named, &Client::ready, [&] { up = true; });
         named.open("localhost", service.httpPort());
@@ -249,7 +249,7 @@ int main(int argc, char **argv)
     }
 
     // An unreachable device fails, once
-    Client nobody;
+    Client nobody(host.core().loop());
     QString why;
     QObject::connect(&nobody, &Client::failed, [&](const QString &r) { why = r; });
     nobody.open("127.0.0.1", 1);
