@@ -62,7 +62,11 @@ public:
     virtual double audioBand(bool input, double low, double high) { Q_UNUSED(input) Q_UNUSED(low) Q_UNUSED(high) return 0; }
     virtual double audioLevel(bool input) { Q_UNUSED(input) return 0; }
     virtual double audioOnset(bool input) { Q_UNUSED(input) return 0; }
-    virtual pxs::core::interaction::OnsetFlux audioFlux(bool input) { Q_UNUSED(input) return {}; }
+    virtual pxs::core::interaction::OnsetFlux audioFlux(bool input)
+    {
+        Q_UNUSED(input)
+        return {};
+    }
     // An ADSR control of the application (an Envelope filter follows its four numbers): false, none of that key
     virtual bool adsr(const QString &key, std::array<double, 4> *attackDecaySustainRelease) const { Q_UNUSED(key) Q_UNUSED(attackDecaySustainRelease) return false; }
     virtual void fired(quint64 interaction, bool met) { Q_UNUSED(interaction) Q_UNUSED(met) } // an Action's answer changed

@@ -45,7 +45,8 @@ std::vector<ListPage::Row> TimecodePage::list() const
     std::vector<Row> out;
     for (const Device *d : m_context.devices.all()) {
         if (d->kind != Kind::Timecode) continue;
-        QString where = tr("%1 · generator").arg(QString::fromStdString(pxs::core::timecode::Timecode::rateName(m_timecodes.settings(d->id).rate)));
+        QString where =
+            tr("%1 · generator").arg(QString::fromStdString(pxs::core::timecode::Timecode::rateName(m_timecodes.settings(d->id).rate)));
         int sends = 0;
         bool absent = false;
         for (const Patch &p : d->patches) {
@@ -141,7 +142,8 @@ QWidget *TimecodePage::inspect(quint64 id)
         const auto s = m_timecodes.settings(id);
         auto *rate = new QComboBox;
         rate->setObjectName(QStringLiteral("rate"));
-        for (int r = 0; r < 4; ++r) rate->addItem(QString::fromStdString(pxs::core::timecode::Timecode::rateName(pxs::core::timecode::TcRate(r))));
+        for (int r = 0; r < 4; ++r)
+            rate->addItem(QString::fromStdString(pxs::core::timecode::Timecode::rateName(pxs::core::timecode::TcRate(r))));
         rate->setCurrentIndex(int(s.rate));
         auto *start = new QLineEdit(s.start);
         start->setObjectName(QStringLiteral("start"));

@@ -184,7 +184,11 @@ void Timecodes::sync()
         }
         openInput(t, *d);
         const Settings s = settings(id);
-        if (t.inputKey.isEmpty()) t.clock->generate(s.rate, pxs::core::timecode::Timecode::parse(s.start.toStdString(), s.rate).value_or(pxs::core::timecode::Timecode{0, 0, 0, 0, s.rate}), s.run);
+        if (t.inputKey.isEmpty())
+            t.clock->generate(s.rate,
+                              pxs::core::timecode::Timecode::parse(s.start.toStdString(), s.rate)
+                                  .value_or(pxs::core::timecode::Timecode{0, 0, 0, 0, s.rate}),
+                              s.run);
         else t.clock->follow();
 
         TimecodeRouter::Stream stream;
@@ -277,7 +281,8 @@ void Timecodes::openInput(Clock &t, const pxs::core::device::Device &d)
                                 : pxs::midi::openInput(qs(e->midiPort), &error);
         if (!t.midi) { t.listening = error; return; }
         t.listening = t.midi->name();
-        t.token = t.midi->listen([this, got, decoder = std::make_shared<pxs::core::timecode::mtc::Decoder>(), name = t.listening](const uint8_t *msg, size_t len) {
+        t.token = t.midi->listen([this, got, decoder = std::make_shared<pxs::core::timecode::mtc::Decoder>(),
+                                  name = t.listening](const uint8_t *msg, size_t len) {
             if (!decoder->push(msg, len) || !decoder->current()) return;
             QMetaObject::invokeMethod(this, [got, name, tc = *decoder->current()] { got(QStringLiteral("MTC"), name, tc); }, Qt::QueuedConnection);
         });

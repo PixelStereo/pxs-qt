@@ -22,7 +22,11 @@ void check(bool ok, const char *what)
 struct Watcher final : pxs::core::ChangeFeed::Observer {
     std::uint64_t holder = 0;
     std::string path;
-    void parameterWritten(std::uint64_t h, std::string_view p) override { holder = h; path = p; }
+    void parameterWritten(std::uint64_t h, std::string_view p) override
+    {
+        holder = h;
+        path = p;
+    }
     void layerChanged(std::uint64_t) override {}
     void addressChanged(std::string_view) override {}
 };
