@@ -191,7 +191,8 @@ void Sender::run()
 {
     using clock = std::chrono::steady_clock;
     std::map<quint64, Link> links; // only this thread's: the sockets live and die here
-    const QByteArray cid = m_cid.toRfc4122();
+    QByteArray cid; // the identity on the wire: read again with each round, so that setCid() while this runs is followed
+    { std::lock_guard<std::mutex> lk(m_mutex); cid = m_cid.toRfc4122(); }
 
     auto send = [&](Link &l, int universe, const QByteArray &data, bool terminated, quint8 startCode = 0) {
         const Output &o = l.settings;
@@ -293,6 +294,7 @@ void Sender::run()
         }
         const std::shared_ptr<const Universes> frame = m_frame;
         const std::shared_ptr<const Universes> owned = m_owned;
+        cid = m_cid.toRfc4122();
         lk.unlock();
         const auto now = clock::now();
         auto wake = now + std::chrono::milliseconds(100);
