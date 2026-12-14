@@ -44,7 +44,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QString>
-#include "OnsetAnalysis.h"
+#include <pxs/core/interaction/onset_analysis.h>
 #include <array>
 #include <deque>
 #include <optional>

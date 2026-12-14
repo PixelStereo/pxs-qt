@@ -171,7 +171,7 @@ target_link_libraries(pxs_animview PUBLIC pxs::widgets pxs-core::animation pxs-c
 # filters (remap, average, attack-release, curve, threshold, toggle, envelope…), with pick-up and an Action mode; the
 # graph of them. From NyxMap, where it is the Interaction panel's model. Qt Core only.
 add_library(pxs_interaction STATIC src/interaction/Interactions.cpp src/interaction/InteractionCore.cpp src/interaction/pxs/InteractionCore.h src/interaction/InteractionRunner.cpp src/interaction/pxs/InteractionRunner.h src/interaction/Anim.cpp src/interaction/TimelineHost.cpp src/interaction/TimelineTree.cpp src/interaction/TimelineTree.h src/interaction/pxs/TimelineHost.h src/interaction/Interactions.h
-    src/interaction/InteractionGraph.h src/interaction/Anim.h src/interaction/OnsetAnalysis.h src/interaction/Published.h)
+    src/interaction/InteractionGraph.h src/interaction/Anim.h)
 add_library(pxs::interaction ALIAS pxs_interaction)
 target_include_directories(pxs_interaction PUBLIC src/interaction)
 target_link_libraries(pxs_interaction PUBLIC Qt6::Core pxs-core::timeline pxs-core::animation pxs-core::filter pxs-core::interaction pxs::params PRIVATE pxs-core::device)

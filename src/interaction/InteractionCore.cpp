@@ -15,18 +15,7 @@ static_assert(int(ParamInfo::Type::Float) == int(core::Info::Type::Float) && int
               int(ParamInfo::Type::Bool) == int(core::Info::Type::Bool) && int(ParamInfo::Type::Choice) == int(core::Info::Type::Choice) &&
               int(ParamInfo::Type::Text) == int(core::Info::Type::Text) && int(ParamInfo::Type::Trigger) == int(core::Info::Type::Trigger));
 static_assert(int(ParamInfo::Read) == int(core::Info::Read) && int(ParamInfo::Write) == int(core::Info::Write));
-static_assert(onset::kBands == core::onset::kBands && onset::kHistory == core::onset::kHistory && onset::kHop == core::onset::kHop);
-
 // ---- the levels, the flux, a declaration
-
-core::OnsetFlux toCore(const OnsetFlux &f)
-{
-    core::OnsetFlux c;
-    c.newest = f.newest;
-    c.rate = f.rate;
-    c.flux = f.flux;
-    return c;
-}
 
 core::Info toCore(const ParamInfo &info)
 {

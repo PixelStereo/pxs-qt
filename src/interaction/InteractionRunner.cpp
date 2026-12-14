@@ -47,7 +47,7 @@ public:
     double audioBand(bool input, double low, double high) override { return m_host.audioBand(input, low, high); }
     double audioLevel(bool input) override { return m_host.audioLevel(input); }
     double audioOnset(bool input) override { return m_host.audioOnset(input); }
-    core::OnsetFlux audioFlux(bool input) override { return toCore(m_host.audioFlux(input)); }
+    core::OnsetFlux audioFlux(bool input) override { return m_host.audioFlux(input); }
     bool adsr(const std::string &key, std::array<double, 4> *out) const override { return m_host.adsr(fromUtf8(key), out); }
     void fired(std::uint64_t interaction, bool met) override { m_host.fired(interaction, met); }
 

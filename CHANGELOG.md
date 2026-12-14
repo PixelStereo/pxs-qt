@@ -17,6 +17,8 @@ application must write to build against it is listed under **Breaking**, with wh
 
 ### Breaking
 
+- **`OnsetAnalysis`, `OnsetFlux` and `Published<T>` are pxs-core's.** They had no Qt in them, and sat next to a copy of the core's onset constants. Write `#include <pxs/core/interaction/onset_analysis.h>`, `pxs::core::interaction::OnsetAnalysis` / `OnsetFlux`, and `pxs::core::feed::Published<T>` (`pxs/core/feed/published.h`); `pxs/OnsetAnalysis.h` and `pxs/Published.h` are gone, and `InteractionHost::audioFlux` returns the core's `OnsetFlux`.
+
 - **`PresetView` can show an application's library**: `PresetView(tree, library)` works on a `tree::PresetLibrary` (an `App`'s `library()`), so there is one list of presets, not a copy in the view; `refresh()` shows what the application changed in it.
 - **`PresetView` keeps no presets of its own**: the list, the custom scopes and the locks are pxs-core's `tree::PresetLibrary` (capture of a scope, duplicate, delete, update from the live values, parameters by hand, locks). `CustomScope` is the core's (`std::string` id, name and paths), and the view's own random ids are gone: the core makes them.
 - **The sequencer is pxs-core's** (`pxs-core::sequence`). `pxs::Sequencer` is now its Qt face: the `changed()` and `positionChanged()` signals plus a `QTimer` on the owner thread that runs only while something is on its way. Project files written by earlier versions do not load (profiles and sequences are one document now, steps carry an explicit `kind`).
