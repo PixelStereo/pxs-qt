@@ -104,6 +104,14 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
           ASAN_OPTIONS: detect_leaks=0
+      # A test that crashed under ASan here (repeated DEADLYSIGNAL, no report): where it stopped, from the debugger
+      - if: failure()
+        run: |
+          apt-get install -y --no-install-recommends gdb
+          gdb -batch -ex run -ex bt -ex "info registers rip rsp" --args build/pxs_filterview_test 2>&1 | grep -vE "propagateSizeHints|raise\(\)|grabbing" | tail -40
+        env:
+          QT_QPA_PLATFORM: offscreen
+          ASAN_OPTIONS: detect_leaks=0:handle_segv=0:handle_sigfpe=0
 
   # Only the lines a change touches: the code was not formatted by the tool
   format:
