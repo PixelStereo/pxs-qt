@@ -30,14 +30,11 @@ struct Palette {
     QColor live;
 };
 
-// The measures every view is laid out with, in device-independent pixels: a 4 px grid. Controls are at least kTarget high and wide
-// (WCAG 2.2, 2.5.8). Text is never smaller than kCaption. Motion is short, and only tells a change of state
+// The measures of the views, in device-independent pixels: gaps on a 4 px grid, three radii, one type scale
 namespace tokens {
 inline constexpr int kSpaceXs = 4, kSpaceS = 8, kSpaceM = 12, kSpaceL = 16, kSpaceXl = 24;
 inline constexpr int kRadiusS = 4, kRadiusM = 6, kRadiusL = 8;
-inline constexpr int kTarget = 24, kControl = 28;
 inline constexpr int kCaption = 11, kBody = 13, kTitle = 15, kHeading = 21, kDisplay = 26;
-inline constexpr int kMotionMs = 120;
 } // namespace tokens
 
 // Neutral graphite surfaces. Colour is reserved for signals, focus and state. An application with another look makes its own
