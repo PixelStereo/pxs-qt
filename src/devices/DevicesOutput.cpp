@@ -30,6 +30,14 @@ pxs::dmx::AppUniverses Devices::dmxUniverses() const
 
 void Devices::setDmxOutputs(const std::vector<pxs::dmx::Output> &given)
 {
+    installDmxOutputs(given);
+    rebuildDmx();
+    emit outputsChanged();
+    emit changed();
+}
+
+void Devices::installDmxOutputs(const std::vector<pxs::dmx::Output> &given)
+{
     // Ids given where missing or taken, the rate of the protocol's, the priority and the port in their ranges
     std::vector<pxs::dmx::Output> outputs = given;
     std::set<quint64> ids;
@@ -56,14 +64,13 @@ void Devices::setDmxOutputs(const std::vector<pxs::dmx::Output> &given)
         e.name = utf8(o.name.isEmpty() ? QStringLiteral("DMX output") : o.name);
         m_dmxEndpoints[e.id] = e;
     }
-    rebuildDmx();
-    emit outputsChanged();
-    emit changed();
-    emit dmxChanged();
 }
 
 void Devices::rebuildDmx()
 {
+    std::set<std::uint64_t> outputs;
+    for (const auto &entry : m_dmxEndpoints) outputs.insert(entry.first);
+    m_levels.configure(m_registry, outputs);
     m_dmxStale = true;
     computeDmx();
     sayDmx();
@@ -107,36 +114,10 @@ void Devices::computeDmx() const
 {
     if (!m_dmxStale) return;
     m_dmxStale = false;
-    // Every universe a fixture is patched in exists (it is sent, at zero); each circuit that has a value is written in each of its
-    // patches. Two circuits on one channel: the one written last holds it (the circuits are written in the order
-    // they were given), and the editor shows the overlap.
     pxs::dmx::AppUniverses next;
-    for (const Device *d : m_registry.devices()) {
-        if (d->kind != Kind::Dmx) continue;
-        for (const Patch &p : d->patches) {
-            if (p.direction != Direction::Out || !m_dmxEndpoints.count(p.endpoint)) continue; // an input writes nothing; no output: offline
-            auto &levels = next[{outputOf(p.endpoint), p.universe}];
-            if (levels.size() != pxs::core::dmx::kChannelCount) levels = QByteArray(pxs::core::dmx::kChannelCount, '\0');
-        }
-    }
-    std::vector<std::pair<quint64, decltype(m_values)::const_iterator>> order;
-    order.reserve(m_values.size());
-    for (auto it = m_values.begin(); it != m_values.end(); ++it) {
-        const auto at = m_written.find(it->first);
-        order.emplace_back(at == m_written.end() ? 0 : at->second, it);
-    }
-    std::stable_sort(order.begin(), order.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
-    for (const auto &[seq, entry] : order) {
-        const auto &[key, value] = *entry;
-        const Device *d = m_registry.findDevice(key.first);
-        const Address *a = d ? d->address(utf8(key.second)) : nullptr;
-        if (!a) continue;
-        for (const Patch &p : d->patches) {
-            if (p.direction != Direction::Out || !m_dmxEndpoints.count(p.endpoint)) continue;
-            auto &levels = next[{outputOf(p.endpoint), p.universe}];
-            core::writeDmx(*d, p, *a, value, reinterpret_cast<std::uint8_t *>(levels.data()), std::size_t(levels.size()));
-        }
-    }
+    for (const auto &[key, frame] : m_levels.render())
+        next.emplace(std::make_pair(outputOf(key.first), key.second),
+                     QByteArray(reinterpret_cast<const char *>(frame.data()), qsizetype(frame.size())));
     if (next != m_dmx) {
         m_dmx = std::move(next);
         m_dmxUnsaid = true;
@@ -148,14 +129,12 @@ bool Devices::send(quint64 id, const QString &path, double value, bool always)
     const Device *d = m_registry.findDevice(id);
     if (!d || !std::isfinite(value)) return false;
     const std::string p = utf8(path);
-    const Address *address = d->address(p);
     if (d->kind == Kind::Dmx) {
-        if (!address || d->patches.empty()) return false;
-        m_values[{id, path}] = value;
-        m_written[{id, path}] = ++m_writes;
+        if (!m_levels.send(id, p, value)) return false;
         rebuildDmxLater();
         return true;
     }
+    const Address *address = d->address(p);
     // Every endpoint it is patched on that is there and not muted; the ones that are online get it
     const core::Plan plan = core::route(*m_store, m_mute, id);
     if (!plan.ok()) return false;

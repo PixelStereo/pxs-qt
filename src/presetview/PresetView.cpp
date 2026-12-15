@@ -343,7 +343,7 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, pxs::core::tree::PresetLibra
     auto *timer = new QTimer(this);
     timer->setInterval(16);
     connect(timer, &QTimer::timeout, this, [this, timer] {
-        const double seconds = double(m_recallClock.restart()) / 1000.0;
+        const double seconds = m_recallClock.tick();
         m_playback.advance(m_tree, seconds);
         if (!m_playback.active()) timer->stop();
     });

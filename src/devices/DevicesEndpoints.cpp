@@ -189,6 +189,7 @@ void Devices::resolve(quint64 endpoint)
             if (a.protocol() == QAbstractSocket::IPv4Protocol) break;
         }
         lk.error = lk.address.isNull() ? QStringLiteral("Cannot find ") + host : QString();
+        if (!lk.address.isNull()) invalidateEndpoint(endpoint); // it is there now: what the other destinations were told, it was not
         emit changed();
     });
 }
@@ -199,6 +200,7 @@ void Devices::connectEndpoint(quint64 endpoint)
     if (!e) return;
     Link &l = link(endpoint);
     l.error = text(e->validate());
+    invalidateEndpoint(endpoint); // connected (again): it has been told nothing
     switch (e->kind) {
     case Kind::OscQuery: openClient(endpoint); break;
     case Kind::Osc:
@@ -345,7 +347,6 @@ bool Devices::setEndpoint(const Endpoint &endpoint)
         pruneMidi(); // the port it had, if nothing else uses it
     }
     emit changed();
-    emit dmxChanged();
     return true;
 }
 
@@ -365,7 +366,6 @@ void Devices::removeEndpoint(quint64 id)
 {
     const Endpoint *e = endpointAt(id);
     if (!e || !e->manual) return;
-    const bool dmx = e->kind == Kind::Dmx;
     // The devices patched on it lose that patch
     for (const Device *d : m_registry.devices()) {
         if (!patchedOn(*d, id)) continue;
@@ -380,7 +380,6 @@ void Devices::removeEndpoint(quint64 id)
     pruneMidi();
     rebuildDmx();
     emit changed();
-    if (dmx) emit dmxChanged();
 }
 
 void Devices::refreshEndpoint(quint64 id)

@@ -10,6 +10,7 @@
 #include <QUndoCommand>
 #include <QWidget>
 
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -75,6 +76,11 @@ protected:
     bool eventFilter(QObject *o, QEvent *e) override;
 
 private:
+    void showEvent(QShowEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
+    QTimer *m_poll;
+    std::set<int> m_previousRows;
+    bool m_refreshAll = true;
     Sequencer &m_seq;
     SequenceViewHost *m_host;
     QUndoStack *m_undo;

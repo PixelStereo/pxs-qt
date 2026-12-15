@@ -65,6 +65,17 @@ int main(int argc, char **argv)
     pxs::sequenceview::SequenceView view(seq, &host, &undo);
     view.resize(900, 400);
     view.show();
+    auto *poll = view.findChild<QTimer *>(QStringLiteral("sequenceProgress"));
+    check(poll && !poll->isActive(), "no idle refresh");
+    seq.go();
+    check(poll->isActive(), "progress starts with a wait");
+    view.hide();
+    check(!poll->isActive(), "hidden view stops polling");
+    view.show();
+    check(poll->isActive(), "progress resumes on show");
+    seq.stopAll();
+    seq.setPosition(-1);
+    check(!poll->isActive(), "no polling after stop");
     auto *table = view.findChild<QTableWidget *>();
     check(table && table->rowCount() == 1, "a row for the step");
     auto *timeline = qobject_cast<QComboBox *>(table->cellWidget(0, 3));

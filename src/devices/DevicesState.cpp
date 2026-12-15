@@ -58,8 +58,7 @@ bool Devices::fromJson(const QJsonObject &json)
     m_received.clear();
     m_midi.clear();
     m_virtualIn.clear();
-    m_values.clear();
-    m_written.clear();
+    m_levels.clearLevels();
     m_midiSent.clear();
     for (const auto &entry : json.value("remembered_endpoints").toArray()) {
         auto endpoint = core::endpointFromJson(QJsonDocument(entry.toObject()).toJson(QJsonDocument::Compact).toStdString());
@@ -77,13 +76,13 @@ bool Devices::fromJson(const QJsonObject &json)
     }
     std::vector<pxs::dmx::Output> outputs;
     for (const auto &entry : json.value("dmx_outputs").toArray()) outputs.push_back(pxs::dmx::Output::fromJson(entry.toObject()));
-    setDmxOutputs(outputs);
+    installDmxOutputs(outputs);
     m_appMidiMade = json.value("application_midi").toBool();
     ensureApplicationMidi(); // a show that never had them gets them
     for (const Endpoint *e : endpointList()) connectEndpoint(e->id);
     rebuildDmx();
+    emit outputsChanged();
     emit changed();
-    emit dmxChanged();
     return true;
 }
 
@@ -121,8 +120,6 @@ void Devices::restore(const State &state)
         if (!state.devices.count(id)) {
             m_registry.remove(id);
             forgetReceived(id);
-            for (auto it = m_values.begin(); it != m_values.end();) it = it->first.first == id ? m_values.erase(it) : std::next(it);
-            for (auto it = m_written.begin(); it != m_written.end();) it = it->first.first == id ? m_written.erase(it) : std::next(it);
             forgetOutputState(id);
         }
     for (const auto &[id, d] : state.devices) {
@@ -136,7 +133,6 @@ void Devices::restore(const State &state)
     pruneMidi();
     rebuildDmx();
     emit changed();
-    emit dmxChanged();
 }
 
 // ---- the application's own MIDI

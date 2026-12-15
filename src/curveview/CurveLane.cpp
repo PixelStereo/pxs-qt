@@ -1,5 +1,6 @@
 #include "pxs/CurveLane.h"
 #include <pxs/Theme.h>
+#include <pxs/core/animation/signal_span.h>
 
 #include <QContextMenuEvent>
 #include <QCoreApplication>
@@ -155,6 +156,7 @@ void CurveLane::setTrack(const pxs::core::animation::Track &t, double duration, 
 {
     // The selection stays while the keys are the same in number (an edit of a value); another track's keys start unselected
     if (t.keys.size() != m_track.keys.size()) m_selection.clear();
+    m_spanValid = false;
     m_track = t;
     m_duration = std::max(0.05, duration);
     // The range shows the parameter's, and anything beyond it the track holds
@@ -190,6 +192,7 @@ void CurveLane::setLive(double v)
 {
     if (!startsFromCurrent(m_track)) return;
     if (v == m_live || (std::isnan(v) && std::isnan(m_live))) return;
+    m_spanValid = false;
     m_live = v;
     if (m_dragKey < 0 && m_dragHandle < 0) update();
 }
@@ -222,26 +225,12 @@ double CurveLane::sampleAtPlayhead() const
 
 std::pair<double, double> CurveLane::signalSpan(std::pair<double, double> fallback) const
 {
-    if (m_track.oscillating && std::abs(m_track.oscillator.amplitude) > 1e-12)
-        return {m_track.oscillator.center - std::abs(m_track.oscillator.amplitude), m_track.oscillator.center + std::abs(m_track.oscillator.amplitude)};
-
-    double lo = std::numeric_limits<double>::infinity(), hi = -lo;
-    const auto include = [&](double value) {
-        if (!std::isfinite(value)) return;
-        lo = std::min(lo, value);
-        hi = std::max(hi, value);
-    };
-    if (m_track.oscillating) include(m_track.oscillator.center);
-    else for (size_t i = 0; i < m_track.keys.size(); ++i) {
-        include(shownValue(i));
-        if (m_track.mode != pxs::core::animation::Mode::Interpolated || i + 1 >= m_track.keys.size() || m_track.keys[i].curve != pxs::core::timeline::kBezier) continue;
-        double t1, v1, t2, v2;
-        pxs::core::timeline::bezierHandles(m_track.keys, i, m_live, &t1, &v1, &t2, &v2);
-        include(v1);
-        include(v2);
+    if (!m_spanValid || fallback != m_spanFallback) {
+        m_span = pxs::core::animation::signalSpan(m_track, m_live, fallback);
+        m_spanFallback = fallback;
+        m_spanValid = true;
     }
-    if (hi - lo > 1e-12) return {lo, hi};
-    return {std::min(lo, fallback.first), std::max(hi, fallback.second)};
+    return m_span;
 }
 
 double CurveLane::xOf(double t) const { return kMargin + (t - m_t0) / (m_t1 - m_t0) * (width() - 2 * kMargin); }
@@ -298,7 +287,11 @@ bool CurveLane::handleAt(QPointF p, int *key, bool *out) const
     return found;
 }
 
-void CurveLane::emitEdited(int gesture) { emit edited(m_track, gesture); }
+void CurveLane::emitEdited(int gesture)
+{
+    m_spanValid = false;
+    emit edited(m_track, gesture);
+}
 
 void CurveLane::setOverlays(std::vector<Overlay> overlays, bool selectOnClick)
 {

@@ -214,7 +214,7 @@ std::function<void()> TimecodeOutputsPage::addOutputs(QVBoxLayout *v, QWidget *p
         });
     }
     // The summary, the dot and the state follow what is connected, whoever changed it (an undo too)
-    std::function<void()> follow = [this, id, rows, same] {
+    std::function<void()> follow = [this, id, rows] {
         const Device *dev = m_context.devices.find(id);
         for (const OutputsRow &row : *rows) {
             QStringList names;

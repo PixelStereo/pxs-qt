@@ -203,14 +203,11 @@ void Devices::remove(quint64 id)
     const Device *d = m_registry.findDevice(id);
     if (!d || !d->manual) return;
     const bool dmx = d->kind == Kind::Dmx;
-    for (auto it = m_values.begin(); it != m_values.end();) it = it->first.first == id ? m_values.erase(it) : std::next(it);
-    for (auto it = m_written.begin(); it != m_written.end();) it = it->first.first == id ? m_written.erase(it) : std::next(it);
     forgetReceived(id);
     forgetOutputState(id);
     m_registry.remove(id);
     if (dmx) rebuildDmx();
     emit changed();
-    if (dmx) emit dmxChanged();
 }
 
 void Devices::refresh(quint64 id)
@@ -267,9 +264,8 @@ bool Devices::value(quint64 id, const QString &path, double *v) const
         }
     }
     if (d->kind == Kind::Dmx) {
-        const auto it = m_values.find({id, path});
-        if (it != m_values.end()) {
-            *v = it->second;
+        if (const auto level = m_levels.value(id, utf8(path))) {
+            *v = *level;
             return true;
         }
     } else if (const auto last = m_registry.last(id, utf8(path))) {
@@ -288,7 +284,7 @@ std::optional<int> Devices::dmxLevel(quint64 id, const QString &path) const
     const Device *device = m_registry.findDevice(id);
     const Patch *out = device ? firstOut(*device) : nullptr;
     if (!out || device->kind != Kind::Dmx) return std::nullopt;
-    const Address *address = device->address(utf8(path));
+    const Address *address = m_levels.address(id, utf8(path));
     if (!address) return std::nullopt;
     const Patch &patch = *out;
     const auto [channel, width] = core::dmxChannels(*device, patch, *address);
