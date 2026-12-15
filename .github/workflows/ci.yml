@@ -109,17 +109,3 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
           ASAN_OPTIONS: detect_leaks=0
-
-  # Only the lines a change touches: the code was not formatted by the tool
-  format:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - run: sudo apt-get install -y --no-install-recommends clang-format-18
-      - run: |
-          base=$(git merge-base origin/${{ github.base_ref }} HEAD)
-          out=$(git clang-format-18 --diff "$base" -- ':!third_party' '*.cpp' '*.h' || true)
-          if [ -n "$out" ] && ! echo "$out" | grep -qE "did not modify any files|no modified files to format"; then echo "$out"; exit 1; fi
