@@ -20,6 +20,8 @@
 #include <type_traits>
 #include "DevicesInternal.h"
 #include "DmxBoard.h"
+#include "Receivers.h"
+#include "SendState.h"
 
 namespace pxs::devices {
 
@@ -174,9 +176,9 @@ bool Devices::set(const Device &device)
     if (d.kind != Kind::OscQuery) d.name = utf8(uniqueName(d));
     const bool patchesChanged = d.patches != was->patches || d.addresses != was->addresses;
     m_registry.put(d);
-    if (patchesChanged) forgetReceived(d.id);
+    if (patchesChanged) m_receivers->forget(d.id);
     if (d.kind == Kind::Dmx) rebuildDmx(); // what it took of its universes is let go and taken again
-    else if (patchesChanged) forgetOutputState(d.id);
+    else if (patchesChanged) m_memory->forget(m_registry, d.id);
     emit changed();
     return true;
 }
@@ -204,8 +206,8 @@ void Devices::remove(quint64 id)
     const Device *d = m_registry.findDevice(id);
     if (!d || !d->manual) return;
     const bool dmx = d->kind == Kind::Dmx;
-    forgetReceived(id);
-    forgetOutputState(id);
+    m_receivers->forget(id);
+    m_memory->forget(m_registry, id);
     m_registry.remove(id);
     if (dmx) rebuildDmx();
     emit changed();
@@ -250,8 +252,8 @@ bool Devices::value(quint64 id, const QString &path, double *v) const
 {
     const Device *d = m_registry.findDevice(id);
     if (!d || !v) return false;
-    if (const auto it = m_received.find({id, path}); it != m_received.end()) {
-        *v = it->second;
+    if (const double *in = m_receivers->value(id, path)) {
+        *v = *in;
         return true;
     }
     if (d->kind == Kind::OscQuery) {
@@ -299,8 +301,8 @@ std::optional<int> Devices::dmxLevel(quint64 id, const QString &path) const
 
 pxs::core::midi::Bytes Devices::midiOutput(quint64 id, const QString &path) const
 {
-    const auto message = m_midiSent.find({id, utf8(path)});
-    return message == m_midiSent.end() ? pxs::core::midi::Bytes{} : message->second;
+    const auto message = m_memory->midi.find({id, utf8(path)});
+    return message == m_memory->midi.end() ? pxs::core::midi::Bytes{} : message->second;
 }
 
 

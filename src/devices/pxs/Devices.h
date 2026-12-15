@@ -66,6 +66,8 @@ using Direction = pxs::core::device::Direction;
 using Patch = pxs::core::device::Patch;
 
 class DmxBoard;
+class Receivers;
+struct SendState;
 
 class Devices : public QObject
 {
@@ -223,27 +225,7 @@ private:
     const Endpoint *endpointAt(quint64 id) const; // any endpoint, the DMX outputs' too
     const Patch *firstOut(const Device &device) const; // the first patch on an output: what a value is sent on
     std::vector<const Endpoint *> endpointList() const;
-    struct MidiReceiver;
-    void syncReceivers();
-    void syncDmxReceivers();
-    using DmxReceiverKey = std::tuple<bool, quint16, int>; // sACN, UDP port, network interface
-    void receiveDmx(const DmxReceiverKey &key, int universe);
-    bool dmxPatchOnline(const Patch &patch) const;
-    void receiveMidi(quint64 endpoint, const pxs::core::midi::Message &message);
-    void receiveOsc(QUdpSocket &socket);
-    void storeReceived(quint64 id, const QString &path, double value);
-    void forgetReceived(quint64 id);
-    // What was sent is forgotten, so that the next value goes out again: for one device (its OSC values and its MIDI messages), or for
-    // every device patched on an endpoint (its destination moved, came back, or lost what it had been told)
-    void forgetOutputState(quint64 id);
-    void invalidateEndpoint(quint64 endpoint);
-    std::map<quint64, std::unique_ptr<MidiReceiver>> m_midiReceivers;
-    std::map<quint16, std::unique_ptr<QUdpSocket>> m_oscReceivers;
-    std::map<DmxReceiverKey, std::unique_ptr<pxs::dmx::Monitor>> m_dmxReceivers;
-    std::map<quint64, DmxReceiverKey> m_dmxReceiverOf;
-    std::set<quint64> m_dmxMulticastInputs;
     const pxs::dmx::Sender *m_dmxSender = nullptr;
-    std::map<std::pair<quint64, QString>, double> m_received;
 
     pxs::core::net::Loop &m_loop;
     QString m_selfName;
@@ -261,8 +243,9 @@ private:
     bool m_appMidiMade = false; // this show has had them (saved)
     std::set<QString> m_announced;                       // the OSCQuery servers on the network, by name
     std::set<quint64> m_referenced;                      // found devices kept while absent
-    std::map<std::pair<quint64, std::string>, pxs::core::midi::Bytes> m_midiSent; // by device and path
     bool m_dmxQueued = false;                                                     // rebuildDmxLater is on its way
+    std::unique_ptr<Receivers> m_receivers;             // what comes in (Receivers.h)
+    std::unique_ptr<SendState> m_memory;                // what has gone out (SendState.h)
     std::unique_ptr<DmxBoard> m_board;                   // the outputs, the levels and their universes (DmxBoard.h)
     std::unique_ptr<pxs::core::net::Discovery> m_discovery; // from startDiscovery()
     // The sockets OSC is sent from, one for each family of address

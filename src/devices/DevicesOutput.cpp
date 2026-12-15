@@ -20,6 +20,7 @@
 #include <type_traits>
 #include "DevicesInternal.h"
 #include "DmxBoard.h"
+#include "SendState.h"
 
 namespace pxs::devices {
 
@@ -101,7 +102,7 @@ bool Devices::send(quint64 id, const QString &path, double value, bool always)
     if (d->kind == Kind::Midi) {
         if (!address) return false;
         const auto message = core::midiBytes(*address, value);
-        auto &last = m_midiSent[{id, p}];
+        auto &last = m_memory->midi[{id, p}];
         if (!always && message == last) return true;
         for (const quint64 endpoint : online) {
             const Endpoint *e = endpointAt(endpoint);

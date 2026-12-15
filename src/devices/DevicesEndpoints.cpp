@@ -21,6 +21,8 @@
 #include <type_traits>
 #include "DevicesInternal.h"
 #include "DmxBoard.h"
+#include "Receivers.h"
+#include "SendState.h"
 
 namespace pxs::devices {
 
@@ -135,7 +137,7 @@ void Devices::openClient(quint64 endpoint)
             Link &x = link(endpoint);
             x.ready = true;
             x.error.clear();
-            invalidateEndpoint(endpoint); // a server that came back has lost what it was told
+            m_memory->forgetEndpoint(m_registry, endpoint); // a server that came back has lost what it was told
             // A device made by hand on this server takes the name the server gives itself
             if (!c->name().isEmpty())
                 for (const Device *d : m_registry.devices())
@@ -157,7 +159,7 @@ void Devices::openClient(quint64 endpoint)
     }
     l.ready = false;
     l.error = QStringLiteral("Reading its namespace…");
-    invalidateEndpoint(endpoint);
+    m_memory->forgetEndpoint(m_registry, endpoint);
     l.client->open(text(e->host), e->port);
 }
 
@@ -190,7 +192,7 @@ void Devices::resolve(quint64 endpoint)
             if (a.protocol() == QAbstractSocket::IPv4Protocol) break;
         }
         lk.error = lk.address.isNull() ? QStringLiteral("Cannot find ") + host : QString();
-        if (!lk.address.isNull()) invalidateEndpoint(endpoint); // it is there now: what the other destinations were told, it was not
+        if (!lk.address.isNull()) m_memory->forgetEndpoint(m_registry, endpoint); // it is there now: what the other destinations were told, it was not
         emit changed();
     });
 }
@@ -201,7 +203,7 @@ void Devices::connectEndpoint(quint64 endpoint)
     if (!e) return;
     Link &l = link(endpoint);
     l.error = text(e->validate());
-    invalidateEndpoint(endpoint); // connected (again): it has been told nothing
+    m_memory->forgetEndpoint(m_registry, endpoint); // connected (again): it has been told nothing
     switch (e->kind) {
     case Kind::OscQuery: openClient(endpoint); break;
     case Kind::Osc:
@@ -269,11 +271,10 @@ bool Devices::endpointOnline(quint64 id, Direction direction) const
     const Endpoint *e = endpointAt(id);
     if (!e) return false;
     if (direction == Direction::In) {
-        if (e->kind == Kind::Midi) return m_midiReceivers.count(id) != 0;
-        if (e->kind == Kind::Osc) return m_oscReceivers.count(e->port) != 0;
+        if (e->kind == Kind::Midi) return m_receivers->hasMidi(id);
+        if (e->kind == Kind::Osc) return m_receivers->hasOsc(e->port);
         if (e->kind == Kind::Dmx) {
-            const auto source = m_dmxReceiverOf.find(id);
-            return source != m_dmxReceiverOf.end() && m_dmxReceivers.count(source->second) != 0;
+            return m_receivers->hasDmx(id);
         }
         return false;
     }
@@ -295,7 +296,7 @@ bool Devices::endpointOnline(quint64 id, Direction direction) const
 bool Devices::patchOnline(const Patch &patch) const
 {
     const auto *e = endpointAt(patch.endpoint);
-    if (e && e->kind == Kind::Dmx && patch.direction == Direction::In) return dmxPatchOnline(patch);
+    if (e && e->kind == Kind::Dmx && patch.direction == Direction::In) return m_receivers->dmxOnline(patch);
     return endpointOnline(patch.endpoint, patch.direction);
 }
 
@@ -340,27 +341,15 @@ bool Devices::setEndpoint(const Endpoint &endpoint)
     const bool moved = e.host != was->host || e.port != was->port || e.midiPort != was->midiPort || e.audioDevice != was->audioDevice
         || e.name != was->name;
     m_registry.put(e);
-    invalidateEndpoint(e.id); // a new destination has been told nothing yet
+    m_memory->forgetEndpoint(m_registry, e.id); // a new destination has been told nothing yet
     if (moved) {
         for (const auto *device : m_registry.devices())
-            if (patchedIn(*device, e.id)) forgetReceived(device->id);
+            if (patchedIn(*device, e.id)) m_receivers->forget(device->id);
         connectEndpoint(e.id);
         pruneMidi(); // the port it had, if nothing else uses it
     }
     emit changed();
     return true;
-}
-
-void Devices::forgetOutputState(quint64 id)
-{
-    m_registry.forgetSent(id);
-    for (auto it = m_midiSent.begin(); it != m_midiSent.end();) it = it->first.first == id ? m_midiSent.erase(it) : std::next(it);
-}
-
-void Devices::invalidateEndpoint(quint64 endpoint)
-{
-    for (const Device *d : m_registry.devices())
-        if (patchedOn(*d, endpoint)) forgetOutputState(d->id);
 }
 
 void Devices::removeEndpoint(quint64 id)
@@ -370,7 +359,7 @@ void Devices::removeEndpoint(quint64 id)
     // The devices patched on it lose that patch
     for (const Device *d : m_registry.devices()) {
         if (!patchedOn(*d, id)) continue;
-        if (patchedIn(*d, id)) forgetReceived(d->id);
+        if (patchedIn(*d, id)) m_receivers->forget(d->id);
         Device without = *d;
         without.patches.erase(std::remove_if(without.patches.begin(), without.patches.end(), [id](const Patch &p) { return p.endpoint == id; }),
                               without.patches.end());
@@ -386,7 +375,7 @@ void Devices::removeEndpoint(quint64 id)
 void Devices::refreshEndpoint(quint64 id)
 {
     if (const Endpoint *e = endpointAt(id); e && e->kind == Kind::Midi) { // opened again
-        m_midiReceivers.erase(id);
+        m_receivers->closeMidi(id);
         m_midi.erase(midiKey(*e));
         m_virtualIn.erase(midiKey(*e));
     }

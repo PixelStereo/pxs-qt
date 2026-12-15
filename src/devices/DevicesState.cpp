@@ -20,6 +20,8 @@
 #include <type_traits>
 #include "DevicesInternal.h"
 #include "DmxBoard.h"
+#include "Receivers.h"
+#include "SendState.h"
 
 namespace pxs::devices {
 
@@ -51,16 +53,11 @@ bool Devices::fromJson(const QJsonObject &json)
     if (!m_registry.fromJson(QJsonDocument(json).toJson(QJsonDocument::Compact).toStdString())) return false;
     // The links follow the things: the ids of the ones found on the network may have changed
     m_links.clear();
-    m_midiReceivers.clear();
-    m_oscReceivers.clear();
-    m_dmxReceivers.clear();
-    m_dmxReceiverOf.clear();
-    m_dmxMulticastInputs.clear();
-    m_received.clear();
+    m_receivers->clear();
     m_midi.clear();
     m_virtualIn.clear();
     m_board->levels.clearLevels();
-    m_midiSent.clear();
+    m_memory->midi.clear();
     for (const auto &entry : json.value("remembered_endpoints").toArray()) {
         auto endpoint = core::endpointFromJson(QJsonDocument(entry.toObject()).toJson(QJsonDocument::Compact).toStdString());
         if (!endpoint || endpoint->kind != Kind::OscQuery || endpoint->name.empty()) continue;
@@ -120,16 +117,16 @@ void Devices::restore(const State &state)
     for (const auto &[id, d] : now.devices)
         if (!state.devices.count(id)) {
             m_registry.remove(id);
-            forgetReceived(id);
-            forgetOutputState(id);
+            m_receivers->forget(id);
+            m_memory->forget(m_registry, id);
         }
     for (const auto &[id, d] : state.devices) {
         const auto was = now.devices.find(id);
         if (was != now.devices.end() && was->second == d) continue;
         if (was == now.devices.end() || was->second.patches != d.patches || was->second.addresses != d.addresses)
-            forgetReceived(id);
+            m_receivers->forget(id);
         m_registry.put(d);
-        forgetOutputState(id);
+        m_memory->forget(m_registry, id);
     }
     pruneMidi();
     rebuildDmx();
