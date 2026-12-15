@@ -2,6 +2,7 @@
 
 // An envelope to take in the hand: a curve whose points are dragged. An instrument's, one of Faust's envelopes, drawn with their
 // own equations (envelopes.lib), or an interaction's Envelope filter.
+#include <QCoreApplication>
 #include <pxs/Theme.h>
 #include <pxs/core/frame_clock.h>
 #include <QElapsedTimer>
@@ -42,8 +43,8 @@ public:
         setMinimumHeight(120);
         setMouseTracking(true);
         setFocusPolicy(Qt::StrongFocus);
-        setAccessibleName(QStringLiteral("Envelope"));
-        setToolTip(QStringLiteral("Drag the points: the top of the attack, the end of the hold and of the decay (and the level held), the end of the release; "
+        setAccessibleName(QCoreApplication::translate("pxs", "Envelope"));
+        setToolTip(QCoreApplication::translate("pxs", "Drag the points: the top of the attack, the end of the hold and of the decay (and the level held), the end of the release; "
                                   "the points on the slopes bend them. Keyboard: Space picks a point, the arrows move it"));
     }
     void setValues(const Values &v)

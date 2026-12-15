@@ -1,3 +1,4 @@
+#include <QCoreApplication>
 #include <pxs/Theme.h>
 #include "pxs/FilterEditor.h"
 
@@ -176,7 +177,7 @@ void addFilterActions(QMenu *menu, const std::vector<InteractionFilter> &kinds, 
     // (Return adds the first one); empty, the groups are back
     auto *search = new QLineEdit(menu);
     search->setObjectName(QStringLiteral("filterMenuSearch"));
-    search->setPlaceholderText(QStringLiteral("Search filters"));
+    search->setPlaceholderText(QCoreApplication::translate("pxs", "Search filters"));
     search->setClearButtonEnabled(true);
     auto *field = new QWidgetAction(menu);
     field->setDefaultWidget(search);
@@ -247,15 +248,15 @@ FilterEditor::FilterEditor(QWidget *parent) : QWidget(parent)
     head->addWidget(title, 1);
     column->addLayout(head);
     auto *tools = new QHBoxLayout;
-    add = new QPushButton(QStringLiteral("Add filter"));
+    add = new QPushButton(QCoreApplication::translate("pxs", "Add filter"));
     add->setObjectName("addFilter");
     add->setToolTip("Add a filter at the end of the chain");
     clear = new QToolButton;
-    clear->setText(QStringLiteral("Clear"));
+    clear->setText(QCoreApplication::translate("pxs", "Clear"));
     clear->setToolTip("Remove every filter");
     search = new QLineEdit;
     search->setObjectName(QStringLiteral("filterSearch"));
-    search->setPlaceholderText(QStringLiteral("Search filters"));
+    search->setPlaceholderText(QCoreApplication::translate("pxs", "Search filters"));
     search->setClearButtonEnabled(true);
     search->setMaximumWidth(160);
     connect(search, &QLineEdit::textChanged, this, [this] { applySearch(); });

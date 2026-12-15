@@ -1,3 +1,4 @@
+#include <QCoreApplication>
 #include <pxs/Theme.h>
 #include "TimelineInternal.h"
 
@@ -88,15 +89,15 @@ void TrackRow::build()
     g->setVerticalSpacing(pxs::tokens::kSpaceXs);
     // The track's own line: on, its name, delete. A subclass adds its own rows under it (buildHeader)
     m_on = new QCheckBox;
-    m_on->setToolTip(QStringLiteral("On: the track drives its lane while the timeline plays"));
+    m_on->setToolTip(QCoreApplication::translate("pxs", "On: the track drives its lane while the timeline plays"));
     m_trackName = new QLineEdit;
     m_trackName->setMaxLength(32);
-    m_trackName->setPlaceholderText(QStringLiteral("Track name"));
-    m_trackName->setAccessibleName(QStringLiteral("Track name"));
+    m_trackName->setPlaceholderText(QCoreApplication::translate("pxs", "Track name"));
+    m_trackName->setAccessibleName(QCoreApplication::translate("pxs", "Track name"));
     auto *del = new QPushButton(QStringLiteral("×"));
     del->setFixedWidth(26);
-    del->setToolTip(QStringLiteral("Delete the track"));
-    del->setAccessibleName(QStringLiteral("Delete the track"));
+    del->setToolTip(QCoreApplication::translate("pxs", "Delete the track"));
+    del->setAccessibleName(QCoreApplication::translate("pxs", "Delete the track"));
     g->addWidget(m_on, 0, 0);
     g->addWidget(m_trackName, 0, 1, 1, 2);
     g->addWidget(del, 0, 3);
@@ -122,8 +123,8 @@ void TrackRow::build()
     m_axis = new QComboBox;
     m_axis->setObjectName(QStringLiteral("xyAnimationAxis"));
     m_axis->addItems({QStringLiteral("X"), QStringLiteral("Y")});
-    m_axis->setToolTip(QStringLiteral("One XY track, two independent curves or waves sharing the same transport"));
-    m_axisOn = new QCheckBox(QStringLiteral("Drive axis"));
+    m_axis->setToolTip(QCoreApplication::translate("pxs", "One XY track, two independent curves or waves sharing the same transport"));
+    m_axisOn = new QCheckBox(QCoreApplication::translate("pxs", "Drive axis"));
     m_axisOn->setObjectName(QStringLiteral("xyAnimationAxisEnabled"));
     g->addWidget(m_axis, r, 0, 1, 2);
     g->addWidget(m_axisOn, r, 2, 1, 2);
@@ -146,36 +147,36 @@ void TrackRow::build()
     m_kind = new QComboBox;
     m_kind->addItem(QStringLiteral("Keys"));
     m_kind->addItem(QStringLiteral("Wave"));
-    m_kind->setToolTip(QStringLiteral("Keys: drawn over the duration (the pattern repeats when it loops; Bézier, easings, holds)\n"
+    m_kind->setToolTip(QCoreApplication::translate("pxs", "Keys: drawn over the duration (the pattern repeats when it loops; Bézier, easings, holds)\n"
                                       "Wave: a waveform of its own period, going on without a jump across the loops"));
-    m_interpolate = new QCheckBox(QStringLiteral("Interpolate"));
+    m_interpolate = new QCheckBox(QCoreApplication::translate("pxs", "Interpolate"));
     m_interpolate->setObjectName(QStringLiteral("trackInterpolate"));
-    m_interpolate->setToolTip(QStringLiteral("From key to key, by each key's curve"));
-    m_hold = new QCheckBox(QStringLiteral("Hold"));
+    m_interpolate->setToolTip(QCoreApplication::translate("pxs", "From key to key, by each key's curve"));
+    m_hold = new QCheckBox(QCoreApplication::translate("pxs", "Hold"));
     m_hold->setObjectName(QStringLiteral("trackHold"));
-    m_hold->setToolTip(QStringLiteral("Without interpolation. Checked: steps, the value stays until the next key.\n"
+    m_hold->setToolTip(QCoreApplication::translate("pxs", "Without interpolation. Checked: steps, the value stays until the next key.\n"
                                       "Unchecked: flags, each key is sent once (or fires its action) as the playhead reaches it"));
     m_wave = new QComboBox;
     for (int w = 0; w < pxs::core::timeline::kWaveCount; ++w) m_wave->addItem(animWaveName(pxs::core::timeline::Wave(w)));
-    m_wave->setToolTip(QStringLiteral("Saw from -amplitude to +amplitude: on a rotation of 180°, the layer turns round and round.\n"
+    m_wave->setToolTip(QCoreApplication::translate("pxs", "Saw from -amplitude to +amplitude: on a rotation of 180°, the layer turns round and round.\n"
                                       "Random: a new value each period, held; Smooth random: gliding from one to the next"));
     m_reseed = new QPushButton(QStringLiteral("⟳"));
     m_reseed->setFixedWidth(28);
-    m_reseed->setToolTip(QStringLiteral("Other random values"));
+    m_reseed->setToolTip(QCoreApplication::translate("pxs", "Other random values"));
     m_osc = new QWidget;
     auto *og = new QGridLayout(m_osc);
     og->setContentsMargins(0, 0, 0, 0);
     og->setHorizontalSpacing(pxs::tokens::kSpaceXs);
     og->setVerticalSpacing(pxs::tokens::kSpaceXs);
     m_period = numberBox(0.01, 36000, 2, 0.1, QStringLiteral(" s"));
-    m_period->setToolTip(QStringLiteral("Seconds for one wave"));
+    m_period->setToolTip(QCoreApplication::translate("pxs", "Seconds for one wave"));
     m_phase = numberBox(0, 1, 2, 0.05);
     m_phase->setObjectName(QStringLiteral("animationPhase"));
-    m_phase->setToolTip(QStringLiteral("Phase in cycles (0..1). For XY: Y phase 0.25 relative to X 0 creates a quarter-cycle offset."));
+    m_phase->setToolTip(QCoreApplication::translate("pxs", "Phase in cycles (0..1). For XY: Y phase 0.25 relative to X 0 creates a quarter-cycle offset."));
     m_center = numberBox(-1e6, 1e6, 3, 0.01);
-    m_center->setToolTip(QStringLiteral("The value the wave goes around"));
+    m_center->setToolTip(QCoreApplication::translate("pxs", "The value the wave goes around"));
     m_amp = numberBox(-1e6, 1e6, 3, 0.01);
-    m_amp->setToolTip(QStringLiteral("How far it goes each way"));
+    m_amp->setToolTip(QCoreApplication::translate("pxs", "How far it goes each way"));
     auto small = [](const QString &t, std::function<void()> reset) {
         auto *l = new ResetLabel(t, std::move(reset));
         l->setStyleSheet(pxs::resolve(QStringLiteral("color:@muted;"), pxs::current()));
@@ -213,7 +214,7 @@ void TrackRow::build()
     m_startCurrent->setProperty("tone", "warn");
     m_startCurrent->setObjectName(QStringLiteral("startFromCurrent"));
     m_startCurrent->setCheckable(true);
-    m_startCurrent->setToolTip(QStringLiteral("Start from the current value: capture the parameter when playback starts, instead of using a fixed first key"));
+    m_startCurrent->setToolTip(QCoreApplication::translate("pxs", "Start from the current value: capture the parameter when playback starts, instead of using a fixed first key"));
     g->addWidget(m_startCurrent, r + 3, 0, 1, 4);
     connect(m_startCurrent, &QPushButton::clicked, this, [this](bool on) {
         if (editedTrack().oscillating || editedTrack().keys.empty()) return;
@@ -226,10 +227,10 @@ void TrackRow::build()
         updateStartMode();
         changed();
     });
-    m_showPath = new QPushButton(QStringLiteral("XY path"));
+    m_showPath = new QPushButton(QCoreApplication::translate("pxs", "XY path"));
     m_showPath->setObjectName(QStringLiteral("showXyPath"));
     m_showPath->setCheckable(true);
-    m_showPath->setToolTip(QStringLiteral("Show the XY trajectory and seek both axes along it"));
+    m_showPath->setToolTip(QCoreApplication::translate("pxs", "Show the XY trajectory and seek both axes along it"));
     m_pointPreview = new XyPathPreview;
     g->addWidget(m_showPath, r + 4, 0, 1, 4);
     g->addWidget(m_pointPreview, r + 5, 0, 1, 4);

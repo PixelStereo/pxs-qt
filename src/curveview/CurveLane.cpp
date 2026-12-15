@@ -656,7 +656,7 @@ void CurveLane::mouseMoveEvent(QMouseEvent *e)
     bool out = false;
     if (handleAt(pos, &hk, &out)) {
         setCursor(Qt::SizeAllCursor);
-        setToolTip(QStringLiteral("Bézier handle: drag to shape the curve (the key's other handle turns with it; Alt: on its own)"));
+        setToolTip(QCoreApplication::translate("pxs", "Bézier handle: drag to shape the curve (the key's other handle turns with it; Alt: on its own)"));
         return;
     }
     const int k = keyAt(pos);
@@ -664,7 +664,7 @@ void CurveLane::mouseMoveEvent(QMouseEvent *e)
     if (k >= 0) {
         const pxs::core::timeline::Key &key = m_track.keys[size_t(k)];
         const QString v = k == 0 && key.isCurrentValue ? QStringLiteral("current value") : num(key.v);
-        setToolTip(QStringLiteral("%1 s → %2 · %3\nDrag: move (the selection too) · Shift+drag: along one axis · Ctrl/⌘+click: select · "
+        setToolTip(QCoreApplication::translate("pxs", "%1 s → %2 · %3\nDrag: move (the selection too) · Shift+drag: along one axis · Ctrl/⌘+click: select · "
                                   "double-click: delete")
                        .arg(key.t, 0, 'f', 2).arg(v, animCurveName(m_track.mode == pxs::core::animation::Mode::Interpolated ? key.curve : pxs::core::timeline::kHold)));
     } else {
@@ -759,7 +759,7 @@ void CurveLane::contextMenuEvent(QContextMenuEvent *e)
             emitEdited();
         };
         if (isSelected(0)) {
-            QAction *cur = menu->addAction(QStringLiteral("Start from the current value"), this, [this](bool on) {
+            QAction *cur = menu->addAction(QCoreApplication::translate("pxs", "Start from the current value"), this, [this](bool on) {
                 m_track.keys[0].isCurrentValue = on;
                 if (on && m_current) m_track.keys[0].v = m_current(); // the placeholder, should it be turned off
                 update();
@@ -767,7 +767,7 @@ void CurveLane::contextMenuEvent(QContextMenuEvent *e)
             });
             cur->setCheckable(true);
             cur->setChecked(m_track.keys[0].isCurrentValue);
-            cur->setToolTip(QStringLiteral("The number starts from where it is when the animation starts: no jump"));
+            cur->setToolTip(QCoreApplication::translate("pxs", "The number starts from where it is when the animation starts: no jump"));
             menu->addSeparator();
         }
         QMenu *curve = menu->addMenu(count > 1 ? QStringLiteral("Curve to the next key (%1 keys)").arg(count)
@@ -784,12 +784,12 @@ void CurveLane::contextMenuEvent(QContextMenuEvent *e)
             return m_track.keys[size_t(j)].hasIn() || m_track.keys[size_t(j)].hasOut();
         });
         if (handles && (m_track.mode == pxs::core::animation::Mode::Interpolated)) {
-            menu->addAction(QStringLiteral("Automatic handles"), this, [onEach, sel] {
+            menu->addAction(QCoreApplication::translate("pxs", "Automatic handles"), this, [onEach, sel] {
                 onEach(sel, [](pxs::core::timeline::Key &x) { x.inDt = x.inDv = x.outDt = x.outDv = 0; });
             });
         }
         if (count == 1) {
-            QAction *value = menu->addAction(QStringLiteral("Value…"), this, [this, k] {
+            QAction *value = menu->addAction(QCoreApplication::translate("pxs", "Value…"), this, [this, k] {
                 if (k >= int(m_track.keys.size())) return; // reloaded meanwhile
                 bool ok = false;
                 const QPointer<CurveLane> guard(this);
@@ -801,7 +801,7 @@ void CurveLane::contextMenuEvent(QContextMenuEvent *e)
                 emitEdited();
             });
             value->setEnabled(!(k == 0 && m_track.keys[0].isCurrentValue));
-            menu->addAction(QStringLiteral("Time…"), this, [this, k] {
+            menu->addAction(QCoreApplication::translate("pxs", "Time…"), this, [this, k] {
                 if (k >= int(m_track.keys.size())) return; // reloaded meanwhile
                 bool ok = false;
                 const double lo = k > 0 ? m_track.keys[size_t(k - 1)].t : 0.0;
@@ -820,10 +820,10 @@ void CurveLane::contextMenuEvent(QContextMenuEvent *e)
             removeSelected();
         });
         menu->addSeparator();
-        menu->addAction(QStringLiteral("Select all"), this, [this] { selectAll(); })->setShortcut(QKeySequence::SelectAll);
+        menu->addAction(QCoreApplication::translate("pxs", "Select all"), this, [this] { selectAll(); })->setShortcut(QKeySequence::SelectAll);
     } else {
         const double t = tOf(e->pos().x());
-        QAction *cur = menu->addAction(QStringLiteral("Key here with the current value"), this, [this, t] {
+        QAction *cur = menu->addAction(QCoreApplication::translate("pxs", "Key here with the current value"), this, [this, t] {
             m_track.keys.push_back(pxs::core::timeline::Key{t, m_current(), 3});
             sortKeys(m_track.keys);
             for (size_t n = 1; n < m_track.keys.size(); ++n) m_track.keys[n].isCurrentValue = false;
@@ -831,21 +831,21 @@ void CurveLane::contextMenuEvent(QContextMenuEvent *e)
             emitEdited();
         });
         cur->setEnabled(bool(m_current));
-        QAction *smooth = menu->addAction(QStringLiteral("Every key: Bézier"), this, [this] {
+        QAction *smooth = menu->addAction(QCoreApplication::translate("pxs", "Every key: Bézier"), this, [this] {
             for (pxs::core::timeline::Key &key : m_track.keys) key.curve = pxs::core::timeline::kBezier;
             update();
             emitEdited();
         });
         smooth->setEnabled(m_track.keys.size() >= 2);
         smooth->setVisible(m_track.mode == pxs::core::animation::Mode::Interpolated);
-        QAction *clear = menu->addAction(QStringLiteral("Clear the keys"), this, [this] {
+        QAction *clear = menu->addAction(QCoreApplication::translate("pxs", "Clear the keys"), this, [this] {
             m_track.keys.clear();
             m_selection.clear();
             update();
             emitEdited();
         });
         clear->setEnabled(!m_track.keys.empty());
-        menu->addAction(QStringLiteral("Select all"), this, [this] { selectAll(); })->setEnabled(!m_track.keys.empty());
+        menu->addAction(QCoreApplication::translate("pxs", "Select all"), this, [this] { selectAll(); })->setEnabled(!m_track.keys.empty());
     }
 }
 

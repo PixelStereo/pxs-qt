@@ -1,3 +1,4 @@
+#include <QCoreApplication>
 #include <pxs/Theme.h>
 #include <pxs/TargetChooser.h>
 
@@ -21,12 +22,12 @@ TargetChooser::TargetChooser(QWidget *parent) : QWidget(parent)
     m_tabs->setExpanding(false);
     m_tabs->setDrawBase(true);
     m_tabs->setContextMenuPolicy(Qt::CustomContextMenu);
-    m_tabs->setToolTip(QStringLiteral("Right-click a target to add or remove one"));
+    m_tabs->setToolTip(QCoreApplication::translate("pxs", "Right-click a target to add or remove one"));
     auto *plus = new QToolButton;
     plus->setObjectName(QStringLiteral("addTarget"));
     plus->setText(QStringLiteral("+"));
-    plus->setAccessibleName(QStringLiteral("Add a target"));
-    plus->setToolTip(QStringLiteral("Add a target"));
+    plus->setAccessibleName(QCoreApplication::translate("pxs", "Add a target"));
+    plus->setToolTip(QCoreApplication::translate("pxs", "Add a target"));
     plus->setAutoRaise(true);
     row->addWidget(m_tabs);
     row->addWidget(plus);
@@ -40,12 +41,12 @@ TargetChooser::TargetChooser(QWidget *parent) : QWidget(parent)
         if (index < 0) return;
         QMenu menu;
         if (m_build) {
-            auto *add = menu.addMenu(QStringLiteral("Add Target"));
+            auto *add = menu.addMenu(QCoreApplication::translate("pxs", "Add Target"));
             m_build(add);
-            if (add->isEmpty()) add->addAction(QStringLiteral("No available targets"))->setEnabled(false);
+            if (add->isEmpty()) add->addAction(QCoreApplication::translate("pxs", "No available targets"))->setEnabled(false);
         }
         if (m_removableFrom >= 0 && index >= m_removableFrom)
-            menu.addAction(QStringLiteral("Remove Target"), this, [this, index] { emit removeRequested(index); });
+            menu.addAction(QCoreApplication::translate("pxs", "Remove Target"), this, [this, index] { emit removeRequested(index); });
         menu.exec(m_tabs->mapToGlobal(pos));
     });
 }
@@ -70,7 +71,7 @@ void TargetChooser::showAddMenu(QWidget *anchor, const QPoint &at)
     if (!m_build) return;
     QMenu menu;
     m_build(&menu);
-    if (menu.isEmpty()) menu.addAction(QStringLiteral("No available targets"))->setEnabled(false);
+    if (menu.isEmpty()) menu.addAction(QCoreApplication::translate("pxs", "No available targets"))->setEnabled(false);
     menu.exec(anchor->mapToGlobal(at));
 }
 

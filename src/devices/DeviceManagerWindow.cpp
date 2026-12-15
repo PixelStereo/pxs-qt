@@ -1,3 +1,4 @@
+#include <QCoreApplication>
 #include <pxs/Theme.h>
 #include <pxs/DeviceManagerWindow.h>
 
@@ -13,7 +14,7 @@ const char *kGeometry = "deviceManagerWindowGeometry";
 
 DeviceManagerWindow::DeviceManagerWindow(QWidget *owner, QWidget *content) : QWidget(owner, Qt::Window | Qt::Tool)
 {
-    setWindowTitle(QStringLiteral("Device Manager"));
+    setWindowTitle(QCoreApplication::translate("pxs", "Device Manager"));
     setObjectName(QStringLiteral("deviceManagerWindow"));
     resize(1040, 680);
     auto *layout = new QVBoxLayout(this);

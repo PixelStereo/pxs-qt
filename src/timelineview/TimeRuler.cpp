@@ -1,3 +1,4 @@
+#include <QCoreApplication>
 #include <pxs/Theme.h>
 #include "TimelineInternal.h"
 
@@ -10,7 +11,7 @@ TimeRuler::TimeRuler(QWidget *parent) : QWidget(parent)
 {
     setFixedHeight(22);
     setCursor(Qt::PointingHandCursor);
-    setToolTip(QStringLiteral("Click or drag: go to that time (the values follow) · ⌘/Ctrl+wheel: zoom · wheel: move"));
+    setToolTip(QCoreApplication::translate("pxs", "Click or drag: go to that time (the values follow) · ⌘/Ctrl+wheel: zoom · wheel: move"));
 }
 
 void TimeRuler::setDuration(double d)

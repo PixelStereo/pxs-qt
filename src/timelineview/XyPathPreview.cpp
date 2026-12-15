@@ -1,3 +1,4 @@
+#include <QCoreApplication>
 #include <pxs/Theme.h>
 #include "TimelineInternal.h"
 
@@ -12,8 +13,8 @@ XyPathPreview::XyPathPreview(QWidget *parent) : QWidget(parent)
     setFixedHeight(150);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     setCursor(Qt::CrossCursor);
-    setAccessibleName(QStringLiteral("XY path preview"));
-    setToolTip(QStringLiteral("Sampled XY path for the current pass. Click or drag along the path to seek both axes.\n"
+    setAccessibleName(QCoreApplication::translate("pxs", "XY path preview"));
+    setToolTip(QCoreApplication::translate("pxs", "Sampled XY path for the current pass. Click or drag along the path to seek both axes.\n"
                               "Blue: start. Gold: end. Green: playhead. Disabled axes use their current parameter value.\n"
                               "X and Y use the ranges shown; this is a parameter plot, not a composition view."));
 }
