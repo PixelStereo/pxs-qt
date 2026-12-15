@@ -26,7 +26,7 @@ struct Palette {
     QColor osc, oscQuery, midi, dmx, timecode, audio;
 };
 
-// Warm charcoal surfaces with a cool signal accent.
+// Neutral graphite surfaces. Colour is reserved for signals, focus and state.
 Palette graphite();
 // NyxMap uses a slightly lighter workspace around its dark preview.
 Palette nyxmap();

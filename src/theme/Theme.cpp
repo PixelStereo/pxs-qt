@@ -26,11 +26,11 @@ void protocols(Palette &p)
 Palette graphite()
 {
     Palette p;
-    p.window = "#201f1e"; p.base = "#2b2927"; p.alternate = "#262422"; p.button = "#35322f";
-    p.border = "#887f76"; p.light = "#504b46"; p.midlight = "#433f3a"; p.dark = "#191817"; p.shadow = "#100f0e";
+    p.window = "#191919"; p.base = "#242424"; p.alternate = "#202020"; p.button = "#303030";
+    p.border = "#747474"; p.light = "#474747"; p.midlight = "#393939"; p.dark = "#131313"; p.shadow = "#0d0d0d";
     p.fill = p.link = defaultAccentHex;
     p.secondaryAccent = defaultSecondaryAccentHex;
-    p.text = "#f4f1ed"; p.muted = "#c3bbb1"; p.placeholder = "#a49b92";
+    p.text = "#f2f2f2"; p.muted = "#bbbbbb"; p.placeholder = "#999999";
     p.in = p.link; p.out = p.secondaryAccent; p.ok = signalColor(p.link); p.warn = "#f6c15b"; p.bad = "#fc8181";
     protocols(p);
     return p;
@@ -39,8 +39,8 @@ Palette graphite()
 Palette nyxmap()
 {
     Palette p = graphite();
-    p.window = "#242221";
-    p.alternate = "#292725";
+    p.window = "#1d1d1d";
+    p.alternate = "#222222";
     return p;
 }
 
@@ -105,7 +105,7 @@ QString buttons(const Palette &p)
         "QPushButton:pressed, QToolButton:pressed, QPushButton:checked:pressed, QToolButton:checked:pressed { background:@window; }\n"
         "QPushButton:disabled, QToolButton:disabled { background:@window; color:@placeholder; border-color:@midlight; }\n"
         "QPushButton:checked:disabled, QToolButton:checked:disabled { background:%1; border-color:%7; }\n")
-        .arg(p.button.name(), tone(0.13), tone(0.10), tone(0.25), tone(0.11), tone(0.16), contour(p.link, 0.40));
+        .arg(p.button.name(), tone(0.10), tone(0.08), tone(0.22), tone(0.11), tone(0.16), contour(p.link, 0.40));
     // The colour a contour takes: [selector, colour, at rest (an action) or only when on (a state)]
     const auto coloured = [&](const QString &selector, const QColor &colour, bool action) {
         if (action)
