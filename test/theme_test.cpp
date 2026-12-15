@@ -32,6 +32,8 @@ int main(int argc, char **argv)
         CHECK(palette.in == palette.link && palette.out == palette.secondaryAccent);
         CHECK(pxs::resolve("@secondaryAccent", palette) == palette.secondaryAccent.name());
         const QString sheet = pxs::resolve("QLabel { color:@text; background:@base; border:1px solid @border; } QLabel:focus { color:@focus; }", palette);
+        CHECK(pxs::resolve("@link @placeholder", palette) == palette.link.name() + " " + palette.placeholder.name());
+        CHECK(!pxs::baseStyleSheet(palette).contains('@'));
         CHECK(!sheet.contains('@'));
         CHECK(sheet.contains(palette.text.name()));
         pxs::apply(app, palette, "QLineEdit { background:@alternate; }");
