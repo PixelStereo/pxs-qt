@@ -20,7 +20,7 @@ public:
     {
         // Its name, its limits and its value on one line; the bar under them takes the whole width
         auto *column = new QVBoxLayout(this);
-        column->setContentsMargins(4, 0, 4, 0);
+        column->setContentsMargins(pxs::tokens::kSpaceXs, 0, pxs::tokens::kSpaceXs, 0);
         column->setSpacing(0);
         auto *texts = new QHBoxLayout;
         texts->addWidget(new QLabel(label));
@@ -73,7 +73,7 @@ void TrackRow::build()
     m_outer->setContentsMargins(0, 0, 0, 0);
     QBoxLayout *box = side ? static_cast<QBoxLayout *>(new QHBoxLayout) : new QVBoxLayout;
     m_outer->addLayout(box);
-    box->setContentsMargins(0, 2, 0, 2);
+    box->setContentsMargins(0, pxs::tokens::kSpaceXs, 0, pxs::tokens::kSpaceXs);
     box->setSpacing(side ? 0 : 3);
     auto *head = new QWidget;
     if (side) {
@@ -83,9 +83,9 @@ void TrackRow::build()
         head->setAttribute(Qt::WA_StyledBackground);
     }
     auto *g = new QGridLayout(head);
-    g->setContentsMargins(side ? 6 : 0, side ? 4 : 0, side ? 6 : 0, side ? 4 : 0);
-    g->setHorizontalSpacing(4);
-    g->setVerticalSpacing(3);
+    g->setContentsMargins(side ? pxs::tokens::kSpaceS : 0, side ? pxs::tokens::kSpaceXs : 0, side ? pxs::tokens::kSpaceS : 0, side ? pxs::tokens::kSpaceXs : 0);
+    g->setHorizontalSpacing(pxs::tokens::kSpaceXs);
+    g->setVerticalSpacing(pxs::tokens::kSpaceXs);
     // The track's own line: on, its name, delete. A subclass adds its own rows under it (buildHeader)
     m_on = new QCheckBox;
     m_on->setToolTip(QStringLiteral("On: the track drives its lane while the timeline plays"));
@@ -96,6 +96,7 @@ void TrackRow::build()
     auto *del = new QPushButton(QStringLiteral("×"));
     del->setFixedWidth(26);
     del->setToolTip(QStringLiteral("Delete the track"));
+    del->setAccessibleName(QStringLiteral("Delete the track"));
     g->addWidget(m_on, 0, 0);
     g->addWidget(m_trackName, 0, 1, 1, 2);
     g->addWidget(del, 0, 3);
@@ -164,8 +165,8 @@ void TrackRow::build()
     m_osc = new QWidget;
     auto *og = new QGridLayout(m_osc);
     og->setContentsMargins(0, 0, 0, 0);
-    og->setHorizontalSpacing(4);
-    og->setVerticalSpacing(3);
+    og->setHorizontalSpacing(pxs::tokens::kSpaceXs);
+    og->setVerticalSpacing(pxs::tokens::kSpaceXs);
     m_period = numberBox(0.01, 36000, 2, 0.1, QStringLiteral(" s"));
     m_period->setToolTip(QStringLiteral("Seconds for one wave"));
     m_phase = numberBox(0, 1, 2, 0.05);
@@ -197,7 +198,7 @@ void TrackRow::build()
     og->setColumnStretch(1, 1);
     og->setColumnStretch(3, 1);
     auto *kindRow = new QHBoxLayout;
-    kindRow->setSpacing(4);
+    kindRow->setSpacing(pxs::tokens::kSpaceXs);
     kindRow->addWidget(m_kind, 1);
     kindRow->addWidget(m_wave, 2);
     kindRow->addWidget(m_reseed);
@@ -252,7 +253,7 @@ void TrackRow::build()
     auto *curveColumn = new QVBoxLayout;
     m_curveColumn = curveColumn;
     curveColumn->setContentsMargins(0, 0, 0, 0);
-    curveColumn->setSpacing(2);
+    curveColumn->setSpacing(pxs::tokens::kSpaceXs);
     box->addLayout(curveColumn, 1);
     curveColumn->addWidget(m_lane);
     m_rawMeter = new TrackSignalMeter(QStringLiteral("Timeline out"), QStringLiteral("animationTimelineSignal"));
@@ -375,7 +376,7 @@ void TrackRow::rebuildFilters()
     if (inRow) m_curveColumn->addWidget(m_filters);
     else m_ed->m_filterHost->addWidget(m_filters);
     auto *layout = new QVBoxLayout(m_filters);
-    layout->setContentsMargins(4, 2, 4, 2);
+    layout->setContentsMargins(pxs::tokens::kSpaceXs, pxs::tokens::kSpaceXs, pxs::tokens::kSpaceXs, pxs::tokens::kSpaceXs);
     const int axis = track().isPoint() ? m_axisIndex : -1;
     if (editedTrack().isEvents()) {
         m_filters->hide();

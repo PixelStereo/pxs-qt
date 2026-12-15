@@ -20,8 +20,8 @@ header { position:-webkit-sticky; position:sticky; top:0; z-index:5; display:fle
 header > * { margin-right:10px; }
 header h1 { flex:1; margin:0 10px 0 0; font-size:16px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 #state { font-size:12px; color:var(--dim); }
-#state.ok::before { content:"● "; color:#46c46a; }
-#state.bad::before { content:"● "; color:#e5564a; }
+#state.ok::before { content:"● "; color:@ok; }
+#state.bad::before { content:"● "; color:@bad; }
 .hb { font:inherit; font-size:13px; color:var(--text); text-decoration:none; white-space:nowrap; border:1px solid var(--line); background:var(--panel); border-radius:8px; padding:7px 12px; }
 .hb.on { background:var(--acc); border-color:var(--acc); color:#06222a; font-weight:600; }
 #tabs { display:flex; overflow-x:auto; padding:8px 14px 0; border-bottom:1px solid var(--line); -webkit-overflow-scrolling:touch; }
@@ -882,7 +882,7 @@ inline constexpr char kScriptE[] = R"JS(
 inline QByteArray style()
 {
     QByteArray css = QByteArray(kStyleA) + kStyleB;
-    css.replace("@accent", pxs::defaultAccentHex);
+    css.replace("@accent", pxs::defaultAccentHex).replace("@ok", pxs::defaultOkHex).replace("@warn", pxs::defaultWarnHex).replace("@bad", pxs::defaultBadHex);
     return css;
 }
 // The filters of a tile: what it sends goes through them in their order (the interaction filters of pxs), each with its own settings

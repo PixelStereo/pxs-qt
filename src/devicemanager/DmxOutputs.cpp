@@ -67,8 +67,10 @@ DmxOutputs::DmxOutputs(QObject *parent) : QObject(parent)
     m_list->setObjectName(QStringLiteral("dmxOutputs"));
     m_list->setProperty("protocolColor", protocolColor(Kind::Dmx));
     m_add = new QPushButton(QStringLiteral("+"));
+    m_add->setAccessibleName(tr("Add"));
     m_add->setObjectName(QStringLiteral("add"));
     m_remove = new QPushButton(QStringLiteral("−"));
+    m_remove->setAccessibleName(tr("Remove"));
     m_remove->setObjectName(QStringLiteral("remove"));
     m_remove->setEnabled(false);
     m_off = new QPushButton(tr("All off"));

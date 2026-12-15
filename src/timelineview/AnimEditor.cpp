@@ -14,7 +14,7 @@ AnimEditor::AnimEditor(pxs::core::animation::Host *host, QUndoStack *undo, Layou
     m_filterPanel = new QWidget(this);
     m_filterPanel->hide();
     auto *panel = new QVBoxLayout(m_filterPanel);
-    panel->setContentsMargins(4, 4, 4, 4);
+    panel->setContentsMargins(pxs::tokens::kSpaceXs, pxs::tokens::kSpaceXs, pxs::tokens::kSpaceXs, pxs::tokens::kSpaceXs);
     m_trackPick = new QComboBox;
     m_trackPick->setObjectName(QStringLiteral("inspectorTrack"));
     m_trackPick->setAccessibleName(QStringLiteral("Track"));
@@ -48,6 +48,7 @@ AnimEditor::AnimEditor(pxs::core::animation::Host *host, QUndoStack *undo, Layou
     m_play->setToolTip(QStringLiteral("Play (from where it is; from the start once stopped)"));
     m_pause->setToolTip(QStringLiteral("Pause"));
     m_rewind->setToolTip(QStringLiteral("Rewind: back to the start (its values at once)"));
+    m_rewind->setAccessibleName(QStringLiteral("Rewind"));
     m_stop->setToolTip(QStringLiteral("Stop: back to the start, the values stay where they are"));
     m_play->setProperty("tone", "ok");
     if (!side)
@@ -114,7 +115,7 @@ AnimEditor::AnimEditor(pxs::core::animation::Host *host, QUndoStack *undo, Layou
         m_transport->addWidget(m_fit);
         m_transport->addWidget(m_all);
     } else { // narrow: three short rows
-        m_transport->setSpacing(3);
+        m_transport->setSpacing(pxs::tokens::kSpaceXs);
         auto *r2 = new QHBoxLayout;
         r2->addWidget(durationLabel(true));
         r2->addWidget(m_duration, 1);
@@ -124,7 +125,7 @@ AnimEditor::AnimEditor(pxs::core::animation::Host *host, QUndoStack *undo, Layou
         auto *r3 = new QHBoxLayout;
         r3->addWidget(m_loop, 1);
         r3->addWidget(m_repeat);
-        r3->addSpacing(6);
+        r3->addSpacing(pxs::tokens::kSpaceS);
         for (QPushButton *b : {m_fit, m_all}) {
             b->setFixedWidth(40);
             r3->addWidget(b);
@@ -157,7 +158,7 @@ AnimEditor::AnimEditor(pxs::core::animation::Host *host, QUndoStack *undo, Layou
     auto *playback = new QWidget;
     playback->setObjectName(QStringLiteral("animationPlayback"));
     auto *playbackLayout = new QVBoxLayout(playback);
-    playbackLayout->setContentsMargins(6, 3, 6, 3);
+    playbackLayout->setContentsMargins(pxs::tokens::kSpaceS, pxs::tokens::kSpaceXs, pxs::tokens::kSpaceS, pxs::tokens::kSpaceXs);
     playbackLayout->setSpacing(1);
     m_position = new QSlider(Qt::Horizontal);
     m_position->setObjectName(QStringLiteral("animationPosition"));
@@ -165,11 +166,11 @@ AnimEditor::AnimEditor(pxs::core::animation::Host *host, QUndoStack *undo, Layou
     m_position->setToolTip(QStringLiteral("Playback position — drag to seek within the current pass"));
     m_position->setRange(0, kPlaybackSteps);
     m_position->setStyleSheet(pxs::resolve(QStringLiteral(
-        "QSlider::groove:horizontal { height:6px; border:1px solid @border; border-radius:4px; background:@canvas; }"
-        "QSlider::sub-page:horizontal { background:@ok; border-radius:4px; }"
-        "QSlider::handle:horizontal { width:12px; margin:-5px 0; background:@text; border:1px solid @border; border-radius:4px; }"), pxs::current()));
+        "QSlider::groove:horizontal { height:6px; border:1px solid @border; border-radius:@radius-s; background:@canvas; }"
+        "QSlider::sub-page:horizontal { background:@live; border-radius:@radius-s; }"
+        "QSlider::handle:horizontal { width:12px; margin:-5px 0; background:@text; border:1px solid @border; border-radius:@radius-s; }"), pxs::current()));
     auto *scrub = new QHBoxLayout;
-    scrub->setSpacing(4);
+    scrub->setSpacing(pxs::tokens::kSpaceXs);
     auto *previousKey = new QPushButton(QStringLiteral("‹"));
     auto *nextKey = new QPushButton(QStringLiteral("›"));
     auto *goToTime = new QPushButton(QStringLiteral("Go to…"));
@@ -186,7 +187,7 @@ AnimEditor::AnimEditor(pxs::core::animation::Host *host, QUndoStack *undo, Layou
     scrub->addWidget(goToTime);
     playbackLayout->addLayout(scrub);
     auto *readouts = new QHBoxLayout;
-    readouts->setSpacing(6);
+    readouts->setSpacing(pxs::tokens::kSpaceS);
     m_time = new QLabel(QStringLiteral("00:00.00"));
     m_totalTime = new QLabel(QStringLiteral("00:04.00"));
     m_playbackState = new QLabel(QStringLiteral("Stopped"));

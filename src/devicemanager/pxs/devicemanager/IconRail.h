@@ -110,7 +110,7 @@ protected:
             p.setBrush(Qt::NoBrush);
             if (m_items[size_t(i)].icon) m_items[size_t(i)].icon(p, box);
             QFont f = font();
-            f.setPixelSize(10);
+            f.setPixelSize(pxs::tokens::kCaption);
             f.setStrikeOut(s.off);
             p.setFont(f);
             p.setPen(ink);
@@ -130,7 +130,7 @@ protected:
             if (s.badge > 0) {
                 const QString t = QString::number(s.badge);
                 QFont bf = font();
-                bf.setPixelSize(9);
+                bf.setPixelSize(pxs::tokens::kCaption);
                 p.setFont(bf);
                 const double w = std::max(15.0, QFontMetricsF(bf).horizontalAdvance(t) + 7);
                 const QRectF badge(r.right() - 6 - w, r.top() + 4, w, 14);

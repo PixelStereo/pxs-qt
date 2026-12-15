@@ -1,3 +1,4 @@
+#include <pxs/Theme.h>
 #include <pxs/devicemanager/Fixtures.h>
 
 #include <pxs/devicemanager/Addresses.h>
@@ -276,7 +277,7 @@ QWidget *FixturePage::inspect(quint64 id)
 {
     auto *page = new QWidget;
     auto *v = new QVBoxLayout(page);
-    v->setSpacing(14);
+    v->setSpacing(pxs::tokens::kSpaceL);
     auto *form = new QFormLayout;
     nameField(form, [this, id] { return m_context.devices.nameOf(id); }, [this, id](const QString &name) { renameDevice(id, name); });
     stateRow(form, id);

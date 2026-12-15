@@ -1,3 +1,4 @@
+#include <pxs/Theme.h>
 #include "pxs/PresetView.h"
 
 #include <pxs/ArgumentsEditor.h>
@@ -94,7 +95,7 @@ QIcon scopeIcon(const QString &symbol, const QColor &color)
     pixmap.fill(Qt::transparent);
     QPainter painter(&pixmap);
     auto font = painter.font();
-    font.setPixelSize(13);
+    font.setPixelSize(pxs::tokens::kBody);
     painter.setFont(font);
     painter.setPen(color);
     painter.drawText(QRect(0, 0, 16, 16), Qt::AlignCenter, symbol);
@@ -294,8 +295,8 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, pxs::core::tree::PresetLibra
       m_owned(shared ? nullptr : std::make_unique<pxs::core::tree::PresetLibrary>()), m_library(shared ? *shared : *m_owned)
 {
     auto *outer = new QVBoxLayout(this);
-    outer->setContentsMargins(10, 10, 10, 10);
-    outer->setSpacing(8);
+    outer->setContentsMargins(pxs::tokens::kSpaceM, pxs::tokens::kSpaceM, pxs::tokens::kSpaceM, pxs::tokens::kSpaceM);
+    outer->setSpacing(pxs::tokens::kSpaceS);
 
     auto *splitter = new QSplitter(Qt::Horizontal, this);
 
@@ -303,7 +304,7 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, pxs::core::tree::PresetLibra
     auto *leftWidget = new QWidget(splitter);
     auto *leftLayout = new QVBoxLayout(leftWidget);
     leftLayout->setContentsMargins(0, 0, 0, 0);
-    leftLayout->setSpacing(6);
+    leftLayout->setSpacing(pxs::tokens::kSpaceS);
 
     m_scopeCombo = new QComboBox;
     m_scopeCombo->setObjectName(QStringLiteral("presetScope"));
@@ -358,7 +359,7 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, pxs::core::tree::PresetLibra
     m_inspector = rightWidget;
     auto *rightLayout = new QVBoxLayout(rightWidget);
     rightLayout->setContentsMargins(0, 0, 0, 0);
-    rightLayout->setSpacing(6);
+    rightLayout->setSpacing(pxs::tokens::kSpaceS);
 
     auto *rightHeader = new QHBoxLayout;
     m_nameEdit = new QLineEdit;
@@ -437,7 +438,7 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, pxs::core::tree::PresetLibra
 
     bottomRight->addWidget(m_addParameter);
     bottomRight->addWidget(m_removeParameter);
-    bottomRight->addSpacing(10);
+    bottomRight->addSpacing(pxs::tokens::kSpaceM);
     bottomRight->addWidget(m_statusLabel, 1);
     bottomRight->addWidget(m_lockBtn);
     bottomRight->addWidget(m_lockAllBtn);

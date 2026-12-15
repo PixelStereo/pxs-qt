@@ -223,6 +223,7 @@ void EventLane::editArguments(int key)
         auto *edit = new QLineEdit(text);
         auto *remove = new QPushButton(QStringLiteral("×"));
         remove->setToolTip(QStringLiteral("Remove this argument"));
+        remove->setAccessibleName(QStringLiteral("Remove this argument"));
         line->addWidget(combo);
         line->addWidget(edit, 1);
         line->addWidget(remove);

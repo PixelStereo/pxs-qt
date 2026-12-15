@@ -1,3 +1,4 @@
+#include <pxs/Theme.h>
 #include <pxs/TargetChooser.h>
 
 #include <QHBoxLayout>
@@ -14,7 +15,7 @@ TargetChooser::TargetChooser(QWidget *parent) : QWidget(parent)
 {
     auto *row = new QHBoxLayout(this);
     row->setContentsMargins(0, 0, 0, 0);
-    row->setSpacing(4);
+    row->setSpacing(pxs::tokens::kSpaceXs);
     m_tabs = new QTabBar;
     m_tabs->setObjectName(QStringLiteral("targetTabs"));
     m_tabs->setExpanding(false);
@@ -24,6 +25,7 @@ TargetChooser::TargetChooser(QWidget *parent) : QWidget(parent)
     auto *plus = new QToolButton;
     plus->setObjectName(QStringLiteral("addTarget"));
     plus->setText(QStringLiteral("+"));
+    plus->setAccessibleName(QStringLiteral("Add a target"));
     plus->setToolTip(QStringLiteral("Add a target"));
     plus->setAutoRaise(true);
     row->addWidget(m_tabs);

@@ -26,6 +26,8 @@ struct Palette {
     QColor osc, oscQuery, midi, dmx, timecode, audio;
     // What painted views (curves, lanes, grids) stand on: the canvas itself, its minor and major grid lines
     QColor canvas, gridMinor, gridMajor;
+    // What runs: the playhead, the step that was played, the action under way
+    QColor live;
 };
 
 // The measures every view is laid out with, in device-independent pixels: a 4 px grid. Controls are at least kTarget high and wide
@@ -34,7 +36,7 @@ namespace tokens {
 inline constexpr int kSpaceXs = 4, kSpaceS = 8, kSpaceM = 12, kSpaceL = 16, kSpaceXl = 24;
 inline constexpr int kRadiusS = 4, kRadiusM = 6, kRadiusL = 8;
 inline constexpr int kTarget = 24, kControl = 28;
-inline constexpr int kCaption = 11, kBody = 13, kTitle = 15;
+inline constexpr int kCaption = 11, kBody = 13, kTitle = 15, kHeading = 21, kDisplay = 26;
 inline constexpr int kMotionMs = 120;
 } // namespace tokens
 
@@ -43,6 +45,8 @@ inline constexpr int kMotionMs = 120;
 Palette graphite();
 
 // A softer version of the accent for filled sliders and signal meters.
+// The same colour, seen through
+inline QColor alpha(QColor colour, int opacity) { colour.setAlpha(opacity); return colour; }
 QColor signalColor(const QColor &accent);
 QColor textOnFill(const Palette &palette);
 

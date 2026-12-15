@@ -48,9 +48,9 @@ using namespace pxs::timeline;
 using pxs::ResetLabel;
 
 inline QColor kCurve() { return pxs::current().link; }
-inline QColor kWave() { return pxs::current().secondaryAccent; }
+inline QColor kWave() { return pxs::current().warn; }
 inline QColor kHandle() { return pxs::current().text; }
-inline QColor kPlayhead() { return pxs::current().ok; }
+inline QColor kPlayhead() { return pxs::current().live; }
 inline QColor kCurrentStart() { return pxs::current().warn; }
 inline int s_gestures = 0; // numbers the drags of the colour and event lanes
 constexpr int kLaneHeight = 100; // pt: a curve, colour or event lane, whatever the number of tracks

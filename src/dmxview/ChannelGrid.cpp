@@ -102,13 +102,13 @@ ChannelGrid::ChannelGrid(QWidget *parent) : QWidget(parent)
     m_editor = new QFrame(this);
     m_editor->setObjectName("channelEditor");
     m_editor->setFixedWidth(330);
-    m_editor->setStyleSheet("QFrame#channelEditor { background:palette(window); border:1px solid palette(highlight); border-radius:8px; }"
+    m_editor->setStyleSheet(pxs::resolve(QStringLiteral("QFrame#channelEditor { background:palette(window); border:1px solid palette(highlight); border-radius:@radius-l; }"
                             "QFrame#channelEditor QLabel { background:transparent; border:0; }"
-                            "QFrame#channelEditor QSpinBox { padding:4px 6px; min-height:15px; }");
+                            "QFrame#channelEditor QSpinBox { padding:4px 4px; min-height:15px; }"), pxs::current()));
     m_editor->hide();
     auto editorLayout = new QVBoxLayout(m_editor);
-    editorLayout->setContentsMargins(12, 10, 12, 12);
-    editorLayout->setSpacing(8);
+    editorLayout->setContentsMargins(pxs::tokens::kSpaceM, pxs::tokens::kSpaceM, pxs::tokens::kSpaceM, pxs::tokens::kSpaceM);
+    editorLayout->setSpacing(pxs::tokens::kSpaceS);
     auto header = new QHBoxLayout;
     m_editorTitle = new QLabel("Channel");
     m_editorTitle->setObjectName("section");
@@ -137,7 +137,7 @@ ChannelGrid::ChannelGrid(QWidget *parent) : QWidget(parent)
     m_tools = new QWidget;
     auto tools = new QHBoxLayout(m_tools);
     tools->setContentsMargins(0, 0, 0, 0);
-    tools->setSpacing(6);
+    tools->setSpacing(pxs::tokens::kSpaceS);
     m_value = new QSpinBox;
     m_value->setObjectName("outputValue");
     m_value->setRange(0, 255);
@@ -148,14 +148,14 @@ ChannelGrid::ChannelGrid(QWidget *parent) : QWidget(parent)
         button->setObjectName(QString("levelPreset%1").arg(preset.second));
         button->setCursor(Qt::PointingHandCursor);
         button->setToolTip(QString("Set output to %1").arg(preset.second));
-        button->setStyleSheet("padding:6px 0;min-width:0");
+        button->setStyleSheet("padding:4px 0;min-width:0");
         connect(button, &QPushButton::clicked, this, [this, level = preset.second] { m_value->setValue(level); });
         tools->addWidget(button);
     }
     m_release = new QPushButton("Release");
     m_release->setObjectName("releaseChannel");
     m_release->setToolTip("Let this channel follow the received signal again");
-    m_release->setStyleSheet("padding:6px 10px;min-width:0");
+    m_release->setStyleSheet("padding:4px 8px;min-width:0");
     tools->addWidget(m_release);
     editorLayout->addWidget(m_tools);
     auto closeShortcut = new QShortcut(QKeySequence(Qt::Key_Escape), m_editor);
@@ -415,7 +415,7 @@ void ChannelGrid::apply()
             item->setText(QString("%1\n%2").arg(i + 1).arg(receivedValue < 0 ? QString("—") : QString::number(receivedValue)));
             const int gray = qMax(0, receivedValue);
             item->setBackground(QColor(gray, gray, gray));
-            item->setForeground(gray < 128 ? QColor(Qt::white) : QColor(Qt::black));
+            item->setForeground(gray < 128 ? QColor(Qt::white) : QColor(Qt::black)); // theme: data, the ink over a level shown as grey
         }
         if (m_paintedInput[size_t(i)] != receivedValue || m_paintedOutput[size_t(i)] != outState)
             item->setToolTip(QString("Channel %1\nReceived: %2\nOutput: %3")

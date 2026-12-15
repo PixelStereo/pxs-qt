@@ -1,3 +1,4 @@
+#include <pxs/Theme.h>
 #include <pxs/DeviceManagerWindow.h>
 
 #include <QCloseEvent>
@@ -16,7 +17,7 @@ DeviceManagerWindow::DeviceManagerWindow(QWidget *owner, QWidget *content) : QWi
     setObjectName(QStringLiteral("deviceManagerWindow"));
     resize(1040, 680);
     auto *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(10, 10, 10, 10);
+    layout->setContentsMargins(pxs::tokens::kSpaceM, pxs::tokens::kSpaceM, pxs::tokens::kSpaceM, pxs::tokens::kSpaceM);
     layout->addWidget(content);
     QSettings settings;
     restoreGeometry(settings.value(QLatin1String(kGeometry)).toByteArray());

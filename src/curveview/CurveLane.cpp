@@ -377,7 +377,7 @@ void CurveLane::paintEvent(QPaintEvent *)
             pxs::core::timeline::bezierHandles(drawn.keys, k, drawn.captured, &t1, &v1, &t2, &v2);
             const QPointF a(xOf(drawn.keys[k].t), yOf(shownValue(k))), b(xOf(drawn.keys[k + 1].t), yOf(shownValue(k + 1)));
             const QPointF h1(xOf(t1), yOf(v1)), h2(xOf(t2), yOf(v2));
-            p.setPen(QPen(QColor(pxs::current().muted.red(), pxs::current().muted.green(), pxs::current().muted.blue(), 140), 1));
+            p.setPen(QPen(pxs::alpha(pxs::current().muted, 140), 1));
             p.drawLine(a, h1);
             p.drawLine(b, h2);
             for (auto [h, key, out] : {std::tuple{h1, int(k), true}, std::tuple{h2, int(k + 1), false}}) {
@@ -412,8 +412,8 @@ void CurveLane::paintEvent(QPaintEvent *)
     }
     if (m_band) { // the rectangle of a selection
         const QRectF band = QRectF(m_bandFrom, m_bandTo).normalized();
-        p.setPen(QPen(QColor(pxs::current().text.red(), pxs::current().text.green(), pxs::current().text.blue(), 170), 1, Qt::DashLine));
-        p.setBrush(QColor(pxs::current().text.red(), pxs::current().text.green(), pxs::current().text.blue(), 22));
+        p.setPen(QPen(pxs::alpha(pxs::current().text, 170), 1, Qt::DashLine));
+        p.setBrush(pxs::alpha(pxs::current().text, 22));
         p.drawRect(band);
     }
     if (m_showPlayhead) {

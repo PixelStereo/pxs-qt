@@ -1,3 +1,4 @@
+#include <pxs/Theme.h>
 #include "pxs/FilterEditor.h"
 
 #include "Fields.h"
@@ -228,7 +229,7 @@ void addFilterActions(QMenu *menu, const std::vector<InteractionFilter> &kinds, 
 FilterEditor::FilterEditor(QWidget *parent) : QWidget(parent)
 {
     auto *column = new QVBoxLayout(this);
-    column->setContentsMargins(6, 0, 0, 0);
+    column->setContentsMargins(pxs::tokens::kSpaceS, 0, 0, 0);
     title = new QLabel;
     QFont bold = title->font();
     bold.setBold(true);

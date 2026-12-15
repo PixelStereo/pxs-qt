@@ -64,7 +64,7 @@ void LevelControl::paintEvent(QPaintEvent *) {
   QPainter painter(this);
   painter.setRenderHint(QPainter::Antialiasing);
   QFont font = this->font();
-  font.setPixelSize(10);
+  font.setPixelSize(pxs::tokens::kCaption);
   font.setLetterSpacing(QFont::AbsoluteSpacing, 1.0);
   const QColor muted = pxs::current().muted;
   for (int row = 0; row < (showOutput ? 2 : 1); ++row) {
@@ -94,7 +94,7 @@ void LevelControl::paintEvent(QPaintEvent *) {
       painter.drawLine(QPointF(x, bar.top() - 2), QPointF(x, bar.bottom() + 2));
     }
     QFont valueFont = this->font();
-    valueFont.setPixelSize(13);
+    valueFont.setPixelSize(pxs::tokens::kBody);
     valueFont.setWeight(QFont::DemiBold);
     painter.setFont(valueFont);
     painter.setPen(shown < 0 ? muted : color);

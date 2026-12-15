@@ -38,10 +38,10 @@ namespace {
 enum Column { TextColumn = 0, PreWaitColumn, ActionColumn, TimelineColumn, ValueColumn, PostWaitColumn, NextColumn, ColumnCount };
 
 // The step GO plays, the one played, and the times of a step on its way
-inline QColor kStandby() { return pxs::current().warn; }
-inline QColor kPlayed() { return pxs::current().ok; }
-inline QColor kPreWait() { return pxs::current().secondaryAccent; }
-inline QColor kAction() { return pxs::current().ok; }
+inline QColor kStandby() { return pxs::current().bad; }
+inline QColor kPlayed() { return pxs::current().live; }
+inline QColor kPreWait() { return pxs::current().warn; }
+inline QColor kAction() { return pxs::current().live; }
 const QColor kPostWait(86, 156, 230);
 
 // What a step does to a timeline, in the order of pxs::core::timeline::Action
@@ -154,12 +154,12 @@ SequenceView::SequenceView(Sequencer &sequencer, SequenceViewHost *host, QUndoSt
     : QWidget(parent), m_seq(sequencer), m_host(host), m_undo(undo)
 {
     auto *outer = new QVBoxLayout(this);
-    outer->setContentsMargins(0, 8, 0, 0);
-    outer->setSpacing(10);
+    outer->setContentsMargins(0, pxs::tokens::kSpaceS, 0, 0);
+    outer->setSpacing(pxs::tokens::kSpaceM);
 
     // The transport: GO, the step on standby, GO BACK, Stop, Stop all
     auto *top = new QHBoxLayout;
-    top->setSpacing(6);
+    top->setSpacing(pxs::tokens::kSpaceS);
     m_go = new QPushButton(QStringLiteral("GO"));
     m_go->setObjectName(QStringLiteral("go"));
     m_go->setToolTip(QStringLiteral("Plays the step on standby (space bar)"));

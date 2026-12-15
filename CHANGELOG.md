@@ -9,7 +9,8 @@ application must write to build against it is listed under **Breaking**, with wh
 - `pxs::nyxmap()` is gone: the library knows no application. An application that wants another look makes its own `Palette` from `pxs::graphite()`.
 
 ### Changed
-- Every painted view (curves, lanes, grids, cue list, DMX view) takes its colours from the applied `Palette` (new: `canvas`, `gridMinor`, `gridMajor`); `pxs::dmxview`, `pxs::curveview`, `pxs::timelineview` and `pxs::sequenceview` link `pxs::theme`. `pxs::tokens` names the spacing, radius, size, type and motion measures.
+- Every painted view (curves, lanes, grids, cue list, DMX view) takes its colours from the applied `Palette` (new: `canvas`, `gridMinor`, `gridMajor`); `pxs::dmxview`, `pxs::curveview`, `pxs::timelineview` and `pxs::sequenceview` link `pxs::theme`. `pxs::tokens` names the spacing, radius and type measures, which the style sheets (`@radius-m`, `@caption`…) and layouts use; `test/design_tokens` fails on a colour, radius, type size or gap written out. Paddings and gaps sit on a 4 px grid.
+- Icon buttons (+, −, ×, rewind) have accessible names; the remote page shows the palette's status colours.
 - A focused button shows a light ring, told from the accent of a button that is on; captions are 11 px.
 - The controls web page names no application ("Remote control").
 

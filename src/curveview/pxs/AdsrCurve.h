@@ -147,7 +147,7 @@ protected:
         QPainterPath fill = line;
         fill.lineTo(r.bottomRight());
         fill.lineTo(r.bottomLeft());
-        p.fillPath(fill, QColor(pxs::current().link.red(), pxs::current().link.green(), pxs::current().link.blue(), 55));
+        p.fillPath(fill, pxs::alpha(pxs::current().link, 55));
         p.setPen(QPen(pxs::current().link, 2));
         p.setBrush(Qt::NoBrush);
         p.drawPath(line);
@@ -168,7 +168,7 @@ protected:
             if (m_stage == 5) x = hold.x() + (e.x() - hold.x()) * std::min(1.0, m_time / std::max(0.001, m_v.release));
             const double y = yOf(m_level);
             p.setPen(Qt::NoPen);
-            p.setBrush(QColor(pxs::current().text.red(), pxs::current().text.green(), pxs::current().text.blue(), 60));
+            p.setBrush(pxs::alpha(pxs::current().text, 60));
             p.drawEllipse(QPointF(x, y), 11, 11);
             p.setBrush(pxs::current().text);
             p.drawEllipse(QPointF(x, y), 5, 5);

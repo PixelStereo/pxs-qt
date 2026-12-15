@@ -26,8 +26,10 @@ ListPage::ListPage(Context &context, std::optional<Kind> kind, const QString &em
     m_list = new rows::List(emptyHint);
     if (kind) m_list->setProperty("protocolColor", protocolColor(*kind)); // the bar of each row
     m_add = new QPushButton(QStringLiteral("+"));
+    m_add->setAccessibleName(tr("Add"));
     m_add->setObjectName(QStringLiteral("add"));
     m_remove = new QPushButton(QStringLiteral("−"));
+    m_remove->setAccessibleName(tr("Remove"));
     m_remove->setObjectName(QStringLiteral("remove"));
     m_remove->setEnabled(false);
     auto *buttons = new QHBoxLayout;

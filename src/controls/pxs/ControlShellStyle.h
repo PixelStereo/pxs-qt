@@ -41,7 +41,7 @@ button.on { background:var(--acc); border-color:var(--acc); color:#06222a; font-
 .row .ty { color:var(--dim); font-size:11px; margin-left:8px; font-family:ui-monospace, Menlo, monospace; }
 .row.dev { height:28px; font-weight:600; }
 .row.dev .st { width:7px; height:7px; border-radius:50%; margin-right:7px; background:var(--dim); flex:none; }
-.row.dev .st.ready { background:var(--ok); } .row.dev .st.failed { background:var(--bad); } .row.dev .st.connecting { background:#e5c14a; }
+.row.dev .st.ready { background:var(--ok); } .row.dev .st.failed { background:var(--bad); } .row.dev .st.connecting { background:@warn; }
 .row.dead .name { color:var(--dim); }
 .row .act { margin-left:6px; padding:0 4px; color:var(--dim); cursor:pointer; flex:none; visibility:hidden; }
 .row:hover .act { visibility:visible; } .row .act:hover { color:var(--text); }
@@ -64,6 +64,6 @@ button.on { background:var(--acc); border-color:var(--acc); color:#06222a; font-
 #dlg .acts { text-align:right; }
 )CSS";
 
-inline QByteArray style() { return QByteArray(kStyle).replace("@accent", defaultAccentHex); }
+inline QByteArray style() { return QByteArray(kStyle).replace("@accent", defaultAccentHex).replace("@warn", defaultWarnHex); }
 
 } // namespace pxs::control_shell

@@ -323,7 +323,7 @@ void Connections::buildLine(const Patch &patch)
     line->setObjectName(QStringLiteral("connection"));
     auto *v = new QVBoxLayout(line);
     v->setContentsMargins(0, 0, 0, 0);
-    v->setSpacing(2);
+    v->setSpacing(pxs::tokens::kSpaceXs);
     auto *h = new QHBoxLayout;
     auto *dot = new QLabel(QStringLiteral("●"));
     h->addWidget(dot);
@@ -399,6 +399,7 @@ void Connections::buildLine(const Patch &patch)
     remove->setObjectName(QStringLiteral("removeConnection"));
     remove->setText(QStringLiteral("×"));
     remove->setToolTip(tr("Disconnect"));
+    remove->setAccessibleName(tr("Disconnect"));
     connect(remove, &QToolButton::clicked, this, [this, patch] { defer([this, patch] { this->remove(patch); }); });
     h->addWidget(remove);
     remove->setVisible(!m_ports); // a MIDI port is switched off by its box
@@ -408,7 +409,7 @@ void Connections::buildLine(const Patch &patch)
     state->setObjectName(QStringLiteral("connectionState"));
     state->setEnabled(false);
     state->setWordWrap(true);
-    state->setContentsMargins(20, 0, 0, 0);
+    state->setContentsMargins(pxs::tokens::kSpaceXl, 0, 0, 0);
     v->addWidget(state);
     m_body->layout()->addWidget(line);
     m_states.push_back({eid, dot, state, retry});
