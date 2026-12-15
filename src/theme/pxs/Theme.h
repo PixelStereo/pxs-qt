@@ -34,6 +34,8 @@ struct Palette {
 namespace tokens {
 inline constexpr int kSpaceXs = 4, kSpaceS = 8, kSpaceM = 12, kSpaceL = 16, kSpaceXl = 24;
 inline constexpr int kRadiusS = 4, kRadiusM = 6, kRadiusL = 8;
+// The smallest thing to aim at (WCAG 2.2, 2.5.8)
+inline constexpr int kTarget = 24;
 inline constexpr int kCaption = 11, kBody = 13, kTitle = 15, kHeading = 21, kDisplay = 26;
 } // namespace tokens
 

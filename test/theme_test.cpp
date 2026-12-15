@@ -2,6 +2,9 @@
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QComboBox>
+#include <QLineEdit>
+#include <QToolButton>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QImage>
@@ -129,6 +132,37 @@ int main(int argc, char **argv)
         button.setEnabled(true);
         pxs::setButtonColor(&button, QColor());
         CHECK(side() == pxs::graphite().border && button.styleSheet().isEmpty());
+    }
+    // Everything to click is at least the target high, and the keyboard's ring moves nothing
+    {
+        pxs::apply(app, graphite);
+        QPushButton push(QStringLiteral("GO"));
+        QToolButton tool;
+        tool.setText(QStringLiteral("+"));
+        QCheckBox box(QStringLiteral("Loop"));
+        QRadioButton radio(QStringLiteral("LTP"));
+        QComboBox combo, compact;
+        compact.setProperty("compact", true);
+        QLineEdit field;
+        field.setProperty("role", "field");
+        for (QWidget *w : {static_cast<QWidget *>(&push), static_cast<QWidget *>(&tool), static_cast<QWidget *>(&box),
+                           static_cast<QWidget *>(&radio), static_cast<QWidget *>(&combo), static_cast<QWidget *>(&compact),
+                           static_cast<QWidget *>(&field)}) {
+            w->ensurePolished();
+            if (w->sizeHint().height() < pxs::tokens::kTarget)
+                std::fprintf(stderr, "%s: %d px\n", w->metaObject()->className(), w->sizeHint().height());
+            CHECK(w->sizeHint().height() >= pxs::tokens::kTarget);
+        }
+        for (QAbstractButton *button : {static_cast<QAbstractButton *>(&push), static_cast<QAbstractButton *>(&tool)}) {
+            const QSize at = button->sizeHint();
+            button->show();
+            button->activateWindow();
+            button->setFocus();
+            QApplication::processEvents();
+            CHECK(button->hasFocus() && button->sizeHint() == at);
+            CHECK(button->grab().toImage().pixelColor(button->width() / 2, 1) == graphite.text);
+            button->hide();
+        }
     }
     // An application's own proxy style survives, even when the colours are applied again
     app.setProperty("pxs_styled", false);

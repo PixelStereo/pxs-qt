@@ -49,7 +49,7 @@ QString resolve(QString s, const Palette &p)
 {
     using namespace tokens;
     const auto px = [](int value) { return QString::number(value) + QStringLiteral("px"); };
-    s.replace("@radius-s", px(kRadiusS)).replace("@radius-m", px(kRadiusM)).replace("@radius-l", px(kRadiusL))
+    s.replace("@target", px(kTarget)).replace("@radius-s", px(kRadiusS)).replace("@radius-m", px(kRadiusM)).replace("@radius-l", px(kRadiusL))
         .replace("@caption", px(kCaption)).replace("@body", px(kBody)).replace("@title", px(kTitle))
         .replace("@heading", px(kHeading)).replace("@display", px(kDisplay)).replace("@live", p.live.name());
     const QColor selection =
@@ -121,7 +121,8 @@ QString buttons(const Palette &p)
     // The keyboard's place is always seen, on every button, whatever colour it has: a light ring, not the accent that says "on"
     sheet += QStringLiteral("QPushButton:focus, QToolButton:focus, QPushButton:checked:focus, QToolButton:checked:focus, QPushButton#accent:focus, "
                             "QPushButton#trigger:focus, QPushButton#learn:focus, QPushButton#learn:checked:focus, QPushButton[tone]:focus, "
-                            "QPushButton[tone]:checked:focus { border-color:@text; }\n");
+                            "QPushButton[tone]:checked:focus { border:2px solid @text; }\n"
+                            "QPushButton:focus { padding:3px 7px; }\nQToolButton:focus { padding:1px 7px; }\n");
     return resolve(sheet, p);
 }
 } // namespace
@@ -148,12 +149,13 @@ QPushButton { padding:4px 8px; min-height:18px; }
 QPushButton#go { font-weight:600; }
 QPushButton#accent { font-weight:600; }
 QPushButton#trigger { font-weight:600; letter-spacing:1px; }
-QToolButton { padding:2px 8px; }
+QToolButton { padding:2px 8px; min-height:18px; }
+QCheckBox, QRadioButton { min-height:@target; }
 
 QComboBox { background:@button; color:@text; border:1px solid @light; border-radius:@radius-m; padding:4px 8px; min-height:18px; }
 QComboBox:hover, QComboBox:focus { border-color:@focus; }
 QComboBox:disabled { color:@placeholder; }
-QComboBox[compact="true"] { background:transparent; border:1px solid transparent; padding:0 4px; }
+QComboBox[compact="true"] { background:transparent; border:1px solid transparent; padding:0 4px; min-height:22px; }
 QComboBox[compact="true"]:hover, QComboBox[compact="true"]:focus { border-color:@focus; }
 QComboBox QAbstractItemView { background:@base; color:@text; border:1px solid @light; selection-background-color:@midlight; outline:none; }
 
