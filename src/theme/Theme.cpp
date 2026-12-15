@@ -122,7 +122,9 @@ QString buttons(const Palette &p)
     sheet += QStringLiteral("QPushButton:focus, QToolButton:focus, QPushButton:checked:focus, QToolButton:checked:focus, QPushButton#accent:focus, "
                             "QPushButton#trigger:focus, QPushButton#learn:focus, QPushButton#learn:checked:focus, QPushButton[tone]:focus, "
                             "QPushButton[tone]:checked:focus { border:2px solid @text; }\n"
-                            "QPushButton:focus { padding:3px 7px; }\nQToolButton:focus { padding:1px 7px; }\n");
+                            "QPushButton:focus { padding:3px 7px; }\nQToolButton:focus { padding:1px 7px; }\n"
+                            "QPushButton#toggle:focus { padding:3px 7px; }\nQPushButton[role=\"tab\"]:focus { padding:1px 7px; }\n"
+                            "QPushButton[role=\"chip\"]:focus { padding:3px 11px; }\n");
     return resolve(sheet, p);
 }
 } // namespace

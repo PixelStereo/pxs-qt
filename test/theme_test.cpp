@@ -153,7 +153,15 @@ int main(int argc, char **argv)
                 std::fprintf(stderr, "%s: %d px\n", w->metaObject()->className(), w->sizeHint().height());
             CHECK(w->sizeHint().height() >= pxs::tokens::kTarget);
         }
-        for (QAbstractButton *button : {static_cast<QAbstractButton *>(&push), static_cast<QAbstractButton *>(&tool)}) {
+        QPushButton tab(QStringLiteral("Tab")), chip(QStringLiteral("Chip")), toggle(QStringLiteral("Toggle")), accent(QStringLiteral("GO"));
+        tab.setProperty("role", "tab");
+        chip.setProperty("role", "chip");
+        toggle.setObjectName(QStringLiteral("toggle"));
+        accent.setObjectName(QStringLiteral("accent"));
+        for (QAbstractButton *button : {static_cast<QAbstractButton *>(&push), static_cast<QAbstractButton *>(&tool),
+                                        static_cast<QAbstractButton *>(&tab), static_cast<QAbstractButton *>(&chip),
+                                        static_cast<QAbstractButton *>(&toggle), static_cast<QAbstractButton *>(&accent)}) {
+            button->ensurePolished();
             const QSize at = button->sizeHint();
             button->show();
             button->activateWindow();

@@ -1,3 +1,4 @@
+#include <pxs/AdsrCurve.h>
 #include "pxs/FilterEditor.h"
 #include "pxs/CurveLane.h"
 #include "pxs/AdsrCurve.h"
@@ -465,5 +466,18 @@ int main(int argc, char **argv)
     selectCopyPaste();
     if (failures) return 1;
     std::printf("filterview passed\n");
+    // The envelope without a mouse: Space picks a point, an arrow moves it
+    {
+        pxs::curveview::AdsrCurve curve;
+        curve.resize(300, 160);
+        int edits = 0;
+        curve.edited = [&](const pxs::curveview::AdsrCurve::Values &) { ++edits; };
+        const double attack = curve.values().attack;
+        QKeyEvent space(QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier), right(QEvent::KeyPress, Qt::Key_Right, Qt::ShiftModifier);
+        QApplication::sendEvent(&curve, &space);
+        QApplication::sendEvent(&curve, &right);
+        CHECK(curve.focusPolicy() & Qt::TabFocus);
+        CHECK(edits == 1 && curve.values().attack > attack);
+    }
     return 0;
 }

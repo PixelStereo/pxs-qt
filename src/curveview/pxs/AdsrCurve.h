@@ -186,6 +186,11 @@ protected:
         if (hasHold) text += QStringLiteral("   H %1").arg(seconds(m_v.hold));
         text += QStringLiteral("   D %1   S %2   R %3").arg(seconds(m_v.decay)).arg(m_v.sustain, 0, 'f', 2).arg(seconds(m_v.release));
         p.drawText(rect().adjusted(6, 0, -6, -2), Qt::AlignBottom | Qt::AlignLeft, text);
+        if (hasFocus()) {
+            p.setBrush(Qt::NoBrush);
+            p.setPen(QPen(pxs::current().text, 2));
+            p.drawRect(QRectF(rect()).adjusted(1, 1, -1, -1));
+        }
     }
     void keyPressEvent(QKeyEvent *e) override
     {
@@ -230,7 +235,7 @@ protected:
     }
     void leaveEvent(QEvent *) override
     {
-        m_over = -1;
+        if (!hasFocus()) m_over = -1; // the point the keyboard picked stays
         update();
     }
 
