@@ -175,7 +175,7 @@ bool Devices::set(const Device &device)
     m_registry.put(d);
     if (patchesChanged) forgetReceived(d.id);
     if (d.kind == Kind::Dmx) rebuildDmx(); // what it took of its universes is let go and taken again
-    else if (patchesChanged) m_registry.forgetSent(d.id);
+    else if (patchesChanged) forgetOutputState(d.id);
     emit changed();
     return true;
 }
@@ -204,8 +204,9 @@ void Devices::remove(quint64 id)
     if (!d || !d->manual) return;
     const bool dmx = d->kind == Kind::Dmx;
     for (auto it = m_values.begin(); it != m_values.end();) it = it->first.first == id ? m_values.erase(it) : std::next(it);
+    for (auto it = m_written.begin(); it != m_written.end();) it = it->first.first == id ? m_written.erase(it) : std::next(it);
     forgetReceived(id);
-    for (auto it = m_midiSent.begin(); it != m_midiSent.end();) it = it->first.first == id ? m_midiSent.erase(it) : std::next(it);
+    forgetOutputState(id);
     m_registry.remove(id);
     if (dmx) rebuildDmx();
     emit changed();

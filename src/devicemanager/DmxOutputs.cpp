@@ -152,7 +152,7 @@ DmxOutputs::DmxOutputs(QObject *parent) : QObject(parent)
         Output o = Output::defaults(Protocol::ArtNet);
         o.enabled = false; // a new output is off until it is set up and switched on
         o.sourceName = m_sourceName;
-        quint64 next = 1;
+        quint64 next = m_nextId ? std::max<quint64>(m_nextId(), 1) : 1;
         for (const Output &x : m_outputs) next = std::max(next, x.id + 1);
         o.id = next;
         o.name = QStringLiteral("Art-Net %1").arg(m_outputs.size() + 1);

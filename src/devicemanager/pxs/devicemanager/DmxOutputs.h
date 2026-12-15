@@ -37,6 +37,8 @@ public:
     void setOutputs(const QList<pxs::dmx::Output> &outputs);
     QList<pxs::dmx::Output> outputs() const { return m_outputs; }
     void setStateSource(std::function<pxs::dmx::OutputState(quint64)> source) { m_state = std::move(source); }
+    // The id a new output takes, when the host knows more than the list (the outputs a patch still names): at least past this list's
+    void setIdSource(std::function<quint64()> source) { m_nextId = std::move(source); }
     void clearSelection();            // nothing selected: the settings say so
     int selectedProtocol() const;     // 0 Art-Net, 1 sACN of the selected output; -1 when none
     void setDefaultSourceName(const QString &name) { m_sourceName = name; } // the sACN source name a new output gets
@@ -55,6 +57,7 @@ private:
 
     QList<pxs::dmx::Output> m_outputs;
     std::function<pxs::dmx::OutputState(quint64)> m_state;
+    std::function<quint64()> m_nextId;
     QString m_sourceName = QStringLiteral("pxs");
     bool m_updating = false;
     QWidget *m_side = nullptr, *m_form = nullptr, *m_fields = nullptr;

@@ -32,6 +32,7 @@ void DmxPage::build()
     auto *page = new QSplitter(Qt::Vertical);
     m_panel = new DmxOutputs(this);
     m_panel->setDefaultSourceName(context.appName);
+    m_panel->setIdSource([this] { return m_context.devices.nextDmxOutputId(); });
     m_panel->setStateSource([this](quint64 id) { return m_sender ? m_sender->state(id) : m_context.devices.dmxOutputState(id); });
     m_in = new DmxInputs(this);
     m_inputList = m_in->inputs();

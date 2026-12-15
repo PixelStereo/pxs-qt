@@ -134,6 +134,7 @@ void Devices::openClient(quint64 endpoint)
             Link &x = link(endpoint);
             x.ready = true;
             x.error.clear();
+            invalidateEndpoint(endpoint); // a server that came back has lost what it was told
             // A device made by hand on this server takes the name the server gives itself
             if (!c->name().isEmpty())
                 for (const Device *d : m_registry.devices())
@@ -155,7 +156,7 @@ void Devices::openClient(quint64 endpoint)
     }
     l.ready = false;
     l.error = QStringLiteral("Reading its namespace…");
-    m_registry.forgetSent(endpoint);
+    invalidateEndpoint(endpoint);
     l.client->open(text(e->host), e->port);
 }
 
@@ -336,15 +337,28 @@ bool Devices::setEndpoint(const Endpoint &endpoint)
     const bool moved = e.host != was->host || e.port != was->port || e.midiPort != was->midiPort || e.audioDevice != was->audioDevice
         || e.name != was->name;
     m_registry.put(e);
+    invalidateEndpoint(e.id); // a new destination has been told nothing yet
     if (moved) {
         for (const auto *device : m_registry.devices())
             if (patchedIn(*device, e.id)) forgetReceived(device->id);
         connectEndpoint(e.id);
         pruneMidi(); // the port it had, if nothing else uses it
-    } else m_registry.forgetSent(e.id);
+    }
     emit changed();
     emit dmxChanged();
     return true;
+}
+
+void Devices::forgetOutputState(quint64 id)
+{
+    m_registry.forgetSent(id);
+    for (auto it = m_midiSent.begin(); it != m_midiSent.end();) it = it->first.first == id ? m_midiSent.erase(it) : std::next(it);
+}
+
+void Devices::invalidateEndpoint(quint64 endpoint)
+{
+    for (const Device *d : m_registry.devices())
+        if (patchedOn(*d, endpoint)) forgetOutputState(d->id);
 }
 
 void Devices::removeEndpoint(quint64 id)

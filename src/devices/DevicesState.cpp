@@ -59,6 +59,7 @@ bool Devices::fromJson(const QJsonObject &json)
     m_midi.clear();
     m_virtualIn.clear();
     m_values.clear();
+    m_written.clear();
     m_midiSent.clear();
     for (const auto &entry : json.value("remembered_endpoints").toArray()) {
         auto endpoint = core::endpointFromJson(QJsonDocument(entry.toObject()).toJson(QJsonDocument::Compact).toStdString());
@@ -121,7 +122,8 @@ void Devices::restore(const State &state)
             m_registry.remove(id);
             forgetReceived(id);
             for (auto it = m_values.begin(); it != m_values.end();) it = it->first.first == id ? m_values.erase(it) : std::next(it);
-            for (auto it = m_midiSent.begin(); it != m_midiSent.end();) it = it->first.first == id ? m_midiSent.erase(it) : std::next(it);
+            for (auto it = m_written.begin(); it != m_written.end();) it = it->first.first == id ? m_written.erase(it) : std::next(it);
+            forgetOutputState(id);
         }
     for (const auto &[id, d] : state.devices) {
         const auto was = now.devices.find(id);
@@ -129,7 +131,7 @@ void Devices::restore(const State &state)
         if (was == now.devices.end() || was->second.patches != d.patches || was->second.addresses != d.addresses)
             forgetReceived(id);
         m_registry.put(d);
-        m_registry.forgetSent(id);
+        forgetOutputState(id);
     }
     pruneMidi();
     rebuildDmx();
