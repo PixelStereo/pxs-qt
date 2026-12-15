@@ -1,5 +1,6 @@
 #include "pxs/FoldBox.h"
 
+#include <QApplication>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
@@ -108,7 +109,9 @@ void FoldBox::toggle()
 
 void FoldBox::keyPressEvent(QKeyEvent *event)
 {
-    if (hasFocus() && (event->key() == Qt::Key_Space || event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)) {
+    // Its own keys: one a child did not take comes up here too, and is not for folding
+    const QWidget *focused = QApplication::focusWidget();
+    if ((!focused || focused == this) && (event->key() == Qt::Key_Space || event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)) {
         toggle();
         return;
     }
