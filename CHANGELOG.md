@@ -5,9 +5,6 @@ application must write to build against it is listed under **Breaking**, with wh
 
 ## Unreleased
 
-### Breaking
-- `pxs::nyxmap()` is gone: the library knows no application. An application that wants another look makes its own `Palette` from `pxs::graphite()`.
-
 ### Changed
 - Every painted view (curves, lanes, grids, cue list, DMX view) takes its colours from the applied `Palette` (new: `canvas`, `gridMinor`, `gridMajor`); `pxs::dmxview`, `pxs::curveview`, `pxs::timelineview` and `pxs::sequenceview` link `pxs::theme`. `pxs::tokens` names the spacing, radius and type measures, which the style sheets (`@radius-m`, `@caption`…) and layouts use; `test/design_tokens` fails on a colour, radius, type size or gap written out. Paddings and gaps sit on a 4 px grid.
 - Icon buttons (+, −, ×, rewind) have accessible names; the remote page shows the palette's status colours.
@@ -35,6 +32,7 @@ application must write to build against it is listed under **Breaking**, with wh
   `claude/exciting-dirac-g3eh9d` (PixelStereo/pxs-core#63), not yet on its `main`.
 
 ### Breaking
+- `pxs::nyxmap()` is gone: the library knows no application. An application that wants another look makes its own `Palette` from `pxs::graphite()`.
 - **`devices::Devices::dmxChanged` is emitted once per turn of the event loop for the values sent**, no longer inside each `send()`: an application that needs the signal before `send()` returns reads `dmxUniverses()` or `dmxLevel()`, which are up to date at once. Before, every value sent rebuilt every universe, and a frame of 512 circuits took 30 ms.
 - `presetview::addParameterEditors` takes `edits` as a function that gives the preset to write in (`const std::function<tree::Preset *()> &`), not a reference: what is typed is entered later, and the preset may have moved or gone meanwhile. For a preset that stays put, write `[&preset] { return &preset; }`; else find it each time (by its id) and give null when it is gone.
 - **The controls model and server are pxs-core's** (`pxs-core::controls`: `Control`, the list functions, `Filters`, `Physics`, and the protocol in `Hub`). `pxs::controls::Control`, `ControlList.h`, `Filters.h`, `Physics.h` and `src/osc` (`WebSocketFrame`) are gone: write `pxs::core::controls::Control` (UTF-8 `std::string`, `Value`, no `QString`/`QJson`) and its list functions. `pxs::controls::Server` is a thin Qt transport over the hub (`QTcpServer`, a 50 ms timer, a 16 ms one while physics moves); its hooks take a `ClientId` instead of a `QTcpSocket *` (`message(ClientId, type, object)`, `clientGone(ClientId)`), and a `Backend` is pxs-core's, with `std::string` and `std::uint64_t`. `oscquery::RemoteSource` and `NodeEditor` speak `core::controls::ParameterSource` (UTF-8 paths, `core::Value`). Toggle views now read any non-zero number as on. Projects and pages saved by the former model are not read.
