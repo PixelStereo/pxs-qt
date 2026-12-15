@@ -25,6 +25,13 @@ int main(int argc, char **argv)
     CHECK(signal.hue() == graphite.link.hue() && signal.saturation() < graphite.link.saturation());
     CHECK(pxs::resolve("@signal @onFill", graphite) == signal.name() + " " + graphite.dark.name());
     for (const auto &palette : {pxs::graphite(), pxs::nyxmap()}) {
+        // Both workspaces keep a neutral grey ramp, independent of the accent.
+        for (const QColor &c : {palette.window, palette.base, palette.alternate, palette.button, palette.border, palette.light,
+                               palette.midlight, palette.dark, palette.shadow, palette.text, palette.muted, palette.placeholder})
+            CHECK(c.red() == c.green() && c.green() == c.blue());
+        CHECK(palette.dark.lightness() < palette.window.lightness());
+        CHECK(palette.window.lightness() < palette.base.lightness());
+        CHECK(palette.base.lightness() < palette.button.lightness());
         // Always dark: the window is darker than the text, and every token is set
         CHECK(palette.window.lightness() < palette.text.lightness());
         CHECK(palette.base.isValid() && palette.fill.isValid() && palette.link.isValid() && palette.border.isValid());
@@ -32,6 +39,8 @@ int main(int argc, char **argv)
         CHECK(palette.in == palette.link && palette.out == palette.secondaryAccent);
         CHECK(pxs::resolve("@secondaryAccent", palette) == palette.secondaryAccent.name());
         const QString sheet = pxs::resolve("QLabel { color:@text; background:@base; border:1px solid @border; } QLabel:focus { color:@focus; }", palette);
+        CHECK(pxs::resolve("@link @placeholder", palette) == palette.link.name() + " " + palette.placeholder.name());
+        CHECK(!pxs::baseStyleSheet(palette).contains('@'));
         CHECK(!sheet.contains('@'));
         CHECK(sheet.contains(palette.text.name()));
         pxs::apply(app, palette, "QLineEdit { background:@alternate; }");

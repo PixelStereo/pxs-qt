@@ -26,9 +26,9 @@ struct Palette {
     QColor osc, oscQuery, midi, dmx, timecode, audio;
 };
 
-// Neutral graphite greys with the shared blue accent.
+// Neutral graphite surfaces. Colour is reserved for signals, focus and state.
 Palette graphite();
-// NyxMap's greys: the same steps, a little cooler, with a light accent.
+// NyxMap uses a slightly lighter workspace around its dark preview.
 Palette nyxmap();
 
 // A softer version of the accent for filled sliders and signal meters.

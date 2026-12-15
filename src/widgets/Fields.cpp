@@ -131,7 +131,7 @@ void compactBox(QAbstractSpinBox *s)
     // Keep the native edit-field geometry. Styling the spinbox box model can
     // collapse its NoButtons editor to one pixel on supported Qt versions.
     QPalette palette = s->palette();
-    palette.setColor(QPalette::Base, QColor(35, 35, 38));
+    palette.setColor(QPalette::Base, pxs::current().button);
     s->setPalette(palette);
 }
 
@@ -168,7 +168,6 @@ QSize IntBox::sizeHint() const
 
 namespace {
 constexpr int kFieldHeight = 20;
-const QColor kTrack(28, 28, 31);
 const QColor kTick(255, 255, 255, 38), kBorder(0, 0, 0, 90);
 
 // Flat field at the end of a bar: the value, typed, with its unit and no spin buttons.
@@ -321,7 +320,7 @@ void SliderField::paintEvent(QPaintEvent *)
     p.setRenderHint(QPainter::Antialiasing);
     const QRectF r = bar();
     p.setPen(Qt::NoPen);
-    p.setBrush(kTrack);
+    p.setBrush(pxs::current().dark);
     p.drawRoundedRect(r, 3, 3);
     const auto range = displayRange();
     auto xOf = [&](double v) { return r.left() + range.toFraction(v) * r.width(); };
@@ -348,7 +347,7 @@ void SliderField::paintEvent(QPaintEvent *)
         }
     }
     if (!m_gradient.isEmpty()) {
-        p.setPen(QPen(QColor(20, 20, 22), 3));
+        p.setPen(QPen(pxs::current().shadow, 3));
         p.drawLine(QPointF(xv, r.top() + 1), QPointF(xv, r.bottom() - 1));
         p.setPen(QPen(Qt::white, 1.4));
         p.drawLine(QPointF(xv, r.top() + 1), QPointF(xv, r.bottom() - 1));
@@ -510,7 +509,7 @@ void RangeField::paintEvent(QPaintEvent *)
     p.setRenderHint(QPainter::Antialiasing);
     const QRectF r = bar();
     p.setPen(Qt::NoPen);
-    p.setBrush(kTrack);
+    p.setBrush(pxs::current().dark);
     p.drawRoundedRect(r, 3, 3);
     { QColor c = accentColor(); c.setAlpha(isEnabled() ? 110 : 45); p.setBrush(c); }
     p.drawRect(QRectF(QPointF(xOf(m_lo), r.top()), QPointF(xOf(m_hi), r.bottom())));
@@ -519,7 +518,7 @@ void RangeField::paintEvent(QPaintEvent *)
     p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 3, 3);
     // Handles: a triangle pointing into the range
     p.setPen(Qt::NoPen);
-    p.setBrush(isEnabled() ? accentColor().lighter(115) : QColor(150, 150, 155));
+    p.setBrush(isEnabled() ? accentColor().lighter(115) : pxs::current().muted);
     for (int k = 0; k < 2; ++k) {
         const double x = k ? xOf(m_hi) : xOf(m_lo);
         const double d = k ? -5 : 5;
