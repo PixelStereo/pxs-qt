@@ -2,7 +2,7 @@
 
 #include <pxs/core/tree/display_range.h>
 
-// The number fields of the Pixel Stereo applications (from NyxMap, where they were worked on the most):
+// The number fields of the Pixel Stereo applications:
 //   SliderField  one number, one control: a bar dragged, the value typed at its right end
 //   RangeField   two numbers on one bar (the in and out points)
 //   NumberBox    a flat number field that is dragged sideways to change it, or clicked to type

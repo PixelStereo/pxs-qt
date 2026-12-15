@@ -17,21 +17,29 @@ Sequencer::Sequencer(Host &host, QObject *parent) : QObject(parent), core::seque
     onPositionChanged = [this] { emit positionChanged(); };
     onActive = [this] {
         if (m_timer.isActive()) return;
-        m_clock.restart(); // the time since the GO is already in the runs: the clock counts from now
+        m_clock.start(); // the time since the GO is already in the runs: the clock counts from now
         m_timer.start();
     };
 }
 
 Sequencer::~Sequencer() = default;
 
-void Sequencer::setTimeScale(double scale) { m_scale = std::isfinite(scale) ? std::clamp(scale, 0.0, 100.0) : 1.0; }
+void Sequencer::setTimeScale(double scale)
+{
+    const double next = std::isfinite(scale) ? std::clamp(scale, 0.0, 100.0) : 1.0;
+    if ((next == 0) != (m_scale == 0)) {
+        // Keep checking external completions during a pause, without a 2 ms wake-up.
+        m_timer.setInterval(next == 0 ? 50 : 2);
+        m_clock.start();
+    }
+    m_scale = next;
+}
 
 void Sequencer::tick()
 {
     // The time that really went by (a monotonic clock): a tick that came late is caught up at once, the waits do not drift with the timer's
     // own lateness
-    const double dt = double(m_clock.nsecsElapsed()) * 1e-9 * m_scale;
-    m_clock.restart();
+    const double dt = m_clock.tick() * m_scale;
     advance(dt);
     if (!anyActive()) m_timer.stop();
 }

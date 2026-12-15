@@ -3,7 +3,7 @@
 // number and the level the network carries (a grey, from black to white); a channel whose output is set here has an amber
 // border and an amber bar along its cell. Click a channel (Shift-click, Cmd/Ctrl-click or drag for several) and the editor shows
 // two bars: the network's level (with a tick for the other devices alone, when they differ) and the level to send, to click,
-// drag, scroll, type or take from 0 / 50% / Full. From DMXPulse. The widget holds no output of its own: the application tells
+// drag, scroll, type or take from 0 / 50% / Full. The widget holds no output of its own: the application tells
 // it what to show (setState) and is told what the user chose (outputChosen, releaseRequested).
 #include <QBitArray>
 #include <QByteArray>

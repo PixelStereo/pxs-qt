@@ -19,6 +19,10 @@
 #include <tuple>
 #include <type_traits>
 #include "DevicesInternal.h"
+#include "Transports.h"
+#include "DmxBoard.h"
+#include "Receivers.h"
+#include "SendState.h"
 
 namespace pxs::devices {
 
@@ -93,7 +97,7 @@ QString Devices::status(quint64 id) const
         return online(id) ? QStringLiteral("Receiving") : QStringLiteral("Input unavailable");
     }
     if (!online(id)) {
-        const Link *l = linkOf(out->endpoint);
+        const Link *l = m_transports->linkOf(out->endpoint);
         if (l && !l->error.isEmpty()) return l->error;
         return text(d->validate()).isEmpty() ? endpointStatus(out->endpoint) : text(d->validate());
     }
@@ -173,9 +177,9 @@ bool Devices::set(const Device &device)
     if (d.kind != Kind::OscQuery) d.name = utf8(uniqueName(d));
     const bool patchesChanged = d.patches != was->patches || d.addresses != was->addresses;
     m_registry.put(d);
-    if (patchesChanged) forgetReceived(d.id);
+    if (patchesChanged) m_receivers->forget(d.id);
     if (d.kind == Kind::Dmx) rebuildDmx(); // what it took of its universes is let go and taken again
-    else if (patchesChanged) forgetOutputState(d.id);
+    else if (patchesChanged) m_memory->forget(m_registry, d.id);
     emit changed();
     return true;
 }
@@ -203,14 +207,11 @@ void Devices::remove(quint64 id)
     const Device *d = m_registry.findDevice(id);
     if (!d || !d->manual) return;
     const bool dmx = d->kind == Kind::Dmx;
-    for (auto it = m_values.begin(); it != m_values.end();) it = it->first.first == id ? m_values.erase(it) : std::next(it);
-    for (auto it = m_written.begin(); it != m_written.end();) it = it->first.first == id ? m_written.erase(it) : std::next(it);
-    forgetReceived(id);
-    forgetOutputState(id);
+    m_receivers->forget(id);
+    m_memory->forget(m_registry, id);
     m_registry.remove(id);
     if (dmx) rebuildDmx();
     emit changed();
-    if (dmx) emit dmxChanged();
 }
 
 void Devices::refresh(quint64 id)
@@ -227,7 +228,7 @@ std::vector<ParamInfo> Devices::params(quint64 id) const
     if (!d) return out;
     if (d->kind == Kind::OscQuery) {
         const Patch *outPatch = firstOut(*d);
-        const Link *l = outPatch ? linkOf(outPatch->endpoint) : nullptr;
+        const Link *l = outPatch ? m_transports->linkOf(outPatch->endpoint) : nullptr;
         if (l && l->client && l->client->tree().loaded()) collect(l->client->tree().root(), std::string(), out);
         return out;
     }
@@ -252,13 +253,13 @@ bool Devices::value(quint64 id, const QString &path, double *v) const
 {
     const Device *d = m_registry.findDevice(id);
     if (!d || !v) return false;
-    if (const auto it = m_received.find({id, path}); it != m_received.end()) {
-        *v = it->second;
+    if (const double *in = m_receivers->value(id, path)) {
+        *v = *in;
         return true;
     }
     if (d->kind == Kind::OscQuery) {
         const Patch *outPatch = firstOut(*d);
-        const Link *l = outPatch ? linkOf(outPatch->endpoint) : nullptr;
+        const Link *l = outPatch ? m_transports->linkOf(outPatch->endpoint) : nullptr;
         if (l && l->client) {
             if (const RemoteNode *n = l->client->tree().find(utf8(path)); n && !n->value.empty()) {
                 *v = n->value.front().number().value_or(0.0);
@@ -267,9 +268,8 @@ bool Devices::value(quint64 id, const QString &path, double *v) const
         }
     }
     if (d->kind == Kind::Dmx) {
-        const auto it = m_values.find({id, path});
-        if (it != m_values.end()) {
-            *v = it->second;
+        if (const auto level = m_board->levels.value(id, utf8(path))) {
+            *v = *level;
             return true;
         }
     } else if (const auto last = m_registry.last(id, utf8(path))) {
@@ -288,21 +288,22 @@ std::optional<int> Devices::dmxLevel(quint64 id, const QString &path) const
     const Device *device = m_registry.findDevice(id);
     const Patch *out = device ? firstOut(*device) : nullptr;
     if (!out || device->kind != Kind::Dmx) return std::nullopt;
-    const Address *address = device->address(utf8(path));
+    const Address *address = m_board->levels.address(id, utf8(path));
     if (!address) return std::nullopt;
     const Patch &patch = *out;
     const auto [channel, width] = core::dmxChannels(*device, patch, *address);
-    computeDmx();
-    const auto universe = m_dmx.find({outputOf(patch.endpoint), patch.universe});
-    if (!channel || universe == m_dmx.end() || int(universe->second.size()) < channel - 1 + width) return std::nullopt;
+    m_board->compute();
+    const auto &universes = m_board->universes();
+    const auto universe = universes.find({outputOf(patch.endpoint), patch.universe});
+    if (!channel || universe == universes.end() || int(universe->second.size()) < channel - 1 + width) return std::nullopt;
     const auto coarse = static_cast<unsigned char>(universe->second.at(channel - 1));
     return width == 2 ? (int(coarse) << 8) | static_cast<unsigned char>(universe->second.at(channel)) : int(coarse);
 }
 
 pxs::core::midi::Bytes Devices::midiOutput(quint64 id, const QString &path) const
 {
-    const auto message = m_midiSent.find({id, utf8(path)});
-    return message == m_midiSent.end() ? pxs::core::midi::Bytes{} : message->second;
+    const auto message = m_memory->midi.find({id, utf8(path)});
+    return message == m_memory->midi.end() ? pxs::core::midi::Bytes{} : message->second;
 }
 
 

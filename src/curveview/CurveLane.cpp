@@ -1,5 +1,6 @@
 #include "pxs/CurveLane.h"
 #include <pxs/Theme.h>
+#include <pxs/core/animation/signal_span.h>
 
 #include <QContextMenuEvent>
 #include <QCoreApplication>
@@ -155,6 +156,7 @@ void CurveLane::setTrack(const pxs::core::animation::Track &t, double duration, 
 {
     // The selection stays while the keys are the same in number (an edit of a value); another track's keys start unselected
     if (t.keys.size() != m_track.keys.size()) m_selection.clear();
+    m_spanValid = false;
     m_track = t;
     m_duration = std::max(0.05, duration);
     // The range shows the parameter's, and anything beyond it the track holds
@@ -190,6 +192,7 @@ void CurveLane::setLive(double v)
 {
     if (!startsFromCurrent(m_track)) return;
     if (v == m_live || (std::isnan(v) && std::isnan(m_live))) return;
+    m_spanValid = false;
     m_live = v;
     if (m_dragKey < 0 && m_dragHandle < 0) update();
 }
@@ -222,26 +225,12 @@ double CurveLane::sampleAtPlayhead() const
 
 std::pair<double, double> CurveLane::signalSpan(std::pair<double, double> fallback) const
 {
-    if (m_track.oscillating && std::abs(m_track.oscillator.amplitude) > 1e-12)
-        return {m_track.oscillator.center - std::abs(m_track.oscillator.amplitude), m_track.oscillator.center + std::abs(m_track.oscillator.amplitude)};
-
-    double lo = std::numeric_limits<double>::infinity(), hi = -lo;
-    const auto include = [&](double value) {
-        if (!std::isfinite(value)) return;
-        lo = std::min(lo, value);
-        hi = std::max(hi, value);
-    };
-    if (m_track.oscillating) include(m_track.oscillator.center);
-    else for (size_t i = 0; i < m_track.keys.size(); ++i) {
-        include(shownValue(i));
-        if (m_track.mode != pxs::core::animation::Mode::Interpolated || i + 1 >= m_track.keys.size() || m_track.keys[i].curve != pxs::core::timeline::kBezier) continue;
-        double t1, v1, t2, v2;
-        pxs::core::timeline::bezierHandles(m_track.keys, i, m_live, &t1, &v1, &t2, &v2);
-        include(v1);
-        include(v2);
+    if (!m_spanValid || fallback != m_spanFallback) {
+        m_span = pxs::core::animation::signalSpan(m_track, m_live, fallback);
+        m_spanFallback = fallback;
+        m_spanValid = true;
     }
-    if (hi - lo > 1e-12) return {lo, hi};
-    return {std::min(lo, fallback.first), std::max(hi, fallback.second)};
+    return m_span;
 }
 
 double CurveLane::xOf(double t) const { return kMargin + (t - m_t0) / (m_t1 - m_t0) * (width() - 2 * kMargin); }
@@ -298,7 +287,11 @@ bool CurveLane::handleAt(QPointF p, int *key, bool *out) const
     return found;
 }
 
-void CurveLane::emitEdited(int gesture) { emit edited(m_track, gesture); }
+void CurveLane::emitEdited(int gesture)
+{
+    m_spanValid = false;
+    emit edited(m_track, gesture);
+}
 
 void CurveLane::setOverlays(std::vector<Overlay> overlays, bool selectOnClick)
 {
@@ -317,14 +310,14 @@ void CurveLane::paintEvent(QPaintEvent *)
     QPainter p(this);
     const auto palette = pxs::current();
     p.setRenderHint(QPainter::Antialiasing);
-    p.fillRect(rect(), QColor(26, 26, 30));
+    p.fillRect(rect(), pxs::current().canvas);
     // Beyond the animation (zoomed out past its ends): darker
     const double xs = xOf(0), xe = xOf(m_duration);
-    if (xs > 0) p.fillRect(QRectF(0, 0, xs, height()), QColor(18, 18, 21));
-    if (xe < width()) p.fillRect(QRectF(xe, 0, width() - xe, height()), QColor(18, 18, 21));
+    if (xs > 0) p.fillRect(QRectF(0, 0, xs, height()), pxs::current().dark);
+    if (xe < width()) p.fillRect(QRectF(xe, 0, width() - xe, height()), pxs::current().dark);
     const double x0 = std::max(xs, 0.0), x1 = std::min(xe, double(width()));
     // Seconds, and the values shown (their bounds and their middle, or zero)
-    p.setPen(QColor(44, 44, 50));
+    p.setPen(pxs::current().gridMinor);
     const double step = tickStep(m_t1 - m_t0, width() - 2 * kMargin, 50);
     for (long long i = std::max(0LL, (long long)std::ceil(m_t0 / step)); double(i) * step <= std::min(m_t1, m_duration) + 1e-9; ++i)
         p.drawLine(QPointF(xOf(double(i) * step), 0), QPointF(xOf(double(i) * step), height()));
@@ -333,7 +326,7 @@ void CurveLane::paintEvent(QPaintEvent *)
     QFont f = font();
     f.setPointSizeF(f.pointSizeF() * 0.8);
     p.setFont(f);
-    p.setPen(QColor(110, 110, 118));
+    p.setPen(pxs::current().placeholder);
     p.drawText(QRectF(x0 + 3, 1, 80, 12), Qt::AlignLeft | Qt::AlignTop, num(m_vhi));
     p.drawText(QRectF(x0 + 3, height() - 13, 80, 12), Qt::AlignLeft | Qt::AlignBottom, num(m_vlo));
 
@@ -366,7 +359,7 @@ void CurveLane::paintEvent(QPaintEvent *)
     for (const auto &overlay : m_overlays) drawCurve(overlay.track, overlay.color, 1.5);
     if (any) drawCurve(drawn, m_track.oscillating ? palette.secondaryAccent : palette.link, 1.8);
     else if (m_overlays.empty()) {
-        p.setPen(QColor(110, 110, 118));
+        p.setPen(pxs::current().placeholder);
         p.drawText(rect(), Qt::AlignCenter, QStringLiteral("Click to add a key · drag to draw a pattern"));
     }
     if (!m_track.oscillating) {
@@ -377,13 +370,13 @@ void CurveLane::paintEvent(QPaintEvent *)
             pxs::core::timeline::bezierHandles(drawn.keys, k, drawn.captured, &t1, &v1, &t2, &v2);
             const QPointF a(xOf(drawn.keys[k].t), yOf(shownValue(k))), b(xOf(drawn.keys[k + 1].t), yOf(shownValue(k + 1)));
             const QPointF h1(xOf(t1), yOf(v1)), h2(xOf(t2), yOf(v2));
-            p.setPen(QPen(QColor(200, 200, 210, 140), 1));
+            p.setPen(QPen(pxs::alpha(pxs::current().muted, 140), 1));
             p.drawLine(a, h1);
             p.drawLine(b, h2);
             for (auto [h, key, out] : {std::tuple{h1, int(k), true}, std::tuple{h2, int(k + 1), false}}) {
                 const bool active = key == m_dragHandle && out == m_dragOut;
-                p.setPen(QPen(active ? QColor(Qt::white) : kHandle, 1.4));
-                p.setBrush(QColor(26, 26, 30));
+                p.setPen(QPen(active ? pxs::current().text : kHandle, 1.4));
+                p.setBrush(pxs::current().canvas);
                 p.drawEllipse(h, 3.5, 3.5);
             }
         }
@@ -392,10 +385,10 @@ void CurveLane::paintEvent(QPaintEvent *)
             const pxs::core::timeline::Key &key = m_track.keys[k];
             const QPointF c(xOf(key.t), yOf(shownValue(k)));
             if (c.x() < -6 || c.x() > width() + 6) continue;
-            const QColor fill = isSelected(int(k)) ? QColor(Qt::white) : palette.link;
+            const QColor fill = isSelected(int(k)) ? pxs::current().text : palette.link;
             if (k == 0 && key.isCurrentValue) {
                 p.setPen(QPen(palette.secondaryAccent, 2.5));
-                p.setBrush(QColor(26, 26, 30));
+                p.setBrush(pxs::current().canvas);
                 p.drawEllipse(c, 7, 7);
                 p.drawEllipse(c, 3, 3);
                 p.setPen(palette.secondaryAccent);
@@ -403,7 +396,7 @@ void CurveLane::paintEvent(QPaintEvent *)
                 p.drawText(QRectF(c.x() + 11, c.y() - 20, 90, 16), Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("CURRENT"));
                 continue;
             }
-            p.setPen(QPen(QColor(20, 20, 24), 1));
+            p.setPen(QPen(pxs::current().shadow, 1));
             p.setBrush(fill);
             if (m_track.mode != pxs::core::animation::Mode::Interpolated || key.curve == pxs::core::timeline::kHold) p.drawRect(QRectF(c.x() - 3.5, c.y() - 3.5, 7, 7));
             else if (key.curve == pxs::core::timeline::kBezier) p.drawPolygon(QPolygonF({c + QPointF(0, -5), c + QPointF(5, 0), c + QPointF(0, 5), c + QPointF(-5, 0)}));
@@ -412,8 +405,8 @@ void CurveLane::paintEvent(QPaintEvent *)
     }
     if (m_band) { // the rectangle of a selection
         const QRectF band = QRectF(m_bandFrom, m_bandTo).normalized();
-        p.setPen(QPen(QColor(255, 255, 255, 170), 1, Qt::DashLine));
-        p.setBrush(QColor(255, 255, 255, 22));
+        p.setPen(QPen(pxs::alpha(pxs::current().text, 170), 1, Qt::DashLine));
+        p.setBrush(pxs::alpha(pxs::current().text, 22));
         p.drawRect(band);
     }
     if (m_showPlayhead) {
@@ -423,7 +416,7 @@ void CurveLane::paintEvent(QPaintEvent *)
             const QPointF at(xOf(m_playhead), yOf(m_probe));
             p.setPen(QPen(kPlayhead, 1, Qt::DashLine));
             p.drawLine(QPointF(0, at.y()), at);
-            p.setPen(QPen(QColor(20, 20, 24), 1));
+            p.setPen(QPen(pxs::current().shadow, 1));
             p.setBrush(kPlayhead);
             p.drawEllipse(at, 5, 5);
         }
@@ -663,7 +656,7 @@ void CurveLane::mouseMoveEvent(QMouseEvent *e)
     bool out = false;
     if (handleAt(pos, &hk, &out)) {
         setCursor(Qt::SizeAllCursor);
-        setToolTip(QStringLiteral("Bézier handle: drag to shape the curve (the key's other handle turns with it; Alt: on its own)"));
+        setToolTip(QCoreApplication::translate("pxs", "Bézier handle: drag to shape the curve (the key's other handle turns with it; Alt: on its own)"));
         return;
     }
     const int k = keyAt(pos);
@@ -671,7 +664,7 @@ void CurveLane::mouseMoveEvent(QMouseEvent *e)
     if (k >= 0) {
         const pxs::core::timeline::Key &key = m_track.keys[size_t(k)];
         const QString v = k == 0 && key.isCurrentValue ? QStringLiteral("current value") : num(key.v);
-        setToolTip(QStringLiteral("%1 s → %2 · %3\nDrag: move (the selection too) · Shift+drag: along one axis · Ctrl/⌘+click: select · "
+        setToolTip(QCoreApplication::translate("pxs", "%1 s → %2 · %3\nDrag: move (the selection too) · Shift+drag: along one axis · Ctrl/⌘+click: select · "
                                   "double-click: delete")
                        .arg(key.t, 0, 'f', 2).arg(v, animCurveName(m_track.mode == pxs::core::animation::Mode::Interpolated ? key.curve : pxs::core::timeline::kHold)));
     } else {
@@ -766,7 +759,7 @@ void CurveLane::contextMenuEvent(QContextMenuEvent *e)
             emitEdited();
         };
         if (isSelected(0)) {
-            QAction *cur = menu->addAction(QStringLiteral("Start from the current value"), this, [this](bool on) {
+            QAction *cur = menu->addAction(QCoreApplication::translate("pxs", "Start from the current value"), this, [this](bool on) {
                 m_track.keys[0].isCurrentValue = on;
                 if (on && m_current) m_track.keys[0].v = m_current(); // the placeholder, should it be turned off
                 update();
@@ -774,7 +767,7 @@ void CurveLane::contextMenuEvent(QContextMenuEvent *e)
             });
             cur->setCheckable(true);
             cur->setChecked(m_track.keys[0].isCurrentValue);
-            cur->setToolTip(QStringLiteral("The number starts from where it is when the animation starts: no jump"));
+            cur->setToolTip(QCoreApplication::translate("pxs", "The number starts from where it is when the animation starts: no jump"));
             menu->addSeparator();
         }
         QMenu *curve = menu->addMenu(count > 1 ? QStringLiteral("Curve to the next key (%1 keys)").arg(count)
@@ -791,12 +784,12 @@ void CurveLane::contextMenuEvent(QContextMenuEvent *e)
             return m_track.keys[size_t(j)].hasIn() || m_track.keys[size_t(j)].hasOut();
         });
         if (handles && (m_track.mode == pxs::core::animation::Mode::Interpolated)) {
-            menu->addAction(QStringLiteral("Automatic handles"), this, [onEach, sel] {
+            menu->addAction(QCoreApplication::translate("pxs", "Automatic handles"), this, [onEach, sel] {
                 onEach(sel, [](pxs::core::timeline::Key &x) { x.inDt = x.inDv = x.outDt = x.outDv = 0; });
             });
         }
         if (count == 1) {
-            QAction *value = menu->addAction(QStringLiteral("Value…"), this, [this, k] {
+            QAction *value = menu->addAction(QCoreApplication::translate("pxs", "Value…"), this, [this, k] {
                 if (k >= int(m_track.keys.size())) return; // reloaded meanwhile
                 bool ok = false;
                 const QPointer<CurveLane> guard(this);
@@ -808,7 +801,7 @@ void CurveLane::contextMenuEvent(QContextMenuEvent *e)
                 emitEdited();
             });
             value->setEnabled(!(k == 0 && m_track.keys[0].isCurrentValue));
-            menu->addAction(QStringLiteral("Time…"), this, [this, k] {
+            menu->addAction(QCoreApplication::translate("pxs", "Time…"), this, [this, k] {
                 if (k >= int(m_track.keys.size())) return; // reloaded meanwhile
                 bool ok = false;
                 const double lo = k > 0 ? m_track.keys[size_t(k - 1)].t : 0.0;
@@ -827,10 +820,10 @@ void CurveLane::contextMenuEvent(QContextMenuEvent *e)
             removeSelected();
         });
         menu->addSeparator();
-        menu->addAction(QStringLiteral("Select all"), this, [this] { selectAll(); })->setShortcut(QKeySequence::SelectAll);
+        menu->addAction(QCoreApplication::translate("pxs", "Select all"), this, [this] { selectAll(); })->setShortcut(QKeySequence::SelectAll);
     } else {
         const double t = tOf(e->pos().x());
-        QAction *cur = menu->addAction(QStringLiteral("Key here with the current value"), this, [this, t] {
+        QAction *cur = menu->addAction(QCoreApplication::translate("pxs", "Key here with the current value"), this, [this, t] {
             m_track.keys.push_back(pxs::core::timeline::Key{t, m_current(), 3});
             sortKeys(m_track.keys);
             for (size_t n = 1; n < m_track.keys.size(); ++n) m_track.keys[n].isCurrentValue = false;
@@ -838,21 +831,21 @@ void CurveLane::contextMenuEvent(QContextMenuEvent *e)
             emitEdited();
         });
         cur->setEnabled(bool(m_current));
-        QAction *smooth = menu->addAction(QStringLiteral("Every key: Bézier"), this, [this] {
+        QAction *smooth = menu->addAction(QCoreApplication::translate("pxs", "Every key: Bézier"), this, [this] {
             for (pxs::core::timeline::Key &key : m_track.keys) key.curve = pxs::core::timeline::kBezier;
             update();
             emitEdited();
         });
         smooth->setEnabled(m_track.keys.size() >= 2);
         smooth->setVisible(m_track.mode == pxs::core::animation::Mode::Interpolated);
-        QAction *clear = menu->addAction(QStringLiteral("Clear the keys"), this, [this] {
+        QAction *clear = menu->addAction(QCoreApplication::translate("pxs", "Clear the keys"), this, [this] {
             m_track.keys.clear();
             m_selection.clear();
             update();
             emitEdited();
         });
         clear->setEnabled(!m_track.keys.empty());
-        menu->addAction(QStringLiteral("Select all"), this, [this] { selectAll(); })->setEnabled(!m_track.keys.empty());
+        menu->addAction(QCoreApplication::translate("pxs", "Select all"), this, [this] { selectAll(); })->setEnabled(!m_track.keys.empty());
     }
 }
 

@@ -1,3 +1,5 @@
+#include <QCoreApplication>
+#include <pxs/Theme.h>
 #include "TimelineInternal.h"
 
 namespace pxs::timelineview {
@@ -13,11 +15,11 @@ AnimEditor::AnimEditor(pxs::core::animation::Host *host, QUndoStack *undo, Layou
     m_filterPanel = new QWidget(this);
     m_filterPanel->hide();
     auto *panel = new QVBoxLayout(m_filterPanel);
-    panel->setContentsMargins(4, 4, 4, 4);
+    panel->setContentsMargins(pxs::tokens::kSpaceXs, pxs::tokens::kSpaceXs, pxs::tokens::kSpaceXs, pxs::tokens::kSpaceXs);
     m_trackPick = new QComboBox;
     m_trackPick->setObjectName(QStringLiteral("inspectorTrack"));
-    m_trackPick->setAccessibleName(QStringLiteral("Track"));
-    m_trackPick->setToolTip(QStringLiteral("The track whose filters are shown"));
+    m_trackPick->setAccessibleName(QCoreApplication::translate("pxs", "Track"));
+    m_trackPick->setToolTip(QCoreApplication::translate("pxs", "The track whose filters are shown"));
     connect(m_trackPick, qOverload<int>(&QComboBox::activated), this, [this](int at) { selectTrack(m_trackPick->itemData(at).toInt()); });
     panel->addWidget(m_trackPick);
     m_filterHost = new QVBoxLayout;
@@ -40,50 +42,51 @@ AnimEditor::AnimEditor(pxs::core::animation::Host *host, QUndoStack *undo, Layou
     v->addWidget(controls);
 
     // Transport, duration, speed, loop
-    m_play = new QPushButton(QStringLiteral("▶ PLAY"));
+    m_play = new QPushButton(QCoreApplication::translate("pxs", "▶ PLAY"));
     m_pause = new QPushButton(side ? QStringLiteral("❚❚ Pause") : QStringLiteral("❚❚"));
     m_stop = new QPushButton(side ? QStringLiteral("■ Stop") : QStringLiteral("■"));
     m_rewind = new QPushButton(QStringLiteral("⏮"));
-    m_play->setToolTip(QStringLiteral("Play (from where it is; from the start once stopped)"));
-    m_pause->setToolTip(QStringLiteral("Pause"));
-    m_rewind->setToolTip(QStringLiteral("Rewind: back to the start (its values at once)"));
-    m_stop->setToolTip(QStringLiteral("Stop: back to the start, the values stay where they are"));
+    m_play->setToolTip(QCoreApplication::translate("pxs", "Play (from where it is; from the start once stopped)"));
+    m_pause->setToolTip(QCoreApplication::translate("pxs", "Pause"));
+    m_rewind->setToolTip(QCoreApplication::translate("pxs", "Rewind: back to the start (its values at once)"));
+    m_rewind->setAccessibleName(QCoreApplication::translate("pxs", "Rewind"));
+    m_stop->setToolTip(QCoreApplication::translate("pxs", "Stop: back to the start, the values stay where they are"));
     m_play->setProperty("tone", "ok");
     if (!side)
         for (QPushButton *b : {m_pause, m_stop, m_rewind}) b->setFixedWidth(34);
     m_duration = numberBox(0.05, 36000, 2, 0.1, QStringLiteral(" s"));
     m_duration->setKeyboardTracking(false); // typing 12 over 4 does not first squash the keys into 1 s
-    m_duration->setToolTip(QStringLiteral("Duration of one pass (the time of the keys; a wave has its own period)"));
+    m_duration->setToolTip(QCoreApplication::translate("pxs", "Duration of one pass (the time of the keys; a wave has its own period)"));
     m_loop = new QComboBox;
     m_loop->addItem(QStringLiteral("Once"));
     m_loop->addItem(QStringLiteral("Loop"));
     m_loop->addItem(QStringLiteral("Ping-pong"));
-    m_loop->setToolTip(QStringLiteral("Once: one pass, then it stops · Loop: again from the start · Ping-pong: back and forth"));
+    m_loop->setToolTip(QCoreApplication::translate("pxs", "Once: one pass, then it stops · Loop: again from the start · Ping-pong: back and forth"));
     m_repeat = new IntBox;
     m_repeat->setRange(0, 100000);
     m_repeat->setSpecialValueText(QStringLiteral("∞"));
     m_repeat->setPrefix(QStringLiteral("× "));
-    m_repeat->setToolTip(QStringLiteral("Passes (∞: until it is stopped)"));
+    m_repeat->setToolTip(QCoreApplication::translate("pxs", "Passes (∞: until it is stopped)"));
     m_speed = numberBox(0, 10, 2, 0.1);
-    m_speed->setToolTip(QStringLiteral("Playback speed (1 = normal, 0 = frozen where it is)"));
-    m_fit = new QPushButton(QStringLiteral("Fit"));
-    m_fit->setToolTip(QStringLiteral("Zoom on the keys: time from the first to the last, each lane from its lowest value to its highest"));
-    m_all = new QPushButton(QStringLiteral("All"));
-    m_all->setToolTip(QStringLiteral("The whole duration, the whole range of each number"));
+    m_speed->setToolTip(QCoreApplication::translate("pxs", "Playback speed (1 = normal, 0 = frozen where it is)"));
+    m_fit = new QPushButton(QCoreApplication::translate("pxs", "Fit"));
+    m_fit->setToolTip(QCoreApplication::translate("pxs", "Zoom on the keys: time from the first to the last, each lane from its lowest value to its highest"));
+    m_all = new QPushButton(QCoreApplication::translate("pxs", "All"));
+    m_all->setToolTip(QCoreApplication::translate("pxs", "The whole duration, the whole range of each number"));
     auto gray = [](const QString &t) {
         auto *l = new QLabel(t);
-        l->setStyleSheet("color:#9a9aa0;");
+        l->setStyleSheet(pxs::resolve(QStringLiteral("color:@muted;"), pxs::current()));
         return l;
     };
     // The names of the duration and the speed: a click puts them back (4 s, 1×)
     auto durationLabel = [this](bool dim) {
         auto *l = new ResetLabel(QStringLiteral("Duration"), [this] { m_duration->setValue(pxs::core::animation::Animation().duration); });
-        if (dim) l->setStyleSheet("color:#9a9aa0;");
+        if (dim) l->setStyleSheet(pxs::resolve(QStringLiteral("color:@muted;"), pxs::current()));
         return l;
     };
     auto speedLabel = [this](bool dim) {
         auto *l = new ResetLabel(QStringLiteral("Speed"), [this] { m_speed->setValue(pxs::core::animation::Animation().speed); });
-        if (dim) l->setStyleSheet("color:#9a9aa0;");
+        if (dim) l->setStyleSheet(pxs::resolve(QStringLiteral("color:@muted;"), pxs::current()));
         return l;
     };
     m_transport = new pxs::FlowLayout(nullptr, 6); // wraps in a narrow pane: its width is the widest item, not the sum
@@ -97,8 +100,8 @@ AnimEditor::AnimEditor(pxs::core::animation::Host *host, QUndoStack *undo, Layou
             z->setRange(0, 100);
             z->setMaximumWidth(110);
         }
-        m_zoomX->setToolTip(QStringLiteral("Horizontal zoom: the time shown (⌘/Ctrl+wheel over a lane or the ruler)"));
-        m_zoomY->setToolTip(QStringLiteral("Vertical zoom: the values shown in every lane (Alt+wheel over a lane: that lane only)"));
+        m_zoomX->setToolTip(QCoreApplication::translate("pxs", "Horizontal zoom: the time shown (⌘/Ctrl+wheel over a lane or the ruler)"));
+        m_zoomY->setToolTip(QCoreApplication::translate("pxs", "Vertical zoom: the values shown in every lane (Alt+wheel over a lane: that lane only)"));
         // One line with the transport: the timing, the loop, the zoom (time, values), fit and all
         m_transport->addWidget(durationLabel(false));
         m_transport->addWidget(m_duration);
@@ -113,7 +116,7 @@ AnimEditor::AnimEditor(pxs::core::animation::Host *host, QUndoStack *undo, Layou
         m_transport->addWidget(m_fit);
         m_transport->addWidget(m_all);
     } else { // narrow: three short rows
-        m_transport->setSpacing(3);
+        m_transport->setSpacing(pxs::tokens::kSpaceXs);
         auto *r2 = new QHBoxLayout;
         r2->addWidget(durationLabel(true));
         r2->addWidget(m_duration, 1);
@@ -123,7 +126,7 @@ AnimEditor::AnimEditor(pxs::core::animation::Host *host, QUndoStack *undo, Layou
         auto *r3 = new QHBoxLayout;
         r3->addWidget(m_loop, 1);
         r3->addWidget(m_repeat);
-        r3->addSpacing(6);
+        r3->addSpacing(pxs::tokens::kSpaceS);
         for (QPushButton *b : {m_fit, m_all}) {
             b->setFixedWidth(40);
             r3->addWidget(b);
@@ -132,12 +135,12 @@ AnimEditor::AnimEditor(pxs::core::animation::Host *host, QUndoStack *undo, Layou
     }
 
     if (side) {
-        m_overlay = new QCheckBox(QStringLiteral("Overlay tracks"));
+        m_overlay = new QCheckBox(QCoreApplication::translate("pxs", "Overlay tracks"));
         m_overlay->setObjectName(QStringLiteral("overlayTracks"));
         m_editTrack = new QComboBox;
         m_editTrack->setObjectName(QStringLiteral("overlayEditTrack"));
-        m_editTrack->setAccessibleName(QStringLiteral("Track to edit"));
-        m_pickCurve = new QCheckBox(QStringLiteral("Click curve to select"));
+        m_editTrack->setAccessibleName(QCoreApplication::translate("pxs", "Track to edit"));
+        m_pickCurve = new QCheckBox(QCoreApplication::translate("pxs", "Click curve to select"));
         m_pickCurve->setObjectName(QStringLiteral("overlayClickSelect"));
         m_pickCurve->setChecked(true);
         m_editTrack->hide();
@@ -156,45 +159,45 @@ AnimEditor::AnimEditor(pxs::core::animation::Host *host, QUndoStack *undo, Layou
     auto *playback = new QWidget;
     playback->setObjectName(QStringLiteral("animationPlayback"));
     auto *playbackLayout = new QVBoxLayout(playback);
-    playbackLayout->setContentsMargins(6, 3, 6, 3);
+    playbackLayout->setContentsMargins(pxs::tokens::kSpaceS, pxs::tokens::kSpaceXs, pxs::tokens::kSpaceS, pxs::tokens::kSpaceXs);
     playbackLayout->setSpacing(1);
     m_position = new QSlider(Qt::Horizontal);
     m_position->setObjectName(QStringLiteral("animationPosition"));
-    m_position->setAccessibleName(QStringLiteral("Playback position"));
-    m_position->setToolTip(QStringLiteral("Playback position — drag to seek within the current pass"));
+    m_position->setAccessibleName(QCoreApplication::translate("pxs", "Playback position"));
+    m_position->setToolTip(QCoreApplication::translate("pxs", "Playback position — drag to seek within the current pass"));
     m_position->setRange(0, kPlaybackSteps);
-    m_position->setStyleSheet(QStringLiteral(
-        "QSlider::groove:horizontal { height:6px; border:1px solid #6a6a77; border-radius:3px; background:#202027; }"
-        "QSlider::sub-page:horizontal { background:#4cd964; border-radius:3px; }"
-        "QSlider::handle:horizontal { width:12px; margin:-5px 0; background:#e6e6ed; border:1px solid #9a9aa7; border-radius:3px; }"));
+    m_position->setStyleSheet(pxs::resolve(QStringLiteral(
+        "QSlider::groove:horizontal { height:6px; border:1px solid @border; border-radius:@radius-s; background:@canvas; }"
+        "QSlider::sub-page:horizontal { background:@live; border-radius:@radius-s; }"
+        "QSlider::handle:horizontal { width:12px; margin:-5px 0; background:@text; border:1px solid @border; border-radius:@radius-s; }"), pxs::current()));
     auto *scrub = new QHBoxLayout;
-    scrub->setSpacing(4);
+    scrub->setSpacing(pxs::tokens::kSpaceXs);
     auto *previousKey = new QPushButton(QStringLiteral("‹"));
     auto *nextKey = new QPushButton(QStringLiteral("›"));
-    auto *goToTime = new QPushButton(QStringLiteral("Go to…"));
-    previousKey->setAccessibleName(QStringLiteral("Previous keyframe"));
-    nextKey->setAccessibleName(QStringLiteral("Next keyframe"));
+    auto *goToTime = new QPushButton(QCoreApplication::translate("pxs", "Go to…"));
+    previousKey->setAccessibleName(QCoreApplication::translate("pxs", "Previous keyframe"));
+    nextKey->setAccessibleName(QCoreApplication::translate("pxs", "Next keyframe"));
     for (auto *button : {previousKey, nextKey}) {
         button->setToolTip(button->accessibleName());
         button->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     }
-    goToTime->setToolTip(QStringLiteral("Seek to a precise time within this pass"));
+    goToTime->setToolTip(QCoreApplication::translate("pxs", "Seek to a precise time within this pass"));
     scrub->addWidget(previousKey);
     scrub->addWidget(m_position, 1);
     scrub->addWidget(nextKey);
     scrub->addWidget(goToTime);
     playbackLayout->addLayout(scrub);
     auto *readouts = new QHBoxLayout;
-    readouts->setSpacing(6);
+    readouts->setSpacing(pxs::tokens::kSpaceS);
     m_time = new QLabel(QStringLiteral("00:00.00"));
     m_totalTime = new QLabel(QStringLiteral("00:04.00"));
-    m_playbackState = new QLabel(QStringLiteral("Stopped"));
+    m_playbackState = new QLabel(QCoreApplication::translate("pxs", "Stopped"));
     m_time->setObjectName(QStringLiteral("animationElapsed"));
     m_totalTime->setObjectName(QStringLiteral("animationDuration"));
     m_playbackState->setObjectName(QStringLiteral("animationPlaybackState"));
-    m_time->setAccessibleName(QStringLiteral("Elapsed time"));
-    m_totalTime->setAccessibleName(QStringLiteral("Total duration"));
-    m_playbackState->setAccessibleName(QStringLiteral("Playback state and pass"));
+    m_time->setAccessibleName(QCoreApplication::translate("pxs", "Elapsed time"));
+    m_totalTime->setAccessibleName(QCoreApplication::translate("pxs", "Total duration"));
+    m_playbackState->setAccessibleName(QCoreApplication::translate("pxs", "Playback state and pass"));
     const QFont counterFont = QFontDatabase::systemFont(QFontDatabase::FixedFont);
     for (auto *label : {m_time, m_playbackState, m_totalTime}) {
         label->setFont(counterFont);
@@ -206,7 +209,7 @@ AnimEditor::AnimEditor(pxs::core::animation::Host *host, QUndoStack *undo, Layou
     m_time->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     m_playbackState->setAlignment(Qt::AlignCenter);
     m_totalTime->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    m_totalTime->setStyleSheet(QStringLiteral("color:#b9b9c5;"));
+    m_totalTime->setStyleSheet(pxs::resolve(QStringLiteral("color:@muted;"), pxs::current()));
     playbackLayout->addLayout(readouts);
     controlsLayout->addWidget(playback);
 
@@ -222,7 +225,7 @@ AnimEditor::AnimEditor(pxs::core::animation::Host *host, QUndoStack *undo, Layou
     scrollRow->setSpacing(0);
     scrollRow->addSpacing(headerWidth());
     m_scrollX = new QScrollBar(Qt::Horizontal);
-    m_scrollX->setToolTip(QStringLiteral("The time shown (Shift+wheel over a lane, or a middle drag)"));
+    m_scrollX->setToolTip(QCoreApplication::translate("pxs", "The time shown (Shift+wheel over a lane, or a middle drag)"));
     scrollRow->addWidget(m_scrollX, 1);
     scrollRow->addSpacing(bar);
     v->addLayout(scrollRow);
@@ -604,8 +607,8 @@ void AnimEditor::poll()
     m_time->setText(playbackTime(pos));
     m_totalTime->setText(playbackTime(d));
     m_playbackState->setText(stateText);
-    const QColor stateColor = a.state == pxs::core::timeline::State::Playing ? kPlayhead
-                            : a.state == pxs::core::timeline::State::Paused ? QColor("#efc374") : QColor("#b9b9c5");
+    const QColor stateColor = a.state == pxs::core::timeline::State::Playing ? kPlayhead()
+                            : a.state == pxs::core::timeline::State::Paused ? pxs::current().warn : pxs::current().muted;
     const QString stateStyle = QStringLiteral("color:%1;").arg(stateColor.name());
     if (m_playbackState->styleSheet() != stateStyle) m_playbackState->setStyleSheet(stateStyle);
     const QString description = QStringLiteral("%1 / %2 · %3").arg(m_time->text(), m_totalTime->text(), stateText);

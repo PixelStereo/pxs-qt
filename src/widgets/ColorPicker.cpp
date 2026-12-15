@@ -1,3 +1,4 @@
+#include <pxs/Theme.h>
 #include "ColorPicker.h"
 #include "Fields.h"
 
@@ -524,10 +525,10 @@ ColorPicker::ColorPicker(bool withAlpha, QWidget *parent) : QWidget(parent), m_w
 {
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(7);
+    layout->setSpacing(pxs::tokens::kSpaceS);
 
     auto *head = new QHBoxLayout;
-    head->setSpacing(6);
+    head->setSpacing(pxs::tokens::kSpaceS);
     m_swatch = new ColorSwatch;
     head->addWidget(m_swatch);
     m_bar = new ViewBar({
@@ -548,8 +549,8 @@ ColorPicker::ColorPicker(bool withAlpha, QWidget *parent) : QWidget(parent), m_w
     m_channelPage = new QWidget;
     auto *channels = new QGridLayout(m_channelPage);
     channels->setContentsMargins(0, 0, 0, 0);
-    channels->setHorizontalSpacing(6);
-    channels->setVerticalSpacing(3);
+    channels->setHorizontalSpacing(pxs::tokens::kSpaceS);
+    channels->setVerticalSpacing(pxs::tokens::kSpaceXs);
     for (int i = 0; i < channelCount; ++i) {
         m_labels[size_t(i)] = makeChannelLabel();
         m_fields[size_t(i)] = makeChannelField();
@@ -566,7 +567,7 @@ ColorPicker::ColorPicker(bool withAlpha, QWidget *parent) : QWidget(parent), m_w
     m_wheelPage = new QWidget;
     auto *wheelLayout = new QVBoxLayout(m_wheelPage);
     wheelLayout->setContentsMargins(0, 0, 0, 0);
-    wheelLayout->setSpacing(6);
+    wheelLayout->setSpacing(pxs::tokens::kSpaceS);
     m_wheel = new HueWheelWidget;
     m_wheel->onEdited = [this](const QColor &c) {
         m_hue = m_wheel->hue();
@@ -575,7 +576,7 @@ ColorPicker::ColorPicker(bool withAlpha, QWidget *parent) : QWidget(parent), m_w
     wheelLayout->addWidget(m_wheel, 0, Qt::AlignHCenter);
     if (m_withAlpha) {
         auto *alphaRow = new QHBoxLayout;
-        alphaRow->setSpacing(6);
+        alphaRow->setSpacing(pxs::tokens::kSpaceS);
         auto *name = makeChannelLabel();
         name->setText(QStringLiteral("A"));
         m_wheelAlpha = makeChannelField();

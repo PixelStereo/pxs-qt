@@ -75,10 +75,9 @@ A hardware controller (MIDI, sensor, incoming OSC) is a **signal**.
 A parameter's field comes from its type and its range; the application does not redraw it.
 Actions remain buttons that **the application places itself**; there is no automatic action menu.
 
-## Mapping: NyxMap's Interaction, for every application
+## Mapping: interactions, for every application
 
-Mapping already exists in NyxMap: it is the **Interaction** panel (its model is in `Interactions.h`), with MIDI learn. We
-reinvent nothing: we **extract** this model into `pxs`, then every application, NyxMap included, uses it from `pxs`.
+Mapping is the **Interaction** model (`Interactions.h`), with MIDI learn.
 
 An **interaction** takes the value of a **source** (keyboard, MIDI, OSC, internal, audio; a controller is a signal),
 passes it through a **filter chain** (Remap, Average, Attack Release, Damper, Curve, Math, Threshold, Toggle,
@@ -96,33 +95,7 @@ switch (from 0.5), a choice (by its index), an action (triggered when crossing 0
 - **Lock**: it is **saved** along with what the application saves. `pxs` provides `lockedToJson` / `lockedFromJson`
   (the list of locked addresses).
 - **Animate**: the `animatable` flag and the request (the context menu offers Animate; the application decides what to do
-  with it: NyxMap's timeline, nothing elsewhere).
-
-## What exists in NyxMap and moves into `pxs`
-
-Your four ideas are in fact things NyxMap already has. The work is an **extraction**, in steps:
-
-| Step | Content | State |
-|---|---|---|
-| 1 | the interaction model and filter engine (`Interactions.h`, `Anim.h`, graph): `pxs::interaction` | **done** (tests: filters, graph) |
-| 2 | MIDI input (`Midi.h`, RtMidi) and MIDI learn | to do |
-| 3 | the Interaction panel and the parameter panel, made generic over the tree | to do |
-| 4 | presets (snapshots) by address | **done**: `pxs::Preset` (`capture`, `recall`), see below; NyxMap adopts it in step 6 |
-| 5 | the server's `LISTEN` WebSocket | **done in `pxs-core::net` (`OscService`)** (`LISTEN`/`IGNORE`, binary OSC, `PATH_CHANGED`, `PATH_ADDED`, `PATH_REMOVED`); NyxMap keeps its own until step 6 |
-| 6 | NyxMap uses the `pxs` versions and removes its copies | to do, last |
-
-MpOsc's per-signal filter (inversion, attack, release) becomes a `pxs` interaction (step 3 for its interface).
-
-## What is already done, and what comes next
-
-| | State |
-|---|---|
-| tree, three kinds of leaves, single output, OSCQuery | done (v0.13.0) |
-| network service (UDP, HTTP, mDNS) | done (v0.13.0) |
-| binding of existing widgets (`pxs::bind`) | done (v0.13.0) |
-| label, lock, reset, observers | done, to be released (v0.14.0) |
-| interaction model (extracted from NyxMap) | done, to be released |
-| MIDI, learn, panels, presets, `LISTEN` | see the steps table |
+  with it: for example on its timeline).
 
 ## Presets by address: `pxs::Preset`
 
@@ -135,7 +108,7 @@ without error (`RecallResult`).
   show state) nor an action. A selection of addresses narrows it.
 - **Actions are chosen by the preset**, not "all of them": recalling a preset does not run `stop` or `go` everywhere.
 - The format is JSON (`Preset::toJson` / `fromJson`); the application decides where it lives. A preset's fade, and what
-  is not a parameter (animations, NyxMap's interactions), stay with the application.
+  is not a parameter (animations, interactions), stay with the application.
 
 **Rewinding is called `rewind`, everywhere**: the action leaf of a media, a shader, a slideshow, a timecode.
 "Restart" does not exist: it is `play = true` then `rewind`, which a preset holds with both.
@@ -148,7 +121,7 @@ applications that draw or play, since it needs frames, decoders and libraries th
 
 - **`pxs::dmx`** is the codec alone (Art-Net, sACN): frames in, frames out, strictly checked. What a channel drives is
   the application's.
-- **`pxs::dmxout`** is the output side, so that NyxMap, Cold-Flame and every other application describe, save and send their
+- **`pxs::dmxout`** is the output side, so that every application describe, save and send their
   DMX the same way. An `Output` carries what consoles and QLC+ offer: Art-Net or sACN, **unicast** or the protocol's **group**
   (Art-Net broadcast on the card's network, sACN multicast), the network card, a port, a rate (1 to 44 Hz for Art-Net, the protocol's limit, up to 120 for sACN), the sACN priority and
   source name, **full or partial** frames (partial: only the channels the application hands over), and a map from the
@@ -161,23 +134,21 @@ applications that draw or play, since it needs frames, decoders and libraries th
 - **`pxs::devicemanager`** edits the list of `pxs::dmx::Output` (`DmxOutputs`: the list, with what each output is doing from the `Sender`'s state, and
   the settings of the selected one, each shown only where it applies: the addresses in unicast, the priority and source name for sACN). It keeps
   no outputs: the page hands them over and is told each change, with the text an undo step can carry.
-- **`pxs::dmxnet`** (from DMXPulse) is what an application needs to watch a DMX network or to send onto it: a `Monitor`
+- **`pxs::dmxnet`** is what an application needs to watch a DMX network or to send onto it: a `Monitor`
   (sockets shared with other lighting software, what each source sends, the merge of the sources of a universe) and a
   `Transmitter` (the sequence, the sACN identity, multicast out of the chosen interface) that lets the monitor recognise the
-  application's own frames. It carries no interface: DMXPulse draws the grid, and Cold-Flame can show the same monitor as
-  an optional panel.
-- **`pxs::dmxview`** is the grid of a universe and its channel editor, from DMXPulse. It holds no output of its own: the
+  application's own frames. It carries no interface: an application draws the grid, or shows the monitor as an optional panel.
+- **`pxs::dmxview`** is the grid of a universe and its channel editor. It holds no output of its own: the
   application pushes what to show (`setState`: what the network carries, what the other devices alone send, the output,
-  which channels are set here) and is told what the user chose (`outputChosen`, `releaseRequested`). DMXPulse's main
-  window is made of it; Cold-Flame can open the same widget, fed by a `pxs::dmxnet` Monitor, as an optional panel.
+  which channels are set here) and is told what the user chose (`outputChosen`, `releaseRequested`).
 - **`pxs::midi`** has the messages (an interaction's event, learn, the bytes to send), the ports, and `Inputs`, which
   opens every input while a MIDI interaction exists or the application is learning and looks again for controllers. The
   ports need an RtMidi that `pxs` does not carry: the application names its target (`set(PXS_RTMIDI_TARGET rtmidi)`
-  before `add_subdirectory`, as NyxMap patches its own), or a system RtMidi is found. A MIDI controller is a **signal**.
+  before `add_subdirectory`, to use a patched one), or a system RtMidi is found. A MIDI controller is a **signal**.
   The application's own ports (`virtualOutput`, `virtualInput`) exist once per name, shared by whatever uses them, and are
-  never listed as ports of the machine. `Devices::setApplicationMidi("NyxMap")` makes, once per show, the virtual endpoint
-  *NyxMap Midi* (ports *NyxMap Midi In* and *NyxMap Midi Out*) and a MIDI device *NyxMap* patched IN and OUT on it; the
-  timecode's MTC to that endpoint goes out on the same *NyxMap Midi Out*.
+  never listed as ports of the machine. `Devices::setApplicationMidi("Show")` makes, once per show, the virtual endpoint
+  *Show Midi* (ports *Show Midi In* and *Show Midi Out*) and a MIDI device *Show* patched IN and OUT on it; the
+  timecode's MTC to that endpoint goes out on the same *Show Midi Out*.
 
 ## Other ideas, not yet decided
 

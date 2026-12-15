@@ -119,7 +119,7 @@ Otherwise any interface answers (`ServiceOptions::bindAddress` to choose one), a
   `PATH_REMOVED` (`DATA`: the path) when one is removed; what happens within 50 ms is coalesced (nodes inside one that was
   made are said with it). `PATH_CHANGED` (the highest path that changed) when the tree is cleared or more than 64 things
   changed at once. libossia's client follows `PATH_ADDED` and `PATH_REMOVED` and ignores `PATH_CHANGED` (its handler is
-  empty), so a node made later is seen by it only through those two; pxs's own client and NyxMap follow all three.
+  empty), so a node made later is seen by it only through those two; pxs's own client follows all three.
 - A WebSocket can write, so a page of another origin is refused (403): only a native client (no `Origin`) or a page of this
   machine (localhost, a loopback or own address) gets in. At most 32 clients; a client more than 1 MB behind misses
   frames instead of making the application wait.

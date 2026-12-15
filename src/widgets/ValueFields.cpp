@@ -4,6 +4,7 @@
 #include <QDateTimeEdit>
 #include <QHBoxLayout>
 #include <QLineEdit>
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QRegularExpression>
@@ -19,6 +20,23 @@ XYPad::XYPad(QWidget *parent) : QWidget(parent)
 {
     setMinimumSize(80, 80);
     setCursor(Qt::CrossCursor);
+    setFocusPolicy(Qt::StrongFocus);
+    setAccessibleName(tr("XY position"));
+}
+
+void XYPad::keyPressEvent(QKeyEvent *event)
+{
+    const double step = event->modifiers() & Qt::ShiftModifier ? 0.1 : 0.01;
+    double x = m_x, y = m_y;
+    switch (event->key()) {
+    case Qt::Key_Left: x -= step; break;
+    case Qt::Key_Right: x += step; break;
+    case Qt::Key_Up: y += step; break;
+    case Qt::Key_Down: y -= step; break;
+    default: QWidget::keyPressEvent(event); return;
+    }
+    setPosition(x, y);
+    emit moved(m_x, m_y);
 }
 
 void XYPad::setPosition(double x, double y)
@@ -34,9 +52,9 @@ void XYPad::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
-    p.setPen(palette().color(QPalette::Mid));
+    p.setPen(hasFocus() ? QPen(palette().color(QPalette::Text), 2) : QPen(palette().color(QPalette::Mid), 1));
     p.setBrush(palette().color(QPalette::Base));
-    p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 6, 6);
+    p.drawRoundedRect(QRectF(rect()).adjusted(1, 1, -1, -1), 6, 6);
     const QRectF in = area();
     const QPointF at(in.left() + m_x * in.width(), in.bottom() - m_y * in.height());
     p.drawLine(QPointF(at.x(), in.top()), QPointF(at.x(), in.bottom()));

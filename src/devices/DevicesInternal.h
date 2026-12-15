@@ -90,25 +90,5 @@ inline QNetworkInterface dmxInterface(const QString &address)
 
 
 // What an endpoint is connected through, as it is now
-struct Devices::Link {
-    std::unique_ptr<Client> client; // OSCQuery
-    QHostAddress address;           // OSC: resolved
-    bool ready = false;             // OSCQuery: its namespace is read
-    QString error;                  // why it cannot carry values
-};
-
-struct Devices::MidiReceiver {
-    QString key;
-    std::shared_ptr<pxs::midi::SharedInput> port;
-    int subscription = 0;
-    std::shared_ptr<int> lifetime = std::make_shared<int>();
-    std::array<std::array<int, 64>, 16> controls{};
-
-    ~MidiReceiver()
-    {
-        lifetime.reset();
-        if (port) port->stop(subscription);
-    }
-};
 
 } // namespace pxs::devices

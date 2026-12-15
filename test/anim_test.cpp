@@ -1,4 +1,4 @@
-// Timelines in Qt: the JSON of pxs-core's model in a QJsonObject (what NyxMap's projects keep), and the playback they get from pxs-core
+// Timelines in Qt: the JSON of pxs-core's model in a QJsonObject (what a project keeps), and the playback they get from pxs-core
 #include "Anim.h"
 
 #include <QJsonArray>
@@ -285,7 +285,7 @@ int main()
     CHECK(wb.oscillating && wb.oscillator.wave == pxs::core::timeline::Wave::SmoothRandom && near(wb.oscillator.period, 3) && near(wb.oscillator.center, 0.2) && near(wb.oscillator.amplitude, 0.7));
     CHECK(near(wb.oscillator.phase, 0.25) && wb.oscillator.seed == 12345u);
     CHECK(saved(wb) == saved(w));
-    // The keys of NyxMap's projects
+    // The keys of a project
     CHECK(saved(w).value("oscillator").toObject().value("wave").toString() == "smooth_random");
 
     // A track drives one destination, through its filters; nothing else is read from a file (no other targets, no other filters)

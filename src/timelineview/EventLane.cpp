@@ -1,3 +1,5 @@
+#include <QCoreApplication>
+#include <pxs/Theme.h>
 #include "TimelineInternal.h"
 
 namespace pxs::timelineview {
@@ -12,7 +14,7 @@ EventLane::EventLane(QWidget *parent) : QWidget(parent)
     setMinimumHeight(56);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     setFocusPolicy(Qt::StrongFocus);
-    setToolTip(QStringLiteral("Click an empty space: add an event · drag a flag: move in time · double-click: delete\n"
+    setToolTip(QCoreApplication::translate("pxs", "Click an empty space: add an event · drag a flag: move in time · double-click: delete\n"
                               "Right-click: time, value, delete · Delete: remove selected flag · Ctrl/⌘+wheel: zoom time"));
 }
 
@@ -79,16 +81,16 @@ int EventLane::keyAt(QPointF pos) const
 void EventLane::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
-    p.fillRect(rect(), QColor(26, 26, 30));
+    p.fillRect(rect(), pxs::current().canvas);
     const double step = tickStep(m_t1 - m_t0, width() - 2 * CurveLane::kMargin, 70);
     for (double t = std::ceil(m_t0 / step) * step; t <= m_t1 + 1e-9; t += step) {
-        p.setPen(QColor(65, 65, 73));
+        p.setPen(pxs::current().gridMajor);
         p.drawLine(QPointF(xOf(t), height() - 18), QPointF(xOf(t), height()));
     }
-    p.setPen(QColor(74, 74, 82));
+    p.setPen(pxs::current().gridMajor);
     p.drawLine(QPointF(CurveLane::kMargin, height() - 18), QPointF(width() - CurveLane::kMargin, height() - 18));
     if (m_track.keys.empty()) {
-        p.setPen(QColor(175, 175, 182));
+        p.setPen(pxs::current().muted);
         p.drawText(rect().adjusted(0, 0, 0, -18), Qt::AlignCenter, QStringLiteral("Click to add an event"));
     }
     p.setRenderHint(QPainter::Antialiasing);
@@ -97,22 +99,22 @@ void EventLane::paintEvent(QPaintEvent *)
         if (x < -20 || x > width() + 20) continue;
         const bool selected = int(i) == m_selected;
         // A flag: its pole down to the time line, its pennant at the top
-        p.setPen(QPen(selected ? QColor(Qt::white) : kEventFlag, selected ? 2 : 1.5));
+        p.setPen(QPen(selected ? pxs::current().text : kEventFlag(), selected ? 2 : 1.5));
         p.drawLine(QPointF(x, 6), QPointF(x, height() - 18));
-        p.setBrush(selected ? QColor(Qt::white) : kEventFlag);
+        p.setBrush(selected ? pxs::current().text : kEventFlag());
         p.drawPolygon(QPolygonF({QPointF(x, 6), QPointF(x + 14, 12), QPointF(x, 18)}));
         if (valued()) { // what it sets, beside its pennant
-            p.setPen(selected ? QColor(Qt::white) : QColor(225, 225, 232));
+            p.setPen(selected ? pxs::current().text : pxs::current().text);
             p.drawText(QPointF(x + 17, 16), valueText(int(i)));
         }
         if (selected) {
-            p.setPen(QColor(210, 210, 220));
+            p.setPen(pxs::current().text);
             p.drawText(QRectF(12, height() - 18, width() - 24, 16), Qt::AlignLeft | Qt::AlignVCenter,
                        QStringLiteral("%1 s").arg(m_track.keys[i].t, 0, 'f', 2));
         }
     }
     if (m_shown) {
-        p.setPen(QPen(kPlayhead, 1.5));
+        p.setPen(QPen(kPlayhead(), 1.5));
         p.drawLine(QPointF(xOf(m_playhead), 0), QPointF(xOf(m_playhead), height()));
     }
 }
@@ -203,9 +205,9 @@ void EventLane::editArguments(int key)
                                     QStringLiteral("Integer 64"), QStringLiteral("Text"), QStringLiteral("Blob (base64)"),
                                     QStringLiteral("Bool")};
     QDialog dialog(window());
-    dialog.setWindowTitle(QStringLiteral("Event arguments"));
+    dialog.setWindowTitle(QCoreApplication::translate("pxs", "Event arguments"));
     auto *layout = new QVBoxLayout(&dialog);
-    auto *hint = new QLabel(QStringLiteral("Sent once, each time the flag fires. With no argument, the flag sends its number."));
+    auto *hint = new QLabel(QCoreApplication::translate("pxs", "Sent once, each time the flag fires. With no argument, the flag sends its number."));
     hint->setWordWrap(true);
     layout->addWidget(hint);
     auto *rows = new QVBoxLayout;
@@ -221,7 +223,8 @@ void EventLane::editArguments(int key)
         combo->setCurrentIndex(type);
         auto *edit = new QLineEdit(text);
         auto *remove = new QPushButton(QStringLiteral("×"));
-        remove->setToolTip(QStringLiteral("Remove this argument"));
+        remove->setToolTip(QCoreApplication::translate("pxs", "Remove this argument"));
+        remove->setAccessibleName(QCoreApplication::translate("pxs", "Remove this argument"));
         line->addWidget(combo);
         line->addWidget(edit, 1);
         line->addWidget(remove);
@@ -251,7 +254,7 @@ void EventLane::editArguments(int key)
         else if (const auto *v4 = a.get<pxs::core::Vec4>())
             for (const float component : *v4) addRow(0, QString::number(component, 'g', 9));
     }
-    auto *add = new QPushButton(QStringLiteral("Add argument"));
+    auto *add = new QPushButton(QCoreApplication::translate("pxs", "Add argument"));
     QObject::connect(add, &QPushButton::clicked, &dialog, [addRow] { addRow(0, {}); });
     layout->addWidget(add);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
@@ -293,10 +296,10 @@ void EventLane::contextMenuEvent(QContextMenuEvent *e)
     const int key = keyAt(e->pos());
     auto *menu = new QMenu(this);
     menu->setAttribute(Qt::WA_DeleteOnClose);
-    if (key < 0) menu->addAction(QStringLiteral("Add Event"), this, [this, t = tOf(e->pos().x())] { addKey(t); });
+    if (key < 0) menu->addAction(QCoreApplication::translate("pxs", "Add Event"), this, [this, t = tOf(e->pos().x())] { addKey(t); });
     else {
         m_selected = key; update();
-        menu->addAction(QStringLiteral("Time…"), this, [this, key] {
+        menu->addAction(QCoreApplication::translate("pxs", "Time…"), this, [this, key] {
             if (key < 0 || key >= int(m_track.keys.size())) return; // reloaded meanwhile
             const double lo = key > 0 ? m_track.keys[size_t(key - 1)].t + 1e-6 : 0;
             const double hi = key + 1 < int(m_track.keys.size()) ? m_track.keys[size_t(key + 1)].t - 1e-6 : m_duration;
@@ -319,7 +322,7 @@ void EventLane::contextMenuEvent(QContextMenuEvent *e)
                     a->setChecked((v >= .5) == bool(on));
                 }
             } else if (m_target.type == ParamInfo::Type::Choice) {
-                auto *sets = menu->addMenu(QStringLiteral("Sets"));
+                auto *sets = menu->addMenu(QCoreApplication::translate("pxs", "Sets"));
                 for (int c = 0; c < int(m_target.choices.size()); ++c) {
                     auto *a =
                         sets->addAction(QString::fromStdString(m_target.choices[size_t(c)]), this, [this, key, c] { setKeyValue(key, c); });
@@ -327,7 +330,7 @@ void EventLane::contextMenuEvent(QContextMenuEvent *e)
                     a->setChecked(int(std::lround(v)) == c);
                 }
             } else {
-                menu->addAction(QStringLiteral("Value…"), this, [this, key] {
+                menu->addAction(QCoreApplication::translate("pxs", "Value…"), this, [this, key] {
                     if (key < 0 || key >= int(m_track.keys.size())) return;
                     bool ok = false;
                     const QPointer<EventLane> guard(this);
@@ -337,9 +340,9 @@ void EventLane::contextMenuEvent(QContextMenuEvent *e)
                 });
             }
         }
-        menu->addAction(QStringLiteral("Arguments…"), this, [this, key] { editArguments(key); });
+        menu->addAction(QCoreApplication::translate("pxs", "Arguments…"), this, [this, key] { editArguments(key); });
         menu->addSeparator();
-        menu->addAction(QStringLiteral("Delete Event"), this, [this, key] { removeKey(key); });
+        menu->addAction(QCoreApplication::translate("pxs", "Delete Event"), this, [this, key] { removeKey(key); });
     }
     menu->popup(e->globalPos());
 }

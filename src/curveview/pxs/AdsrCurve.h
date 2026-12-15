@@ -2,8 +2,11 @@
 
 // An envelope to take in the hand: a curve whose points are dragged. An instrument's, one of Faust's envelopes, drawn with their
 // own equations (envelopes.lib), or an interaction's Envelope filter.
+#include <QCoreApplication>
 #include <pxs/Theme.h>
+#include <pxs/core/frame_clock.h>
 #include <QElapsedTimer>
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -39,8 +42,10 @@ public:
         setObjectName(QStringLiteral("adsrCurve"));
         setMinimumHeight(120);
         setMouseTracking(true);
-        setToolTip(QStringLiteral("Drag the points: the top of the attack, the end of the hold and of the decay (and the level held), the end of the release; "
-                                  "the points on the slopes bend them"));
+        setFocusPolicy(Qt::StrongFocus);
+        setAccessibleName(QCoreApplication::translate("pxs", "Envelope"));
+        setToolTip(QCoreApplication::translate("pxs", "Drag the points: the top of the attack, the end of the hold and of the decay (and the level held), the end of the release; "
+                                  "the points on the slopes bend them. Keyboard: Space picks a point, the arrows move it"));
     }
     void setValues(const Values &v)
     {
@@ -125,8 +130,8 @@ protected:
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
         const QRectF r = area();
-        p.fillRect(rect(), QColor(24, 24, 28));
-        p.setPen(QColor(50, 50, 56));
+        p.fillRect(rect(), pxs::current().canvas);
+        p.setPen(pxs::current().gridMinor);
         p.drawLine(r.bottomLeft(), r.bottomRight());
         p.drawLine(r.topLeft(), r.topRight());
         const double low = hasFinal ? m_v.finalLevel : 0;
@@ -147,15 +152,15 @@ protected:
         QPainterPath fill = line;
         fill.lineTo(r.bottomRight());
         fill.lineTo(r.bottomLeft());
-        p.fillPath(fill, QColor(80, 200, 210, 55));
-        p.setPen(QPen(QColor(120, 225, 235), 2));
+        p.fillPath(fill, pxs::alpha(pxs::current().link, 55));
+        p.setPen(QPen(pxs::current().link, 2));
         p.setBrush(Qt::NoBrush);
         p.drawPath(line);
         for (int k = 0; k < PointCount; ++k) {
             if (!shown(k)) continue;
             const bool bend = k >= BendAttack;
-            p.setPen(QPen(bend ? QColor(190, 190, 196) : Qt::white, 1.5));
-            p.setBrush(k == m_drag || k == m_over ? QColor(120, 225, 235) : QColor(30, 30, 34));
+            p.setPen(QPen(bend ? pxs::current().muted : pxs::current().text, 1.5));
+            p.setBrush(k == m_drag || k == m_over ? pxs::current().link : pxs::current().canvas);
             p.drawEllipse(point(k), bend ? 4 : 5, bend ? 4 : 5);
         }
         paintLive(p, r);
@@ -168,12 +173,12 @@ protected:
             if (m_stage == 5) x = hold.x() + (e.x() - hold.x()) * std::min(1.0, m_time / std::max(0.001, m_v.release));
             const double y = yOf(m_level);
             p.setPen(Qt::NoPen);
-            p.setBrush(QColor(255, 255, 255, 60));
+            p.setBrush(pxs::alpha(pxs::current().text, 60));
             p.drawEllipse(QPointF(x, y), 11, 11);
-            p.setBrush(Qt::white);
+            p.setBrush(pxs::current().text);
             p.drawEllipse(QPointF(x, y), 5, 5);
         }
-        p.setPen(QColor(170, 170, 176));
+        p.setPen(pxs::current().muted);
         QFont small = font();
         small.setPointSizeF(std::max(8.0, small.pointSizeF() - 2));
         p.setFont(small);
@@ -181,6 +186,30 @@ protected:
         if (hasHold) text += QStringLiteral("   H %1").arg(seconds(m_v.hold));
         text += QStringLiteral("   D %1   S %2   R %3").arg(seconds(m_v.decay)).arg(m_v.sustain, 0, 'f', 2).arg(seconds(m_v.release));
         p.drawText(rect().adjusted(6, 0, -6, -2), Qt::AlignBottom | Qt::AlignLeft, text);
+        if (hasFocus()) {
+            p.setBrush(Qt::NoBrush);
+            p.setPen(QPen(pxs::current().text, 2));
+            p.drawRect(QRectF(rect()).adjusted(1, 1, -1, -1));
+        }
+    }
+    void keyPressEvent(QKeyEvent *e) override
+    {
+        if (e->key() == Qt::Key_Space) {
+            do m_over = (m_over + 1) % PointCount;
+            while (!shown(m_over));
+            update();
+            return;
+        }
+        const double step = e->modifiers() & Qt::ShiftModifier ? 10 : 2; // pixels
+        const QPointF by = e->key() == Qt::Key_Left ? QPointF(-step, 0) : e->key() == Qt::Key_Right ? QPointF(step, 0)
+            : e->key() == Qt::Key_Up ? QPointF(0, -step) : e->key() == Qt::Key_Down ? QPointF(0, step) : QPointF();
+        if (by.isNull() || m_over < 0) {
+            QWidget::keyPressEvent(e);
+            return;
+        }
+        m_drag = m_over;
+        drag(point(m_drag) + by);
+        m_drag = -1;
     }
     void mousePressEvent(QMouseEvent *e) override
     {
@@ -197,8 +226,24 @@ protected:
             }
             return;
         }
+        drag(e->position());
+    }
+    void mouseReleaseEvent(QMouseEvent *) override
+    {
+        m_drag = -1;
+        update();
+    }
+    void leaveEvent(QEvent *) override
+    {
+        if (!hasFocus()) m_over = -1; // the point the keyboard picked stays
+        update();
+    }
+
+private:
+    // The point in hand goes where the pointer (or an arrow) takes it
+    void drag(const QPointF &q)
+    {
         const QRectF r = area();
-        const QPointF q = e->position();
         const double level = std::clamp((r.bottom() - q.y()) / r.height(), 0.0, 1.0);
         const double low = hasFinal ? m_v.finalLevel : 0;
         // The bias that puts a segment's middle at this level
@@ -229,21 +274,9 @@ protected:
         update();
         if (edited) edited(m_v);
     }
-    void mouseReleaseEvent(QMouseEvent *) override
-    {
-        m_drag = -1;
-        update();
-    }
-    void leaveEvent(QEvent *) override
-    {
-        m_over = -1;
-        update();
-    }
-
-private:
     void step()
     {
-        const double dt = double(m_clock.restart()) * 0.001;
+        const double dt = m_clock.tick();
         m_time += dt;
         const double low = hasFinal ? m_v.finalLevel : 0;
         if (m_stage == 1) {
@@ -287,8 +320,8 @@ private:
     {
         if (showScope) {
             const QRectF s = scopeArea();
-            p.fillRect(s, QColor(18, 18, 22));
-            p.setPen(QColor(50, 50, 56));
+            p.fillRect(s, pxs::current().dark);
+            p.setPen(pxs::current().gridMinor);
             p.drawRect(s);
         }
         if (!m_liveOn || m_history.empty()) return;
@@ -358,7 +391,8 @@ private:
     int m_stage = 0; // playing: 1 attack, 2 hold, 3 decay, 4 sustain, 5 release
     double m_level = 0, m_fallFrom = 1, m_time = 0;
     QTimer *m_timer = nullptr;
-    QElapsedTimer m_clock, m_scopeClock;
+    pxs::core::FrameClock m_clock;
+    QElapsedTimer m_scopeClock;
     struct Sample {
         qint64 ms;
         double in, out;

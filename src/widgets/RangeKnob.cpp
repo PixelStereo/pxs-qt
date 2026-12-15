@@ -27,7 +27,7 @@ RangeKnob::RangeKnob(const QString &label, QWidget *parent)
     setFocusPolicy(Qt::StrongFocus);
     setCursor(Qt::SizeVerCursor);
     auto *l = new QVBoxLayout(this);
-    l->setContentsMargins(2, 0, 2, 0);
+    l->setContentsMargins(pxs::tokens::kSpaceXs, 0, pxs::tokens::kSpaceXs, 0);
     l->setSpacing(1);
     m_caption = new QLabel(label);
     m_caption->setAlignment(Qt::AlignCenter);

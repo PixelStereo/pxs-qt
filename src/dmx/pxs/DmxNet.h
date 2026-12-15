@@ -1,7 +1,7 @@
 #pragma once
 // DMX on the network, above the frames of Dmx.h: a Monitor that listens to Art-Net and sACN and keeps what every source sends,
 // the merge of those sources into the level of a universe (sACN priority first, then HTP or LTP), and a Transmitter that sends
-// a universe and tells the Monitor which frames are the application's own. From DMXPulse. Qt Core and Network.
+// a universe and tells the Monitor which frames are the application's own. Qt Core and Network.
 #include "Dmx.h"
 
 #include <pxs/core/dmx/sources.h>
@@ -69,7 +69,7 @@ public:
     void setOwnCid(const QByteArray &cid) { m_ownCid = cid; }
     using OwnSource = std::function<bool(const Frame &, const QHostAddress &, quint16)>;
     void setOwnSource(OwnSource source) { m_ownSource = std::move(source); }
-    // The name an own stream goes by in the source list and the log ("DMXPulse output")
+    // The name an own stream goes by in the source list and the log ("<application> output")
     void setOwnLabel(const QString &label) { m_ownLabel = label; }
 
     // Listens on that interface: Art-Net on its port (the loopback only on a loopback interface, plus the interface's own

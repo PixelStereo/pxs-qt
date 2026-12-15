@@ -16,7 +16,7 @@ Each finding says what was seen, how, how serious it is, and whether it is **fix
 | History of fixes (`git log --grep`) | 117 commits, almost all additions; the patches are listed under F4 |
 
 Not measured here: MSVC and macOS builds of the changes of this branch, Qt 6.8/6.10, `src/atc` and its integration job (they need pxs-av),
-the applications themselves (NyxMap builds against this layer; it was read, not built).
+the applications themselves (one application builds against this layer; it was read, not built).
 
 ## Findings
 
@@ -35,8 +35,8 @@ used from a thread other than its owner's aborts in every build, so *which threa
   owns what the host drives; the questions (`timeScale`, durations, `beatClock`) stay on the clock and read no tree. The test now fails
   if any command comes from another thread. Cost, measured by the test: GO to recall 54 ms for a 50 ms pre-wait, so about 4 ms for the
   crossing on an idle loop. The price: the sequencer's thread must run its event loop, and a busy loop delays cues by as much.
-- **Still to check, for the applications**: NyxMap's `EngineSequencerHost` no longer needs to be thread-safe for commands, but its
-  `timeScale`/`beatClock` implementations must read no tree. Check it at the NyxMap bump.
+- **Still to check, for the applications**: an application's sequencer host no longer needs to be thread-safe for commands, but its
+  `timeScale`/`beatClock` implementations must read no tree. Check it at the next pin update.
 
 ### F2 · Layers of fallback virtuals in `SequencerHost` and `Sequencer` — **fixed** (breaking)
 `SequencerHost` had a bare-seconds recall, a `…Timed` recall and a `…Timed` recall with a `Preset`, each defaulting to the one below
@@ -79,15 +79,15 @@ them was `AnimTrack::hold` (steps) and the events of a colour and of a point's a
 steps, events, oscillators with flags left on, colours, points, filters, every loop mode) went through both players and their writes were compared
 call for call: three differed (an oscillator left with flags, colour events, events on a point's axis) and were fixed in pxs-core first; then the
 copy went. What is here is the JSON in `QJsonObject` (`pxs::timeline::definitionToJson`…), the same text pxs-core writes; `anim_test` keeps
-the keys of NyxMap's projects as expectations. The tree of a track exposes `curve/mode` ("interpolate", "steps", "events") in place of the two
+the keys of a project as expectations. The tree of a track exposes `curve/mode` ("interpolate", "steps", "events") in place of the two
 booleans `curve/interpolate` and `curve/hold`. `InteractionStage` is pxs-core's `interaction::Stage` too.
 
 ### F10 · Aliases and names in the global namespace — **partly done**
 `AnimWave`, `AnimLoop`, `AnimState`, `AnimAction`, `AnimKey`, `kAnim*`, `InteractionFilter`, `MathOp` are the application-facing names of
 pxs-core's enums and types; `AnimTrack`, `Animation`, `Interaction*` and seven public headers (`SequencerHost.h`, `BeatClock.h`, `Sequencer.h`,
 `TimelineHost.h`, `Parameter.h`, `ChangeFeed.h`) are in the global namespace. Counts: about 450 uses in this
-repository, about 160 in NyxMap and Synop. They are the vocabulary of the layer, not a shim hiding a rename. A change would be mechanical but
-across both, and unverified without NyxMap's build. **Deferred**, and best done once with F9: when `Anim.h` goes, what stays gets `pxs::` in the
+repository, about 160 in the applications. They are the vocabulary of the layer, not a shim hiding a rename. A change would be mechanical but
+across both, and unverified without the applications' builds. **Deferred**, and best done once with F9: when `Anim.h` goes, what stays gets `pxs::` in the
 same breaking release. Done with F9: `AnimTrack`, `Animation`, `AnimKey`, `AnimWave`, `AnimLoop`, `AnimState`, `AnimAction`, `kAnim*`, `easeCurve` and
 `InteractionStage` are gone, the code says pxs-core's names. Left: `InteractionFilter`, `MathOp`, `Interaction*` and the seven headers without a namespace.
 

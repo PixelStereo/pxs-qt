@@ -156,7 +156,7 @@ int main(int argc, char **argv)
     CHECK(core::controls::forParameter(source, 0, "/mix/on", 0)->kind == core::controls::Control::Kind::Toggle);
 
 #ifdef PXS_HAS_WEBSOCKETS
-    // A device that pushes, as NyxMap does: HOST_INFO says LISTEN and WS_PORT; LISTEN over the WebSocket, values come back as binary OSC
+    // A device that pushes: HOST_INFO says LISTEN and WS_PORT; LISTEN over the WebSocket, values come back as binary OSC
     {
         QWebSocketServer wss("fake", QWebSocketServer::NonSecureMode);
         CHECK(wss.listen(QHostAddress::LocalHost, 0));

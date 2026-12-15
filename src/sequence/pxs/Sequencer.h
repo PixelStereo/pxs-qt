@@ -11,7 +11,7 @@
 #include <pxs/BeatClock.h>
 #include <pxs/core/sequence/sequencer.h>
 
-#include <QElapsedTimer>
+#include <pxs/core/frame_clock.h>
 #include <QObject>
 #include <QTimer>
 
@@ -51,7 +51,7 @@ private:
     void tick();
 
     QTimer m_timer;
-    QElapsedTimer m_clock;
+    pxs::core::FrameClock m_clock;
     double m_scale = 1;
 };
 

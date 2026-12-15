@@ -349,7 +349,7 @@ void SliderField::paintEvent(QPaintEvent *)
     if (!m_gradient.isEmpty()) {
         p.setPen(QPen(pxs::current().shadow, 3));
         p.drawLine(QPointF(xv, r.top() + 1), QPointF(xv, r.bottom() - 1));
-        p.setPen(QPen(Qt::white, 1.4));
+        p.setPen(QPen(pxs::current().text, 1.4));
         p.drawLine(QPointF(xv, r.top() + 1), QPointF(xv, r.bottom() - 1));
     }
     p.setPen(QPen(kBorder, 1));

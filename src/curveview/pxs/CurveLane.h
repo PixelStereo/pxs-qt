@@ -101,6 +101,8 @@ private:
     std::vector<int> m_bandBase;            // the selection the rectangle adds to (Ctrl/⌘)
     std::vector<Overlay> m_overlays;
     bool m_selectOverlay = false;
+    mutable bool m_spanValid = false;
+    mutable std::pair<double, double> m_span, m_spanFallback;
     pxs::core::animation::Track m_track;
     double m_duration = 4, m_lo = 0, m_hi = 1;    // the whole
     double m_t0 = 0, m_t1 = 4, m_vlo = 0, m_vhi = 1; // what is shown

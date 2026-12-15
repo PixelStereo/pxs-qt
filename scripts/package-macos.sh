@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Packages the macOS application the way NyxMap and ISFLab do: Qt deployed into the bundle, every binary and
+# Packages the macOS application the way a Qt application is shipped: Qt deployed into the bundle, every binary and
 # bundle signed ad hoc, then a zip made with ditto. Without a valid signature macOS on Apple Silicon reports the
 # downloaded app as "damaged"; with the ad-hoc one it only asks for the usual first-launch confirmation.
 #
