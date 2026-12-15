@@ -107,16 +107,20 @@ void FoldBox::toggle()
     QSettings().setValue(settingsKey(), m_folded);
 }
 
-void FoldBox::keyPressEvent(QKeyEvent *event)
+// Here and not in keyPressEvent: before Qt 6.10 (at least in 6.8), QGroupBox::event takes Space for itself, checkable or not
+bool FoldBox::event(QEvent *event)
 {
-    // Its own keys: one a child did not take comes up here too, and is not for folding
-    const QWidget *focused = QApplication::focusWidget();
-    const bool fromChild = focused && focused != this && isAncestorOf(focused);
-    if (!fromChild && (event->key() == Qt::Key_Space || event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)) {
-        toggle();
-        return;
+    if (event->type() == QEvent::KeyPress) {
+        const int key = static_cast<QKeyEvent *>(event)->key();
+        // Its own keys: one a child did not take comes up here too, and is not for folding. Space checks a checkable box
+        const QWidget *focused = QApplication::focusWidget();
+        const bool fromChild = focused && focused != this && isAncestorOf(focused);
+        if (!fromChild && (key == Qt::Key_Return || key == Qt::Key_Enter || (key == Qt::Key_Space && !isCheckable()))) {
+            toggle();
+            return true;
+        }
     }
-    QGroupBox::keyPressEvent(event);
+    return QGroupBox::event(event);
 }
 
 } // namespace pxs
