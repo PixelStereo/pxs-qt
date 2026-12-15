@@ -19,6 +19,7 @@
 #include <tuple>
 #include <type_traits>
 #include "DevicesInternal.h"
+#include "DmxBoard.h"
 
 namespace pxs::devices {
 
@@ -51,6 +52,7 @@ void Devices::setMuted(Kind kind, bool muted)
 Devices::Devices(pxs::core::net::Loop &loop, const QString &selfName, quint16 selfPort, QObject *parent)
     : QObject(parent), m_loop(loop), m_selfName(selfName), m_selfPort(selfPort), m_store(std::make_unique<DevicesStore>(*this))
 {
+    m_board = std::make_unique<DmxBoard>();
     m_udp.bind(QHostAddress::AnyIPv4, 0);
     m_udp6.bind(QHostAddress::AnyIPv6, 0);
     connect(this, &Devices::changed, this, &Devices::syncReceivers, Qt::DirectConnection);
@@ -124,7 +126,7 @@ void Devices::syncDmxReceivers()
     std::map<DmxReceiverKey, QSet<int>> desired;
     m_dmxReceiverOf.clear();
     m_dmxMulticastInputs.clear();
-    for (const auto &output : m_outputs) {
+    for (const auto &output : m_board->outputs()) {
         const quint64 endpoint = dmxEndpointOf(output.id);
         const bool sacn = output.protocol == pxs::dmx::Protocol::Sacn;
         QSet<int> universes;

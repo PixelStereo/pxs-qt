@@ -20,6 +20,7 @@
 #include <tuple>
 #include <type_traits>
 #include "DevicesInternal.h"
+#include "DmxBoard.h"
 
 namespace pxs::devices {
 
@@ -39,8 +40,8 @@ const Devices::Link *Devices::linkOf(quint64 endpoint) const
 const Endpoint *Devices::endpointAt(quint64 id) const
 {
     if (id >= kDmxEndpointBase) {
-        const auto it = m_dmxEndpoints.find(id);
-        return it == m_dmxEndpoints.end() ? nullptr : &it->second;
+        const auto it = m_board->endpoints().find(id);
+        return it == m_board->endpoints().end() ? nullptr : &it->second;
     }
     return m_registry.findEndpoint(id);
 }
@@ -48,7 +49,7 @@ const Endpoint *Devices::endpointAt(quint64 id) const
 std::vector<const Endpoint *> Devices::endpointList() const
 {
     auto out = m_registry.endpoints();
-    for (const auto &[id, e] : m_dmxEndpoints) out.push_back(&e);
+    for (const auto &[id, e] : m_board->endpoints()) out.push_back(&e);
     std::stable_sort(out.begin(), out.end(), [](const Endpoint *a, const Endpoint *b) {
         return std::tie(a->kind, a->name) < std::tie(b->kind, b->name);
     });

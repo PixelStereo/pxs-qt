@@ -19,6 +19,7 @@
 #include <tuple>
 #include <type_traits>
 #include "DevicesInternal.h"
+#include "DmxBoard.h"
 
 namespace pxs::devices {
 
@@ -264,7 +265,7 @@ bool Devices::value(quint64 id, const QString &path, double *v) const
         }
     }
     if (d->kind == Kind::Dmx) {
-        if (const auto level = m_levels.value(id, utf8(path))) {
+        if (const auto level = m_board->levels.value(id, utf8(path))) {
             *v = *level;
             return true;
         }
@@ -284,13 +285,14 @@ std::optional<int> Devices::dmxLevel(quint64 id, const QString &path) const
     const Device *device = m_registry.findDevice(id);
     const Patch *out = device ? firstOut(*device) : nullptr;
     if (!out || device->kind != Kind::Dmx) return std::nullopt;
-    const Address *address = m_levels.address(id, utf8(path));
+    const Address *address = m_board->levels.address(id, utf8(path));
     if (!address) return std::nullopt;
     const Patch &patch = *out;
     const auto [channel, width] = core::dmxChannels(*device, patch, *address);
-    computeDmx();
-    const auto universe = m_dmx.find({outputOf(patch.endpoint), patch.universe});
-    if (!channel || universe == m_dmx.end() || int(universe->second.size()) < channel - 1 + width) return std::nullopt;
+    m_board->compute();
+    const auto &universes = m_board->universes();
+    const auto universe = universes.find({outputOf(patch.endpoint), patch.universe});
+    if (!channel || universe == universes.end() || int(universe->second.size()) < channel - 1 + width) return std::nullopt;
     const auto coarse = static_cast<unsigned char>(universe->second.at(channel - 1));
     return width == 2 ? (int(coarse) << 8) | static_cast<unsigned char>(universe->second.at(channel)) : int(coarse);
 }

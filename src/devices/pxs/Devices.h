@@ -65,6 +65,8 @@ using Kind = pxs::core::device::Kind;
 using Direction = pxs::core::device::Direction;
 using Patch = pxs::core::device::Patch;
 
+class DmxBoard;
+
 class Devices : public QObject
 {
     Q_OBJECT
@@ -119,7 +121,7 @@ public:
     // takes the id of a device. An output that goes takes its endpoint with it; the devices patched on it are offline until it is back
     // Saved with the devices. Edited here (the Ports page), or by the host
     void setDmxOutputs(const std::vector<pxs::dmx::Output> &outputs);
-    const std::vector<pxs::dmx::Output> &dmxOutputs() const { return m_outputs; }
+    const std::vector<pxs::dmx::Output> &dmxOutputs() const;
     // The state of an output as its sender reports it (the host's sender): shown by the page of the output
     using DmxStateSource = std::function<pxs::dmx::OutputState(quint64)>;
     void setDmxStateSource(DmxStateSource source) { m_dmxState = std::move(source); }
@@ -215,10 +217,8 @@ private:
     void found(const pxs::core::mdns::Device &device);
     bool announced(const QString &name) const;
     QString uniqueName(const Device &device) const;
-    void installDmxOutputs(const std::vector<pxs::dmx::Output> &outputs);
     void rebuildDmx();                            // the universes from the values of every fixture, now
     void rebuildDmxLater();                       // the same, once for all that changes in this turn of the event loop
-    void computeDmx() const;                      // the universes brought up to date, if they are not
     void sayDmx();                                // dmxChanged, if they changed since it was last said
     const Endpoint *endpointAt(quint64 id) const; // any endpoint, the DMX outputs' too
     const Patch *firstOut(const Device &device) const; // the first patch on an output: what a value is sent on
@@ -261,15 +261,9 @@ private:
     bool m_appMidiMade = false; // this show has had them (saved)
     std::set<QString> m_announced;                       // the OSCQuery servers on the network, by name
     std::set<quint64> m_referenced;                      // found devices kept while absent
-    pxs::core::device::DmxState m_levels;
     std::map<std::pair<quint64, std::string>, pxs::core::midi::Bytes> m_midiSent; // by device and path
-    mutable pxs::dmx::AppUniverses m_dmx;                                         // (output, universe) → levels
-    mutable bool m_dmxStale = false;                                              // a value was sent since they were computed
-    mutable bool m_dmxUnsaid = false;                                             // they changed since dmxChanged was emitted
     bool m_dmxQueued = false;                                                     // rebuildDmxLater is on its way
-    quint64 m_highestOutput = 0;                         // the highest output id seen: ids of outputs are not reused
-    std::vector<pxs::dmx::Output> m_outputs;             // the DMX outputs, as the application has them
-    std::map<quint64, Endpoint> m_dmxEndpoints;          // the DMX outputs as endpoints, by dmxEndpointOf
+    std::unique_ptr<DmxBoard> m_board;                   // the outputs, the levels and their universes (DmxBoard.h)
     std::unique_ptr<pxs::core::net::Discovery> m_discovery; // from startDiscovery()
     // The sockets OSC is sent from, one for each family of address
     QUdpSocket m_udp;

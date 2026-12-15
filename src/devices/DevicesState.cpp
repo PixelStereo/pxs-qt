@@ -19,6 +19,7 @@
 #include <tuple>
 #include <type_traits>
 #include "DevicesInternal.h"
+#include "DmxBoard.h"
 
 namespace pxs::devices {
 
@@ -39,7 +40,7 @@ QJsonObject Devices::toJson() const
     json["remembered_devices"] = devices;
     json["remembered_endpoints"] = endpoints;
     QJsonArray outputs;
-    for (const pxs::dmx::Output &o : m_outputs) outputs.append(o.toJson());
+    for (const pxs::dmx::Output &o : m_board->outputs()) outputs.append(o.toJson());
     json["dmx_outputs"] = outputs;
     if (m_appMidiMade) json["application_midi"] = true; // made once: kept as the show left them
     return json;
@@ -58,7 +59,7 @@ bool Devices::fromJson(const QJsonObject &json)
     m_received.clear();
     m_midi.clear();
     m_virtualIn.clear();
-    m_levels.clearLevels();
+    m_board->levels.clearLevels();
     m_midiSent.clear();
     for (const auto &entry : json.value("remembered_endpoints").toArray()) {
         auto endpoint = core::endpointFromJson(QJsonDocument(entry.toObject()).toJson(QJsonDocument::Compact).toStdString());
@@ -76,7 +77,7 @@ bool Devices::fromJson(const QJsonObject &json)
     }
     std::vector<pxs::dmx::Output> outputs;
     for (const auto &entry : json.value("dmx_outputs").toArray()) outputs.push_back(pxs::dmx::Output::fromJson(entry.toObject()));
-    installDmxOutputs(outputs);
+    m_board->install(outputs, nextDmxOutputId());
     m_appMidiMade = json.value("application_midi").toBool();
     ensureApplicationMidi(); // a show that never had them gets them
     for (const Endpoint *e : endpointList()) connectEndpoint(e->id);

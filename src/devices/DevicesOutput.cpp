@@ -19,60 +19,30 @@
 #include <tuple>
 #include <type_traits>
 #include "DevicesInternal.h"
+#include "DmxBoard.h"
 
 namespace pxs::devices {
 
 pxs::dmx::AppUniverses Devices::dmxUniverses() const
 {
-    computeDmx();
-    return m_dmx;
+    m_board->compute();
+    return m_board->universes();
 }
 
-void Devices::setDmxOutputs(const std::vector<pxs::dmx::Output> &given)
+const std::vector<pxs::dmx::Output> &Devices::dmxOutputs() const { return m_board->outputs(); }
+
+void Devices::setDmxOutputs(const std::vector<pxs::dmx::Output> &outputs)
 {
-    installDmxOutputs(given);
+    m_board->install(outputs, nextDmxOutputId());
     rebuildDmx();
     emit outputsChanged();
     emit changed();
 }
 
-void Devices::installDmxOutputs(const std::vector<pxs::dmx::Output> &given)
-{
-    // Ids given where missing or taken, the rate of the protocol's, the priority and the port in their ranges
-    std::vector<pxs::dmx::Output> outputs = given;
-    std::set<quint64> ids;
-    quint64 next = std::max(nextDmxOutputId(), quint64(1));
-    for (const pxs::dmx::Output &o : outputs) next = std::max(next, o.id + 1);
-    for (pxs::dmx::Output &o : outputs) {
-        if (!o.id || !ids.insert(o.id).second) {
-            o.id = next++;
-            ids.insert(o.id);
-        }
-        o.rate = std::clamp(std::isfinite(o.rate) ? o.rate : 40.0, 1.0, o.maxRate());
-        o.priority = std::clamp(o.priority, 0, 200);
-        o.port = std::clamp(o.port, 0, 65535);
-    }
-    m_outputs = outputs;
-    for (const pxs::dmx::Output &o : outputs) m_highestOutput = std::max(m_highestOutput, o.id);
-    m_dmxEndpoints.clear();
-    for (const pxs::dmx::Output &o : outputs) {
-        if (o.id == 0) continue;
-        Endpoint e;
-        e.id = dmxEndpointOf(o.id);
-        e.kind = Kind::Dmx;
-        e.manual = false; // saved with the outputs, not as an endpoint of its own
-        e.name = utf8(o.name.isEmpty() ? QStringLiteral("DMX output") : o.name);
-        m_dmxEndpoints[e.id] = e;
-    }
-}
-
 void Devices::rebuildDmx()
 {
-    std::set<std::uint64_t> outputs;
-    for (const auto &entry : m_dmxEndpoints) outputs.insert(entry.first);
-    m_levels.configure(m_registry, outputs);
-    m_dmxStale = true;
-    computeDmx();
+    m_board->configure(m_registry);
+    m_board->compute();
     sayDmx();
 }
 
@@ -80,14 +50,14 @@ void Devices::rebuildDmx()
 // value sent made a frame cost the square of the circuits
 void Devices::rebuildDmxLater()
 {
-    m_dmxStale = true;
+    m_board->markStale();
     if (m_dmxQueued) return;
     m_dmxQueued = true;
     QMetaObject::invokeMethod(
         this,
         [this] {
             m_dmxQueued = false;
-            computeDmx();
+            m_board->compute();
             sayDmx();
         },
         Qt::QueuedConnection);
@@ -95,8 +65,8 @@ void Devices::rebuildDmxLater()
 
 quint64 Devices::nextDmxOutputId() const
 {
-    quint64 highest = m_highestOutput;
-    for (const pxs::dmx::Output &o : m_outputs) highest = std::max(highest, o.id);
+    // Past the outputs there have been, and those a patch still names
+    quint64 highest = m_board->highestId();
     for (const Device *d : m_registry.devices())
         for (const Patch &p : d->patches) highest = std::max(highest, outputOf(p.endpoint));
     return highest + 1;
@@ -104,24 +74,7 @@ quint64 Devices::nextDmxOutputId() const
 
 void Devices::sayDmx()
 {
-    if (!m_dmxUnsaid) return;
-    m_dmxUnsaid = false;
-    emit dmxChanged();
-}
-
-// What is read is what was sent, whether the signal has gone or not
-void Devices::computeDmx() const
-{
-    if (!m_dmxStale) return;
-    m_dmxStale = false;
-    pxs::dmx::AppUniverses next;
-    for (const auto &[key, frame] : m_levels.render())
-        next.emplace(std::make_pair(outputOf(key.first), key.second),
-                     QByteArray(reinterpret_cast<const char *>(frame.data()), qsizetype(frame.size())));
-    if (next != m_dmx) {
-        m_dmx = std::move(next);
-        m_dmxUnsaid = true;
-    }
+    if (m_board->takeChanged()) emit dmxChanged();
 }
 
 bool Devices::send(quint64 id, const QString &path, double value, bool always)
@@ -130,7 +83,7 @@ bool Devices::send(quint64 id, const QString &path, double value, bool always)
     if (!d || !std::isfinite(value)) return false;
     const std::string p = utf8(path);
     if (d->kind == Kind::Dmx) {
-        if (!m_levels.send(id, p, value)) return false;
+        if (!m_board->levels.send(id, p, value)) return false;
         rebuildDmxLater();
         return true;
     }
