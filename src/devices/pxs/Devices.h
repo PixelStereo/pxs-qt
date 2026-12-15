@@ -129,6 +129,9 @@ public:
     pxs::dmx::OutputState dmxOutputState(quint64 output) const { return m_dmxState ? m_dmxState(output) : pxs::dmx::OutputState{}; }
     static constexpr quint64 kDmxEndpointBase = quint64(1) << 32;
     static quint64 dmxEndpointOf(quint64 output) { return kDmxEndpointBase + output; }
+    // An id for a new output: past every output there, every output a patch still names (a fixture whose output was deleted stays patched
+    // on it, offline), and every id this one has handed out. A deleted output's id is not given to another; undo gives it back to its own
+    quint64 nextDmxOutputId() const;
     static quint64 outputOf(quint64 endpoint) { return endpoint >= kDmxEndpointBase ? endpoint - kDmxEndpointBase : 0; }
 
     // ---- devices
@@ -228,6 +231,10 @@ private:
     void receiveOsc(QUdpSocket &socket);
     void storeReceived(quint64 id, const QString &path, double value);
     void forgetReceived(quint64 id);
+    // What was sent is forgotten, so that the next value goes out again: for one device (its OSC values and its MIDI messages), or for
+    // every device patched on an endpoint (its destination moved, came back, or lost what it had been told)
+    void forgetOutputState(quint64 id);
+    void invalidateEndpoint(quint64 endpoint);
     std::map<quint64, std::unique_ptr<MidiReceiver>> m_midiReceivers;
     std::map<quint16, std::unique_ptr<QUdpSocket>> m_oscReceivers;
     std::map<DmxReceiverKey, std::unique_ptr<pxs::dmx::Monitor>> m_dmxReceivers;
@@ -253,11 +260,14 @@ private:
     std::set<QString> m_announced;                       // the OSCQuery servers on the network, by name
     std::set<quint64> m_referenced;                      // found devices kept while absent
     std::map<std::pair<quint64, QString>, double> m_values; // a fixture's circuit: its last value
+    std::map<std::pair<quint64, QString>, quint64> m_written; // when it was written (a count): on one channel, the circuit written last holds it
+    quint64 m_writes = 0;
     std::map<std::pair<quint64, std::string>, pxs::core::midi::Bytes> m_midiSent; // by device and path
     mutable pxs::dmx::AppUniverses m_dmx;                                         // (output, universe) → levels
     mutable bool m_dmxStale = false;                                              // a value was sent since they were computed
     mutable bool m_dmxUnsaid = false;                                             // they changed since dmxChanged was emitted
     bool m_dmxQueued = false;                                                     // rebuildDmxLater is on its way
+    quint64 m_highestOutput = 0;                         // the highest output id seen: ids of outputs are not reused
     std::vector<pxs::dmx::Output> m_outputs;             // the DMX outputs, as the application has them
     std::map<quint64, Endpoint> m_dmxEndpoints;          // the DMX outputs as endpoints, by dmxEndpointOf
     std::unique_ptr<pxs::core::net::Discovery> m_discovery; // from startDiscovery()

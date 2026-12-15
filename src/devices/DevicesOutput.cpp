@@ -33,7 +33,7 @@ void Devices::setDmxOutputs(const std::vector<pxs::dmx::Output> &given)
     // Ids given where missing or taken, the rate of the protocol's, the priority and the port in their ranges
     std::vector<pxs::dmx::Output> outputs = given;
     std::set<quint64> ids;
-    quint64 next = 1;
+    quint64 next = std::max(nextDmxOutputId(), quint64(1));
     for (const pxs::dmx::Output &o : outputs) next = std::max(next, o.id + 1);
     for (pxs::dmx::Output &o : outputs) {
         if (!o.id || !ids.insert(o.id).second) {
@@ -45,6 +45,7 @@ void Devices::setDmxOutputs(const std::vector<pxs::dmx::Output> &given)
         o.port = std::clamp(o.port, 0, 65535);
     }
     m_outputs = outputs;
+    for (const pxs::dmx::Output &o : outputs) m_highestOutput = std::max(m_highestOutput, o.id);
     m_dmxEndpoints.clear();
     for (const pxs::dmx::Output &o : outputs) {
         if (o.id == 0) continue;
@@ -85,6 +86,15 @@ void Devices::rebuildDmxLater()
         Qt::QueuedConnection);
 }
 
+quint64 Devices::nextDmxOutputId() const
+{
+    quint64 highest = m_highestOutput;
+    for (const pxs::dmx::Output &o : m_outputs) highest = std::max(highest, o.id);
+    for (const Device *d : m_registry.devices())
+        for (const Patch &p : d->patches) highest = std::max(highest, outputOf(p.endpoint));
+    return highest + 1;
+}
+
 void Devices::sayDmx()
 {
     if (!m_dmxUnsaid) return;
@@ -98,7 +108,8 @@ void Devices::computeDmx() const
     if (!m_dmxStale) return;
     m_dmxStale = false;
     // Every universe a fixture is patched in exists (it is sent, at zero); each circuit that has a value is written in each of its
-    // patches. Two circuits on one channel: the one written last holds it, and the editor shows the overlap.
+    // patches. Two circuits on one channel: the one written last holds it (the circuits are written in the order
+    // they were given), and the editor shows the overlap.
     pxs::dmx::AppUniverses next;
     for (const Device *d : m_registry.devices()) {
         if (d->kind != Kind::Dmx) continue;
@@ -108,7 +119,15 @@ void Devices::computeDmx() const
             if (levels.size() != pxs::core::dmx::kChannelCount) levels = QByteArray(pxs::core::dmx::kChannelCount, '\0');
         }
     }
-    for (const auto &[key, value] : m_values) {
+    std::vector<std::pair<quint64, decltype(m_values)::const_iterator>> order;
+    order.reserve(m_values.size());
+    for (auto it = m_values.begin(); it != m_values.end(); ++it) {
+        const auto at = m_written.find(it->first);
+        order.emplace_back(at == m_written.end() ? 0 : at->second, it);
+    }
+    std::stable_sort(order.begin(), order.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+    for (const auto &[seq, entry] : order) {
+        const auto &[key, value] = *entry;
         const Device *d = m_registry.findDevice(key.first);
         const Address *a = d ? d->address(utf8(key.second)) : nullptr;
         if (!a) continue;
@@ -133,10 +152,10 @@ bool Devices::send(quint64 id, const QString &path, double value, bool always)
     if (d->kind == Kind::Dmx) {
         if (!address || d->patches.empty()) return false;
         m_values[{id, path}] = value;
+        m_written[{id, path}] = ++m_writes;
         rebuildDmxLater();
         return true;
     }
-    if (const auto last = m_registry.last(id, p); !always && d->kind != Kind::Midi && last && std::abs(*last - value) < 1e-9) return true; // the same: not again
     // Every endpoint it is patched on that is there and not muted; the ones that are online get it
     const core::Plan plan = core::route(*m_store, m_mute, id);
     if (!plan.ok()) return false;
@@ -144,6 +163,8 @@ bool Devices::send(quint64 id, const QString &path, double value, bool always)
     for (const core::Target &t : plan.targets)
         if (endpointOnline(t.patch.endpoint, Direction::Out)) online.push_back(t.patch.endpoint);
     if (online.empty()) return false;
+    // The same as the last one sent: not again (after the route, so that a device that is muted or offline says so)
+    if (const auto last = m_registry.last(id, p); !always && d->kind != Kind::Midi && last && std::abs(*last - value) < 1e-9) return true;
     bool done = false;
     if (d->kind == Kind::Midi) {
         if (!address) return false;

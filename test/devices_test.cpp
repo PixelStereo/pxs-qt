@@ -715,6 +715,76 @@ static void undoAndRestore()
     CHECK(devices.state() == now && devices.all().size() == 1);
 }
 
+// A value is told again to a destination that was not told it: the endpoint moved to another port, and the same value arrives there
+static void oscResendAfterEndpointMove()
+{
+    QUdpSocket first, second;
+    if (!first.bind(QHostAddress::LocalHost, 0) || !second.bind(QHostAddress::LocalHost, 0)) return;
+    Devices devices(pxs::testing::testLoop(), QStringLiteral("Test"));
+    pxs::core::device::Endpoint out = *pxs::core::device::defaultEndpoint(Kind::Osc);
+    out.host = "127.0.0.1";
+    out.port = first.localPort();
+    const quint64 endpoint = devices.addEndpoint(out);
+    Device osc;
+    osc.kind = Kind::Osc;
+    osc.name = "Console";
+    Address x;
+    x.path = "/x";
+    osc.addresses = {x};
+    osc.patches = {pxs::core::device::Patch{endpoint, Direction::Out, 1, 1, 1}};
+    const quint64 id = devices.add(osc);
+    CHECK(devices.send(id, "/x", 0.5));
+    CHECK(received(first, 1).size() == 1);
+    CHECK(devices.send(id, "/x", 0.5)); // the same, to the same: not again
+    out.id = endpoint;
+    out.port = second.localPort();
+    CHECK(devices.setEndpoint(out));
+    CHECK(devices.send(id, "/x", 0.5));
+    const auto got = received(second, 1);
+    CHECK(got.size() == 1 && got[0].address == "/x");
+}
+
+// The id of a DMX output that was deleted is not given to a new one while a fixture is still patched on it
+static void deletedOutputIdIsNotReused()
+{
+    Devices devices(pxs::testing::testLoop());
+    devices.setDmxOutputs({dmxOutput(1, QStringLiteral("A")), dmxOutput(2, QStringLiteral("B"))});
+    Device fixture;
+    fixture.kind = Kind::Dmx;
+    fixture.name = "Fixture";
+    Address dimmer;
+    dimmer.path = "/dimmer";
+    fixture.addresses = {dimmer};
+    fixture.patches = {pxs::core::device::Patch{Devices::dmxEndpointOf(2), Direction::Out, 1, 1, 1}};
+    devices.add(fixture);
+    devices.setDmxOutputs({dmxOutput(1, QStringLiteral("A"))});
+    CHECK(devices.nextDmxOutputId() == 3);
+    devices.setDmxOutputs({});
+    CHECK(devices.nextDmxOutputId() == 3);
+}
+
+// Two fixtures on one channel: the one written last holds it, whichever id it has
+static void dmxOverlapLastWins()
+{
+    Devices devices(pxs::testing::testLoop());
+    devices.setDmxOutputs({dmxOutput(1, QStringLiteral("A"))});
+    Address dimmer;
+    dimmer.path = "/dimmer";
+    Device fixture;
+    fixture.kind = Kind::Dmx;
+    fixture.addresses = {dimmer};
+    fixture.patches = {pxs::core::device::Patch{Devices::dmxEndpointOf(1), Direction::Out, 1, 1, 1}};
+    fixture.name = "A";
+    const quint64 low = devices.add(fixture);
+    fixture.name = "B";
+    const quint64 high = devices.add(fixture);
+    CHECK(low < high);
+    CHECK(devices.send(high, "/dimmer", 255) && devices.send(low, "/dimmer", 0));
+    CHECK(quint8(devices.dmxUniverses().at({1, 1})[0]) == 0); // the lower id, written last
+    CHECK(devices.send(low, "/dimmer", 255) && devices.send(high, "/dimmer", 10));
+    CHECK(quint8(devices.dmxUniverses().at({1, 1})[0]) == 10);
+}
+
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
@@ -723,6 +793,9 @@ int main(int argc, char **argv)
     oscDevices();
     oscOverIpv6();
     dmxDevices();
+    oscResendAfterEndpointMove();
+    deletedOutputIdIsNotReused();
+    dmxOverlapLastWins();
     saved();
     applicationMidi();
     undoAndRestore();

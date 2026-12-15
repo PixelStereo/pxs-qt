@@ -6,6 +6,10 @@ application must write to build against it is listed under **Breaking**, with wh
 ## Unreleased
 
 ### Fixed
+- A value is sent again to a destination that has not been told it: when an endpoint moves (host, port, MIDI port) or an OSCQuery server comes back, every device patched on it forgets what it sent (OSC values and MIDI messages), and so does a device whose patches change, on undo and redo too. It forgot an id of the wrong kind (an endpoint's, for a cache kept by device), so the same value was not sent to the new destination.
+- `Devices::send` looks at the route and the destinations before it skips a value that has not changed: a muted or offline device says so (false).
+- A new DMX output takes an id no output has had and no fixture is patched on: a fixture left on a deleted output did not move to the next output made.
+- Two DMX fixtures on one channel: the one written last holds it (the order of their ids decided).
 - `PresetView`: typing in a row, then creating, duplicating or loading presets, or closing the view, wrote in freed memory. What is typed now goes to its preset, or is dropped if that preset is gone.
 - Picking the color of a timeline key that is removed meanwhile (an undo, a remote change) wrote past the end of the track.
 - An OSC endpoint with an IPv6 address said "Connected" and sent nothing: it is sent to, and a host name with no IPv4 address is reached by IPv6.
