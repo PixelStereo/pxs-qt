@@ -5,6 +5,13 @@
 #include <SliderField.h>
 
 #include <QCheckBox>
+#include <QClipboard>
+#include <QContextMenuEvent>
+#include <QGuiApplication>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QKeyEvent>
+#include <QMimeData>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -194,6 +201,32 @@ struct EffectsView::Card : ChainCard
     float peak{};
 };
 
+namespace {
+constexpr auto effectsMime = "application/x-pxs-effects";
+constexpr int maxPastedEffects = 64;
+
+QByteArray effectsToClipboard(const QJsonArray &entries)
+{
+    QJsonObject root;
+    root.insert(QStringLiteral("pxsEffects"), 1);
+    root.insert(QStringLiteral("effects"), entries);
+    return QJsonDocument(root).toJson(QJsonDocument::Indented);
+}
+
+QJsonArray effectsFromClipboard(const QMimeData *mime)
+{
+    QJsonArray entries;
+    if (!mime) return entries;
+    const QByteArray raw = mime->hasFormat(effectsMime) ? mime->data(effectsMime) : mime->text().toUtf8();
+    if (raw.isEmpty() || raw.size() > (4 << 20)) return entries;
+    const auto doc = QJsonDocument::fromJson(raw);
+    if (!doc.isObject() || !doc.object().contains(QStringLiteral("pxsEffects"))) return entries;
+    for (const auto &value : doc.object().value(QStringLiteral("effects")).toArray())
+        if (value.isObject() && entries.size() < maxPastedEffects) entries.append(value);
+    return entries;
+}
+}
+
 static QString effectId(const EffectEditor& editor, int row)
 {
     return editor.id.isEmpty() ? QStringLiteral("%1:%2").arg(row).arg(editor.name) : editor.id;
@@ -219,6 +252,7 @@ EffectsView::EffectsView(EffectsHost& host, QWidget* parent) : QWidget(parent), 
     header->addWidget(add);
     layout->addLayout(header);
 
+    setFocusPolicy(Qt::ClickFocus);
     m_list = new ChainCardList;
     layout->addWidget(m_list, 1);
     m_list->moveCard = [this](int from, int to) {
@@ -267,6 +301,9 @@ void EffectsView::refresh(int selected)
                   || bool(m_cards[row]->meter) != bool(editors[row].takeOutputPeak);
     if(rebuild)
     {
+        m_picked = std::move(m_pendingPick); // the cards are others: the selection is the paste's, or none
+        m_pendingPick.clear();
+        m_anchor = m_picked.empty() ? -1 : m_picked.front();
         m_list->clear();
         m_cards.clear();
         for(size_t row = 0; row < editors.size(); ++row)
@@ -292,6 +329,7 @@ void EffectsView::refresh(int selected)
         }
     }
     showCard(-1);
+    applySelection();
     if(selected >= 0 && selected < int(m_cards.size()))
     {
         auto* card = m_cards[size_t(selected)];
@@ -304,6 +342,7 @@ void EffectsView::addCard(int row, const EffectEditor& editor)
     auto* card = new Card(editor.name);
     card->id = effectId(editor, row);
     card->setObjectName("effectCard");
+    card->clicked = [this, row](Qt::KeyboardModifiers modifiers) { clickCard(row, modifiers); };
     card->enabled->setChecked(editor.enabled);
     connect(card->fold, &QToolButton::clicked, this, [this, row] { showCard(row); });
     connect(card->enabled, &QCheckBox::toggled, this, [this, row](bool on) { m_host.setEffectEnabled(row, on); });
@@ -416,5 +455,168 @@ void EffectsView::updateMeters()
             card->meter->setValue(int(std::lround(1000 * std::clamp((db + 60.) / 60., 0., 1.))));
             card->meter->setFormat(card->peak <= 0.001f ? tr("−∞ dBFS") : tr("%1 dBFS").arg(db, 0, 'f', 1));
         }
+}
+
+void EffectsView::applySelection()
+{
+    m_picked.erase(std::remove_if(m_picked.begin(), m_picked.end(), [this](int row) { return row < 0 || row >= int(m_cards.size()); }),
+                   m_picked.end());
+    for (size_t row = 0; row < m_cards.size(); ++row)
+        m_cards[row]->setSelected(std::binary_search(m_picked.begin(), m_picked.end(), int(row)));
+}
+
+void EffectsView::clickCard(int row, Qt::KeyboardModifiers modifiers)
+{
+    if (row < 0 || row >= int(m_cards.size())) return;
+    setFocus(Qt::MouseFocusReason);
+    if ((modifiers & Qt::ShiftModifier) && m_anchor >= 0 && m_anchor < int(m_cards.size())) {
+        m_picked.clear();
+        for (int at = std::min(m_anchor, row); at <= std::max(m_anchor, row); ++at) m_picked.push_back(at);
+    } else if (modifiers & (Qt::ControlModifier | Qt::MetaModifier)) {
+        const auto at = std::find(m_picked.begin(), m_picked.end(), row);
+        if (at != m_picked.end()) m_picked.erase(at);
+        else m_picked.insert(std::upper_bound(m_picked.begin(), m_picked.end(), row), row);
+        m_anchor = row;
+    } else {
+        m_picked = {row};
+        m_anchor = row;
+    }
+    applySelection();
+}
+
+void EffectsView::selectAll()
+{
+    m_picked.clear();
+    for (int row = 0; row < int(m_cards.size()); ++row) m_picked.push_back(row);
+    m_anchor = m_picked.empty() ? -1 : 0;
+    applySelection();
+}
+
+void EffectsView::clearSelection()
+{
+    m_picked.clear();
+    m_anchor = -1;
+    applySelection();
+}
+
+bool EffectsView::canCopy() const
+{
+    return !m_picked.empty() && !m_host.exportEffects(m_picked).isEmpty();
+}
+
+void EffectsView::copySelection() const
+{
+    if (m_picked.empty()) return;
+    const auto entries = m_host.exportEffects(m_picked);
+    if (entries.isEmpty()) return;
+    const QByteArray json = effectsToClipboard(entries);
+    auto *mime = new QMimeData;
+    mime->setData(effectsMime, json);
+    mime->setText(QString::fromUtf8(json));
+    QGuiApplication::clipboard()->setMimeData(mime);
+}
+
+bool EffectsView::clipboardHasEffects() const
+{
+    return !effectsFromClipboard(QGuiApplication::clipboard()->mimeData()).isEmpty();
+}
+
+void EffectsView::cutSelection()
+{
+    if (!canCopy()) return;
+    copySelection();
+    removeSelection();
+}
+
+void EffectsView::removeSelection()
+{
+    const auto rows = m_picked;
+    m_picked.clear();
+    m_anchor = -1;
+    for (auto at = rows.rbegin(); at != rows.rend(); ++at)
+        m_host.removeEffect(*at); // the last first: the rows before it stay where they are
+    refresh();
+}
+
+void EffectsView::pasteFromClipboard()
+{
+    const auto entries = effectsFromClipboard(QGuiApplication::clipboard()->mimeData());
+    if (entries.isEmpty()) return;
+    const int at = m_picked.empty() ? m_host.effectCount() : m_picked.back() + 1;
+    m_pendingPick.clear();
+    for (int k = 0; k < entries.size(); ++k) m_pendingPick.push_back(at + k);
+    if (m_host.importEffects(entries, at)) refresh();
+    else m_pendingPick.clear();
+}
+
+bool EffectsView::event(QEvent *e)
+{
+    // The keys of the selection are the view's own while it has the keyboard: a menu's Copy or Paste does not take them
+    if (e->type() == QEvent::ShortcutOverride) {
+        const auto *key = static_cast<QKeyEvent *>(e);
+        const bool mine =
+            (!m_picked.empty() && (key->matches(QKeySequence::Copy) || key->matches(QKeySequence::Cut) || key->key() == Qt::Key_Delete ||
+                                   key->key() == Qt::Key_Backspace || key->key() == Qt::Key_Escape)) ||
+            (!m_cards.empty() && key->matches(QKeySequence::SelectAll)) || (key->matches(QKeySequence::Paste) && clipboardHasEffects());
+        if (mine) {
+            e->accept();
+            return true;
+        }
+    }
+    return QWidget::event(e);
+}
+
+void EffectsView::keyPressEvent(QKeyEvent *e)
+{
+    if (e->matches(QKeySequence::Copy) && canCopy()) copySelection();
+    else if (e->matches(QKeySequence::Cut) && canCopy()) cutSelection();
+    else if (e->matches(QKeySequence::Paste) && clipboardHasEffects()) pasteFromClipboard();
+    else if (e->matches(QKeySequence::SelectAll) && !m_cards.empty()) selectAll();
+    else if ((e->key() == Qt::Key_Delete || e->key() == Qt::Key_Backspace) && !m_picked.empty()) removeSelection();
+    else if (e->key() == Qt::Key_Escape && !m_picked.empty()) clearSelection();
+    else return QWidget::keyPressEvent(e);
+    e->accept();
+}
+
+void EffectsView::contextMenuEvent(QContextMenuEvent *e)
+{
+    const auto *item = m_list->itemAt(m_list->viewport()->mapFrom(this, e->pos()));
+    const int row = item ? m_list->row(item) : -1;
+    if (row >= 0 && !std::binary_search(m_picked.begin(), m_picked.end(), row)) {
+        m_picked = {row};
+        m_anchor = row;
+        applySelection();
+    }
+    const bool any = !m_picked.empty(), several = m_picked.size() > 1, copyable = canCopy();
+    QMenu menu(this);
+    const auto entry = [&](const QString &text, const QString &name, bool enabled, const std::function<void()> &run,
+                           const QKeySequence &keys = {}) {
+        QAction *action = menu.addAction(text, this, run);
+        action->setObjectName(name);
+        action->setEnabled(enabled);
+        action->setShortcut(keys);
+        action->setShortcutVisibleInContextMenu(true);
+    };
+    entry(
+        several ? tr("Copy Effects") : tr("Copy Effect"), QStringLiteral("effectCopy"), copyable, [this] { copySelection(); },
+        QKeySequence::Copy);
+    entry(
+        several ? tr("Cut Effects") : tr("Cut Effect"), QStringLiteral("effectCut"), copyable, [this] { cutSelection(); },
+        QKeySequence::Cut);
+    entry(tr("Paste"), QStringLiteral("effectPaste"), clipboardHasEffects(), [this] { pasteFromClipboard(); }, QKeySequence::Paste);
+    entry(tr("Duplicate"), QStringLiteral("effectDuplicate"), copyable, [this] {
+        const auto entries = m_host.exportEffects(m_picked);
+        m_pendingPick.clear();
+        for (int k = 0; k < entries.size(); ++k) m_pendingPick.push_back(m_picked.back() + 1 + k);
+        if (m_host.importEffects(entries, m_picked.back() + 1)) refresh();
+        else m_pendingPick.clear();
+    });
+    menu.addSeparator();
+    entry(tr("Select All"), QStringLiteral("effectSelectAll"), !m_cards.empty(), [this] { selectAll(); }, QKeySequence::SelectAll);
+    entry(
+        several ? tr("Delete Effects") : tr("Delete Effect"), QStringLiteral("effectDelete"), any, [this] { removeSelection(); },
+        QKeySequence::Delete);
+    menu.exec(e->globalPos());
+    e->accept();
 }
 }
