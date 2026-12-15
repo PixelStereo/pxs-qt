@@ -1,5 +1,6 @@
 #include "pxs/FoldBox.h"
 
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPolygonF>
@@ -30,6 +31,7 @@ FoldBox::FoldBox(const QString &title, bool foldedByDefault, QWidget *parent)
     // The sheets leave room for the chevron before the title (QGroupBox[foldBox="true"]::title { left: ... })
     setProperty("foldBox", true);
     setMouseTracking(true);
+    setFocusPolicy(Qt::TabFocus);
     setFolded(QSettings().value(settingsKey(), foldedByDefault).toBool());
 }
 
@@ -69,6 +71,12 @@ void FoldBox::paintEvent(QPaintEvent *event)
     painter.setPen(QPen(palette().color(QPalette::Link), 1.6));
     // The chevron stands before the title, as a disclosure triangle does: right when folded, down when open
     const QRect label = labelRect();
+    if (hasFocus()) {
+        painter.save();
+        painter.setPen(QPen(palette().color(QPalette::Text), 2));
+        painter.drawRoundedRect(QRectF(label).adjusted(-18, -1, 3, 1), 4, 4);
+        painter.restore();
+    }
     const QPointF c(label.left() - 10, label.center().y());
     if (m_folded)
         painter.drawPolyline(QPolygonF({QPointF(c.x() - 2, c.y() - 4), QPointF(c.x() + 2, c.y()), QPointF(c.x() - 2, c.y() + 4)}));
@@ -85,12 +93,26 @@ void FoldBox::mouseMoveEvent(QMouseEvent *event)
 void FoldBox::mousePressEvent(QMouseEvent *event)
 {
     if (event->button() == Qt::LeftButton && event->position().y() < headerHeight()) {
-        setFolded(!m_folded);
-        QSettings().setValue(settingsKey(), m_folded);
+        toggle();
         event->accept();
         return;
     }
     QGroupBox::mousePressEvent(event);
+}
+
+void FoldBox::toggle()
+{
+    setFolded(!m_folded);
+    QSettings().setValue(settingsKey(), m_folded);
+}
+
+void FoldBox::keyPressEvent(QKeyEvent *event)
+{
+    if (hasFocus() && (event->key() == Qt::Key_Space || event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)) {
+        toggle();
+        return;
+    }
+    QGroupBox::keyPressEvent(event);
 }
 
 } // namespace pxs

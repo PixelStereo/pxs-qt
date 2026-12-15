@@ -1,3 +1,7 @@
+#include <cmath>
+#include <QKeyEvent>
+#include <pxs/FoldBox.h>
+#include <pxs/ValueFields.h>
 #include "ColorPicker.h"
 #include "Fields.h"
 #include "pxs/FoldBox.h"
@@ -275,6 +279,28 @@ int main(int argc, char **argv)
         QGuiApplication::clipboard()->setText(QStringLiteral("#000000"));
         keys(&other, QKeySequence::Paste);
         CHECK(edits == 2);
+    }
+    // Without a mouse: Tab reaches them, the keyboard works them
+    {
+        pxs::widgets::XYPad pad;
+        CHECK(pad.focusPolicy() & Qt::TabFocus);
+        pad.setPosition(0.5, 0.5);
+        QKeyEvent right(QEvent::KeyPress, Qt::Key_Right, Qt::NoModifier), up(QEvent::KeyPress, Qt::Key_Up, Qt::ShiftModifier);
+        QApplication::sendEvent(&pad, &right);
+        QApplication::sendEvent(&pad, &up);
+        CHECK(std::abs(pad.x() - 0.51) < 1e-9 && std::abs(pad.y() - 0.6) < 1e-9);
+        pxs::FoldBox fold(QStringLiteral("Keys"));
+        CHECK(fold.focusPolicy() & Qt::TabFocus);
+        fold.show();
+        fold.activateWindow();
+        fold.setFocus();
+        QApplication::processEvents();
+        const bool was = fold.folded();
+        QKeyEvent space(QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier);
+        QApplication::sendEvent(&fold, &space);
+        CHECK(fold.folded() != was);
+        QApplication::sendEvent(&fold, &space); // as it was: the fold is kept between runs
+        CHECK(fold.folded() == was);
     }
     return failures ? 1 : 0;
 }

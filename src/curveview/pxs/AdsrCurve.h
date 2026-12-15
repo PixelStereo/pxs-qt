@@ -5,6 +5,7 @@
 #include <pxs/Theme.h>
 #include <pxs/core/frame_clock.h>
 #include <QElapsedTimer>
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -40,8 +41,10 @@ public:
         setObjectName(QStringLiteral("adsrCurve"));
         setMinimumHeight(120);
         setMouseTracking(true);
+        setFocusPolicy(Qt::StrongFocus);
+        setAccessibleName(QStringLiteral("Envelope"));
         setToolTip(QStringLiteral("Drag the points: the top of the attack, the end of the hold and of the decay (and the level held), the end of the release; "
-                                  "the points on the slopes bend them"));
+                                  "the points on the slopes bend them. Keyboard: Space picks a point, the arrows move it"));
     }
     void setValues(const Values &v)
     {
@@ -183,6 +186,25 @@ protected:
         text += QStringLiteral("   D %1   S %2   R %3").arg(seconds(m_v.decay)).arg(m_v.sustain, 0, 'f', 2).arg(seconds(m_v.release));
         p.drawText(rect().adjusted(6, 0, -6, -2), Qt::AlignBottom | Qt::AlignLeft, text);
     }
+    void keyPressEvent(QKeyEvent *e) override
+    {
+        if (e->key() == Qt::Key_Space) {
+            do m_over = (m_over + 1) % PointCount;
+            while (!shown(m_over));
+            update();
+            return;
+        }
+        const double step = e->modifiers() & Qt::ShiftModifier ? 10 : 2; // pixels
+        const QPointF by = e->key() == Qt::Key_Left ? QPointF(-step, 0) : e->key() == Qt::Key_Right ? QPointF(step, 0)
+            : e->key() == Qt::Key_Up ? QPointF(0, -step) : e->key() == Qt::Key_Down ? QPointF(0, step) : QPointF();
+        if (by.isNull() || m_over < 0) {
+            QWidget::keyPressEvent(e);
+            return;
+        }
+        m_drag = m_over;
+        drag(point(m_drag) + by);
+        m_drag = -1;
+    }
     void mousePressEvent(QMouseEvent *e) override
     {
         m_drag = nearest(e->position());
@@ -198,8 +220,24 @@ protected:
             }
             return;
         }
+        drag(e->position());
+    }
+    void mouseReleaseEvent(QMouseEvent *) override
+    {
+        m_drag = -1;
+        update();
+    }
+    void leaveEvent(QEvent *) override
+    {
+        m_over = -1;
+        update();
+    }
+
+private:
+    // The point in hand goes where the pointer (or an arrow) takes it
+    void drag(const QPointF &q)
+    {
         const QRectF r = area();
-        const QPointF q = e->position();
         const double level = std::clamp((r.bottom() - q.y()) / r.height(), 0.0, 1.0);
         const double low = hasFinal ? m_v.finalLevel : 0;
         // The bias that puts a segment's middle at this level
@@ -230,18 +268,6 @@ protected:
         update();
         if (edited) edited(m_v);
     }
-    void mouseReleaseEvent(QMouseEvent *) override
-    {
-        m_drag = -1;
-        update();
-    }
-    void leaveEvent(QEvent *) override
-    {
-        m_over = -1;
-        update();
-    }
-
-private:
     void step()
     {
         const double dt = m_clock.tick();

@@ -19,8 +19,10 @@ protected:
     void paintEvent(QPaintEvent *event) override;
     void mouseMoveEvent(QMouseEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
+    void keyPressEvent(QKeyEvent *event) override; // Space or Enter on the title folds, as a click does
 
 private:
+    void toggle(); // by the user: kept
     int headerHeight() const; // the title row: the contents start below it
     QRect labelRect() const;
     QString settingsKey() const;
