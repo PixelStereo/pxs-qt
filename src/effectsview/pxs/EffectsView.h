@@ -65,8 +65,17 @@ public:
     // Copy and paste: the effects at these rows as the application saves them (empty: it cannot copy), and effects made from such entries,
     // put before `at` (the end: effectCount()), as one change; false: refused. The entries go to the clipboard as JSON, so they
     // can be pasted in another chain, or in another project.
-    virtual QJsonArray exportEffects(const std::vector<int>& rows) const { Q_UNUSED(rows); return {}; }
-    virtual bool importEffects(const QJsonArray& entries, int at) { Q_UNUSED(entries); Q_UNUSED(at); return false; }
+    virtual QJsonArray exportEffects(const std::vector<int> &rows) const
+    {
+        Q_UNUSED(rows);
+        return {};
+    }
+    virtual bool importEffects(const QJsonArray &entries, int at)
+    {
+        Q_UNUSED(entries);
+        Q_UNUSED(at);
+        return false;
+    }
 };
 
 class EffectsView : public QWidget
@@ -91,9 +100,9 @@ public:
     bool clipboardHasEffects() const;
 
 protected:
-    bool event(QEvent* event) override;
-    void keyPressEvent(QKeyEvent* event) override;
-    void contextMenuEvent(QContextMenuEvent* event) override;
+    bool event(QEvent *event) override;
+    void keyPressEvent(QKeyEvent *event) override;
+    void contextMenuEvent(QContextMenuEvent *event) override;
 
 private:
     void clickCard(int row, Qt::KeyboardModifiers modifiers);

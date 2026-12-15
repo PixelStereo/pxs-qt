@@ -352,7 +352,8 @@ static void selectCopyPaste()
     editor.show();
     Stage clamp = Stage::made(InteractionFilter::Clamp);
     clamp.name = "tight";
-    FilterChain chain{Stage::made(InteractionFilter::Average), Stage::made(InteractionFilter::Hold), clamp, Stage::made(InteractionFilter::Delay)};
+    FilterChain chain{Stage::made(InteractionFilter::Average), Stage::made(InteractionFilter::Hold), clamp,
+                      Stage::made(InteractionFilter::Delay)};
     FilterChain last;
     QObject::connect(&editor, &FilterEditor::chainChanged, [&](const FilterChain &c, bool) { last = c; });
     std::vector<int> moved;
@@ -419,7 +420,10 @@ static void selectCopyPaste()
     click(1);
     click(2, Qt::ControlModifier);
     QMenu *shown = nullptr;
-    setMenuWatcher([&](QMenu *menu) { shown = menu; QTimer::singleShot(0, menu, [menu] { menu->close(); }); });
+    setMenuWatcher([&](QMenu *menu) {
+        shown = menu;
+        QTimer::singleShot(0, menu, [menu] { menu->close(); });
+    });
     QContextMenuEvent event(QContextMenuEvent::Mouse, QPoint(10, 10), editor.mapToGlobal(QPoint(10, 10)));
     QApplication::sendEvent(&editor, &event);
     setMenuWatcher({});

@@ -59,7 +59,8 @@ struct Signal {
   bool unfolded = false;                          // the cards of an existing chain start with their settings shown
   double targetLo = NAN, targetHi = NAN;          // what a Remap writes to (default: the range of the signal)
   FilterChain invert;                             // what "Invert" adds, for this signal (empty: no Invert in the menu)
-  QString otherSide;                              // the menu entry that sends the selected filters to the chain on the other side ("Move to Target filters"; empty: none)
+  QString
+      otherSide; // the menu entry that sends the selected filters to the chain on the other side ("Move to Target filters"; empty: none)
 };
 
 // The chain of filters of one signal. A fixed bar above the list shows its input. Each card shows its own output.
@@ -107,14 +108,14 @@ signals:
   // of this one and puts them in the other, in one change. Only offered when the signal has an `otherSide`.
   void moveToOtherSideRequested(const std::vector<int> &indices);
 
-protected:
+  protected:
   void resizeEvent(QResizeEvent *event) override;
   bool eventFilter(QObject *watched, QEvent *event) override;
   bool event(QEvent *event) override;
   void keyPressEvent(QKeyEvent *event) override;
   void contextMenuEvent(QContextMenuEvent *event) override;
 
-private:
+  private:
   void rebuild();
   void addCard(int index);
   void edited(bool final, const QString &text = QStringLiteral("Edit Filters"), const QString &merge = {});

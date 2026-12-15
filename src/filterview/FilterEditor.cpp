@@ -77,7 +77,8 @@ std::vector<pxs::core::interaction::Stage> filtersFromClipboard(const QMimeData 
         if (int(stages.size()) >= maxPastedFilters) break;
         if (!value.isObject()) continue;
         const auto text = QJsonDocument(value.toObject()).toJson(QJsonDocument::Compact);
-        if (auto stage = pxs::core::interaction::stageFromJson(std::string_view(text.constData(), size_t(text.size())))) stages.push_back(*stage);
+        if (auto stage = pxs::core::interaction::stageFromJson(std::string_view(text.constData(), size_t(text.size()))))
+            stages.push_back(*stage);
     }
     return stages;
 }
@@ -472,7 +473,8 @@ void FilterEditor::rebuild()
     curveLanes.clear();
     envelopeCurves.clear();
     for (size_t i = 0; i < filters.size(); ++i) addCard(int(i));
-    picked.erase(std::remove_if(picked.begin(), picked.end(), [this](int row) { return row < 0 || row >= int(filters.size()); }), picked.end());
+    picked.erase(std::remove_if(picked.begin(), picked.end(), [this](int row) { return row < 0 || row >= int(filters.size()); }),
+                 picked.end());
     fitItems();
     applySearch();
     applySelection();
@@ -676,7 +678,10 @@ void FilterEditor::addCard(int index)
     card->layout()->activate();
 }
 
-std::vector<int> FilterEditor::selection() const { return picked; }
+std::vector<int> FilterEditor::selection() const
+{
+    return picked;
+}
 
 void FilterEditor::applySelection()
 {
@@ -732,7 +737,10 @@ void FilterEditor::copySelection() const
     QGuiApplication::clipboard()->setMimeData(mime);
 }
 
-bool FilterEditor::clipboardHasFilters() const { return !filtersFromClipboard(QGuiApplication::clipboard()->mimeData()).empty(); }
+bool FilterEditor::clipboardHasFilters() const
+{
+    return !filtersFromClipboard(QGuiApplication::clipboard()->mimeData()).empty();
+}
 
 void FilterEditor::cutSelection()
 {
@@ -780,10 +788,10 @@ bool FilterEditor::event(QEvent *e)
     // The keys of the selection are the editor's own while it has the keyboard: a menu's Copy or Paste does not take them
     if (e->type() == QEvent::ShortcutOverride && active) {
         const auto *key = static_cast<QKeyEvent *>(e);
-        const bool mine = (!picked.empty() && (key->matches(QKeySequence::Copy) || key->matches(QKeySequence::Cut) || key->key() == Qt::Key_Delete ||
-                                               key->key() == Qt::Key_Backspace || key->key() == Qt::Key_Escape)) ||
-                          (!filters.empty() && key->matches(QKeySequence::SelectAll)) ||
-                          (key->matches(QKeySequence::Paste) && clipboardHasFilters());
+        const bool mine =
+            (!picked.empty() && (key->matches(QKeySequence::Copy) || key->matches(QKeySequence::Cut) || key->key() == Qt::Key_Delete ||
+                                 key->key() == Qt::Key_Backspace || key->key() == Qt::Key_Escape)) ||
+            (!filters.empty() && key->matches(QKeySequence::SelectAll)) || (key->matches(QKeySequence::Paste) && clipboardHasFilters());
         if (mine) {
             e->accept();
             return true;
@@ -817,7 +825,8 @@ void FilterEditor::contextMenuEvent(QContextMenuEvent *e)
     }
     const bool any = !picked.empty();
     QMenu menu(this);
-    const auto entry = [&](const QString &text, const QString &name, bool enabled, const std::function<void()> &run, const QKeySequence &keys = {}) {
+    const auto entry = [&](const QString &text, const QString &name, bool enabled, const std::function<void()> &run,
+                           const QKeySequence &keys = {}) {
         QAction *action = menu.addAction(text, this, run);
         action->setObjectName(name);
         action->setEnabled(enabled);
@@ -839,7 +848,9 @@ void FilterEditor::contextMenuEvent(QContextMenuEvent *e)
     }
     menu.addSeparator();
     entry("Select All", "filterSelectAll", !filters.empty(), [this] { selectAll(); }, QKeySequence::SelectAll);
-    entry(any && picked.size() > 1 ? "Delete Filters" : "Delete Filter", "filterDelete", any, [this] { removeSelection(); }, QKeySequence::Delete);
+    entry(
+        any && picked.size() > 1 ? "Delete Filters" : "Delete Filter", "filterDelete", any, [this] { removeSelection(); },
+        QKeySequence::Delete);
     if (menuWatcher) menuWatcher(&menu);
     menu.exec(e->globalPos());
     e->accept();
