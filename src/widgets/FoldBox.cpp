@@ -111,7 +111,8 @@ void FoldBox::keyPressEvent(QKeyEvent *event)
 {
     // Its own keys: one a child did not take comes up here too, and is not for folding
     const QWidget *focused = QApplication::focusWidget();
-    if ((!focused || focused == this) && (event->key() == Qt::Key_Space || event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)) {
+    const bool fromChild = focused && focused != this && isAncestorOf(focused);
+    if (!fromChild && (event->key() == Qt::Key_Space || event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)) {
         toggle();
         return;
     }
