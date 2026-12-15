@@ -90,11 +90,5 @@ inline QNetworkInterface dmxInterface(const QString &address)
 
 
 // What an endpoint is connected through, as it is now
-struct Devices::Link {
-    std::unique_ptr<Client> client; // OSCQuery
-    QHostAddress address;           // OSC: resolved
-    bool ready = false;             // OSCQuery: its namespace is read
-    QString error;                  // why it cannot carry values
-};
 
 } // namespace pxs::devices

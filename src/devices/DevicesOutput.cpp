@@ -19,6 +19,7 @@
 #include <tuple>
 #include <type_traits>
 #include "DevicesInternal.h"
+#include "Transports.h"
 #include "DmxBoard.h"
 #include "SendState.h"
 
@@ -107,7 +108,7 @@ bool Devices::send(quint64 id, const QString &path, double value, bool always)
         for (const quint64 endpoint : online) {
             const Endpoint *e = endpointAt(endpoint);
             if (!e) continue;
-            const auto &port = m_midi.at(midiKey(*e));
+            const auto &port = m_transports->midi.at(midiKey(*e));
             if (message.size() == 6) {
                 port->send({message.begin(), message.begin() + 3});
                 port->send({message.begin() + 3, message.end()});
@@ -121,15 +122,15 @@ bool Devices::send(quint64 id, const QString &path, double value, bool always)
         for (const quint64 endpoint : online) {
             const Endpoint *e = endpointAt(endpoint);
             if (d->kind == Kind::OscQuery) {
-                const Link *l = linkOf(endpoint);
+                const Link *l = m_transports->linkOf(endpoint);
                 const RemoteNode *n = l && l->client ? l->client->tree().find(utf8(path)) : nullptr;
                 if (!n) continue;
                 const pxs::core::Value arg = n->type == "T" || n->type == "F" ? pxs::core::Value(value >= 0.5) : pxs::core::Value(value);
                 done = l->client->write(path, {arg}) || done;
             } else if (d->kind == Kind::Osc) {
                 if (!address || !e) return false;
-                done = udpFor(linkOf(endpoint)->address)
-                               .writeDatagram(bytes(pxs::core::osc::encode(core::oscMessage(*address, value))), linkOf(endpoint)->address,
+                done = m_transports->udpFor(m_transports->linkOf(endpoint)->address)
+                               .writeDatagram(bytes(pxs::core::osc::encode(core::oscMessage(*address, value))), m_transports->linkOf(endpoint)->address,
                                               e->port) > 0 ||
                        done;
             }
@@ -145,8 +146,8 @@ bool Devices::sendTo(quint64 endpoint, const QString &path, char type, double va
 {
     const Endpoint *e = endpointAt(endpoint);
     if (!e || e->kind != Kind::Osc || m_mute.muted(Kind::Osc) || !endpointOnline(endpoint, Direction::Out) || !std::isfinite(value)) return false;
-    if (udpFor(linkOf(endpoint)->address)
-            .writeDatagram(bytes(pxs::core::osc::encode(core::oscMessage(utf8(path), type, value))), linkOf(endpoint)->address, e->port) <=
+    if (m_transports->udpFor(m_transports->linkOf(endpoint)->address)
+            .writeDatagram(bytes(pxs::core::osc::encode(core::oscMessage(utf8(path), type, value))), m_transports->linkOf(endpoint)->address, e->port) <=
         0)
         return false;
     ++m_sent;
@@ -192,14 +193,14 @@ bool Devices::sendEvent(quint64 id, const QString &path, const std::vector<pxs::
         const quint64 endpoint = t.patch.endpoint;
         if (!endpointOnline(endpoint, Direction::Out)) continue;
         if (d->kind == Kind::OscQuery) {
-            const Link *l = linkOf(endpoint);
+            const Link *l = m_transports->linkOf(endpoint);
             if (!l || !l->client) continue;
             done = l->client->write(path, args) || done;
         } else {
             const Endpoint *e = endpointAt(endpoint);
             if (!e) continue;
-            done = udpFor(linkOf(endpoint)->address)
-                           .writeDatagram(bytes(pxs::core::osc::encode(eventMessage(utf8(path), args))), linkOf(endpoint)->address,
+            done = m_transports->udpFor(m_transports->linkOf(endpoint)->address)
+                           .writeDatagram(bytes(pxs::core::osc::encode(eventMessage(utf8(path), args))), m_transports->linkOf(endpoint)->address,
                                           e->port) > 0 ||
                    done;
         }

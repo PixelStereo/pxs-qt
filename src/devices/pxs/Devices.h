@@ -67,6 +67,7 @@ using Patch = pxs::core::device::Patch;
 
 class DmxBoard;
 class Receivers;
+class Transports;
 struct SendState;
 
 class Devices : public QObject
@@ -210,9 +211,6 @@ signals:
     void received(quint64 device, const QString &path, double value);
 
 private:
-    struct Link;
-    Link &link(quint64 endpoint);
-    const Link *linkOf(quint64 endpoint) const;
     void openClient(quint64 endpoint);
     void resolve(quint64 endpoint);
     void connectEndpoint(quint64 endpoint); // its transport, as it is now
@@ -234,9 +232,6 @@ private:
     pxs::core::device::Registry m_registry;
     pxs::core::device::Mute m_mute;
     std::unique_ptr<pxs::core::device::Store> m_store;
-    std::map<quint64, std::unique_ptr<Link>> m_links; // by endpoint
-    std::map<QString, std::shared_ptr<pxs::midi::Output>> m_midi; // by port (midiKey)
-    std::map<QString, std::shared_ptr<pxs::midi::SharedInput>> m_virtualIn; // the virtual endpoints' inputs, by midiKey
     void pruneMidi(); // the ports no endpoint uses are closed (a virtual one is gone for others)
     void ensureApplicationMidi();
     QString m_appMidi;          // the application's name for its own MIDI ("": none)
@@ -244,14 +239,11 @@ private:
     std::set<QString> m_announced;                       // the OSCQuery servers on the network, by name
     std::set<quint64> m_referenced;                      // found devices kept while absent
     bool m_dmxQueued = false;                                                     // rebuildDmxLater is on its way
+    std::unique_ptr<Transports> m_transports;           // what endpoints are reached through (Transports.h)
     std::unique_ptr<Receivers> m_receivers;             // what comes in (Receivers.h)
     std::unique_ptr<SendState> m_memory;                // what has gone out (SendState.h)
     std::unique_ptr<DmxBoard> m_board;                   // the outputs, the levels and their universes (DmxBoard.h)
     std::unique_ptr<pxs::core::net::Discovery> m_discovery; // from startDiscovery()
-    // The sockets OSC is sent from, one for each family of address
-    QUdpSocket m_udp;
-    QUdpSocket m_udp6;
-    QUdpSocket &udpFor(const QHostAddress &to) { return to.protocol() == QAbstractSocket::IPv6Protocol ? m_udp6 : m_udp; }
     AudioLister m_audioLister;
     DmxStateSource m_dmxState;
     int m_sent = 0;

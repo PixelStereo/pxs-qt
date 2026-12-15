@@ -19,6 +19,7 @@
 #include <tuple>
 #include <type_traits>
 #include "DevicesInternal.h"
+#include "Transports.h"
 #include "DmxBoard.h"
 #include "Receivers.h"
 #include "SendState.h"
@@ -52,10 +53,8 @@ bool Devices::fromJson(const QJsonObject &json)
 {
     if (!m_registry.fromJson(QJsonDocument(json).toJson(QJsonDocument::Compact).toStdString())) return false;
     // The links follow the things: the ids of the ones found on the network may have changed
-    m_links.clear();
+    m_transports->clear();
     m_receivers->clear();
-    m_midi.clear();
-    m_virtualIn.clear();
     m_board->levels.clearLevels();
     m_memory->midi.clear();
     for (const auto &entry : json.value("remembered_endpoints").toArray()) {
@@ -103,7 +102,7 @@ void Devices::restore(const State &state)
     // The endpoints first: the devices' patches name them
     for (const auto &[id, e] : now.endpoints)
         if (!state.endpoints.count(id)) {
-            m_links.erase(id);
+            m_transports->drop(id);
             m_registry.remove(id);
         }
     for (const auto &[id, e] : state.endpoints) {
@@ -182,8 +181,7 @@ void Devices::pruneMidi()
     std::set<QString> used;
     for (const Endpoint *e : endpointList())
         if (e->kind == Kind::Midi) used.insert(midiKey(*e));
-    for (auto it = m_midi.begin(); it != m_midi.end();) it = used.count(it->first) ? std::next(it) : m_midi.erase(it);
-    for (auto it = m_virtualIn.begin(); it != m_virtualIn.end();) it = used.count(it->first) ? std::next(it) : m_virtualIn.erase(it);
+    m_transports->keepMidi(used);
 }
 
 

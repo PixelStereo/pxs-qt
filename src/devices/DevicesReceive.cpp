@@ -19,6 +19,7 @@
 #include <tuple>
 #include <type_traits>
 #include "DevicesInternal.h"
+#include "Transports.h"
 #include "DmxBoard.h"
 #include "Receivers.h"
 #include "SendState.h"
@@ -55,11 +56,10 @@ Devices::Devices(pxs::core::net::Loop &loop, const QString &selfName, quint16 se
     : QObject(parent), m_loop(loop), m_selfName(selfName), m_selfPort(selfPort), m_store(std::make_unique<DevicesStore>(*this))
 {
     m_board = std::make_unique<DmxBoard>();
-    m_udp.bind(QHostAddress::AnyIPv4, 0);
-    m_udp6.bind(QHostAddress::AnyIPv6, 0);
+    m_transports = std::make_unique<Transports>();
     m_receivers = std::make_unique<Receivers>(Receivers::Host{
-        m_registry, m_virtualIn, [this](quint64 id) { return endpointAt(id); }, [this]() -> const auto & { return m_board->outputs(); },
-        [this] { return m_selfOscPort; }, [this](quint16 port) { return port == m_udp.localPort() || port == m_udp6.localPort(); },
+        m_registry, m_transports->virtualIn, [this](quint64 id) { return endpointAt(id); }, [this]() -> const auto & { return m_board->outputs(); },
+        [this] { return m_selfOscPort; }, [this](quint16 port) { return m_transports->sends(port); },
         [this](const pxs::dmx::Frame &frame, const QHostAddress &from, quint16 port) { return ownsDmxFrame(frame, from, port); }});
     connect(m_receivers.get(), &Receivers::received, this, &Devices::received, Qt::DirectConnection);
     connect(this, &Devices::changed, m_receivers.get(), &Receivers::sync, Qt::DirectConnection);

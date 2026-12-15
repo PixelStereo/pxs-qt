@@ -19,6 +19,7 @@
 #include <tuple>
 #include <type_traits>
 #include "DevicesInternal.h"
+#include "Transports.h"
 #include "DmxBoard.h"
 #include "Receivers.h"
 #include "SendState.h"
@@ -96,7 +97,7 @@ QString Devices::status(quint64 id) const
         return online(id) ? QStringLiteral("Receiving") : QStringLiteral("Input unavailable");
     }
     if (!online(id)) {
-        const Link *l = linkOf(out->endpoint);
+        const Link *l = m_transports->linkOf(out->endpoint);
         if (l && !l->error.isEmpty()) return l->error;
         return text(d->validate()).isEmpty() ? endpointStatus(out->endpoint) : text(d->validate());
     }
@@ -227,7 +228,7 @@ std::vector<ParamInfo> Devices::params(quint64 id) const
     if (!d) return out;
     if (d->kind == Kind::OscQuery) {
         const Patch *outPatch = firstOut(*d);
-        const Link *l = outPatch ? linkOf(outPatch->endpoint) : nullptr;
+        const Link *l = outPatch ? m_transports->linkOf(outPatch->endpoint) : nullptr;
         if (l && l->client && l->client->tree().loaded()) collect(l->client->tree().root(), std::string(), out);
         return out;
     }
@@ -258,7 +259,7 @@ bool Devices::value(quint64 id, const QString &path, double *v) const
     }
     if (d->kind == Kind::OscQuery) {
         const Patch *outPatch = firstOut(*d);
-        const Link *l = outPatch ? linkOf(outPatch->endpoint) : nullptr;
+        const Link *l = outPatch ? m_transports->linkOf(outPatch->endpoint) : nullptr;
         if (l && l->client) {
             if (const RemoteNode *n = l->client->tree().find(utf8(path)); n && !n->value.empty()) {
                 *v = n->value.front().number().value_or(0.0);
