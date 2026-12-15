@@ -102,6 +102,8 @@ jobs:
     steps:
       - name: Dependencies
         run: |
+          # The runner's image lists Microsoft's repository, which nothing here comes from and which may refuse the update (403)
+          grep -rl packages.microsoft.com /etc/apt/sources.list.d | xargs -r sudo rm
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends clang-18 libclang-rt-18-dev cmake ninja-build qt6-base-dev qt6-websockets-dev libqt6opengl6-dev libgl1-mesa-dev
       - uses: actions/checkout@v4
