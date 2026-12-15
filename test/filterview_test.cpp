@@ -4,6 +4,9 @@
 #include "pxs/Theme.h"
 
 #include <QApplication>
+#include <QClipboard>
+#include <QContextMenuEvent>
+#include <QTimer>
 #include <QLineEdit>
 #include <QMenu>
 #include <QPushButton>
@@ -341,6 +344,94 @@ static void menuSearch()
     CHECK(shown().isEmpty() && groupsShown() > 0);
 }
 
+static void selectCopyPaste()
+{
+    using pxs::core::interaction::Stage;
+    FilterEditor editor;
+    editor.resize(320, 700);
+    editor.show();
+    Stage clamp = Stage::made(InteractionFilter::Clamp);
+    clamp.name = "tight";
+    FilterChain chain{Stage::made(InteractionFilter::Average), Stage::made(InteractionFilter::Hold), clamp,
+                      Stage::made(InteractionFilter::Delay)};
+    FilterChain last;
+    QObject::connect(&editor, &FilterEditor::chainChanged, [&](const FilterChain &c, bool) { last = c; });
+    std::vector<int> moved;
+    QObject::connect(&editor, &FilterEditor::moveToOtherSideRequested, [&](const std::vector<int> &indices) { moved = indices; });
+    Signal signal = measure();
+    signal.otherSide = "Move to Target filters";
+    editor.setSignal(signal, chain);
+    auto *list = editor.findChild<QListWidget *>();
+    const auto click = [&](int row, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+        QTest::mouseClick(list->itemWidget(list->item(row)), Qt::LeftButton, modifiers, QPoint(3, 3));
+    };
+    {
+        auto *card = list->itemWidget(list->item(1));
+        const QImage before = card->grab().toImage();
+        click(1);
+        const QImage after = card->grab().toImage();
+        CHECK(before != after); // the selected card looks different
+        const QColor edge = after.pixelColor(after.width() / 2, 0);
+        CHECK(edge != before.pixelColor(before.width() / 2, 0));
+        after.save("/private/tmp/claude-501/s/563039116812/scratchpad/selected.png");
+        before.save("/private/tmp/claude-501/s/563039116812/scratchpad/unselected.png");
+    }
+    CHECK((editor.selection() == std::vector<int>{1}));
+    click(3, Qt::ControlModifier);
+    CHECK((editor.selection() == std::vector<int>{1, 3}));
+    click(0, Qt::ShiftModifier); // from the anchor (3) to the card
+    CHECK((editor.selection() == std::vector<int>{0, 1, 2, 3}));
+    click(2);
+    CHECK((editor.selection() == std::vector<int>{2}));
+    // Copy a card with its name, paste it after the selected one
+    editor.copySelection();
+    CHECK(editor.clipboardHasFilters());
+    editor.pasteFromClipboard();
+    CHECK(last.size() == 5 && last[3].kind == InteractionFilter::Clamp && last[3].name == "tight");
+    CHECK((editor.selection() == std::vector<int>{3}));
+    // Several at once, from the keyboard, at the end when nothing is selected
+    click(0);
+    click(1, Qt::ControlModifier);
+    QTest::keyClick(&editor, Qt::Key_C, Qt::ControlModifier);
+    editor.clearSelection();
+    QTest::keyClick(&editor, Qt::Key_V, Qt::ControlModifier);
+    CHECK(last.size() == 7 && last[5].kind == InteractionFilter::Average && last[6].kind == InteractionFilter::Hold);
+    CHECK((editor.selection() == std::vector<int>{5, 6}));
+    // Cut
+    editor.cutSelection();
+    CHECK(last.size() == 5 && editor.selection().empty());
+    editor.pasteFromClipboard();
+    CHECK(last.size() == 7);
+    // Another chain takes what the clipboard holds
+    FilterEditor other;
+    other.resize(320, 400);
+    other.show();
+    other.setSignal(measure(), {});
+    other.pasteFromClipboard();
+    CHECK(other.chain().size() == 2 && other.chain()[0].kind == InteractionFilter::Average);
+    // Text that is not filters is no paste
+    QGuiApplication::clipboard()->setText("hello");
+    CHECK(!other.clipboardHasFilters());
+    other.pasteFromClipboard();
+    CHECK(other.chain().size() == 2);
+    // The other side: told with the places, nothing changed here
+    editor.selectAll();
+    editor.clearSelection();
+    click(1);
+    click(2, Qt::ControlModifier);
+    QMenu *shown = nullptr;
+    setMenuWatcher([&](QMenu *menu) {
+        shown = menu;
+        QTimer::singleShot(0, menu, [menu] { menu->close(); });
+    });
+    QContextMenuEvent event(QContextMenuEvent::Mouse, QPoint(10, 10), editor.mapToGlobal(QPoint(10, 10)));
+    QApplication::sendEvent(&editor, &event);
+    setMenuWatcher({});
+    CHECK(shown != nullptr);
+    emit editor.moveToOtherSideRequested(editor.selection());
+    CHECK((moved == std::vector<int>{1, 2}) && last.size() == 7);
+}
+
 int main(int argc, char **argv)
 {
     qputenv("QT_QPA_PLATFORM", "offscreen");
@@ -355,6 +446,7 @@ int main(int argc, char **argv)
     infos();
     curveSelection();
     menuSearch();
+    selectCopyPaste();
     if (failures) return 1;
     std::printf("filterview passed\n");
     return 0;

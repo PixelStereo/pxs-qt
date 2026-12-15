@@ -6,7 +6,15 @@
 #include "pxs/AdsrCurve.h"
 
 #include <QCheckBox>
+#include <QClipboard>
 #include <QComboBox>
+#include <QContextMenuEvent>
+#include <QGuiApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QKeyEvent>
+#include <QMimeData>
 #include <QHBoxLayout>
 #include <QInputDialog>
 #include <QLineEdit>
@@ -38,6 +46,41 @@ int signalLevel(double value, std::pair<double, double> span)
     const auto [low, high] = span;
     const double position = high > low ? (value - low) / (high - low) : 0.;
     return int(std::lround(1000 * std::clamp(position, 0., 1.)));
+}
+
+constexpr auto filtersMime = "application/x-pxs-filters";
+constexpr int maxPastedFilters = 64;
+
+// The filters as JSON text: {"pxsFilters": 1, "stages": [...]}, the same bytes as the clipboard's own format and as its plain text
+QByteArray filtersToClipboard(const std::vector<pxs::core::interaction::Stage> &stages)
+{
+    QJsonArray array;
+    for (const auto &stage : stages) {
+        const auto doc = QJsonDocument::fromJson(QByteArray::fromStdString(pxs::core::interaction::toJson(stage)));
+        if (doc.isObject()) array.append(doc.object());
+    }
+    QJsonObject root;
+    root.insert(QStringLiteral("pxsFilters"), 1);
+    root.insert(QStringLiteral("stages"), array);
+    return QJsonDocument(root).toJson(QJsonDocument::Indented);
+}
+
+std::vector<pxs::core::interaction::Stage> filtersFromClipboard(const QMimeData *mime)
+{
+    std::vector<pxs::core::interaction::Stage> stages;
+    if (!mime) return stages;
+    const QByteArray raw = mime->hasFormat(filtersMime) ? mime->data(filtersMime) : mime->text().toUtf8();
+    if (raw.isEmpty() || raw.size() > (4 << 20)) return stages;
+    const auto doc = QJsonDocument::fromJson(raw);
+    if (!doc.isObject() || !doc.object().contains(QStringLiteral("pxsFilters"))) return stages;
+    for (const QJsonValue &value : doc.object().value(QStringLiteral("stages")).toArray()) {
+        if (int(stages.size()) >= maxPastedFilters) break;
+        if (!value.isObject()) continue;
+        const auto text = QJsonDocument(value.toObject()).toJson(QJsonDocument::Compact);
+        if (auto stage = pxs::core::interaction::stageFromJson(std::string_view(text.constData(), size_t(text.size()))))
+            stages.push_back(*stage);
+    }
+    return stages;
 }
 
 class FilterCard : public ChainCard {
@@ -227,7 +270,10 @@ FilterEditor::FilterEditor(QWidget *parent) : QWidget(parent)
     list = new ChainCardList;
     list->viewport()->installEventFilter(this);
     column->addWidget(list, 1);
+    setFocusPolicy(Qt::ClickFocus);
     connect(clear, &QToolButton::clicked, this, [this] {
+        picked.clear();
+        anchor = -1;
         filters.clear();
         open.clear();
         rebuild();
@@ -240,6 +286,8 @@ FilterEditor::FilterEditor(QWidget *parent) : QWidget(parent)
         open.erase(open.begin() + from);
         filters.insert(filters.begin() + to, stage);
         open.insert(open.begin() + to, unfolded);
+        picked = {to}; // the card that was moved stays selected
+        anchor = to;
         rebuild();
         edited(true, "Move Filter");
     };
@@ -251,6 +299,8 @@ void FilterEditor::clearSignal()
     active = false;
     spec = {};
     filters.clear();
+    picked.clear();
+    anchor = -1;
     open.clear();
     title->clear();
     title->setToolTip({});
@@ -266,6 +316,8 @@ void FilterEditor::setSignal(const Signal &signal, const FilterChain &chain)
     active = true;
     spec = signal;
     filters = chain;
+    picked.clear();
+    anchor = -1;
     open.assign(filters.size(), spec.unfolded);
     title->setText(spec.title);
     title->setToolTip(spec.tooltip);
@@ -421,8 +473,11 @@ void FilterEditor::rebuild()
     curveLanes.clear();
     envelopeCurves.clear();
     for (size_t i = 0; i < filters.size(); ++i) addCard(int(i));
+    picked.erase(std::remove_if(picked.begin(), picked.end(), [this](int row) { return row < 0 || row >= int(filters.size()); }),
+                 picked.end());
     fitItems();
     applySearch();
+    applySelection();
     rebuilding = false;
 }
 
@@ -430,6 +485,7 @@ void FilterEditor::addCard(int index)
 {
     auto *card = new FilterCard(filters[size_t(index)], open[size_t(index)]);
     card->setObjectName("filterCard");
+    card->clicked = [this, index](Qt::KeyboardModifiers modifiers) { clickCard(index, modifiers); };
     card->name->setObjectName(QStringLiteral("filterName%1").arg(index));
     card->enabled->setObjectName(QStringLiteral("filterOn%1").arg(index));
     card->remove->setObjectName(QStringLiteral("removeFilter%1").arg(index));
@@ -446,6 +502,9 @@ void FilterEditor::addCard(int index)
     });
     connect(card->remove, &QToolButton::clicked, this, [this, index] {
         QTimer::singleShot(0, this, [this, index] {
+            if (index >= int(filters.size())) return;
+            picked.clear();
+            anchor = -1;
             filters.erase(filters.begin() + index);
             open.erase(open.begin() + index);
             rebuild();
@@ -617,6 +676,184 @@ void FilterEditor::addCard(int index)
         if (auto *widget = spec.extra(index, stage)) addExtra(widget, widget->sizeHint().height());
     }
     card->layout()->activate();
+}
+
+std::vector<int> FilterEditor::selection() const
+{
+    return picked;
+}
+
+void FilterEditor::applySelection()
+{
+    for (int row = 0; row < list->count(); ++row)
+        if (auto *card = dynamic_cast<FilterCard *>(list->itemWidget(list->item(row))))
+            card->setSelected(std::binary_search(picked.begin(), picked.end(), row));
+}
+
+void FilterEditor::clickCard(int index, Qt::KeyboardModifiers modifiers)
+{
+    if (index < 0 || index >= int(filters.size())) return;
+    setFocus(Qt::MouseFocusReason);
+    if ((modifiers & Qt::ShiftModifier) && anchor >= 0 && anchor < int(filters.size())) {
+        picked.clear();
+        for (int row = std::min(anchor, index); row <= std::max(anchor, index); ++row) picked.push_back(row);
+    } else if (modifiers & (Qt::ControlModifier | Qt::MetaModifier)) {
+        const auto at = std::find(picked.begin(), picked.end(), index);
+        if (at != picked.end()) picked.erase(at);
+        else picked.insert(std::upper_bound(picked.begin(), picked.end(), index), index);
+        anchor = index;
+    } else {
+        picked = {index};
+        anchor = index;
+    }
+    applySelection();
+}
+
+void FilterEditor::selectAll()
+{
+    picked.clear();
+    for (int row = 0; row < int(filters.size()); ++row) picked.push_back(row);
+    anchor = picked.empty() ? -1 : 0;
+    applySelection();
+}
+
+void FilterEditor::clearSelection()
+{
+    picked.clear();
+    anchor = -1;
+    applySelection();
+}
+
+void FilterEditor::copySelection() const
+{
+    if (!active || picked.empty()) return;
+    FilterChain stages;
+    for (int row : picked)
+        if (row >= 0 && row < int(filters.size())) stages.push_back(filters[size_t(row)]);
+    const QByteArray json = filtersToClipboard(stages);
+    auto *mime = new QMimeData;
+    mime->setData(filtersMime, json);
+    mime->setText(QString::fromUtf8(json));
+    QGuiApplication::clipboard()->setMimeData(mime);
+}
+
+bool FilterEditor::clipboardHasFilters() const
+{
+    return !filtersFromClipboard(QGuiApplication::clipboard()->mimeData()).empty();
+}
+
+void FilterEditor::cutSelection()
+{
+    copySelection();
+    removeSelection();
+}
+
+void FilterEditor::removeSelection()
+{
+    if (!active || picked.empty()) return;
+    const bool several = picked.size() > 1;
+    for (auto at = picked.rbegin(); at != picked.rend(); ++at) {
+        if (*at < 0 || *at >= int(filters.size())) continue;
+        filters.erase(filters.begin() + *at);
+        open.erase(open.begin() + *at);
+    }
+    picked.clear();
+    anchor = -1;
+    rebuild();
+    edited(true, several ? "Remove Filters" : "Remove Filter");
+}
+
+void FilterEditor::insertStages(const FilterChain &stages, int at, const QString &text)
+{
+    if (!active || stages.empty()) return;
+    at = std::clamp(at, 0, int(filters.size()));
+    filters.insert(filters.begin() + at, stages.begin(), stages.end());
+    open.insert(open.begin() + at, stages.size(), spec.unfolded);
+    picked.clear();
+    for (int k = 0; k < int(stages.size()); ++k) picked.push_back(at + k);
+    anchor = at;
+    rebuild();
+    edited(true, text);
+}
+
+void FilterEditor::pasteFromClipboard()
+{
+    if (!active) return;
+    const auto stages = filtersFromClipboard(QGuiApplication::clipboard()->mimeData());
+    insertStages(stages, picked.empty() ? int(filters.size()) : picked.back() + 1, stages.size() > 1 ? "Paste Filters" : "Paste Filter");
+}
+
+bool FilterEditor::event(QEvent *e)
+{
+    // The keys of the selection are the editor's own while it has the keyboard: a menu's Copy or Paste does not take them
+    if (e->type() == QEvent::ShortcutOverride && active) {
+        const auto *key = static_cast<QKeyEvent *>(e);
+        const bool mine =
+            (!picked.empty() && (key->matches(QKeySequence::Copy) || key->matches(QKeySequence::Cut) || key->key() == Qt::Key_Delete ||
+                                 key->key() == Qt::Key_Backspace || key->key() == Qt::Key_Escape)) ||
+            (!filters.empty() && key->matches(QKeySequence::SelectAll)) || (key->matches(QKeySequence::Paste) && clipboardHasFilters());
+        if (mine) {
+            e->accept();
+            return true;
+        }
+    }
+    return QWidget::event(e);
+}
+
+void FilterEditor::keyPressEvent(QKeyEvent *e)
+{
+    if (!active) return QWidget::keyPressEvent(e);
+    if (e->matches(QKeySequence::Copy) && !picked.empty()) copySelection();
+    else if (e->matches(QKeySequence::Cut) && !picked.empty()) cutSelection();
+    else if (e->matches(QKeySequence::Paste) && clipboardHasFilters()) pasteFromClipboard();
+    else if (e->matches(QKeySequence::SelectAll) && !filters.empty()) selectAll();
+    else if ((e->key() == Qt::Key_Delete || e->key() == Qt::Key_Backspace) && !picked.empty()) removeSelection();
+    else if (e->key() == Qt::Key_Escape && !picked.empty()) clearSelection();
+    else return QWidget::keyPressEvent(e);
+    e->accept();
+}
+
+void FilterEditor::contextMenuEvent(QContextMenuEvent *e)
+{
+    if (!active) return QWidget::contextMenuEvent(e);
+    const auto *item = list->itemAt(list->viewport()->mapFrom(this, e->pos()));
+    const int row = item ? list->row(item) : -1;
+    if (row >= 0 && !std::binary_search(picked.begin(), picked.end(), row)) {
+        picked = {row};
+        anchor = row;
+        applySelection();
+    }
+    const bool any = !picked.empty();
+    QMenu menu(this);
+    const auto entry = [&](const QString &text, const QString &name, bool enabled, const std::function<void()> &run,
+                           const QKeySequence &keys = {}) {
+        QAction *action = menu.addAction(text, this, run);
+        action->setObjectName(name);
+        action->setEnabled(enabled);
+        action->setShortcut(keys);
+        action->setShortcutVisibleInContextMenu(true);
+        return action;
+    };
+    entry(any && picked.size() > 1 ? "Copy Filters" : "Copy Filter", "filterCopy", any, [this] { copySelection(); }, QKeySequence::Copy);
+    entry(any && picked.size() > 1 ? "Cut Filters" : "Cut Filter", "filterCut", any, [this] { cutSelection(); }, QKeySequence::Cut);
+    entry("Paste", "filterPaste", clipboardHasFilters(), [this] { pasteFromClipboard(); }, QKeySequence::Paste);
+    entry("Duplicate", "filterDuplicate", any, [this] {
+        FilterChain stages;
+        for (int at : picked) stages.push_back(filters[size_t(at)]);
+        insertStages(stages, picked.back() + 1, stages.size() > 1 ? "Duplicate Filters" : "Duplicate Filter");
+    });
+    if (!spec.otherSide.isEmpty()) {
+        menu.addSeparator();
+        entry(spec.otherSide, "filterOtherSide", any, [this] { emit moveToOtherSideRequested(picked); });
+    }
+    menu.addSeparator();
+    entry("Select All", "filterSelectAll", !filters.empty(), [this] { selectAll(); }, QKeySequence::SelectAll);
+    entry(
+        any && picked.size() > 1 ? "Delete Filters" : "Delete Filter", "filterDelete", any, [this] { removeSelection(); },
+        QKeySequence::Delete);
+    if (menuWatcher) menuWatcher(&menu);
+    menu.exec(e->globalPos());
+    e->accept();
 }
 
 void FilterEditor::editStage(int index, const std::function<void(pxs::core::interaction::Stage &)> &fn, const QString &text, const QString &merge, bool final)

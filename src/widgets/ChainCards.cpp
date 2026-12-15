@@ -11,6 +11,7 @@
 #include <QPointer>
 #include <QProgressBar>
 #include <QScrollBar>
+#include <QStyle>
 #include <QSignalBlocker>
 #include <QTimer>
 #include <QToolButton>
@@ -26,7 +27,8 @@ ChainCard::ChainCard(const QString &title)
 {
     setProperty("role", "chainCard");
     setAttribute(Qt::WA_StyledBackground);
-    setStyleSheet("QWidget[role=chainCard] { border:1px solid palette(mid); border-radius:5px; }");
+    setStyleSheet("QWidget[role=chainCard] { border:1px solid palette(mid); border-radius:5px; }"
+                  "QWidget[role=chainCard][selected=true] { border:2px solid palette(highlight); }");
     column = new QVBoxLayout(this);
     column->setContentsMargins(sideMargin, 4, sideMargin, 4);
     column->setSpacing(4);
@@ -120,15 +122,34 @@ bool ChainCard::eventFilter(QObject *watched, QEvent *event)
     return QWidget::eventFilter(watched, event);
 }
 
+void ChainCard::setSelected(bool selected)
+{
+    if (property("selected").toBool() == selected) return;
+    setProperty("selected", selected);
+    style()->unpolish(this);
+    style()->polish(this);
+    update();
+}
+
+void ChainCard::mouseReleaseEvent(QMouseEvent *event)
+{
+    const bool click = clickPending && event->button() == Qt::LeftButton;
+    clickPending = false;
+    pressed = {-1, -1};
+    if (click && clicked) clicked(event->modifiers());
+    QWidget::mouseReleaseEvent(event);
+}
+
 void ChainCard::mousePressEvent(QMouseEvent *event)
 {
     const auto at = event->position().toPoint();
-    if (event->button() == Qt::LeftButton && (grip->geometry().contains(at) || name->geometry().contains(at))) {
-        pressed = at;
-        event->accept();
+    clickPending = event->button() == Qt::LeftButton;
+    pressed = {-1, -1};
+    if (event->button() == Qt::LeftButton) {
+        if (grip->geometry().contains(at) || name->geometry().contains(at)) pressed = at;
+        event->accept(); // the release tells it was a click
         return;
     }
-    pressed = {-1, -1};
     QWidget::mousePressEvent(event);
 }
 
@@ -139,6 +160,7 @@ void ChainCard::mouseMoveEvent(QMouseEvent *event)
         QWidget::mouseMoveEvent(event);
         return;
     }
+    clickPending = false;
     auto *mime = new QMimeData;
     mime->setData(chainCardMime, QByteArray{});
     auto *drag = new QDrag(this);
