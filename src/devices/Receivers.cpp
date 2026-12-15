@@ -238,7 +238,7 @@ void Receivers::receiveOsc(QUdpSocket &socket)
     while (socket.hasPendingDatagrams() && budget--) {
         const auto datagram = socket.receiveDatagram();
         const QByteArray data = datagram.data();
-        if (m_host.sentFrom(datagram.senderPort()) &&
+        if (m_host.sentFrom(quint16(datagram.senderPort())) &&
             (datagram.senderAddress().isLoopback() || QNetworkInterface::allAddresses().contains(datagram.senderAddress())))
             continue;
         pxs::core::osc::decode(reinterpret_cast<const uint8_t *>(data.constData()), size_t(data.size()), messages);
