@@ -785,6 +785,125 @@ static void dmxOverlapLastWins()
     CHECK(quint8(devices.dmxUniverses().at({1, 1})[0]) == 10);
 }
 
+// A device with an OSC address /x patched on the given endpoints
+static quint64 oscDevice(Devices &devices, const std::vector<quint64> &endpoints)
+{
+    Device osc;
+    osc.kind = Kind::Osc;
+    osc.name = "Console";
+    Address x;
+    x.path = "/x";
+    osc.addresses = {x};
+    for (const quint64 endpoint : endpoints) osc.patches.push_back(pxs::core::device::Patch{endpoint, Direction::Out, 1, 1, 1});
+    return devices.add(osc);
+}
+
+static quint64 oscEndpoint(Devices &devices, const QUdpSocket &socket, const char *name)
+{
+    pxs::core::device::Endpoint out = *pxs::core::device::defaultEndpoint(Kind::Osc);
+    out.name = name;
+    out.host = "127.0.0.1";
+    out.port = socket.localPort();
+    return devices.addEndpoint(out);
+}
+
+// A muted device says so, also for a value it sent before; unmuted, the value it already sent is not sent again
+static void unchangedValueOnMutedDevice()
+{
+    QUdpSocket receiver;
+    if (!receiver.bind(QHostAddress::LocalHost, 0)) return;
+    Devices devices(pxs::testing::testLoop(), QStringLiteral("Test"));
+    const quint64 id = oscDevice(devices, {oscEndpoint(devices, receiver, "A")});
+    CHECK(devices.send(id, "/x", 0.5) && received(receiver, 1).size() == 1);
+    devices.setMuted(Kind::Osc, true);
+    CHECK(!devices.send(id, "/x", 0.5)); // not "unchanged": nothing can be sent
+    devices.setMuted(Kind::Osc, false);
+    CHECK(devices.send(id, "/x", 0.5));
+}
+
+// The server is read again (the endpoint refreshed): it has been told nothing, the value goes again
+static void oscResendAfterRefresh()
+{
+    QUdpSocket receiver;
+    if (!receiver.bind(QHostAddress::LocalHost, 0)) return;
+    Devices devices(pxs::testing::testLoop(), QStringLiteral("Test"));
+    const quint64 endpoint = oscEndpoint(devices, receiver, "A");
+    const quint64 id = oscDevice(devices, {endpoint});
+    CHECK(devices.send(id, "/x", 0.5) && received(receiver, 1).size() == 1);
+    devices.refreshEndpoint(endpoint);
+    CHECK(devices.send(id, "/x", 0.5));
+    CHECK(received(receiver, 1).size() == 1);
+}
+
+// Two destinations, one of them moves: it is told the value, whatever the other was told
+static void multitargetPartialReconnection()
+{
+    QUdpSocket a, b, c;
+    if (!a.bind(QHostAddress::LocalHost, 0) || !b.bind(QHostAddress::LocalHost, 0) || !c.bind(QHostAddress::LocalHost, 0)) return;
+    Devices devices(pxs::testing::testLoop(), QStringLiteral("Test"));
+    const quint64 first = oscEndpoint(devices, a, "A");
+    const quint64 second = oscEndpoint(devices, b, "B");
+    const quint64 id = oscDevice(devices, {first, second});
+    CHECK(devices.send(id, "/x", 0.5));
+    CHECK(received(a, 1).size() == 1 && received(b, 1).size() == 1);
+    pxs::core::device::Endpoint moved = *devices.endpoint(second);
+    moved.port = c.localPort();
+    CHECK(devices.setEndpoint(moved));
+    CHECK(devices.send(id, "/x", 0.5));
+    const auto got = received(c, 1);
+    CHECK(got.size() == 1 && got[0].address == "/x");
+}
+
+// Undone to the endpoint it had: that one has been told nothing since
+static void undoRestoreResendsOutput()
+{
+    QUdpSocket a, b;
+    if (!a.bind(QHostAddress::LocalHost, 0) || !b.bind(QHostAddress::LocalHost, 0)) return;
+    Devices devices(pxs::testing::testLoop(), QStringLiteral("Test"));
+    const quint64 endpoint = oscEndpoint(devices, a, "A");
+    const quint64 id = oscDevice(devices, {endpoint});
+    const auto before = devices.state();
+    CHECK(devices.send(id, "/x", 0.5) && received(a, 1).size() == 1);
+    pxs::core::device::Endpoint moved = *devices.endpoint(endpoint);
+    moved.port = b.localPort();
+    CHECK(devices.setEndpoint(moved));
+    CHECK(devices.send(id, "/x", 0.5) && received(b, 1).size() == 1);
+    devices.restore(before); // back on A
+    CHECK(devices.send(id, "/x", 0.5));
+    CHECK(received(a, 1).size() == 1);
+}
+
+// A MIDI message is sent again on the port the device was moved to
+static void midiResendAfterRepatch()
+{
+    Devices devices(pxs::testing::testLoop());
+    const auto make = [&](const char *name) {
+        pxs::core::device::Endpoint port = *pxs::core::device::defaultEndpoint(Kind::Midi);
+        port.name = name;
+        port.midiPort = pxs::core::device::kVirtualMidiPort;
+        return devices.addEndpoint(port);
+    };
+    const quint64 first = make("Show A"), second = make("Show B");
+    if (!devices.endpointOnline(first, Direction::Out) || !devices.endpointOnline(second, Direction::Out)) return; // built without MIDI
+    Device midi;
+    midi.kind = Kind::Midi;
+    midi.name = "Synth";
+    Address note;
+    note.path = "/note";
+    note.message = pxs::core::midi::Kind::Note;
+    note.number = 60;
+    note.midiChannel = 1;
+    midi.addresses = {note};
+    midi.patches = {pxs::core::device::Patch{first, Direction::Out, 1, 1, 1}};
+    const quint64 id = devices.add(midi);
+    CHECK(devices.send(id, "/note", 1.0) && !devices.midiOutput(id, "/note").empty());
+    Device moved = *devices.find(id);
+    moved.patches = {pxs::core::device::Patch{second, Direction::Out, 1, 1, 1}};
+    CHECK(devices.set(moved));
+    CHECK(devices.midiOutput(id, "/note").empty()); // what was sent is forgotten with the patch
+    CHECK(devices.send(id, "/note", 1.0) && !devices.midiOutput(id, "/note").empty());
+}
+
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
@@ -796,6 +915,11 @@ int main(int argc, char **argv)
     oscResendAfterEndpointMove();
     deletedOutputIdIsNotReused();
     dmxOverlapLastWins();
+    unchangedValueOnMutedDevice();
+    oscResendAfterRefresh();
+    multitargetPartialReconnection();
+    undoRestoreResendsOutput();
+    midiResendAfterRepatch();
     saved();
     applicationMidi();
     undoAndRestore();

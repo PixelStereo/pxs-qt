@@ -189,6 +189,7 @@ void Devices::resolve(quint64 endpoint)
             if (a.protocol() == QAbstractSocket::IPv4Protocol) break;
         }
         lk.error = lk.address.isNull() ? QStringLiteral("Cannot find ") + host : QString();
+        if (!lk.address.isNull()) invalidateEndpoint(endpoint); // it is there now: what the other destinations were told, it was not
         emit changed();
     });
 }
@@ -199,6 +200,7 @@ void Devices::connectEndpoint(quint64 endpoint)
     if (!e) return;
     Link &l = link(endpoint);
     l.error = text(e->validate());
+    invalidateEndpoint(endpoint); // connected (again): it has been told nothing
     switch (e->kind) {
     case Kind::OscQuery: openClient(endpoint); break;
     case Kind::Osc:
