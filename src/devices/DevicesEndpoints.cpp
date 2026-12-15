@@ -345,7 +345,6 @@ bool Devices::setEndpoint(const Endpoint &endpoint)
         pruneMidi(); // the port it had, if nothing else uses it
     }
     emit changed();
-    emit dmxChanged();
     return true;
 }
 
@@ -365,7 +364,6 @@ void Devices::removeEndpoint(quint64 id)
 {
     const Endpoint *e = endpointAt(id);
     if (!e || !e->manual) return;
-    const bool dmx = e->kind == Kind::Dmx;
     // The devices patched on it lose that patch
     for (const Device *d : m_registry.devices()) {
         if (!patchedOn(*d, id)) continue;
@@ -380,7 +378,6 @@ void Devices::removeEndpoint(quint64 id)
     pruneMidi();
     rebuildDmx();
     emit changed();
-    if (dmx) emit dmxChanged();
 }
 
 void Devices::refreshEndpoint(quint64 id)

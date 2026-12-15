@@ -304,6 +304,19 @@ static void dmxDevices()
     CHECK(told == 1);
     CHECK(devices.send(id, "/dimmer", 1) && devices.send(id, "/pan", 32768));
 
+    {
+        const auto original = devices.state();
+        Device shorter = *devices.find(id);
+        shorter.addresses.pop_back();
+        told = 0;
+        CHECK(devices.set(shorter));
+        double stale = 0;
+        CHECK(!devices.value(id, "/pan", &stale));
+        CHECK(told == 1);
+        devices.restore(original);
+        CHECK(devices.dmxLevel(id, "/pan") == 0);
+        CHECK(devices.send(id, "/pan", 32768));
+    }
     // Moved to another start address: what it took is let go, and taken where it is now
     Device moved = *devices.find(id);
     moved.patches = {pxs::core::device::Patch{Devices::dmxEndpointOf(7), Direction::Out, 2, 1, 1}};

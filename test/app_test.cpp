@@ -12,6 +12,7 @@
 #include <QHostAddress>
 #include <QUdpSocket>
 #include <QTimer>
+#include <QTemporaryDir>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -66,5 +67,25 @@ int main(int argc, char **argv)
     QCheckBox on;
     pxs::bindToggle(app.tree(), "/on", &on);
     CHECK(app.tree().find("/on") != nullptr && app.tree().find("/level") != nullptr);
+    // A project saved with widgets can be opened by core alone.
+    pxs::SliderField gain;
+    gain.setRange(-40, 12);
+    gain.setValue(-3);
+    pxs::bindNumber(app.tree(), "/gain", &gain);
+    on.setChecked(true);
+    QTemporaryDir directory;
+    CHECK(directory.isValid());
+    const auto file = directory.filePath("show.json").toStdString();
+    CHECK(app.core().save(file));
+    auto standalone = pxs::core::app::App::fromProject(file, "Show", options);
+    CHECK(standalone && standalone->tree().find("/on") && standalone->tree().find("/gain"));
+    if (standalone) {
+        const auto *node = standalone->tree().find("/gain");
+        CHECK(node && !node->range.empty() && node->range.front().min && node->range.front().min->number() == -40);
+        if (node) {
+            const auto values = node->get();
+            CHECK(values.size() == 1 && values.front().number() == -3);
+        }
+    }
     return failures ? 1 : 0;
 }

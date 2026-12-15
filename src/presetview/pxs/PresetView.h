@@ -8,7 +8,7 @@
 #include <pxs/core/tree/model.h>
 
 #include <QWidget>
-#include <QElapsedTimer>
+#include <pxs/core/frame_clock.h>
 #include <QPointer>
 
 #include <functional>
@@ -127,7 +127,7 @@ private:
 
     std::function<bool(int)> m_recall;
     pxs::core::tree::PresetPlayback m_playback;
-    QElapsedTimer m_recallClock;
+    pxs::core::FrameClock m_recallClock;
     QTimer *m_playbackTimer;
     QPointer<QWidget> m_inspector; // the application may place it elsewhere, and destroy it first
     QDoubleSpinBox *m_fade;

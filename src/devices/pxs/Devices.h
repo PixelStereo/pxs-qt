@@ -13,6 +13,7 @@
 #include <pxs/Parameter.h>
 #include <pxs/core/value.h>
 #include <pxs/core/device/device.h>
+#include <pxs/core/device/dmx_state.h>
 #include <pxs/core/device/routing.h>
 #include <pxs/core/device/store.h>
 
@@ -214,6 +215,7 @@ private:
     void found(const pxs::core::mdns::Device &device);
     bool announced(const QString &name) const;
     QString uniqueName(const Device &device) const;
+    void installDmxOutputs(const std::vector<pxs::dmx::Output> &outputs);
     void rebuildDmx();                            // the universes from the values of every fixture, now
     void rebuildDmxLater();                       // the same, once for all that changes in this turn of the event loop
     void computeDmx() const;                      // the universes brought up to date, if they are not
@@ -259,9 +261,7 @@ private:
     bool m_appMidiMade = false; // this show has had them (saved)
     std::set<QString> m_announced;                       // the OSCQuery servers on the network, by name
     std::set<quint64> m_referenced;                      // found devices kept while absent
-    std::map<std::pair<quint64, QString>, double> m_values; // a fixture's circuit: its last value
-    std::map<std::pair<quint64, QString>, quint64> m_written; // when it was written (a count): on one channel, the circuit written last holds it
-    quint64 m_writes = 0;
+    pxs::core::device::DmxState m_levels;
     std::map<std::pair<quint64, std::string>, pxs::core::midi::Bytes> m_midiSent; // by device and path
     mutable pxs::dmx::AppUniverses m_dmx;                                         // (output, universe) → levels
     mutable bool m_dmxStale = false;                                              // a value was sent since they were computed

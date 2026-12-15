@@ -241,6 +241,22 @@ static void curveSelection()
         lane.setTrack(t, 1.0, 0.0, 1.0);
         lane.setView(0.0, 1.0, 0.0, 1.0);
     };
+    {
+        CurveLane lane;
+        fresh(lane);
+        CHECK(lane.signalSpan({0, 1}) == std::make_pair(0.2, 0.8));
+        auto t = lane.track();
+        t.keys.front().isCurrentValue = true;
+        lane.setTrack(t, 1, 0, 1);
+        lane.setLive(-2);
+        CHECK(lane.signalSpan({0, 1}).first == -2);
+        lane.setLive(-3);
+        CHECK(lane.signalSpan({0, 1}).first == -3);
+        t.keys.clear();
+        lane.setTrack(t, 1, 0, 1);
+        CHECK(lane.signalSpan({0, 1}).second == 1);
+        CHECK(lane.signalSpan({0, 2}).second == 2);
+    }
     const auto at = [](double t, double v) { return QPoint(int(std::lround(10 + t * 480)), int(std::lround(8 + (1 - v) * 184))); };
     const auto send = [](QWidget *w, QEvent::Type type, QPoint p, Qt::MouseButton b, Qt::KeyboardModifiers m) {
         QMouseEvent e(type, QPointF(p), QPointF(p), b, b == Qt::NoButton ? Qt::NoButton : b, m);

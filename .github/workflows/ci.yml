@@ -68,6 +68,15 @@ jobs:
       - run: ctest --test-dir build --output-on-failure --timeout 300
         env:
           QT_QPA_PLATFORM: offscreen
+      - name: Benchmark curve_span_bench
+        run: |
+          cmake --build build --target curve_span_bench
+          QT_QPA_PLATFORM=offscreen ./build/curve_span_bench > curve_span_bench.csv
+          cat curve_span_bench.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: curve_span_bench
+          path: curve_span_bench.csv
 
   # What pxs-core is built with, as errors: the library has none of these warnings, and a new one would hide behind the old ones
   strict:

@@ -301,9 +301,10 @@ SequenceView::SequenceView(Sequencer &sequencer, SequenceViewHost *host, QUndoSt
     connect(m_table, &QTableWidget::cellClicked, this, [this] { scheduleInspectorUpdate(); });
     connect(&m_seq, &Sequencer::changed, this, [this] { rebuild(); });
     connect(&m_seq, &Sequencer::positionChanged, this, [this] { refresh(); });
-    auto *poll = new QTimer(this); // the steps on their way
-    poll->start(50);
-    connect(poll, &QTimer::timeout, this, [this] { refresh(); });
+    m_poll = new QTimer(this);
+    m_poll->setObjectName(QStringLiteral("sequenceProgress"));
+    m_poll->setInterval(50);
+    connect(m_poll, &QTimer::timeout, this, [this] { refresh(); });
     rebuild();
 }
 
@@ -318,8 +319,21 @@ bool SequenceView::typing() const
     return qobject_cast<const QLineEdit *>(focus) || qobject_cast<const QAbstractSpinBox *>(focus) || qobject_cast<const QComboBox *>(focus);
 }
 
+void SequenceView::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
+    refresh();
+}
+
+void SequenceView::hideEvent(QHideEvent *event)
+{
+    m_poll->stop();
+    QWidget::hideEvent(event);
+}
+
 void SequenceView::rebuild()
 {
+    m_refreshAll = true;
     if (typing() && m_table->rowCount() == int(sequence().steps.size())) { // a cell being edited stays: only what is shown moves
         refresh();
         return;
@@ -374,12 +388,28 @@ void SequenceView::rebuild()
 
 void SequenceView::refresh()
 {
-    const Sequencer::Sequence s = sequence();
+    const auto &steps = m_seq.sequence(std::max(0, m_seq.current())).steps;
+    const auto count = steps.size();
     const int next = m_seq.next(), played = m_seq.position();
+    const QString nextText = next >= 0 && next < int(count)
+        ? QStringLiteral("%1   %2").arg(next + 1).arg(QString::fromStdString(steps[size_t(next)].description))
+        : QStringLiteral("— end of the sequence —");
+    const auto runs = m_seq.runs();
+    if (runs.empty() || !isVisible()) m_poll->stop();
+    else if (!m_poll->isActive()) m_poll->start();
     std::map<int, Phases> phases;
-    for (const Sequencer::Run &r : m_seq.runs()) phases[r.step] = phasesOf(r);
+    std::set<int> current{next, played};
+    for (const auto &r : runs) {
+        phases[r.step] = phasesOf(r);
+        current.insert(r.step);
+    }
+    // Clear the last progress marks even when all runs just ended.
+    auto dirty = std::move(m_previousRows);
+    dirty.insert(current.begin(), current.end());
+    m_previousRows = std::move(current);
     const QSignalBlocker block(m_table);
-    for (int row = 0; row < m_table->rowCount(); ++row) {
+    const auto refreshRow = [&](int row) {
+        if (row < 0 || row >= m_table->rowCount()) return;
         auto *head = m_table->verticalHeaderItem(row);
         if (!head) {
             head = new QTableWidgetItem;
@@ -401,13 +431,18 @@ void SequenceView::refresh()
         mark(PreWaitColumn, ph != phases.end() ? ph->second.pre : -1);
         mark(TextColumn, ph != phases.end() ? ph->second.action : -1);
         mark(PostWaitColumn, ph != phases.end() ? ph->second.post : -1);
+    };
+    if (m_refreshAll) {
+        m_refreshAll = false;
+        for (int row = 0; row < m_table->rowCount(); ++row) refreshRow(row);
+    } else {
+        for (int row : dirty) refreshRow(row);
     }
     m_go->setEnabled(next >= 0);
-    m_next->setText(next >= 0 && next < int(s.steps.size()) ? QStringLiteral("%1   %2").arg(next + 1).arg(QString::fromStdString(s.steps[size_t(next)].description))
-                                                            : QStringLiteral("— end of the sequence —"));
-    QString state = QStringLiteral("%1 step(s)").arg(s.steps.size());
+    m_next->setText(nextText);
+    QString state = QStringLiteral("%1 step(s)").arg(count);
     if (!phases.empty()) {
-        const Sequencer::Run r = m_seq.runs().back();
+        const auto &r = runs.back();
         const char *phase = r.elapsed < r.preWait ? "pre-wait" : !std::isfinite(r.duration) || r.elapsed < r.preWait + r.duration ? "action" : "post-wait";
         state = QStringLiteral("step %1 · %2 · %3").arg(r.step + 1).arg(QString::fromLatin1(phase), seconds(r.elapsed));
     }

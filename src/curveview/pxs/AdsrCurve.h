@@ -3,6 +3,7 @@
 // An envelope to take in the hand: a curve whose points are dragged. An instrument's, one of Faust's envelopes, drawn with their
 // own equations (envelopes.lib), or an interaction's Envelope filter.
 #include <pxs/Theme.h>
+#include <pxs/core/frame_clock.h>
 #include <QElapsedTimer>
 #include <QMouseEvent>
 #include <QPainter>
@@ -243,7 +244,7 @@ protected:
 private:
     void step()
     {
-        const double dt = double(m_clock.restart()) * 0.001;
+        const double dt = m_clock.tick();
         m_time += dt;
         const double low = hasFinal ? m_v.finalLevel : 0;
         if (m_stage == 1) {
@@ -358,7 +359,8 @@ private:
     int m_stage = 0; // playing: 1 attack, 2 hold, 3 decay, 4 sustain, 5 release
     double m_level = 0, m_fallFrom = 1, m_time = 0;
     QTimer *m_timer = nullptr;
-    QElapsedTimer m_clock, m_scopeClock;
+    pxs::core::FrameClock m_clock;
+    QElapsedTimer m_scopeClock;
     struct Sample {
         qint64 ms;
         double in, out;
