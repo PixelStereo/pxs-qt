@@ -24,12 +24,23 @@ struct Palette {
     // One colour for each kind of connection, to tell them apart at a glance (a rail, a list, a log, a track). Same lightness and
     // chroma, hues kept away from the accent and from the states, so that a protocol is never taken for a state
     QColor osc, oscQuery, midi, dmx, timecode, audio;
+    // What painted views (curves, lanes, grids) stand on: the canvas itself, its minor and major grid lines
+    QColor canvas, gridMinor, gridMajor;
 };
 
-// Neutral graphite surfaces. Colour is reserved for signals, focus and state.
+// The measures every view is laid out with, in device-independent pixels: a 4 px grid. Controls are at least kTarget high and wide
+// (WCAG 2.2, 2.5.8). Text is never smaller than kCaption. Motion is short, and only tells a change of state
+namespace tokens {
+inline constexpr int kSpaceXs = 4, kSpaceS = 8, kSpaceM = 12, kSpaceL = 16, kSpaceXl = 24;
+inline constexpr int kRadiusS = 4, kRadiusM = 6, kRadiusL = 8;
+inline constexpr int kTarget = 24, kControl = 28;
+inline constexpr int kCaption = 11, kBody = 13, kTitle = 15;
+inline constexpr int kMotionMs = 120;
+} // namespace tokens
+
+// Neutral graphite surfaces. Colour is reserved for signals, focus and state. An application with another look makes its own
+// Palette from this one.
 Palette graphite();
-// NyxMap uses a slightly lighter workspace around its dark preview.
-Palette nyxmap();
 
 // A softer version of the accent for filled sliders and signal meters.
 QColor signalColor(const QColor &accent);

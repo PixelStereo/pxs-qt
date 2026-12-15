@@ -1,3 +1,4 @@
+#include <pxs/Theme.h>
 #include "pxs/SequenceView.h"
 #include <pxs/PresetView.h>
 #include <QDialog>
@@ -36,11 +37,11 @@ namespace {
 
 enum Column { TextColumn = 0, PreWaitColumn, ActionColumn, TimelineColumn, ValueColumn, PostWaitColumn, NextColumn, ColumnCount };
 
-// NyxMap's colours: the step GO plays, the one played, and the times of a step on its way
-const QColor kStandby(232, 76, 61);
-const QColor kPlayed(76, 217, 100);
-const QColor kPreWait(224, 180, 58);
-const QColor kAction(76, 217, 100);
+// The step GO plays, the one played, and the times of a step on its way
+inline QColor kStandby() { return pxs::current().warn; }
+inline QColor kPlayed() { return pxs::current().ok; }
+inline QColor kPreWait() { return pxs::current().secondaryAccent; }
+inline QColor kAction() { return pxs::current().ok; }
 const QColor kPostWait(86, 156, 230);
 
 // What a step does to a timeline, in the order of pxs::core::timeline::Action
@@ -49,7 +50,7 @@ const QStringList kActions = {QStringLiteral("Play"), QStringLiteral("Pause"),  
 
 constexpr int kFractionRole = Qt::UserRole + 1; // how far a time of a step on its way is: 0..1 (absent: not on its way)
 
-// Where a step on its way is in each of its times (NyxMap's): -1 not there yet, 0..1 on the way, 1 over
+// Where a step on its way is in each of its times: -1 not there yet, 0..1 on the way, 1 over
 struct Phases {
     double pre = -1, action = -1, post = -1;
 };
@@ -99,7 +100,7 @@ public:
     {
         if (idx.column() == NextColumn) { // the badge
             const bool autoFollow = idx.data(Qt::UserRole).toBool();
-            const QColor ink = autoFollow ? QColor("#b7a1d9") : QColor("#d5bd82");
+            const QColor ink = autoFollow ? pxs::current().link : pxs::current().secondaryAccent;
             QColor fill = ink, edge = ink;
             fill.setAlphaF(.12f);
             edge.setAlphaF(.6f);
@@ -119,7 +120,7 @@ public:
         }
         const QVariant fraction = idx.data(kFractionRole);
         if (fraction.isValid()) { // a time on its way: the part gone by, in its colour
-            QColor c = idx.column() == PreWaitColumn ? kPreWait : idx.column() == PostWaitColumn ? kPostWait : kAction;
+            QColor c = idx.column() == PreWaitColumn ? kPreWait() : idx.column() == PostWaitColumn ? kPostWait : kAction();
             c.setAlphaF(.32f);
             QRect r = opt.rect.adjusted(1, 1, -1, -1);
             r.setWidth(int(r.width() * std::clamp(fraction.toDouble(), 0.0, 1.0)));
@@ -167,7 +168,7 @@ SequenceView::SequenceView(Sequencer &sequencer, SequenceViewHost *host, QUndoSt
     top->addWidget(m_go);
     auto *standby = new QVBoxLayout;
     auto *standbyTitle = new QLabel(QStringLiteral("STANDBY"));
-    standbyTitle->setStyleSheet(QStringLiteral("color: #8a8e97; font-weight: 500;"));
+    standbyTitle->setStyleSheet(pxs::resolve(QStringLiteral("color: @muted; font-weight: 500;"), pxs::current()));
     m_next = new QLabel;
     m_next->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     m_next->setWordWrap(true);
@@ -216,7 +217,7 @@ SequenceView::SequenceView(Sequencer &sequencer, SequenceViewHost *host, QUndoSt
 
     m_dropLine = new QFrame(m_table->viewport());
     m_dropLine->setObjectName(QStringLiteral("stepDropLine"));
-    m_dropLine->setStyleSheet(QStringLiteral("background:#4cd964;"));
+    m_dropLine->setStyleSheet(pxs::resolve(QStringLiteral("background:@focus;"), pxs::current()));
     m_dropLine->setAttribute(Qt::WA_TransparentForMouseEvents);
     m_dropLine->hide();
 
@@ -386,12 +387,12 @@ void SequenceView::refresh()
             m_table->setVerticalHeaderItem(row, head);
         }
         head->setText(row == next ? QStringLiteral("▶ %1").arg(row + 1) : QString::number(row + 1));
-        head->setForeground(row == next ? kStandby : row == played ? kPlayed : QColor(0x8a, 0x8e, 0x97));
+        head->setForeground(row == next ? kStandby() : row == played ? kPlayed() : pxs::current().muted);
         if (QTableWidgetItem *text = m_table->item(row, TextColumn)) {
             QFont f = text->font();
             f.setBold(row == next);
             text->setFont(f);
-            text->setForeground(row == next ? kStandby : row == played ? kPlayed : QColor(0xe6, 0xe8, 0xec));
+            text->setForeground(row == next ? kStandby() : row == played ? kPlayed() : pxs::current().text);
         }
         const auto ph = phases.find(row);
         const auto mark = [&](int column, double fraction) {

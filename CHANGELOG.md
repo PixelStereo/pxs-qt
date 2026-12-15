@@ -5,6 +5,14 @@ application must write to build against it is listed under **Breaking**, with wh
 
 ## Unreleased
 
+### Breaking
+- `pxs::nyxmap()` is gone: the library knows no application. An application that wants another look makes its own `Palette` from `pxs::graphite()`.
+
+### Changed
+- Every painted view (curves, lanes, grids, cue list, DMX view) takes its colours from the applied `Palette` (new: `canvas`, `gridMinor`, `gridMajor`); `pxs::dmxview`, `pxs::curveview`, `pxs::timelineview` and `pxs::sequenceview` link `pxs::theme`. `pxs::tokens` names the spacing, radius, size, type and motion measures.
+- A focused button shows a light ring, told from the accent of a button that is on; captions are 11 px.
+- The controls web page names no application ("Remote control").
+
 ### Fixed
 - A value is sent again to a destination that has not been told it: when an endpoint moves (host, port, MIDI port) or an OSCQuery server comes back, every device patched on it forgets what it sent (OSC values and MIDI messages), and so does a device whose patches change, on undo and redo too. It forgot an id of the wrong kind (an endpoint's, for a cache kept by device), so the same value was not sent to the new destination.
 - `Devices::send` looks at the route and the destinations before it skips a value that has not changed: a muted or offline device says so (false).
@@ -79,7 +87,7 @@ application must write to build against it is listed under **Breaking**, with wh
   `start(oscPort, httpPort, announce)` is `core::app::Options`, `setLocalOnly` is `Options::localOnly`, `setBindAddress`, `setExtensions` and
   `setHostInfoMore` are `core::net::ServiceOptions::bindAddress`, `extensionsJson` and `moreJson` (restart the service with them), `setTargets` is
   `addTarget` / `clearTargets`, `setBeforeAnswer` and `pollSubscriptions` are on the same service. Not carried over: `QueryServer::packetReceived`
-  (a WebSocket frame is applied to the tree like a UDP packet; an application with a tree of its own that has no `Tree` behind it — NyxMap's namespace —
+  (a WebSocket frame is applied to the tree like a UDP packet; an application with a tree of its own that has no `Tree` behind it — an application's namespace —
   moves its parameters onto one), `setCorsOpen` (CORS follows `localOnly`), `stream()`/`broadcast()` by hand (the tree's observers do it). The tests
   that used them as a fixture (`oscclient`, `devicemanager`, `websocket`) use `pxs::App`; the HTTP, UDP and CORS checks of `oscquery_test` moved to
   pxs-core's `net_test`, and `oscquery_spec_test` reads pxs-core's answers with Qt's JSON.
@@ -117,14 +125,14 @@ application must write to build against it is listed under **Breaking**, with wh
 
   The sequencer called only the `…Timed` ones; the others were a fallback chain (and `-Woverloaded-virtual` found them hidden in hosts).
   The new virtuals have defaults (no snapshots, no presets), so a host still written on the old signatures compiles and recalls nothing
-  unless its overrides say `override`: **mark every override `override`** and the compiler lists what is left to change. NyxMap's
+  unless its overrides say `override`: **mark every override `override`** and the compiler lists what is left to change. An application's
   `EngineSequencerHost` (`Engine.cpp`) is the one to port.
 - **`Sequencer::setRecaller` and `setPresetRecaller` take a `std::function<void(int, const StepFade &)>`** (they took the fade in
   seconds); `setTimedRecaller` and `setTimedPresetRecaller` are gone. An application that called `setTimedRecaller(f)` calls `setRecaller(f)`.
 
 - **`InteractionStage::curve` is `std::vector<AnimKey>`, not an `AnimTrack`** (only its keys were ever read). `stage.curve.keys` becomes `stage.curve`;
   `Interaction::straightCurve()` returns the keys. `Interactions.h` no longer includes `Anim.h` (it was a cycle, resolved by an include at the
-  bottom of `Anim.h`): `Anim.h` includes `Interactions.h`. Include `Anim.h` where you use `AnimKey` or `AnimTrack` (read in NyxMap: 2 files include `Interactions.h` and use the `Anim*` names without `Anim.h`; none in Synop; read, not built).
+  bottom of `Anim.h`): `Anim.h` includes `Interactions.h`. Include `Anim.h` where you use `AnimKey` or `AnimTrack` (read in an application: 2 files include `Interactions.h` and use the `Anim*` names without `Anim.h`; read, not built).
 
 ### Changed
 - The build declares C++20 (pxs-core's headers need it) and turns on `-Wall -Wextra -Woverloaded-virtual` on this repository's own

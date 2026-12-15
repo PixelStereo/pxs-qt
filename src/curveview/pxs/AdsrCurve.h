@@ -125,8 +125,8 @@ protected:
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
         const QRectF r = area();
-        p.fillRect(rect(), QColor(24, 24, 28));
-        p.setPen(QColor(50, 50, 56));
+        p.fillRect(rect(), pxs::current().canvas);
+        p.setPen(pxs::current().gridMinor);
         p.drawLine(r.bottomLeft(), r.bottomRight());
         p.drawLine(r.topLeft(), r.topRight());
         const double low = hasFinal ? m_v.finalLevel : 0;
@@ -147,15 +147,15 @@ protected:
         QPainterPath fill = line;
         fill.lineTo(r.bottomRight());
         fill.lineTo(r.bottomLeft());
-        p.fillPath(fill, QColor(80, 200, 210, 55));
-        p.setPen(QPen(QColor(120, 225, 235), 2));
+        p.fillPath(fill, QColor(pxs::current().link.red(), pxs::current().link.green(), pxs::current().link.blue(), 55));
+        p.setPen(QPen(pxs::current().link, 2));
         p.setBrush(Qt::NoBrush);
         p.drawPath(line);
         for (int k = 0; k < PointCount; ++k) {
             if (!shown(k)) continue;
             const bool bend = k >= BendAttack;
-            p.setPen(QPen(bend ? QColor(190, 190, 196) : Qt::white, 1.5));
-            p.setBrush(k == m_drag || k == m_over ? QColor(120, 225, 235) : QColor(30, 30, 34));
+            p.setPen(QPen(bend ? pxs::current().muted : pxs::current().text, 1.5));
+            p.setBrush(k == m_drag || k == m_over ? pxs::current().link : pxs::current().canvas);
             p.drawEllipse(point(k), bend ? 4 : 5, bend ? 4 : 5);
         }
         paintLive(p, r);
@@ -168,12 +168,12 @@ protected:
             if (m_stage == 5) x = hold.x() + (e.x() - hold.x()) * std::min(1.0, m_time / std::max(0.001, m_v.release));
             const double y = yOf(m_level);
             p.setPen(Qt::NoPen);
-            p.setBrush(QColor(255, 255, 255, 60));
+            p.setBrush(QColor(pxs::current().text.red(), pxs::current().text.green(), pxs::current().text.blue(), 60));
             p.drawEllipse(QPointF(x, y), 11, 11);
-            p.setBrush(Qt::white);
+            p.setBrush(pxs::current().text);
             p.drawEllipse(QPointF(x, y), 5, 5);
         }
-        p.setPen(QColor(170, 170, 176));
+        p.setPen(pxs::current().muted);
         QFont small = font();
         small.setPointSizeF(std::max(8.0, small.pointSizeF() - 2));
         p.setFont(small);
@@ -287,8 +287,8 @@ private:
     {
         if (showScope) {
             const QRectF s = scopeArea();
-            p.fillRect(s, QColor(18, 18, 22));
-            p.setPen(QColor(50, 50, 56));
+            p.fillRect(s, pxs::current().dark);
+            p.setPen(pxs::current().gridMinor);
             p.drawRect(s);
         }
         if (!m_liveOn || m_history.empty()) return;

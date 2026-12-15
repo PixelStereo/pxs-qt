@@ -1,3 +1,4 @@
+#include <pxs/Theme.h>
 #include "TimelineInternal.h"
 
 namespace pxs::timelineview {
@@ -79,16 +80,16 @@ int EventLane::keyAt(QPointF pos) const
 void EventLane::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
-    p.fillRect(rect(), QColor(26, 26, 30));
+    p.fillRect(rect(), pxs::current().canvas);
     const double step = tickStep(m_t1 - m_t0, width() - 2 * CurveLane::kMargin, 70);
     for (double t = std::ceil(m_t0 / step) * step; t <= m_t1 + 1e-9; t += step) {
-        p.setPen(QColor(65, 65, 73));
+        p.setPen(pxs::current().gridMajor);
         p.drawLine(QPointF(xOf(t), height() - 18), QPointF(xOf(t), height()));
     }
-    p.setPen(QColor(74, 74, 82));
+    p.setPen(pxs::current().gridMajor);
     p.drawLine(QPointF(CurveLane::kMargin, height() - 18), QPointF(width() - CurveLane::kMargin, height() - 18));
     if (m_track.keys.empty()) {
-        p.setPen(QColor(175, 175, 182));
+        p.setPen(pxs::current().muted);
         p.drawText(rect().adjusted(0, 0, 0, -18), Qt::AlignCenter, QStringLiteral("Click to add an event"));
     }
     p.setRenderHint(QPainter::Antialiasing);
@@ -97,22 +98,22 @@ void EventLane::paintEvent(QPaintEvent *)
         if (x < -20 || x > width() + 20) continue;
         const bool selected = int(i) == m_selected;
         // A flag: its pole down to the time line, its pennant at the top
-        p.setPen(QPen(selected ? QColor(Qt::white) : kEventFlag, selected ? 2 : 1.5));
+        p.setPen(QPen(selected ? pxs::current().text : kEventFlag(), selected ? 2 : 1.5));
         p.drawLine(QPointF(x, 6), QPointF(x, height() - 18));
-        p.setBrush(selected ? QColor(Qt::white) : kEventFlag);
+        p.setBrush(selected ? pxs::current().text : kEventFlag());
         p.drawPolygon(QPolygonF({QPointF(x, 6), QPointF(x + 14, 12), QPointF(x, 18)}));
         if (valued()) { // what it sets, beside its pennant
-            p.setPen(selected ? QColor(Qt::white) : QColor(225, 225, 232));
+            p.setPen(selected ? pxs::current().text : pxs::current().text);
             p.drawText(QPointF(x + 17, 16), valueText(int(i)));
         }
         if (selected) {
-            p.setPen(QColor(210, 210, 220));
+            p.setPen(pxs::current().text);
             p.drawText(QRectF(12, height() - 18, width() - 24, 16), Qt::AlignLeft | Qt::AlignVCenter,
                        QStringLiteral("%1 s").arg(m_track.keys[i].t, 0, 'f', 2));
         }
     }
     if (m_shown) {
-        p.setPen(QPen(kPlayhead, 1.5));
+        p.setPen(QPen(kPlayhead(), 1.5));
         p.drawLine(QPointF(xOf(m_playhead), 0), QPointF(xOf(m_playhead), height()));
     }
 }

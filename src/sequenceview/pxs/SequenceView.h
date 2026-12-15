@@ -2,7 +2,7 @@
 // A sequence (pxs/Sequencer.h) as a cue list on screen, for an application whose steps drive timelines: GO (big, with the step on
 // standby and where the steps on their way are), GO BACK, Stop, Stop all; and one row per step: its text, its pre-wait, what it does to
 // a timeline and the value it takes (a seek's time, a speed), its post-wait, and then: GO (the next step waits for GO) or AUTO (it
-// follows), a double-click flips it. While a step is on its way, its times fill in their colours (NyxMap's): the pre-wait yellow, the
+// follows), a double-click flips it. While a step is on its way, its times fill in their colours: the pre-wait yellow, the
 // action green, the post-wait blue. The step GO plays is framed in red, the one played is green. Edits are undo steps of the
 // application's stack. A step made of several actions (a group) is shown, not edited here.
 #include <pxs/Sequencer.h>

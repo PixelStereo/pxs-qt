@@ -1,3 +1,4 @@
+#include <pxs/Theme.h>
 #include "pxs/ChannelGrid.h"
 #include "pxs/LevelControl.h"
 
@@ -40,7 +41,7 @@ public:
         if (index.data(overriddenRole).toBool()) {
             // This channel's output is set here: an amber bar along the bottom, as long as its level
             const int out = index.data(outputRole).toInt();
-            const QColor amber("#d9b36c");
+            const QColor amber = pxs::current().out;
             QRect bar = option.rect.adjusted(1, 0, -1, -1);
             bar.setTop(bar.bottom() - 3);
             bar.setWidth(qMax(2, bar.width() * out / 255));
@@ -49,7 +50,7 @@ public:
             p->drawRect(option.rect.adjusted(0, 0, -1, -1));
         }
         if (option.state & QStyle::State_Selected) {
-            p->setPen(QPen(QColor("#a8c4b8"), 2));
+            p->setPen(QPen(pxs::current().text, 2));
             p->drawRect(option.rect.adjusted(1, 1, -2, -2));
         }
         p->restore();
@@ -77,7 +78,7 @@ ChannelGrid::ChannelGrid(QWidget *parent) : QWidget(parent)
     m_grid->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_grid->setSelectionMode(QAbstractItemView::ExtendedSelection);
     m_grid->setSelectionBehavior(QAbstractItemView::SelectItems);
-    m_grid->setStyleSheet("QTableWidget { gridline-color:palette(mid); background:#000; }");
+    m_grid->setStyleSheet(pxs::resolve(QStringLiteral("QTableWidget { gridline-color:@midlight; background:@canvas; }"), pxs::current()));
     for (int i = 0; i < 512; ++i) {
         m_visible.append(i);
         auto item = new QTableWidgetItem;
@@ -389,7 +390,7 @@ void ChannelGrid::apply()
                 item->setData(channelRole, QVariant());
                 item->setText({});
                 item->setToolTip({});
-                item->setBackground(Qt::black);
+                item->setBackground(pxs::current().canvas);
             }
         }
         m_paintedInput.fill(-2);

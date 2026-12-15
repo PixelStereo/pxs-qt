@@ -1,3 +1,4 @@
+#include <pxs/Theme.h>
 #include <pxs/devicemanager/TimecodeOutputsPage.h>
 #include "PortPopup.h"
 
@@ -163,7 +164,7 @@ std::function<void()> TimecodeOutputsPage::addOutputs(QVBoxLayout *v, QWidget *p
         button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         button->setStyleSheet(QStringLiteral("text-align:left;"));
         auto *state = new QLabel;
-        state->setStyleSheet(QStringLiteral("color:#888;"));
+        state->setStyleSheet(pxs::resolve(QStringLiteral("color:@muted;"), pxs::current()));
         line->addWidget(dot);
         line->addWidget(type);
         line->addWidget(button, 1);
@@ -228,7 +229,7 @@ std::function<void()> TimecodeOutputsPage::addOutputs(QVBoxLayout *v, QWidget *p
                         if (state.isEmpty()) state = outputState(id, p);
                     }
             row.button->setText((names.isEmpty() ? tr("Off") : names.join(QStringLiteral(", "))) + QStringLiteral("  ▾"));
-            row.dot->setStyleSheet(QStringLiteral("color:%1;").arg(names.isEmpty() ? QStringLiteral("#777") : gone ? QStringLiteral("#e0625c") : QStringLiteral("#4cc38a")));
+            row.dot->setStyleSheet(QStringLiteral("color:%1;").arg((names.isEmpty() ? pxs::current().placeholder : gone ? pxs::current().bad : pxs::current().ok).name()));
             row.state->setText(state);
         }
     };

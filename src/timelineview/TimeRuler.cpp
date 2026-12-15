@@ -1,3 +1,4 @@
+#include <pxs/Theme.h>
 #include "TimelineInternal.h"
 
 namespace pxs::timelineview {
@@ -42,7 +43,7 @@ double TimeRuler::tOf(double x) const
 void TimeRuler::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
-    p.fillRect(rect(), QColor(34, 34, 38));
+    p.fillRect(rect(), pxs::current().alternate);
     const double m = CurveLane::kMargin, w = width() - 2 * m;
     auto x = [&](double t) { return m + (t - m_t0) / (m_t1 - m_t0) * w; };
     QFont f = font();
@@ -54,24 +55,24 @@ void TimeRuler::paintEvent(QPaintEvent *)
     double lastLabelRight = -10;
     for (long long i = std::max(0LL, (long long)std::ceil(m_t0 / step)); double(i) * step <= std::min(m_t1, m_duration) + 1e-9; ++i) {
         const double t = double(i) * step;
-        p.setPen(QColor(90, 90, 98));
+        p.setPen(pxs::current().gridMajor);
         p.drawLine(QPointF(x(t), height() - 6), QPointF(x(t), height()));
         const QString label = QString::number(t, 'f', decimals);
         const int labelWidth = p.fontMetrics().horizontalAdvance(label);
         const double labelX = std::clamp(x(t) + 2, 0.0, std::max(0.0, double(width() - labelWidth - 2)));
         if (labelX >= lastLabelRight + 8) {
-            p.setPen(QColor(194, 194, 204));
+            p.setPen(pxs::current().muted);
             p.drawText(QRectF(labelX, 0, labelWidth + 1, height() - 4), Qt::AlignLeft | Qt::AlignVCenter, label);
             lastLabelRight = labelX + labelWidth;
         }
     }
     if (m_shown) {
         p.setRenderHint(QPainter::Antialiasing);
-        p.setBrush(kPlayhead);
+        p.setBrush(kPlayhead());
         p.setPen(Qt::NoPen);
         const double px = x(m_playhead);
         p.drawPolygon(QPolygonF({QPointF(px - 5, 0), QPointF(px + 5, 0), QPointF(px, 8)}));
-        p.fillRect(QRectF(px - 0.75, 0, 1.5, height()), kPlayhead);
+        p.fillRect(QRectF(px - 0.75, 0, 1.5, height()), kPlayhead());
     }
 }
 

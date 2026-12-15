@@ -1,3 +1,4 @@
+#include <pxs/Theme.h>
 #include <pxs/devicemanager/DmxOutputs.h>
 
 #include <pxs/devicemanager/ProtocolColor.h>
@@ -141,7 +142,7 @@ DmxOutputs::DmxOutputs(QObject *parent) : QObject(parent)
     m_problem = new QLabel;
     m_problem->setObjectName(QStringLiteral("dmxOutputProblem"));
     m_problem->setWordWrap(true);
-    m_problem->setStyleSheet(QStringLiteral("color:#e0b25c;"));
+    m_problem->setStyleSheet(pxs::resolve(QStringLiteral("color:@warn;"), pxs::current()));
     m_layout->addRow(m_problem);
     outer->addWidget(m_none);
     outer->addWidget(m_fields);

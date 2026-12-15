@@ -8,7 +8,7 @@
 #   jobs:
 #     update:
 #       uses: PixelStereo/pxs-qt/.github/workflows/release-downloads.yml@v0.12.1
-#       with: { app: MpOsc, platforms: "mac,win", pxs-ref: v0.12.1 }
+#       with: { app: MyApp, platforms: "mac,win", pxs-ref: v0.12.1 }
 name: Release downloads
 
 on:

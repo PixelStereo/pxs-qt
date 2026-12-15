@@ -1,5 +1,5 @@
 #pragma once
-// A titled group whose contents fold away, as the filter cards of MpOsc do: a click on its title row, or on the chevron at its
+// A titled group whose contents fold away, as filter cards do: a click on its title row, or on the chevron at its
 // right, shows or hides them. Folded, the box is as high as its title row and the contents are clipped: they keep their state, and
 // they are laid out as they were when it opens again. The fold is kept per title (or per settings key), and `foldedByDefault` holds
 // until the user folds or unfolds it.

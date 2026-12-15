@@ -317,14 +317,14 @@ void CurveLane::paintEvent(QPaintEvent *)
     QPainter p(this);
     const auto palette = pxs::current();
     p.setRenderHint(QPainter::Antialiasing);
-    p.fillRect(rect(), QColor(26, 26, 30));
+    p.fillRect(rect(), pxs::current().canvas);
     // Beyond the animation (zoomed out past its ends): darker
     const double xs = xOf(0), xe = xOf(m_duration);
-    if (xs > 0) p.fillRect(QRectF(0, 0, xs, height()), QColor(18, 18, 21));
-    if (xe < width()) p.fillRect(QRectF(xe, 0, width() - xe, height()), QColor(18, 18, 21));
+    if (xs > 0) p.fillRect(QRectF(0, 0, xs, height()), pxs::current().dark);
+    if (xe < width()) p.fillRect(QRectF(xe, 0, width() - xe, height()), pxs::current().dark);
     const double x0 = std::max(xs, 0.0), x1 = std::min(xe, double(width()));
     // Seconds, and the values shown (their bounds and their middle, or zero)
-    p.setPen(QColor(44, 44, 50));
+    p.setPen(pxs::current().gridMinor);
     const double step = tickStep(m_t1 - m_t0, width() - 2 * kMargin, 50);
     for (long long i = std::max(0LL, (long long)std::ceil(m_t0 / step)); double(i) * step <= std::min(m_t1, m_duration) + 1e-9; ++i)
         p.drawLine(QPointF(xOf(double(i) * step), 0), QPointF(xOf(double(i) * step), height()));
@@ -333,7 +333,7 @@ void CurveLane::paintEvent(QPaintEvent *)
     QFont f = font();
     f.setPointSizeF(f.pointSizeF() * 0.8);
     p.setFont(f);
-    p.setPen(QColor(110, 110, 118));
+    p.setPen(pxs::current().placeholder);
     p.drawText(QRectF(x0 + 3, 1, 80, 12), Qt::AlignLeft | Qt::AlignTop, num(m_vhi));
     p.drawText(QRectF(x0 + 3, height() - 13, 80, 12), Qt::AlignLeft | Qt::AlignBottom, num(m_vlo));
 
@@ -366,7 +366,7 @@ void CurveLane::paintEvent(QPaintEvent *)
     for (const auto &overlay : m_overlays) drawCurve(overlay.track, overlay.color, 1.5);
     if (any) drawCurve(drawn, m_track.oscillating ? palette.secondaryAccent : palette.link, 1.8);
     else if (m_overlays.empty()) {
-        p.setPen(QColor(110, 110, 118));
+        p.setPen(pxs::current().placeholder);
         p.drawText(rect(), Qt::AlignCenter, QStringLiteral("Click to add a key · drag to draw a pattern"));
     }
     if (!m_track.oscillating) {
@@ -377,13 +377,13 @@ void CurveLane::paintEvent(QPaintEvent *)
             pxs::core::timeline::bezierHandles(drawn.keys, k, drawn.captured, &t1, &v1, &t2, &v2);
             const QPointF a(xOf(drawn.keys[k].t), yOf(shownValue(k))), b(xOf(drawn.keys[k + 1].t), yOf(shownValue(k + 1)));
             const QPointF h1(xOf(t1), yOf(v1)), h2(xOf(t2), yOf(v2));
-            p.setPen(QPen(QColor(200, 200, 210, 140), 1));
+            p.setPen(QPen(QColor(pxs::current().muted.red(), pxs::current().muted.green(), pxs::current().muted.blue(), 140), 1));
             p.drawLine(a, h1);
             p.drawLine(b, h2);
             for (auto [h, key, out] : {std::tuple{h1, int(k), true}, std::tuple{h2, int(k + 1), false}}) {
                 const bool active = key == m_dragHandle && out == m_dragOut;
-                p.setPen(QPen(active ? QColor(Qt::white) : kHandle, 1.4));
-                p.setBrush(QColor(26, 26, 30));
+                p.setPen(QPen(active ? pxs::current().text : kHandle, 1.4));
+                p.setBrush(pxs::current().canvas);
                 p.drawEllipse(h, 3.5, 3.5);
             }
         }
@@ -392,10 +392,10 @@ void CurveLane::paintEvent(QPaintEvent *)
             const pxs::core::timeline::Key &key = m_track.keys[k];
             const QPointF c(xOf(key.t), yOf(shownValue(k)));
             if (c.x() < -6 || c.x() > width() + 6) continue;
-            const QColor fill = isSelected(int(k)) ? QColor(Qt::white) : palette.link;
+            const QColor fill = isSelected(int(k)) ? pxs::current().text : palette.link;
             if (k == 0 && key.isCurrentValue) {
                 p.setPen(QPen(palette.secondaryAccent, 2.5));
-                p.setBrush(QColor(26, 26, 30));
+                p.setBrush(pxs::current().canvas);
                 p.drawEllipse(c, 7, 7);
                 p.drawEllipse(c, 3, 3);
                 p.setPen(palette.secondaryAccent);
@@ -403,7 +403,7 @@ void CurveLane::paintEvent(QPaintEvent *)
                 p.drawText(QRectF(c.x() + 11, c.y() - 20, 90, 16), Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("CURRENT"));
                 continue;
             }
-            p.setPen(QPen(QColor(20, 20, 24), 1));
+            p.setPen(QPen(pxs::current().shadow, 1));
             p.setBrush(fill);
             if (m_track.mode != pxs::core::animation::Mode::Interpolated || key.curve == pxs::core::timeline::kHold) p.drawRect(QRectF(c.x() - 3.5, c.y() - 3.5, 7, 7));
             else if (key.curve == pxs::core::timeline::kBezier) p.drawPolygon(QPolygonF({c + QPointF(0, -5), c + QPointF(5, 0), c + QPointF(0, 5), c + QPointF(-5, 0)}));
@@ -412,8 +412,8 @@ void CurveLane::paintEvent(QPaintEvent *)
     }
     if (m_band) { // the rectangle of a selection
         const QRectF band = QRectF(m_bandFrom, m_bandTo).normalized();
-        p.setPen(QPen(QColor(255, 255, 255, 170), 1, Qt::DashLine));
-        p.setBrush(QColor(255, 255, 255, 22));
+        p.setPen(QPen(QColor(pxs::current().text.red(), pxs::current().text.green(), pxs::current().text.blue(), 170), 1, Qt::DashLine));
+        p.setBrush(QColor(pxs::current().text.red(), pxs::current().text.green(), pxs::current().text.blue(), 22));
         p.drawRect(band);
     }
     if (m_showPlayhead) {
@@ -423,7 +423,7 @@ void CurveLane::paintEvent(QPaintEvent *)
             const QPointF at(xOf(m_playhead), yOf(m_probe));
             p.setPen(QPen(kPlayhead, 1, Qt::DashLine));
             p.drawLine(QPointF(0, at.y()), at);
-            p.setPen(QPen(QColor(20, 20, 24), 1));
+            p.setPen(QPen(pxs::current().shadow, 1));
             p.setBrush(kPlayhead);
             p.drawEllipse(at, 5, 5);
         }

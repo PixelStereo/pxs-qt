@@ -158,7 +158,7 @@ inline constexpr char kStyleB[] = R"CSS(
 inline constexpr char kBody[] = R"HTML(
 <header><h1 id="title">Controls</h1><span id="state">…</span><button class="hb" id="edit" hidden>Edit</button><a class="hb" id="toShow" href="/show" hidden>Show control →</a></header>
 <nav id="tabs" hidden></nav>
-<div id="login" hidden><h2>NyxMap remote</h2><p id="loginText">Enter the code set in NyxMap (Settings › OSC › Remote).</p><input id="pin" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="numeric" placeholder="PIN"><button id="go">Connect</button></div>
+<div id="login" hidden><h2>Remote control</h2><p id="loginText">Enter the code shown by the application.</p><input id="pin" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="numeric" placeholder="PIN"><button id="go">Connect</button></div>
 <main id="grid" hidden></main>
 <aside id="sheet"></aside>
 )HTML";
@@ -173,7 +173,7 @@ inline constexpr char kScriptA[] = R"JS(
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
   const sv = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs || {}) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-  let pin = new URLSearchParams(location.search).get('pin') || sessionStorage.getItem('nyxmap-pin') || '', needPin = true;
+  let pin = new URLSearchParams(location.search).get('pin') || sessionStorage.getItem('pxs-pin') || '', needPin = true;
   let graphHist = {}, filterCat = null, busyAt = 0, ws = null, opened = false, failures = 0, controls = [], sizes = {}, inspectorMode = 'always', nameParts = 2, sharedPage = false, sel = new Set(), values = {}, byId = {}, pageId = -1, editing = false, busy = 0, again = false, sheetId = 0;
   const active = new Set(), sendAt = {}, tiles = {};
   const state = (text, cls) => { const s = $('#state'); s.textContent = text; s.className = cls || ''; };
@@ -237,7 +237,7 @@ inline constexpr char kScriptA[] = R"JS(
     if (needPin && !pin) return login();
     state('connecting…'); opened = false;
     ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws' + (needPin ? '?pin=' + encodeURIComponent(pin) : ''));
-    ws.onopen = () => { opened = true; failures = 0; sessionStorage.setItem('nyxmap-pin', pin); state('connected', 'ok'); };
+    ws.onopen = () => { opened = true; failures = 0; sessionStorage.setItem('pxs-pin', pin); state('connected', 'ok'); };
     ws.onmessage = e => {
       let m; try { m = JSON.parse(e.data); } catch (_) { return; }
       if (m.t === 'controls') {
@@ -251,7 +251,7 @@ inline constexpr char kScriptA[] = R"JS(
     };
     ws.onclose = () => {
       state('offline', 'bad');
-      if (needPin && !opened && ++failures >= 2) { sessionStorage.removeItem('nyxmap-pin'); pin = ''; login('Wrong PIN, or NyxMap cannot be reached. Enter the PIN again.'); return; }
+      if (needPin && !opened && ++failures >= 2) { sessionStorage.removeItem('pxs-pin'); pin = ''; login('Wrong PIN, or the application cannot be reached. Enter the PIN again.'); return; }
       setTimeout(connect, Math.min(4000, 400 + failures * 500));
     };
   }

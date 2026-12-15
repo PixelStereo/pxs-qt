@@ -24,7 +24,7 @@ int main(int argc, char **argv)
     CHECK(graphite.fill == QColor("#29c7e0") && graphite.link == graphite.fill);
     CHECK(signal.hue() == graphite.link.hue() && signal.saturation() < graphite.link.saturation());
     CHECK(pxs::resolve("@signal @onFill", graphite) == signal.name() + " " + graphite.dark.name());
-    for (const auto &palette : {pxs::graphite(), pxs::nyxmap()}) {
+    for (const auto &palette : {pxs::graphite()}) {
         // Both workspaces keep a neutral grey ramp, independent of the accent.
         for (const QColor &c : {palette.window, palette.base, palette.alternate, palette.button, palette.border, palette.light,
                                palette.midlight, palette.dark, palette.shadow, palette.text, palette.muted, palette.placeholder})
@@ -135,7 +135,9 @@ int main(int argc, char **argv)
     auto *own = new QProxyStyle(QStyleFactory::create("Fusion"));
     app.setStyle(own);
     pxs::apply(app, pxs::graphite());
-    pxs::apply(app, pxs::nyxmap());
+    pxs::Palette lighter = pxs::graphite();
+    lighter.window = QColor("#1d1d1d");
+    pxs::apply(app, lighter);
     CHECK(qobject_cast<QProxyStyle *>(QApplication::style()) == nullptr || QApplication::style() == own);
     return failures ? 1 : 0;
 }

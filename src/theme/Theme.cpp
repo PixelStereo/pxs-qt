@@ -33,14 +33,7 @@ Palette graphite()
     p.text = "#f2f2f2"; p.muted = "#bbbbbb"; p.placeholder = "#999999";
     p.in = p.link; p.out = p.secondaryAccent; p.ok = signalColor(p.link); p.warn = "#f6c15b"; p.bad = "#fc8181";
     protocols(p);
-    return p;
-}
-
-Palette nyxmap()
-{
-    Palette p = graphite();
-    p.window = "#1d1d1d";
-    p.alternate = "#222222";
+    p.canvas = "#1b1b1b"; p.gridMinor = "#2e2e2e"; p.gridMajor = "#474747";
     return p;
 }
 
@@ -60,7 +53,7 @@ QString resolve(QString s, const Palette &p)
     return s.replace("@midlight", p.midlight.name()).replace("@alternate", p.alternate.name())
         .replace("@link", p.link.name()).replace("@placeholder", p.placeholder.name())
         .replace("@shadow", p.shadow.name()).replace("@dark", p.dark.name())
-        .replace("@window", p.window.name()).replace("@light", p.light.name())
+        .replace("@canvas", p.canvas.name()).replace("@window", p.window.name()).replace("@light", p.light.name())
         .replace("@text", p.text.name()).replace("@muted", p.muted.name()).replace("@fill", p.fill.name())
         .replace("@button", p.button.name()).replace("@base", p.base.name())
         .replace("@border", p.border.name()).replace("@focus", p.link.name())
@@ -99,7 +92,7 @@ QString buttons(const Palette &p)
     QString sheet = QStringLiteral(
         "QPushButton, QToolButton { background:%1; color:@text; border:1px solid %2; border-radius:6px; }\n"
         "QPushButton:hover, QToolButton:hover { background:%3; border-color:%4; }\n"
-        "QPushButton:focus, QToolButton:focus { border-color:@border; }\n"
+        "QPushButton:focus, QToolButton:focus { border-color:@text; }\n"
         "QPushButton:checked, QToolButton:checked { background:%5; border-color:@focus; }\n"
         "QPushButton:checked:hover, QToolButton:checked:hover { background:%6; border-color:@focus; }\n"
         "QPushButton:pressed, QToolButton:pressed, QPushButton:checked:pressed, QToolButton:checked:pressed { background:@window; }\n"
@@ -120,6 +113,10 @@ QString buttons(const Palette &p)
     coloured(QStringLiteral("QPushButton[tone=\"bad\"]"), p.bad, true);
     coloured(QStringLiteral("QPushButton#learn"), p.bad, false);
     coloured(QStringLiteral("QPushButton[tone=\"warn\"]"), p.warn, false);
+    // The keyboard's place is always seen, on every button, whatever colour it has: a light ring, not the accent that says "on"
+    sheet += QStringLiteral("QPushButton:focus, QToolButton:focus, QPushButton:checked:focus, QToolButton:checked:focus, QPushButton#accent:focus, "
+                            "QPushButton#trigger:focus, QPushButton#learn:focus, QPushButton#learn:checked:focus, QPushButton[tone]:focus, "
+                            "QPushButton[tone]:checked:focus { border-color:@text; }\n");
     return resolve(sheet, p);
 }
 } // namespace
@@ -138,8 +135,8 @@ QStatusBar { background:@dark; color:@muted; border-top:1px solid @light; }
 QStatusBar::item { border:none; }
 QStatusBar QLabel { padding:1px 6px; }
 
-QFrame#topbar { background:@base; border:1px solid @light; border-radius:10px; }
-QFrame#footer { background:@base; border:1px solid @light; border-radius:10px; }
+QFrame#topbar { background:@base; border:1px solid @light; border-radius:8px; }
+QFrame#footer { background:@base; border:1px solid @light; border-radius:8px; }
 QFrame#sep { background:@light; max-width:1px; min-width:1px; }
 
 QPushButton { padding:4px 10px; min-height:18px; }
@@ -148,7 +145,7 @@ QPushButton#accent { font-weight:600; }
 QPushButton#trigger { font-weight:600; letter-spacing:1px; }
 QToolButton { padding:3px 10px; }
 
-QComboBox { background:@button; color:@text; border:1px solid @light; border-radius:5px; padding:4px 8px; min-height:18px; }
+QComboBox { background:@button; color:@text; border:1px solid @light; border-radius:6px; padding:4px 8px; min-height:18px; }
 QComboBox:hover, QComboBox:focus { border-color:@focus; }
 QComboBox:disabled { color:@placeholder; }
 QComboBox[compact="true"] { background:transparent; border:1px solid transparent; padding:0 4px; }
@@ -158,7 +155,7 @@ QComboBox QAbstractItemView { background:@base; color:@text; border:1px solid @l
 
 QLineEdit[role="field"] { min-height:26px; }
 QLineEdit[role="field"], QAbstractSpinBox[role="field"] {
-    color:@text; background:@button; border:1px solid @light; border-radius:5px; padding:0 8px;
+    color:@text; background:@button; border:1px solid @light; border-radius:6px; padding:0 8px;
 }
 QLineEdit[role="field"]:hover, QAbstractSpinBox[role="field"]:hover { border-color:@border; }
 QLineEdit[role="field"]:focus, QAbstractSpinBox[role="field"]:focus { border-color:@focus; }
@@ -180,8 +177,8 @@ QGroupBox::title { subcontrol-origin:margin; left:8px; padding:0 4px; color:@foc
 QGroupBox[foldBox="true"]::title { left:22px; }
 QGroupBox#section { border:1px solid @border; border-radius:8px; margin-top:9px; }
 QGroupBox#section::title { color:@text; subcontrol-origin:margin; left:11px; padding:0 5px; font-weight:600; }
-QLabel#caption { color:@muted; font-size:10px; }
-QLabel#stat { color:@muted; font-size:10px; letter-spacing:1px; }
+QLabel#caption { color:@muted; font-size:11px; }
+QLabel#stat { color:@muted; font-size:11px; letter-spacing:1px; }
 QHeaderView::section { background:@midlight; color:@text; border:0; border-right:1px solid @light;
     border-bottom:1px solid @border; padding:4px 6px; }
 QSplitter::handle:hover { background:@focus; }
@@ -199,7 +196,7 @@ QTabBar::tab:disabled { color:@border; border-color:@midlight; }
 
 /* Roles: a widget takes a look by its role property, set in code (setProperty("role", ...)), so that no sheet carries a colour
    of its own. A pill or a chip shows a state through its state property. */
-QFrame[role="card"] { background:@base; border:1px solid @border; border-radius:10px; }
+QFrame[role="card"] { background:@base; border:1px solid @border; border-radius:8px; }
 QFrame[role="card"][state="warn"] { border-color:@warn; }
 QFrame[role="card"][state="bad"] { border-color:@bad; }
 QLabel[role="kicker"] { color:@muted; font-size:10px; font-weight:600; }
@@ -207,7 +204,7 @@ QLabel[role="title"] { color:@text; font-size:21px; font-weight:600; }
 QLabel[role="pageTitle"] { color:@text; font-size:26px; font-weight:600; }
 QLabel[role="address"] { font-family:Menlo,Consolas,monospace; padding:8px 0; }
 QLabel[role="secondary"] { color:@muted; }
-QLabel[role="chip"] { color:@muted; border:1px solid @border; border-radius:10px; padding:2px 8px; }
+QLabel[role="chip"] { color:@muted; border:1px solid @border; border-radius:8px; padding:2px 8px; }
 QLabel[role="chip"] b { color:@text; }
 QLabel[role="pill"] { color:@muted; border:none; padding:2px 4px; font-size:12px; font-weight:500; }
 QLabel[role="pill"][state="in"] { color:@in; border-color:@in; }
@@ -220,7 +217,7 @@ QLabel[role="notice"][state="warn"] { border-color:@warn; }
 QLabel[role="notice"][state="bad"] { border-color:@bad; }
 QPushButton[role="tab"] { padding:3px 9px; font-weight:600; }
 QPushButton[role="chip"] { padding:4px 12px; }
-QFrame[role="drawer"] { background:@base; border:none; border-radius:10px; }
+QFrame[role="drawer"] { background:@base; border:none; border-radius:8px; }
 QScrollBar:vertical { background:transparent; width:10px; margin:0; }
 QScrollBar:horizontal { background:transparent; height:10px; margin:0; }
 QScrollBar::handle:vertical, QScrollBar::handle:horizontal { background:@light; border-radius:4px; min-height:24px; min-width:24px; margin:2px; }

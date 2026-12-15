@@ -1,3 +1,4 @@
+#include <pxs/Theme.h>
 #include "TimelineInternal.h"
 
 namespace pxs::timelineview {
@@ -72,18 +73,18 @@ AnimEditor::AnimEditor(pxs::core::animation::Host *host, QUndoStack *undo, Layou
     m_all->setToolTip(QStringLiteral("The whole duration, the whole range of each number"));
     auto gray = [](const QString &t) {
         auto *l = new QLabel(t);
-        l->setStyleSheet("color:#9a9aa0;");
+        l->setStyleSheet(pxs::resolve(QStringLiteral("color:@muted;"), pxs::current()));
         return l;
     };
     // The names of the duration and the speed: a click puts them back (4 s, 1×)
     auto durationLabel = [this](bool dim) {
         auto *l = new ResetLabel(QStringLiteral("Duration"), [this] { m_duration->setValue(pxs::core::animation::Animation().duration); });
-        if (dim) l->setStyleSheet("color:#9a9aa0;");
+        if (dim) l->setStyleSheet(pxs::resolve(QStringLiteral("color:@muted;"), pxs::current()));
         return l;
     };
     auto speedLabel = [this](bool dim) {
         auto *l = new ResetLabel(QStringLiteral("Speed"), [this] { m_speed->setValue(pxs::core::animation::Animation().speed); });
-        if (dim) l->setStyleSheet("color:#9a9aa0;");
+        if (dim) l->setStyleSheet(pxs::resolve(QStringLiteral("color:@muted;"), pxs::current()));
         return l;
     };
     m_transport = new pxs::FlowLayout(nullptr, 6); // wraps in a narrow pane: its width is the widest item, not the sum
@@ -163,10 +164,10 @@ AnimEditor::AnimEditor(pxs::core::animation::Host *host, QUndoStack *undo, Layou
     m_position->setAccessibleName(QStringLiteral("Playback position"));
     m_position->setToolTip(QStringLiteral("Playback position — drag to seek within the current pass"));
     m_position->setRange(0, kPlaybackSteps);
-    m_position->setStyleSheet(QStringLiteral(
-        "QSlider::groove:horizontal { height:6px; border:1px solid #6a6a77; border-radius:3px; background:#202027; }"
-        "QSlider::sub-page:horizontal { background:#4cd964; border-radius:3px; }"
-        "QSlider::handle:horizontal { width:12px; margin:-5px 0; background:#e6e6ed; border:1px solid #9a9aa7; border-radius:3px; }"));
+    m_position->setStyleSheet(pxs::resolve(QStringLiteral(
+        "QSlider::groove:horizontal { height:6px; border:1px solid @border; border-radius:4px; background:@canvas; }"
+        "QSlider::sub-page:horizontal { background:@ok; border-radius:4px; }"
+        "QSlider::handle:horizontal { width:12px; margin:-5px 0; background:@text; border:1px solid @border; border-radius:4px; }"), pxs::current()));
     auto *scrub = new QHBoxLayout;
     scrub->setSpacing(4);
     auto *previousKey = new QPushButton(QStringLiteral("‹"));
@@ -206,7 +207,7 @@ AnimEditor::AnimEditor(pxs::core::animation::Host *host, QUndoStack *undo, Layou
     m_time->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     m_playbackState->setAlignment(Qt::AlignCenter);
     m_totalTime->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    m_totalTime->setStyleSheet(QStringLiteral("color:#b9b9c5;"));
+    m_totalTime->setStyleSheet(pxs::resolve(QStringLiteral("color:@muted;"), pxs::current()));
     playbackLayout->addLayout(readouts);
     controlsLayout->addWidget(playback);
 
@@ -604,8 +605,8 @@ void AnimEditor::poll()
     m_time->setText(playbackTime(pos));
     m_totalTime->setText(playbackTime(d));
     m_playbackState->setText(stateText);
-    const QColor stateColor = a.state == pxs::core::timeline::State::Playing ? kPlayhead
-                            : a.state == pxs::core::timeline::State::Paused ? QColor("#efc374") : QColor("#b9b9c5");
+    const QColor stateColor = a.state == pxs::core::timeline::State::Playing ? kPlayhead()
+                            : a.state == pxs::core::timeline::State::Paused ? pxs::current().warn : pxs::current().muted;
     const QString stateStyle = QStringLiteral("color:%1;").arg(stateColor.name());
     if (m_playbackState->styleSheet() != stateStyle) m_playbackState->setStyleSheet(stateStyle);
     const QString description = QStringLiteral("%1 / %2 · %3").arg(m_time->text(), m_totalTime->text(), stateText);

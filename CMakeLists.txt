@@ -176,14 +176,14 @@ target_link_libraries(pxs_animview PUBLIC pxs::widgets pxs-core::animation pxs-c
 
 # Interactions: a value driven from outside (a key, a MIDI controller, an OSC message, a signal) through a chain of
 # filters (remap, average, attack-release, curve, threshold, toggle, envelope…), with pick-up and an Action mode; the
-# graph of them. From NyxMap, where it is the Interaction panel's model. Qt Core only.
+# graph of them. Qt Core only.
 add_library(pxs_interaction STATIC src/interaction/Interactions.cpp src/interaction/Anim.cpp src/interaction/TimelineTree.cpp src/interaction/TimelineTree.h src/interaction/Interactions.h
     src/interaction/InteractionGraph.h src/interaction/Anim.h)
 add_library(pxs::interaction ALIAS pxs_interaction)
 target_include_directories(pxs_interaction PUBLIC src/interaction)
 target_link_libraries(pxs_interaction PUBLIC Qt6::Core pxs-core::timeline pxs-core::animation pxs-core::filter pxs-core::interaction pxs::params PRIVATE pxs-core::device)
 
-# Sequences, the cue lists of a show (from NyxMap): ordered steps that recall a snapshot or a preset or drive a timeline, played by GO,
+# Sequences, the cue lists of a show: ordered steps that recall a snapshot or a preset or drive a timeline, played by GO,
 # with their waits, follows, groups, tracking and clocks. All of that is pxs-core's (pxs-core::sequence): this is its Qt face, with the
 # signals of its changes and the timer that moves its time (Sequencer.h), and the musical clock with the application's change feed (BeatClock.h)
 add_library(pxs_sequence STATIC src/sequence/Sequencer.cpp src/sequence/BeatClock.cpp src/sequence/pxs/Sequencer.h src/sequence/pxs/BeatClock.h)
@@ -193,9 +193,10 @@ target_include_directories(pxs_sequence PUBLIC src/sequence)
 target_link_libraries(pxs_sequence PUBLIC pxs-core::sequence pxs::params Qt6::Core)
 
 # A sequence as a cue list on screen, for an application whose steps drive timelines (OSCQlock): GO, the step on standby, the times
-# of the steps on their way in NyxMap's colours, undo steps. Qt Widgets
+# of the steps on their way in their colours, undo steps. Qt Widgets
 add_library(pxs_sequenceview STATIC src/sequenceview/SequenceView.cpp src/sequenceview/pxs/SequenceView.h)
 add_library(pxs::sequenceview ALIAS pxs_sequenceview)
+target_link_libraries(pxs_sequenceview PUBLIC pxs::theme)
 set_target_properties(pxs_sequenceview PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_sequenceview PUBLIC src/sequenceview)
 target_link_libraries(pxs_sequenceview PUBLIC pxs::sequence Qt6::Widgets)
@@ -230,7 +231,7 @@ add_library(pxs::dmx ALIAS pxs_dmx)
 target_include_directories(pxs_dmx INTERFACE src/dmx)
 target_link_libraries(pxs_dmx INTERFACE Qt6::Core pxs-core::dmx)
 
-# DMX on the network: a Monitor (Art-Net and sACN in, what each source sends, the merge of the sources) and a Transmitter. From DMXPulse.
+# DMX on the network: a Monitor (Art-Net and sACN in, what each source sends, the merge of the sources) and a Transmitter.
 add_library(pxs_dmxnet STATIC src/dmx/DmxNet.cpp src/dmx/pxs/DmxNet.h)
 add_library(pxs::dmxnet ALIAS pxs_dmxnet)
 set_target_properties(pxs_dmxnet PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
@@ -243,21 +244,23 @@ set_target_properties(pxs_dmxout PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_dmxout PUBLIC src/dmxout)
 target_link_libraries(pxs_dmxout PUBLIC pxs::dmx Qt6::Network Threads::Threads)
 
-# DMX on screen: the grid of 512 channels with its editor (the network's level above the level to send). From DMXPulse. Qt Widgets.
+# DMX on screen: the grid of 512 channels with its editor (the network's level above the level to send). Qt Widgets.
 add_library(pxs_dmxview STATIC src/dmxview/ChannelGrid.cpp src/dmxview/LevelControl.cpp src/dmxview/pxs/ChannelGrid.h src/dmxview/pxs/LevelControl.h)
 add_library(pxs::dmxview ALIAS pxs_dmxview)
+target_link_libraries(pxs_dmxview PUBLIC pxs::theme)
 set_target_properties(pxs_dmxview PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_dmxview PUBLIC src/dmxview)
 target_link_libraries(pxs_dmxview PUBLIC Qt6::Widgets)
 
-# Curves on screen: the keys of an animation track (click, drag, draw, easings, Bézier) and the ADSR envelope to take in the hand. From NyxMap. Qt Widgets.
+# Curves on screen: the keys of an animation track (click, drag, draw, easings, Bézier) and the ADSR envelope to take in the hand. Qt Widgets.
 add_library(pxs_curveview STATIC src/curveview/CurveLane.cpp src/curveview/pxs/CurveLane.h src/curveview/pxs/AdsrCurve.h)
 add_library(pxs::curveview ALIAS pxs_curveview)
+target_link_libraries(pxs_curveview PUBLIC pxs::theme)
 set_target_properties(pxs_curveview PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_curveview PUBLIC src/curveview)
 target_link_libraries(pxs_curveview PUBLIC pxs::interaction pxs::theme Qt6::Widgets)
 
-# The chain of filters of one signal on screen: cards to fold, move by drag and set, with the signal before and after. From MpOsc. Qt Widgets.
+# The chain of filters of one signal on screen: cards to fold, move by drag and set, with the signal before and after. Qt Widgets.
 add_library(pxs_filterview STATIC src/filterview/FilterEditor.cpp src/filterview/pxs/FilterEditor.h
     src/filterview/TargetChooser.cpp src/filterview/pxs/TargetChooser.h)
 add_library(pxs::filterview ALIAS pxs_filterview)
@@ -265,10 +268,11 @@ set_target_properties(pxs_filterview PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_
 target_include_directories(pxs_filterview PUBLIC src/filterview)
 target_link_libraries(pxs_filterview PUBLIC pxs::interaction pxs::widgets pxs::curveview Qt6::Widgets)
 
-# The editor of a timeline (from NyxMap): its transport, its ruler and zoom, and a row per track (keys or a wave, colours, events, points,
+# The editor of a timeline : its transport, its ruler and zoom, and a row per track (keys or a wave, colours, events, points,
 # filters), on what an application tells it through a Host. Qt Widgets.
 add_library(pxs_timelineview STATIC src/timelineview/AnimEditor.cpp src/timelineview/TrackRow.cpp src/timelineview/EventLane.cpp src/timelineview/ColorLane.cpp src/timelineview/TimeRuler.cpp src/timelineview/XyPathPreview.cpp src/timelineview/Menus.cpp src/timelineview/TimelineInternal.h src/timelineview/pxs/TimelineEditor.h)
 add_library(pxs::timelineview ALIAS pxs_timelineview)
+target_link_libraries(pxs_timelineview PUBLIC pxs::theme)
 set_target_properties(pxs_timelineview PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_timelineview PUBLIC src/timelineview)
 target_link_libraries(pxs_timelineview PUBLIC pxs::interaction pxs::params pxs::curveview pxs::widgets pxs::filterview Qt6::Widgets)
@@ -418,6 +422,10 @@ if(PXS_BUILD_TESTS)
     add_executable(pxs_widgets_test test/widgets_test.cpp)
     target_link_libraries(pxs_widgets_test PRIVATE pxs::widgets)
     add_test(NAME widgets COMMAND pxs_widgets_test)
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_FOUND)
+        add_test(NAME design_tokens COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_design_tokens.py)
+    endif()
     add_test(NAME build_id COMMAND ${CMAKE_COMMAND} -DPXS_ROOT=${CMAKE_CURRENT_SOURCE_DIR}
              -P ${CMAKE_CURRENT_SOURCE_DIR}/test/build_id_test.cmake)
 endif()

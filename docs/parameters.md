@@ -1,7 +1,7 @@
 # Declaring a parameter
 
 `pxs::core::tree::Parameter` (pxs-core: no Qt; `pxs::params` is the CMake target that brings it) is how an application says what can be read, written, saved and driven from outside (OSC, a timeline, a
-snapshot), and how the others are told when it changes. It comes from NyxMap, where every control is declared once and
+snapshot), and how the others are told when it changes. Every control is declared once and
 everything else (the interface, OSC, OSCQuery, files) derives from that declaration.
 
 ## Declare it where it is made
@@ -57,5 +57,5 @@ read them back in their order; an address the holder no longer has goes to `unkn
 - Addresses are hierarchical and lowercase; a switch is the child `enable` of what it switches.
 - A new application declares its parameters this way before writing its own OSC or file code.
 
-Not in `pxs` yet: the OSC namespace and OSCQuery server (NyxMap's `OscNamespace`, AtemRemoteOSC's `OscQueryTree`), which
+Not in `pxs` yet: the OSC namespace and OSCQuery server (each application has its own), which
 are to be derived from `ParamInfo`.

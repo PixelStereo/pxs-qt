@@ -1,3 +1,4 @@
+#include <pxs/Theme.h>
 #include "TimelineInternal.h"
 
 namespace pxs::timelineview {
@@ -78,7 +79,7 @@ void TrackRow::build()
     if (side) {
         head->setFixedWidth(m_ed->headerWidth());
         head->setObjectName("trackHead");
-        head->setStyleSheet("#trackHead { background:#27272e; border-right:1px solid #62626e; }");
+        head->setStyleSheet(pxs::resolve(QStringLiteral("#trackHead { background:@alternate; border-right:1px solid @border; }"), pxs::current()));
         head->setAttribute(Qt::WA_StyledBackground);
     }
     auto *g = new QGridLayout(head);
@@ -176,7 +177,7 @@ void TrackRow::build()
     m_amp->setToolTip(QStringLiteral("How far it goes each way"));
     auto small = [](const QString &t, std::function<void()> reset) {
         auto *l = new ResetLabel(t, std::move(reset));
-        l->setStyleSheet("color:#9a9aa0;");
+        l->setStyleSheet(pxs::resolve(QStringLiteral("color:@muted;"), pxs::current()));
         return l;
     };
     // Their resets: a period of a second, no phase, the way a wave goes around this number (Engine::waveAround)
