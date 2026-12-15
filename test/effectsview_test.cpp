@@ -2,7 +2,11 @@
 #include <pxs/ChainCards.h>
 #include <SliderField.h>
 
+#include <QClipboard>
 #include <QDoubleSpinBox>
+#include <QGuiApplication>
+#include <QJsonObject>
+#include <QListWidget>
 #include <QLabel>
 #include <QLayout>
 #include <QProgressBar>
@@ -36,6 +40,17 @@ public:
     void moveEffect(int row, int target) override { names.move(row, target); }
     void setEffectEnabled(int, bool) override {}
     void setEffectValue(int, int, double) override {}
+    QJsonArray exportEffects(const std::vector<int> &rows) const override
+    {
+        QJsonArray out;
+        for (int row : rows) out.append(QJsonObject{{"kind", names.at(row)}});
+        return out;
+    }
+    bool importEffects(const QJsonArray &entries, int at) override
+    {
+        for (const auto &entry : entries) names.insert(at++, entry.toObject().value("kind").toString() + "*");
+        return true;
+    }
 };
 
 template <typename Widget>
@@ -49,6 +64,32 @@ Widget *named(QWidget *card, const QString &name)
 class EffectsViewTest : public QObject {
     Q_OBJECT
 private slots:
+    void selectCopyPaste()
+    {
+        TestHost host;
+        pxs::EffectsView view(host);
+        view.resize(640, 420);
+        view.show();
+        auto *list = view.findChild<QListWidget *>();
+        const auto click = [&](int row, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+            QTest::mouseClick(list->itemWidget(list->item(row)), Qt::LeftButton, mods, QPoint(3, 3));
+        };
+        click(0);
+        click(1, Qt::ControlModifier);
+        QCOMPARE(view.selection(), (std::vector<int>{0, 1}));
+        view.copySelection();
+        QVERIFY(view.clipboardHasEffects());
+        view.pasteFromClipboard(); // after the last selected one
+        QCOMPARE(host.names, (QStringList{"First", "Second", "First*", "Second*", "Third"}));
+        QCOMPARE(view.selection(), (std::vector<int>{2, 3}));
+        view.cutSelection();
+        QCOMPARE(host.names, (QStringList{"First", "Second", "Third"}));
+        view.clearSelection();
+        view.pasteFromClipboard(); // at the end
+        QCOMPARE(host.names.size(), 5);
+        QGuiApplication::clipboard()->setText("not effects");
+        QVERIFY(!view.clipboardHasEffects());
+    }
     void alignSliderTracks()
     {
         TestHost host;

@@ -10,6 +10,8 @@ class QLineEdit;
 #include <functional>
 #include <vector>
 
+class QContextMenuEvent;
+class QKeyEvent;
 class QLabel;
 class QMenu;
 class QProgressBar;
@@ -57,6 +59,7 @@ struct Signal {
   bool unfolded = false;                          // the cards of an existing chain start with their settings shown
   double targetLo = NAN, targetHi = NAN;          // what a Remap writes to (default: the range of the signal)
   FilterChain invert;                             // what "Invert" adds, for this signal (empty: no Invert in the menu)
+  QString otherSide;                              // the menu entry that sends the selected filters to the chain on the other side ("Move to Target filters"; empty: none)
 };
 
 // The chain of filters of one signal. A fixed bar above the list shows its input. Each card shows its own output.
@@ -82,6 +85,17 @@ public:
   void setGroupFolded(bool unfolded);
   void renameFilter(int index, const QString &name);
   // The range of the signal after the first `count` filters: a Remap writes its Out range, a Clamp its ends, a curve or a threshold 0 to 1
+  // The selection: a click on a card selects it, Ctrl/⌘+click adds or removes one, Shift+click selects up to it. Copy, Cut, Paste, Select All and
+  // Delete (keys, or the right-click menu) work on it; a paste goes after the last selected filter (none: at the end) and is selected.
+  // The clipboard holds the filters as JSON text, so they go from one chain to another, and from one application to another.
+  std::vector<int> selection() const;
+  void selectAll();
+  void clearSelection();
+  void copySelection() const;
+  void cutSelection();
+  void pasteFromClipboard();
+  void removeSelection();
+  bool clipboardHasFilters() const;
   static std::pair<double, double> spanAfter(const FilterChain &chain, double lo, double hi, size_t count);
 
 signals:
@@ -89,10 +103,16 @@ signals:
   void chainChanged(const pxs::filterview::FilterChain &chain, bool final);
   // The same, with what was done ("Move Filter", "Edit Curve"…) and a key that joins the steps of a drag: for an undo stack
   void chainEdited(const pxs::filterview::FilterChain &chain, const QString &text, const QString &merge);
+  // "Move to the other side" was chosen for the selected filters (their places in this chain): whoever holds both chains takes them out
+  // of this one and puts them in the other, in one change. Only offered when the signal has an `otherSide`.
+  void moveToOtherSideRequested(const std::vector<int> &indices);
 
 protected:
   void resizeEvent(QResizeEvent *event) override;
   bool eventFilter(QObject *watched, QEvent *event) override;
+  bool event(QEvent *event) override;
+  void keyPressEvent(QKeyEvent *event) override;
+  void contextMenuEvent(QContextMenuEvent *event) override;
 
 private:
   void rebuild();
@@ -103,10 +123,15 @@ private:
   void alignInputBar();
   void addFilter(interaction::InteractionFilter kind);
   void showInput(bool available, double value);
+  void clickCard(int index, Qt::KeyboardModifiers modifiers);
+  void applySelection();
+  void insertStages(const FilterChain &stages, int at, const QString &text);
 
   Signal spec;
   bool active = false;
   FilterChain filters;
+  std::vector<int> picked; // the selected cards, sorted
+  int anchor = -1;         // where a Shift+click starts from
   std::vector<bool> open; // which cards are unfolded, in the order of the chain
   QLabel *title;
   QProgressBar *input;

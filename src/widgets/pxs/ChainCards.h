@@ -25,6 +25,10 @@ public:
     static constexpr int sideMargin = 6;
     static QProgressBar *createMeter(const QString &name, const QString &tooltip);
     QProgressBar *addMeter(const QString &name, const QString &tooltip);
+    // The card highlighted as part of the editor's selection
+    void setSelected(bool selected);
+    // A click that did not become a drag, with the keyboard modifiers held (the editor decides what it selects)
+    std::function<void(Qt::KeyboardModifiers)> clicked;
 
 protected:
     QToolButton *fold, *remove;
@@ -35,6 +39,7 @@ protected:
     bool eventFilter(QObject *, QEvent *) override;
     void mousePressEvent(QMouseEvent *) override;
     void mouseMoveEvent(QMouseEvent *) override;
+    void mouseReleaseEvent(QMouseEvent *) override;
 
 private:
     friend class ChainCardList;
@@ -43,6 +48,7 @@ private:
     QLabel *grip;
     QVBoxLayout *column;
     QPoint pressed{-1, -1};
+    bool clickPending{false};
     int dragTarget{-1};
 };
 
