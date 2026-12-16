@@ -1,3 +1,5 @@
+#include <QCoreApplication>
+#include <pxs/Theme.h>
 #include "TimelineInternal.h"
 
 namespace pxs::timelineview {
@@ -11,8 +13,8 @@ XyPathPreview::XyPathPreview(QWidget *parent) : QWidget(parent)
     setFixedHeight(150);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     setCursor(Qt::CrossCursor);
-    setAccessibleName(QStringLiteral("XY path preview"));
-    setToolTip(QStringLiteral("Sampled XY path for the current pass. Click or drag along the path to seek both axes.\n"
+    setAccessibleName(QCoreApplication::translate("pxs", "XY path preview"));
+    setToolTip(QCoreApplication::translate("pxs", "Sampled XY path for the current pass. Click or drag along the path to seek both axes.\n"
                               "Blue: start. Gold: end. Green: playhead. Disabled axes use their current parameter value.\n"
                               "X and Y use the ranges shown; this is a parameter plot, not a composition view."));
 }
@@ -119,11 +121,11 @@ void XyPathPreview::paintEvent(QPaintEvent *)
     samplePath();
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
-    p.fillRect(rect(), QColor(26, 26, 30));
+    p.fillRect(rect(), pxs::current().canvas);
     const auto area = plotRect();
     if (area.width() <= 0 || area.height() <= 0) return;
-    p.setPen(QColor(70, 70, 80)); p.drawRect(area);
-    p.setPen(QColor(44, 44, 50));
+    p.setPen(pxs::current().gridMajor); p.drawRect(area);
+    p.setPen(pxs::current().gridMinor);
     for (int k = 1; k < 4; ++k) {
         const double x = area.left() + area.width() * k / 4;
         const double y = area.top() + area.height() * k / 4;
@@ -131,7 +133,7 @@ void XyPathPreview::paintEvent(QPaintEvent *)
         p.drawLine(QPointF(area.left(), y), QPointF(area.right(), y));
     }
     QFont f = font(); f.setPointSizeF(f.pointSizeF() * .8); p.setFont(f);
-    p.setPen(QColor(185, 185, 195));
+    p.setPen(pxs::current().muted);
     p.drawText(QRectF(5, 1, width() - 10, 18), Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("XY path · current pass"));
     p.drawText(QRectF(0, area.top() - 4, 35, 16), Qt::AlignRight, num(m_bounds[1].second));
     p.drawText(QRectF(0, area.bottom() - 12, 35, 16), Qt::AlignRight, num(m_bounds[1].first));
@@ -154,8 +156,8 @@ void XyPathPreview::paintEvent(QPaintEvent *)
         if (!std::isfinite(m_samples[k][0]) || !std::isfinite(m_samples[k][1])) continue;
         const double t = double(k) / double(m_samples.size() - 1);
         QColor color =
-            QColor::fromRgbF(float((1 - t) * kCurve.redF() + t * kWave.redF()), float((1 - t) * kCurve.greenF() + t * kWave.greenF()),
-                             float((1 - t) * kCurve.blueF() + t * kWave.blueF()));
+            QColor::fromRgbF(float((1 - t) * kCurve().redF() + t * kWave().redF()), float((1 - t) * kCurve().greenF() + t * kWave().greenF()),
+                             float((1 - t) * kCurve().blueF() + t * kWave().blueF()));
         if (!m_track.enabled) color.setAlphaF(.35f);
         p.setPen(QPen(color, 2.3, Qt::SolidLine, Qt::RoundCap));
         p.drawPoint(mapPoint(m_samples[k]));
@@ -164,12 +166,12 @@ void XyPathPreview::paintEvent(QPaintEvent *)
         const auto value = valueAt(time);
         if (!std::isfinite(value[0]) || !std::isfinite(value[1])) return;
         const auto point = mapPoint(value);
-        p.setPen(QPen(color, 1.8)); p.setBrush(QColor(26, 26, 30));
+        p.setPen(QPen(color, 1.8)); p.setBrush(pxs::current().canvas);
         if (square) p.drawRect(QRectF(point.x() - 3, point.y() - 3, 6, 6));
         else p.drawEllipse(point, 4, 4);
     };
-    marker(0, kCurve, false); marker(m_duration, kWave, true);
-    marker(m_position, m_running ? kPlayhead : kHandle, false);
+    marker(0, kCurve(), false); marker(m_duration, kWave(), true);
+    marker(m_position, m_running ? kPlayhead() : kHandle(), false);
     p.restore();
 }
 

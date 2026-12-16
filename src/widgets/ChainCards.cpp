@@ -1,3 +1,4 @@
+#include <pxs/Theme.h>
 #include <pxs/ChainCards.h>
 
 #include <QApplication>
@@ -27,11 +28,11 @@ ChainCard::ChainCard(const QString &title)
 {
     setProperty("role", "chainCard");
     setAttribute(Qt::WA_StyledBackground);
-    setStyleSheet("QWidget[role=chainCard] { border:1px solid palette(mid); border-radius:5px; }"
-                  "QWidget[role=chainCard][selected=true] { border:2px solid palette(highlight); }");
+    setStyleSheet(pxs::resolve(QStringLiteral("QWidget[role=chainCard] { border:1px solid palette(mid); border-radius:@radius-m; }"
+                  "QWidget[role=chainCard][selected=true] { border:2px solid palette(highlight); }"), pxs::current()));
     column = new QVBoxLayout(this);
-    column->setContentsMargins(sideMargin, 4, sideMargin, 4);
-    column->setSpacing(4);
+    column->setContentsMargins(sideMargin, pxs::tokens::kSpaceXs, sideMargin, pxs::tokens::kSpaceXs);
+    column->setSpacing(pxs::tokens::kSpaceXs);
     auto *header = new QHBoxLayout;
     grip = new QLabel(QStringLiteral("⋮⋮"));
     grip->setObjectName("chainGrip");
@@ -63,8 +64,8 @@ ChainCard::ChainCard(const QString &title)
 
     body = new QWidget;
     auto *settings = new QVBoxLayout(body);
-    settings->setContentsMargins(24, 0, 0, 0);
-    settings->setSpacing(4);
+    settings->setContentsMargins(pxs::tokens::kSpaceXl, 0, 0, 0);
+    settings->setSpacing(pxs::tokens::kSpaceXs);
     column->addWidget(body);
     setExpanded(false);
 }
@@ -192,7 +193,7 @@ ChainCardList::ChainCardList(QWidget *parent) : QListWidget(parent)
     setSelectionMode(NoSelection);
     setVerticalScrollMode(ScrollPerPixel);
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    setSpacing(3);
+    setSpacing(pxs::tokens::kSpaceXs);
     setAcceptDrops(true);
     viewport()->setAcceptDrops(true);
     setDragEnabled(false);

@@ -184,3 +184,17 @@ what an application must write is listed under **Breaking** in [CHANGELOG.md](CH
 ## License
 
 GNU Affero General Public License, version 3 ([LICENSE](LICENSE)).
+
+### Running a saved project without Qt
+
+Keep the model and native callbacks in pxs-core. The Qt front end can save an App project with
+`app.core().save(path)`. For scalar projects, build the standalone runner directly from the submodule.
+
+```sh
+cmake -S third_party/pxs-core -B build-core -DCMAKE_BUILD_TYPE=Release
+cmake --build build-core --target pxs-headless
+./build-core/pxs-headless project third_party/pxs-core/examples/lights.json --local
+```
+
+See [the core project format and native entry points](third_party/pxs-core/docs/network.md#starting-an-app-project-without-a-ui)
+for supported values and application-specific behavior.

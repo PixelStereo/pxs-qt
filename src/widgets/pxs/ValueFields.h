@@ -33,6 +33,7 @@ protected:
     void mousePressEvent(QMouseEvent *event) override;
     void mouseMoveEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *) override { m_drag = false; }
+    void keyPressEvent(QKeyEvent *event) override; // the arrows move the point by 1 %, with Shift by 10 %
 
 private:
     QRectF area() const;

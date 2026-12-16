@@ -1,3 +1,5 @@
+#include <QCoreApplication>
+#include <pxs/Theme.h>
 #include "TimelineInternal.h"
 
 namespace pxs::timelineview {
@@ -12,7 +14,7 @@ ColorLane::ColorLane(QWidget *parent) : QWidget(parent)
     setMinimumHeight(90);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     setFocusPolicy(Qt::StrongFocus);
-    setToolTip(QStringLiteral("Click an empty space: add a color key · drag a key: move in time · double-click: edit color\n"
+    setToolTip(QCoreApplication::translate("pxs", "Click an empty space: add a color key · drag a key: move in time · double-click: edit color\n"
                               "Right-click: color, time, transition, delete · Delete: remove selected key · Ctrl/⌘+wheel: zoom time"));
 }
 
@@ -68,11 +70,11 @@ void ColorLane::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
     const pxs::core::animation::Track drawn = shown();
-    p.fillRect(rect(), QColor(26, 26, 30));
+    p.fillRect(rect(), pxs::current().canvas);
     const QRect strip(CurveLane::kMargin, 38, std::max(1, width() - 2 * CurveLane::kMargin), std::max(20, height() - 60));
     p.setClipRect(strip);
     if (m_track.isEvents()) {
-        p.fillRect(strip, QColor(36, 36, 41));
+        p.fillRect(strip, pxs::current().base);
     } else if (!m_track.keys.empty()) {
         // Sample the engine's RGB interpolation: hold and easing previews cannot diverge from playback.
         for (int x = strip.left(); x <= strip.right(); ++x) {
@@ -80,16 +82,16 @@ void ColorLane::paintEvent(QPaintEvent *)
             p.drawLine(x, strip.top(), x, strip.bottom());
         }
     } else {
-        p.fillRect(strip, QColor(44, 44, 50));
-        p.setPen(QColor(175, 175, 182));
+        p.fillRect(strip, pxs::current().gridMinor);
+        p.setPen(pxs::current().muted);
         p.drawText(strip, Qt::AlignCenter, QStringLiteral("Click to choose a color"));
     }
     p.setClipping(false);
-    p.setPen(QColor(74, 74, 82));
+    p.setPen(pxs::current().gridMajor);
     p.drawRect(strip.adjusted(0, 0, -1, -1));
     const double step = tickStep(m_t1 - m_t0, strip.width(), 70);
     for (double t = std::ceil(m_t0 / step) * step; t <= m_t1 + 1e-9; t += step) {
-        p.setPen(QColor(65, 65, 73));
+        p.setPen(pxs::current().gridMajor);
         p.drawLine(QPointF(xOf(t), height() - 18), QPointF(xOf(t), height()));
     }
     p.setRenderHint(QPainter::Antialiasing);
@@ -99,7 +101,7 @@ void ColorLane::paintEvent(QPaintEvent *)
         if (x < 0 || x > width()) continue;
         const bool selected = int(i) == m_selected;
         const bool current = i == 0 && key.isCurrentValue;
-        p.setPen(QPen(current ? kCurrentStart : selected ? QColor(Qt::white) : QColor(110, 110, 120), current ? 2.5 : selected ? 2 : 1));
+        p.setPen(QPen(current ? kCurrentStart() : selected ? pxs::current().text : pxs::current().placeholder, current ? 2.5 : selected ? 2 : 1));
         p.setBrush(rgbColor(drawn.keyColor(i)));
         if (current) {
             p.drawPolygon(QPolygonF({QPointF(x, 8), QPointF(x + 9, 21), QPointF(x, 34), QPointF(x - 9, 21)}));
@@ -107,17 +109,17 @@ void ColorLane::paintEvent(QPaintEvent *)
             p.drawText(QRectF(x + 14, 11, 100, 20), Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("CURRENT"));
         } else p.drawRoundedRect(QRectF(x - 7, 11, 14, 21), 3, 3);
         p.drawLine(QPointF(x, 32), QPointF(x, strip.bottom()));
-        p.setBrush(selected ? Qt::white : QColor(160, 160, 170));
+        p.setBrush(selected ? pxs::current().text : pxs::current().placeholder);
         p.drawPolygon(QPolygonF({QPointF(x - 4, 33), QPointF(x + 4, 33), QPointF(x, 38)}));
         if (selected) {
-            p.setPen(QColor(210, 210, 220));
+            p.setPen(pxs::current().text);
             p.drawText(QRectF(12, height() - 18, width() - 24, 16), Qt::AlignLeft | Qt::AlignVCenter,
                        QStringLiteral("%1 s   %2%3").arg(key.t, 0, 'f', 2).arg(current ? QStringLiteral("CURRENT · ") : QString())
                            .arg(rgbColor(drawn.keyColor(i)).name().toUpper()));
         }
     }
     if (m_shown) {
-        p.setPen(QPen(kPlayhead, 1.5));
+        p.setPen(QPen(kPlayhead(), 1.5));
         p.drawLine(QPointF(xOf(m_playhead), 0), QPointF(xOf(m_playhead), height()));
     }
 }
@@ -218,22 +220,22 @@ void ColorLane::contextMenuEvent(QContextMenuEvent *e)
     const int key = keyAt(e->pos());
     auto *menu = new QMenu(this);
     menu->setAttribute(Qt::WA_DeleteOnClose);
-    if (key < 0) menu->addAction(QStringLiteral("Add Color Key…"), this, [this, t = tOf(e->pos().x())] { editColor(-1, t); });
+    if (key < 0) menu->addAction(QCoreApplication::translate("pxs", "Add Color Key…"), this, [this, t = tOf(e->pos().x())] { editColor(-1, t); });
     else {
         m_selected = key; update();
         if (key == 0 && !m_track.isEvents()) {
-            auto *current = menu->addAction(QStringLiteral("Start from the current value"), this, [this](bool on) {
+            auto *current = menu->addAction(QCoreApplication::translate("pxs", "Start from the current value"), this, [this](bool on) {
                 m_track.keys.front().isCurrentValue = on;
                 if (on && m_current) m_live = m_track.keys.front().rgb = m_current();
                 update(); emit edited(m_track, 0);
             });
             current->setCheckable(true);
             current->setChecked(m_track.keys.front().isCurrentValue);
-            current->setToolTip(QStringLiteral("Capture the full RGB color when playback starts; keep Alpha independent"));
+            current->setToolTip(QCoreApplication::translate("pxs", "Capture the full RGB color when playback starts; keep Alpha independent"));
             menu->addSeparator();
         }
-        menu->addAction(QStringLiteral("Color…"), this, [this, key] { editColor(key); });
-        menu->addAction(QStringLiteral("Time…"), this, [this, key] {
+        menu->addAction(QCoreApplication::translate("pxs", "Color…"), this, [this, key] { editColor(key); });
+        menu->addAction(QCoreApplication::translate("pxs", "Time…"), this, [this, key] {
             if (key < 0 || key >= int(m_track.keys.size())) return; // reloaded meanwhile
             const double lo = key > 0 ? m_track.keys[size_t(key - 1)].t + 1e-6 : 0;
             const double hi = key + 1 < int(m_track.keys.size()) ? m_track.keys[size_t(key + 1)].t - 1e-6 : m_duration;
@@ -246,7 +248,7 @@ void ColorLane::contextMenuEvent(QContextMenuEvent *e)
             m_track.keys[size_t(key)].t = t;
             update(); emit edited(m_track, 0);
         });
-        auto *curve = menu->addMenu(QStringLiteral("Transition to the next key"));
+        auto *curve = menu->addMenu(QCoreApplication::translate("pxs", "Transition to the next key"));
         curve->menuAction()->setVisible(m_track.mode == pxs::core::animation::Mode::Interpolated);
         for (int c : {0, 1, 2, 3, 4, 5, int(pxs::core::timeline::kHold)}) {
             auto *action = curve->addAction(animCurveName(c), this, [this, key, c] {
@@ -258,7 +260,7 @@ void ColorLane::contextMenuEvent(QContextMenuEvent *e)
             action->setChecked(m_track.keys[size_t(key)].curve == c);
         }
         menu->addSeparator();
-        menu->addAction(QStringLiteral("Delete Key"), this, [this, key] { removeKey(key); });
+        menu->addAction(QCoreApplication::translate("pxs", "Delete Key"), this, [this, key] { removeKey(key); });
     }
     menu->popup(e->globalPos());
 }

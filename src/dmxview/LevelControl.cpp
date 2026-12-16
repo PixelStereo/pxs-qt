@@ -1,3 +1,4 @@
+#include <pxs/Theme.h>
 #include "pxs/LevelControl.h"
 
 #include <QtWidgets>
@@ -6,8 +7,9 @@ namespace pxs::dmx {
 
 namespace {
 constexpr int labelWidth = 74, valueWidth = 34, rowHeight = 16, rowGap = 8;
-const QColor networkColor("#9aa7a1"), outputColor("#d9b36c"),
-    trackColor("#2a2e2c");
+QColor networkColor() { return pxs::current().in; }
+QColor outputColor() { return pxs::current().out; }
+QColor trackColor() { return pxs::current().base; }
 } // namespace
 LevelControl::LevelControl(QWidget *parent) : QWidget(parent) {
   setObjectName("outputEncoder");
@@ -62,9 +64,9 @@ void LevelControl::paintEvent(QPaintEvent *) {
   QPainter painter(this);
   painter.setRenderHint(QPainter::Antialiasing);
   QFont font = this->font();
-  font.setPixelSize(10);
+  font.setPixelSize(pxs::tokens::kCaption);
   font.setLetterSpacing(QFont::AbsoluteSpacing, 1.0);
-  const QColor muted("#8d9892");
+  const QColor muted = pxs::current().muted;
   for (int row = 0; row < (showOutput ? 2 : 1); ++row) {
     const bool output = row == 1;
     const int shown = output ? level : net;
@@ -75,9 +77,9 @@ void LevelControl::paintEvent(QPaintEvent *) {
                      Qt::AlignVCenter | Qt::AlignLeft,
                      output ? "OUTPUT" : "NETWORK");
     painter.setPen(Qt::NoPen);
-    painter.setBrush(trackColor);
+    painter.setBrush(trackColor());
     painter.drawRoundedRect(bar, 4, 4);
-    const QColor color = output ? outputColor : networkColor;
+    const QColor color = output ? outputColor() : networkColor();
     if (shown > 0) {
       painter.setBrush(color);
       painter.drawRoundedRect(
@@ -88,11 +90,11 @@ void LevelControl::paintEvent(QPaintEvent *) {
     if (!output && external >= 0 && external != net) {
       // Other devices alone: where the network would stand without this output
       const qreal x = bar.left() + bar.width() * external / 255.0;
-      painter.setPen(QPen(QColor("#f0f4f1"), 2));
+      painter.setPen(QPen(pxs::current().text, 2));
       painter.drawLine(QPointF(x, bar.top() - 2), QPointF(x, bar.bottom() + 2));
     }
     QFont valueFont = this->font();
-    valueFont.setPixelSize(13);
+    valueFont.setPixelSize(pxs::tokens::kBody);
     valueFont.setWeight(QFont::DemiBold);
     painter.setFont(valueFont);
     painter.setPen(shown < 0 ? muted : color);
@@ -101,7 +103,7 @@ void LevelControl::paintEvent(QPaintEvent *) {
                      shown < 0 ? QString("—") : QString::number(shown));
   }
   if (showOutput && hasFocus()) {
-    painter.setPen(QPen(QColor("#7b9689"), 1, Qt::DotLine));
+    painter.setPen(QPen(pxs::current().placeholder, 1, Qt::DotLine));
     painter.setBrush(Qt::NoBrush);
     painter.drawRoundedRect(track(1).adjusted(-3, -3, 3, 3), 6, 6);
   }

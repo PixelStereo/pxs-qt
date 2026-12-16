@@ -27,7 +27,7 @@ struct MidiOutput {
     QString name;
     QString port; // a port of this machine, by its name ("": none; kVirtualPort: the application's own, see virtualPortName)
     static constexpr const char *kVirtualPort = "@virtual"; // pxs-core's kVirtualMidiPort
-    // The virtual output MTC goes to for an output of that name: "NyxMap Midi Out" for "NyxMap Midi", as pxs-core's virtualPortName
+    // The virtual output MTC goes to for an output of that name: "Show Midi Out" for "Show Midi", as pxs-core's virtualPortName
     static QString virtualPortName(const QString &name) { return name + QStringLiteral(" Out"); }
 
     bool operator==(const MidiOutput &o) const { return id == o.id && name == o.name && port == o.port; }

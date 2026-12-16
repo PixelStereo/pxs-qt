@@ -1,3 +1,4 @@
+#include <pxs/Theme.h>
 #include <pxs/devicemanager/PortsPage.h>
 
 #include <pxs/Status.h>
@@ -90,7 +91,7 @@ QWidget *PortsPage::inspect(quint64 id)
     const Endpoint *e = m_context.devices.endpoint(id);
     auto *page = new QWidget;
     auto *v = new QVBoxLayout(page);
-    v->setSpacing(14);
+    v->setSpacing(pxs::tokens::kSpaceL);
     if (!e) return page;
     auto *chips = new QHBoxLayout;
     chips->addWidget(chip(tr("Kind"), kindName(e->kind)));

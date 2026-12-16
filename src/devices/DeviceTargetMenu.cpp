@@ -1,3 +1,4 @@
+#include <QCoreApplication>
 #include <pxs/DeviceTargetMenu.h>
 #include <pxs/Devices.h>
 
@@ -56,7 +57,7 @@ std::optional<Address> askAddress(const Device &device, QWidget *parent)
     auto *message = new QComboBox;
     auto *number = new QSpinBox;
     if (osc) {
-        path->setPlaceholderText(QStringLiteral("/layer1/opacity"));
+        path->setPlaceholderText(QCoreApplication::translate("pxs", "/layer1/opacity"));
         path->setText(QStringLiteral("/"));
         type->addItem(QStringLiteral("Float"), 'f');
         type->addItem(QStringLiteral("Double"), 'd');
@@ -69,12 +70,12 @@ std::optional<Address> askAddress(const Device &device, QWidget *parent)
         }
         low->setValue(0);
         high->setValue(1);
-        form->addRow(QStringLiteral("Address"), path);
-        form->addRow(QStringLiteral("Type"), type);
-        form->addRow(QStringLiteral("From"), low);
-        form->addRow(QStringLiteral("To"), high);
+        form->addRow(QCoreApplication::translate("pxs", "Address"), path);
+        form->addRow(QCoreApplication::translate("pxs", "Type"), type);
+        form->addRow(QCoreApplication::translate("pxs", "From"), low);
+        form->addRow(QCoreApplication::translate("pxs", "To"), high);
     } else {
-        path->setPlaceholderText(QStringLiteral("a name, or empty: /ch1/cc7"));
+        path->setPlaceholderText(QCoreApplication::translate("pxs", "a name, or empty: /ch1/cc7"));
         channel->setRange(1, 16);
         message->addItem(QStringLiteral("Control change"), int(MidiKind::ControlChange));
         message->addItem(QStringLiteral("Control change, 14 bits"), -1);
@@ -82,10 +83,10 @@ std::optional<Address> askAddress(const Device &device, QWidget *parent)
         message->addItem(QStringLiteral("Pitch bend"), int(MidiKind::PitchBend));
         message->addItem(QStringLiteral("Program change"), int(MidiKind::ProgramChange));
         number->setRange(0, 127);
-        form->addRow(QStringLiteral("Name"), path);
-        form->addRow(QStringLiteral("Channel"), channel);
-        form->addRow(QStringLiteral("Message"), message);
-        form->addRow(QStringLiteral("Number"), number);
+        form->addRow(QCoreApplication::translate("pxs", "Name"), path);
+        form->addRow(QCoreApplication::translate("pxs", "Channel"), channel);
+        form->addRow(QCoreApplication::translate("pxs", "Message"), message);
+        form->addRow(QCoreApplication::translate("pxs", "Number"), number);
         // A pitch bend has no number; a 14-bit controller is the first of the pair, 0..31
         const auto sync = [message, number] {
             const int kind = message->currentData().toInt();
@@ -124,7 +125,7 @@ std::optional<Address> askAddress(const Device &device, QWidget *parent)
         Device edited = device;
         edited.addresses.push_back(a);
         if (device.address(a.path)) {
-            error->setText(QStringLiteral("The device already has this address."));
+            error->setText(QCoreApplication::translate("pxs", "The device already has this address."));
             return;
         }
         if (const std::string problem = edited.validate(); !problem.empty()) {

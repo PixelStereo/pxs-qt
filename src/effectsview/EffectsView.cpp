@@ -235,7 +235,7 @@ static QString effectId(const EffectEditor& editor, int row)
 EffectsView::EffectsView(EffectsHost& host, QWidget* parent) : QWidget(parent), m_host(host)
 {
     auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(8, 8, 8, 8);
+    layout->setContentsMargins(pxs::tokens::kSpaceS, pxs::tokens::kSpaceS, pxs::tokens::kSpaceS, pxs::tokens::kSpaceS);
     auto* header = new QHBoxLayout;
     m_enabled = new QCheckBox(tr("Enable effects"));
     connect(m_enabled, &QCheckBox::toggled, this, [this](bool on) { m_host.setEffectsEnabled(on); });

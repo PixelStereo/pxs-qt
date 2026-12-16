@@ -1,6 +1,7 @@
 #pragma once
 // What the files of the timeline editor share and nobody else sees: the colours, the helpers of numbers and times, the way a track is
 // compared. Not an interface: the editor is pxs/TimelineEditor.h.
+#include <pxs/Theme.h>
 #include <pxs/TimelineEditor.h>
 #include <pxs/FlowLayout.h>
 #include <ColorPicker.h>
@@ -46,11 +47,11 @@ using namespace pxs::interaction;
 using namespace pxs::timeline;
 using pxs::ResetLabel;
 
-inline const QColor kCurve(86, 196, 255);
-inline const QColor kWave(224, 180, 58);
-inline const QColor kHandle(235, 235, 240);
-inline const QColor kPlayhead(76, 217, 100);
-inline const QColor kCurrentStart(246, 196, 83);
+inline QColor kCurve() { return pxs::current().link; }
+inline QColor kWave() { return pxs::current().warn; }
+inline QColor kHandle() { return pxs::current().text; }
+inline QColor kPlayhead() { return pxs::current().live; }
+inline QColor kCurrentStart() { return pxs::current().warn; }
 inline int s_gestures = 0; // numbers the drags of the colour and event lanes
 constexpr int kLaneHeight = 100; // pt: a curve, colour or event lane, whatever the number of tracks
 constexpr int kMeterHeight = 36; // pt: the output meter under a curve lane, counted in its height
@@ -133,7 +134,7 @@ inline QColor rgbColor(const std::array<double, 3> &rgb)
     return QColor::fromRgbF(float(std::clamp(rgb[0], 0.0, 1.0)), float(std::clamp(rgb[1], 0.0, 1.0)), float(std::clamp(rgb[2], 0.0, 1.0)));
 }
 
-inline const QColor kEventFlag(255, 140, 66);
+inline QColor kEventFlag() { return pxs::current().secondaryAccent; }
 
 inline QString argumentText(const pxs::core::Value &a)
 {

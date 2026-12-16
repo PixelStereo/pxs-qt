@@ -1,3 +1,5 @@
+#include <QCoreApplication>
+#include <pxs/Theme.h>
 #include "pxs/PresetView.h"
 
 #include <pxs/ArgumentsEditor.h>
@@ -94,7 +96,7 @@ QIcon scopeIcon(const QString &symbol, const QColor &color)
     pixmap.fill(Qt::transparent);
     QPainter painter(&pixmap);
     auto font = painter.font();
-    font.setPixelSize(13);
+    font.setPixelSize(pxs::tokens::kBody);
     painter.setFont(font);
     painter.setPen(color);
     painter.drawText(QRect(0, 0, 16, 16), Qt::AlignCenter, symbol);
@@ -211,11 +213,11 @@ void addParameterEditors(QTreeWidget &tree, QTreeWidgetItem &item, const std::st
             edit->setText(scalar.isString() ? scalar.toString() : scalar.isDouble() ? QString::number(scalar.toDouble(), 'g', 17)
                 : scalar.isBool() ? (scalar.toBool() ? QStringLiteral("true") : QStringLiteral("false")) : stored);
             edit->setPlaceholderText(QString::fromStdString(base.values.at(path)));
-            if (step) edit->setToolTip(QStringLiteral("Values as JSON arguments. Clear to inherit."));
+            if (step) edit->setToolTip(QCoreApplication::translate("pxs", "Values as JSON arguments. Clear to inherit."));
         } else {
             if (number != numbers.end()) edit->setText(QString::number(number->second));
-            edit->setPlaceholderText(QStringLiteral("%1 · inherited").arg(inherited));
-            edit->setToolTip(QStringLiteral("Seconds. Clear to inherit; zero is explicit."));
+            edit->setPlaceholderText(QCoreApplication::translate("pxs", "%1 · inherited").arg(inherited));
+            edit->setToolTip(QCoreApplication::translate("pxs", "Seconds. Clear to inherit; zero is explicit."));
         }
         tree.setItemWidget(&item, column, edit);
         QObject::connect(edit, &QLineEdit::editingFinished, edit, [edit, path, column, step, scalar, edits, changed] {
@@ -294,8 +296,8 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, pxs::core::tree::PresetLibra
       m_owned(shared ? nullptr : std::make_unique<pxs::core::tree::PresetLibrary>()), m_library(shared ? *shared : *m_owned)
 {
     auto *outer = new QVBoxLayout(this);
-    outer->setContentsMargins(10, 10, 10, 10);
-    outer->setSpacing(8);
+    outer->setContentsMargins(pxs::tokens::kSpaceM, pxs::tokens::kSpaceM, pxs::tokens::kSpaceM, pxs::tokens::kSpaceM);
+    outer->setSpacing(pxs::tokens::kSpaceS);
 
     auto *splitter = new QSplitter(Qt::Horizontal, this);
 
@@ -303,11 +305,11 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, pxs::core::tree::PresetLibra
     auto *leftWidget = new QWidget(splitter);
     auto *leftLayout = new QVBoxLayout(leftWidget);
     leftLayout->setContentsMargins(0, 0, 0, 0);
-    leftLayout->setSpacing(6);
+    leftLayout->setSpacing(pxs::tokens::kSpaceS);
 
     m_scopeCombo = new QComboBox;
     m_scopeCombo->setObjectName(QStringLiteral("presetScope"));
-    m_scopeCombo->setAccessibleName(QStringLiteral("Capture scope"));
+    m_scopeCombo->setAccessibleName(QCoreApplication::translate("pxs", "Capture scope"));
     m_scopeCombo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     m_scopeCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     m_scopeCombo->setMinimumContentsLength(12);
@@ -325,13 +327,13 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, pxs::core::tree::PresetLibra
     m_captureBtn = new QPushButton(QStringLiteral("+"));
     m_captureBtn->setObjectName(QStringLiteral("accent"));
     m_captureBtn->setFixedWidth(32);
-    m_captureBtn->setAccessibleName(QStringLiteral("Create preset"));
-    m_captureBtn->setToolTip(QStringLiteral("Create a preset using the selected scope"));
+    m_captureBtn->setAccessibleName(QCoreApplication::translate("pxs", "Create preset"));
+    m_captureBtn->setToolTip(QCoreApplication::translate("pxs", "Create a preset using the selected scope"));
 
     m_deleteBtn = new QPushButton(QStringLiteral("−"));
     m_deleteBtn->setFixedWidth(32);
-    m_deleteBtn->setAccessibleName(QStringLiteral("Delete preset"));
-    m_deleteBtn->setToolTip(QStringLiteral("Delete selected preset"));
+    m_deleteBtn->setAccessibleName(QCoreApplication::translate("pxs", "Delete preset"));
+    m_deleteBtn->setToolTip(QCoreApplication::translate("pxs", "Delete selected preset"));
 
     leftToolbar->addWidget(m_captureBtn);
     leftToolbar->addWidget(m_deleteBtn);
@@ -342,7 +344,7 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, pxs::core::tree::PresetLibra
     auto *timer = new QTimer(this);
     timer->setInterval(16);
     connect(timer, &QTimer::timeout, this, [this, timer] {
-        const double seconds = double(m_recallClock.restart()) / 1000.0;
+        const double seconds = m_recallClock.tick();
         m_playback.advance(m_tree, seconds);
         if (!m_playback.active()) timer->stop();
     });
@@ -358,28 +360,28 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, pxs::core::tree::PresetLibra
     m_inspector = rightWidget;
     auto *rightLayout = new QVBoxLayout(rightWidget);
     rightLayout->setContentsMargins(0, 0, 0, 0);
-    rightLayout->setSpacing(6);
+    rightLayout->setSpacing(pxs::tokens::kSpaceS);
 
     auto *rightHeader = new QHBoxLayout;
     m_nameEdit = new QLineEdit;
-    m_nameEdit->setPlaceholderText(QStringLiteral("Preset name..."));
+    m_nameEdit->setPlaceholderText(QCoreApplication::translate("pxs", "Preset name..."));
     m_nameEdit->setEnabled(false);
 
-    m_updateBtn = new QPushButton(QStringLiteral("Update Preset"));
+    m_updateBtn = new QPushButton(QCoreApplication::translate("pxs", "Update Preset"));
     m_updateBtn->setObjectName(QStringLiteral("updatePreset"));
-    m_updateBtn->setToolTip(QStringLiteral("Read the saved parameter rows again from the current show"));
+    m_updateBtn->setToolTip(QCoreApplication::translate("pxs", "Read the saved parameter rows again from the current show"));
     m_updateBtn->setEnabled(false);
 
-    m_recallBtn = new QPushButton(QStringLiteral("▶ Recall"));
+    m_recallBtn = new QPushButton(QCoreApplication::translate("pxs", "▶ Recall"));
     m_recallBtn->setObjectName(QStringLiteral("go"));
-    m_recallBtn->setToolTip(QStringLiteral("Recall this preset onto the tree"));
+    m_recallBtn->setToolTip(QCoreApplication::translate("pxs", "Recall this preset onto the tree"));
     m_recallBtn->setEnabled(false);
 
     m_fade = new QDoubleSpinBox;
     m_fade->setRange(0, 3600);
     m_fade->setDecimals(3);
     m_fade->setSuffix(QStringLiteral(" s"));
-    m_fade->setAccessibleName(QStringLiteral("Fade time"));
+    m_fade->setAccessibleName(QCoreApplication::translate("pxs", "Fade time"));
     m_scopeSummary = new QLabel;
     m_scopeSummary->setObjectName(QStringLiteral("presetScopeSummary"));
     m_scopeSummary->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
@@ -387,11 +389,11 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, pxs::core::tree::PresetLibra
     rightHeader->addWidget(m_scopeSummary, 1);
     rightHeader->addWidget(m_recallBtn);
     m_compact = QSettings().value(QStringLiteral("presets/compact"), true).toBool();
-    auto *compact = new QPushButton(QStringLiteral("Compact"));
+    auto *compact = new QPushButton(QCoreApplication::translate("pxs", "Compact"));
     compact->setObjectName(QStringLiteral("compactValues"));
     compact->setCheckable(true);
     compact->setChecked(m_compact);
-    compact->setToolTip(QStringLiteral("One line for each value: numbers dragged or typed, colors as squares"));
+    compact->setToolTip(QCoreApplication::translate("pxs", "One line for each value: numbers dragged or typed, colors as squares"));
     connect(compact, &QPushButton::toggled, this, [this](bool on) {
         m_compact = on;
         QSettings().setValue(QStringLiteral("presets/compact"), on);
@@ -399,7 +401,7 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, pxs::core::tree::PresetLibra
     });
     rightHeader->addWidget(compact);
     rightHeader->addWidget(m_updateBtn);
-    rightHeader->addWidget(new QLabel(QStringLiteral("Fade")));
+    rightHeader->addWidget(new QLabel(QCoreApplication::translate("pxs", "Fade")));
     rightHeader->addWidget(m_fade);
     rightLayout->addLayout(rightHeader);
     connect(m_fade, &QDoubleSpinBox::editingFinished, this, [this] {
@@ -420,24 +422,24 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, pxs::core::tree::PresetLibra
     rightLayout->addWidget(m_paramsTree, 1);
 
     auto *bottomRight = new QHBoxLayout;
-    m_lockBtn = new QPushButton(QStringLiteral("Lock"));
+    m_lockBtn = new QPushButton(QCoreApplication::translate("pxs", "Lock"));
     m_lockBtn->setObjectName(QStringLiteral("lockPreset"));
     m_lockBtn->setCheckable(true);
-    m_lockBtn->setToolTip(QStringLiteral("Lock this preset: it can be recalled, not edited"));
-    m_lockAllBtn = new QPushButton(QStringLiteral("Lock all"));
+    m_lockBtn->setToolTip(QCoreApplication::translate("pxs", "Lock this preset: it can be recalled, not edited"));
+    m_lockAllBtn = new QPushButton(QCoreApplication::translate("pxs", "Lock all"));
     m_lockAllBtn->setObjectName(QStringLiteral("lockAllPresets"));
     m_lockAllBtn->setCheckable(true);
-    m_lockAllBtn->setToolTip(QStringLiteral("Lock every preset: none can be edited, whatever its own lock says"));
-    m_addParameter = new QPushButton(QStringLiteral("Add Parameter"));
+    m_lockAllBtn->setToolTip(QCoreApplication::translate("pxs", "Lock every preset: none can be edited, whatever its own lock says"));
+    m_addParameter = new QPushButton(QCoreApplication::translate("pxs", "Add Parameter"));
     m_addParameter->setObjectName(QStringLiteral("addPresetParameter"));
-    m_removeParameter = new QPushButton(QStringLiteral("Remove Parameter"));
+    m_removeParameter = new QPushButton(QCoreApplication::translate("pxs", "Remove Parameter"));
     m_removeParameter->setObjectName(QStringLiteral("removePresetParameter"));
     m_statusLabel = new QLabel;
     m_statusLabel->setObjectName(QStringLiteral("caption"));
 
     bottomRight->addWidget(m_addParameter);
     bottomRight->addWidget(m_removeParameter);
-    bottomRight->addSpacing(10);
+    bottomRight->addSpacing(pxs::tokens::kSpaceM);
     bottomRight->addWidget(m_statusLabel, 1);
     bottomRight->addWidget(m_lockBtn);
     bottomRight->addWidget(m_lockAllBtn);
@@ -455,16 +457,16 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, pxs::core::tree::PresetLibra
         const int row = m_presetList->currentRow();
         if (row < 0 || size_t(row) >= m_library.size()) return;
         QMenu menu(this);
-        menu.addAction(QStringLiteral("Recall"), this, [this, row] { recallPreset(row); });
+        menu.addAction(QCoreApplication::translate("pxs", "Recall"), this, [this, row] { recallPreset(row); });
         menu.addSeparator();
-        menu.addAction(QStringLiteral("Duplicate"), this, [this, row] {
+        menu.addAction(QCoreApplication::translate("pxs", "Duplicate"), this, [this, row] {
             const auto copy = m_library.duplicate(size_t(row));
             if (copy >= m_library.size()) return;
             refreshPresetsList();
             selectPreset(int(copy));
             emit presetsChanged();
         });
-        auto *del = menu.addAction(QStringLiteral("Delete"), this, [this, row] { removePreset(row); });
+        auto *del = menu.addAction(QCoreApplication::translate("pxs", "Delete"), this, [this, row] { removePreset(row); });
         del->setEnabled(!isLocked(row));
         menu.exec(m_presetList->viewport()->mapToGlobal(pos));
     });
@@ -552,7 +554,7 @@ void PresetView::updateScopeSummary()
     const int index = m_scopeCombo->findData(scope);
     const auto label = scope.isEmpty() ? QStringLiteral("None")
         : index >= 0 ? m_scopeCombo->itemText(index) : scope;
-    m_scopeSummary->setText(QStringLiteral("Scope: %1").arg(label));
+    m_scopeSummary->setText(QCoreApplication::translate("pxs", "Scope: %1").arg(label));
     m_scopeSummary->setToolTip(m_scopeSummary->text());
 }
 
@@ -566,11 +568,11 @@ bool PresetView::confirmUnlink(const pxs::core::tree::Preset &preset)
 void PresetView::showScopeMenu(QWidget *anchor)
 {
     QMenu menu(this);
-    menu.addAction(QStringLiteral("New custom scope…"), this, [this] { editScope(-1); });
+    menu.addAction(QCoreApplication::translate("pxs", "New custom scope…"), this, [this] { editScope(-1); });
     for (int i = 0; i < int(m_library.customScopes().size()); ++i) {
         auto *entry = menu.addMenu(QString::fromStdString(m_library.customScopes()[size_t(i)].name));
-        entry->addAction(QStringLiteral("Edit or rename…"), this, [this, i] { editScope(i); });
-        entry->addAction(QStringLiteral("Delete…"), this, [this, i] {
+        entry->addAction(QCoreApplication::translate("pxs", "Edit or rename…"), this, [this, i] { editScope(i); });
+        entry->addAction(QCoreApplication::translate("pxs", "Delete…"), this, [this, i] {
             if (QMessageBox::question(this, QStringLiteral("Delete custom scope?"),
                     QStringLiteral("Presets linked to this scope will keep their parameters and become unlinked."),
                     QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) return;
@@ -592,9 +594,9 @@ void PresetView::editScope(int index)
     dialog.setWindowTitle(creating ? QStringLiteral("New custom scope") : QStringLiteral("Edit custom scope"));
     auto *layout = new QVBoxLayout(&dialog);
     auto *name = new QLineEdit(QString::fromStdString(scope.name));
-    name->setPlaceholderText(QStringLiteral("Scope name"));
+    name->setPlaceholderText(QCoreApplication::translate("pxs", "Scope name"));
     auto *search = new QLineEdit;
-    search->setPlaceholderText(QStringLiteral("Filter parameters"));
+    search->setPlaceholderText(QCoreApplication::translate("pxs", "Filter parameters"));
     auto *parameters = new QTreeWidget;
     parameters->setHeaderLabels({QStringLiteral("Parameter"), QStringLiteral("Address")});
     parameters->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
@@ -691,7 +693,7 @@ void PresetView::refreshPresetsList()
         const auto &p = m_library.presets()[i];
         const QString name = p.name.empty() ? QStringLiteral("Preset %1").arg(i + 1) : QString::fromStdString(p.name);
         auto *item = new QListWidgetItem(name);
-        item->setToolTip(QStringLiteral("%1 parameters").arg(p.values.size()));
+        item->setToolTip(QCoreApplication::translate("pxs", "%1 parameters").arg(p.values.size()));
         item->setData(Qt::UserRole, QByteArray::fromStdString(p.id));
         m_presetList->addItem(item);
     }
@@ -744,11 +746,11 @@ void PresetView::captureCurrent(const QString &customName)
                                        m_scopeCombo->currentText().toStdString());
     using Capture = pxs::core::tree::PresetLibrary::Capture;
     if (got.result == Capture::NoParameters) {
-        m_statusLabel->setText(QStringLiteral("No parameters in this scope"));
+        m_statusLabel->setText(QCoreApplication::translate("pxs", "No parameters in this scope"));
         return;
     }
     if (got.result == Capture::NoValues) {
-        m_statusLabel->setText(QStringLiteral("No values available in this scope"));
+        m_statusLabel->setText(QCoreApplication::translate("pxs", "No values available in this scope"));
         return;
     }
     presetCreated(got.index);
@@ -773,7 +775,7 @@ bool PresetView::recallPreset(int index)
     const auto name = QString::fromStdString(p.name);
     if (m_recall) {
         if (!m_recall(index)) {
-            m_statusLabel->setText(QStringLiteral("Recall failed"));
+            m_statusLabel->setText(QCoreApplication::translate("pxs", "Recall failed"));
             return false;
         }
     } else {
@@ -783,7 +785,7 @@ bool PresetView::recallPreset(int index)
             m_playbackTimer->start();
         }
     }
-    m_statusLabel->setText(QStringLiteral("Recall: %1").arg(name));
+    m_statusLabel->setText(QCoreApplication::translate("pxs", "Recall: %1").arg(name));
     emit presetRecalled(index, name);
     return true;
 }
@@ -919,11 +921,11 @@ void PresetView::updateActivePresetFromLive()
     const auto *preset = row < 0 ? nullptr : m_library.at(size_t(row));
     if (!preset || isLocked(row) || preset->values.empty()) return;
     if (!m_library.updateFromLive(m_tree, size_t(row))) {
-        m_statusLabel->setText(QStringLiteral("No captured targets are available"));
+        m_statusLabel->setText(QCoreApplication::translate("pxs", "No captured targets are available"));
         return;
     }
     showPresetDetails(row);
-    m_statusLabel->setText(QStringLiteral("Updated %1").arg(QString::fromStdString(preset->name)));
+    m_statusLabel->setText(QCoreApplication::translate("pxs", "Updated %1").arg(QString::fromStdString(preset->name)));
     emit presetsChanged();
 }
 
@@ -946,7 +948,7 @@ void PresetView::chooseParameter()
         auto *action = parent->addAction(labelFor(m_tree, path));
         action->setData(QString::fromStdString(path));
     }
-    if (menu.isEmpty()) menu.addAction(QStringLiteral("No more parameters to add"))->setEnabled(false);
+    if (menu.isEmpty()) menu.addAction(QCoreApplication::translate("pxs", "No more parameters to add"))->setEnabled(false);
     const auto *chosen = menu.exec(m_addParameter->mapToGlobal(QPoint(0, m_addParameter->height())));
     if (!chosen || row != currentPresetIndex()) return;
     const auto path = chosen->data().toString().toStdString();

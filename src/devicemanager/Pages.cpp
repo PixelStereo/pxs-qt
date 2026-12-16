@@ -1,3 +1,4 @@
+#include <pxs/Theme.h>
 #include <pxs/devicemanager/Pages.h>
 
 #include <pxs/devicemanager/Addresses.h>
@@ -61,7 +62,7 @@ void remove(Context &context, quint64 id)
 QVBoxLayout *column(QWidget *page)
 {
     auto *v = new QVBoxLayout(page);
-    v->setSpacing(14);
+    v->setSpacing(pxs::tokens::kSpaceL);
     return v;
 }
 

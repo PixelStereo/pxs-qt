@@ -2,7 +2,7 @@
 """Rewrite the README download block and VERSION from the newest complete GitHub release.
 
     gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
-        python3 release_downloads.py --app MpOsc --repo PixelStereo/MpOsc --platforms mac,win
+        python3 release_downloads.py --app MyApp --repo PixelStereo/MyApp --platforms mac,win
 
 Assets are named <App>-<os>-<arch>-<tag><suffix> (docs/conventions.md); the older names of releases published before
 the rule are still recognised until a newer release exists. A release that lacks one of the requested platforms (it

@@ -41,7 +41,7 @@ Release files are named `<App>-<os>-<arch>-<tag><suffix>`, the same in every app
 | tag | the release tag, `v1.2.3` |
 | suffix | `.zip` (macOS), `-Setup.exe` (Windows), `.AppImage` / `.tar.gz` / `.deb` (Linux), `.apk`, `-unsigned.ipa` / `.ipa` |
 
-`MpOsc-macos-arm64-v0.3.1.zip`, `MpOsc-windows-x64-v0.3.1-Setup.exe`, `NyxMap-linux-x64-v0.6.8.AppImage`. A build that is
+`MyApp-macos-arm64-v0.3.1.zip`, `MyApp-windows-x64-v0.3.1-Setup.exe`, `MyApp-linux-x64-v0.6.8.AppImage`. A build that is
 not a release says `dev` in place of the tag. The README download links are rewritten from these names (the script
 accepts the older names of releases published before the rule, until a newer release exists).
 
@@ -76,7 +76,7 @@ permissions: { contents: write }
 jobs:
   update:
     uses: PixelStereo/pxs-qt/.github/workflows/release-downloads.yml@v0.12.1
-    with: { app: MpOsc, platforms: "mac,win", pxs-ref: v0.12.1 }   # platforms: mac (Apple Silicon, and Intel when the release has it), mac-arm, mac-intel, win, linux, rpi
+    with: { app: MyApp, platforms: "mac,win", pxs-ref: v0.12.1 }   # platforms: mac (Apple Silicon, and Intel when the release has it), mac-arm, mac-intel, win, linux, rpi
 ```
 
 The script is `scripts/release_downloads.py`; the commit says which release it follows.
@@ -92,6 +92,6 @@ Declared once with `pxs::params`, see `parameters.md`.
 ## The look
 
 Always dark (never a light theme, never following the system). A palette is a set of colour tokens (`pxs::graphite()`,
-`pxs::nyxmap()`); an application's own style sheet is written with the tokens (`@text`, `@muted`, `@fill`, `@border`,
+a palette of its own); an application's own style sheet is written with the tokens (`@text`, `@muted`, `@fill`, `@border`,
 `@focus`…), never with literal colours, and handed to `pxs::apply()`. A button that is on has the accent on its contour; one that stands for a kind with a colour of its own takes that colour instead with `pxs::setButtonColor()`, never with a rule per button in a style sheet. Checkable buttons are named `toggle`, group boxes
 `section`, small labels above a control `caption`, so the shared sheet styles them everywhere the same way. Tabs are part of that sheet too (recessed tab, raised selected tab with the accent underline): do not restyle them per application. `pxs::apply()` also sets the Fusion style with the shared check boxes (a dark rounded square, the accent as a filled square when on): every `QCheckBox` and checkable list row looks the same in all the applications, so never restyle `QCheckBox::indicator` in a style sheet and do not subclass a check box to draw one (call `pxs::paintCheck()` for a custom widget). An application that installs a proxy style of its own before `pxs::apply()` keeps it.

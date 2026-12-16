@@ -2,6 +2,9 @@
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QComboBox>
+#include <QLineEdit>
+#include <QToolButton>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QImage>
@@ -24,7 +27,7 @@ int main(int argc, char **argv)
     CHECK(graphite.fill == QColor("#29c7e0") && graphite.link == graphite.fill);
     CHECK(signal.hue() == graphite.link.hue() && signal.saturation() < graphite.link.saturation());
     CHECK(pxs::resolve("@signal @onFill", graphite) == signal.name() + " " + graphite.dark.name());
-    for (const auto &palette : {pxs::graphite(), pxs::nyxmap()}) {
+    for (const auto &palette : {pxs::graphite()}) {
         // Both workspaces keep a neutral grey ramp, independent of the accent.
         for (const QColor &c : {palette.window, palette.base, palette.alternate, palette.button, palette.border, palette.light,
                                palette.midlight, palette.dark, palette.shadow, palette.text, palette.muted, palette.placeholder})
@@ -130,12 +133,53 @@ int main(int argc, char **argv)
         pxs::setButtonColor(&button, QColor());
         CHECK(side() == pxs::graphite().border && button.styleSheet().isEmpty());
     }
+    // Everything to click is at least the target high, and the keyboard's ring moves nothing
+    {
+        pxs::apply(app, graphite);
+        QPushButton push(QStringLiteral("GO"));
+        QToolButton tool;
+        tool.setText(QStringLiteral("+"));
+        QCheckBox box(QStringLiteral("Loop"));
+        QRadioButton radio(QStringLiteral("LTP"));
+        QComboBox combo, compact;
+        compact.setProperty("compact", true);
+        QLineEdit field;
+        field.setProperty("role", "field");
+        for (QWidget *w : {static_cast<QWidget *>(&push), static_cast<QWidget *>(&tool), static_cast<QWidget *>(&box),
+                           static_cast<QWidget *>(&radio), static_cast<QWidget *>(&combo), static_cast<QWidget *>(&compact),
+                           static_cast<QWidget *>(&field)}) {
+            w->ensurePolished();
+            if (w->sizeHint().height() < pxs::tokens::kTarget)
+                std::fprintf(stderr, "%s: %d px\n", w->metaObject()->className(), w->sizeHint().height());
+            CHECK(w->sizeHint().height() >= pxs::tokens::kTarget);
+        }
+        QPushButton tab(QStringLiteral("Tab")), chip(QStringLiteral("Chip")), toggle(QStringLiteral("Toggle")), accent(QStringLiteral("GO"));
+        tab.setProperty("role", "tab");
+        chip.setProperty("role", "chip");
+        toggle.setObjectName(QStringLiteral("toggle"));
+        accent.setObjectName(QStringLiteral("accent"));
+        for (QAbstractButton *button : {static_cast<QAbstractButton *>(&push), static_cast<QAbstractButton *>(&tool),
+                                        static_cast<QAbstractButton *>(&tab), static_cast<QAbstractButton *>(&chip),
+                                        static_cast<QAbstractButton *>(&toggle), static_cast<QAbstractButton *>(&accent)}) {
+            button->ensurePolished();
+            const QSize at = button->sizeHint();
+            button->show();
+            button->activateWindow();
+            button->setFocus();
+            QApplication::processEvents();
+            CHECK(button->hasFocus() && button->sizeHint() == at);
+            CHECK(button->grab().toImage().pixelColor(button->width() / 2, 1) == graphite.text);
+            button->hide();
+        }
+    }
     // An application's own proxy style survives, even when the colours are applied again
     app.setProperty("pxs_styled", false);
     auto *own = new QProxyStyle(QStyleFactory::create("Fusion"));
     app.setStyle(own);
     pxs::apply(app, pxs::graphite());
-    pxs::apply(app, pxs::nyxmap());
+    pxs::Palette lighter = pxs::graphite();
+    lighter.window = QColor("#1d1d1d");
+    pxs::apply(app, lighter);
     CHECK(qobject_cast<QProxyStyle *>(QApplication::style()) == nullptr || QApplication::style() == own);
     return failures ? 1 : 0;
 }

@@ -19,6 +19,10 @@
 #include <tuple>
 #include <type_traits>
 #include "DevicesInternal.h"
+#include "Transports.h"
+#include "DmxBoard.h"
+#include "Receivers.h"
+#include "SendState.h"
 
 namespace pxs::devices {
 
@@ -39,7 +43,7 @@ QJsonObject Devices::toJson() const
     json["remembered_devices"] = devices;
     json["remembered_endpoints"] = endpoints;
     QJsonArray outputs;
-    for (const pxs::dmx::Output &o : m_outputs) outputs.append(o.toJson());
+    for (const pxs::dmx::Output &o : m_board->outputs()) outputs.append(o.toJson());
     json["dmx_outputs"] = outputs;
     if (m_appMidiMade) json["application_midi"] = true; // made once: kept as the show left them
     return json;
@@ -49,18 +53,10 @@ bool Devices::fromJson(const QJsonObject &json)
 {
     if (!m_registry.fromJson(QJsonDocument(json).toJson(QJsonDocument::Compact).toStdString())) return false;
     // The links follow the things: the ids of the ones found on the network may have changed
-    m_links.clear();
-    m_midiReceivers.clear();
-    m_oscReceivers.clear();
-    m_dmxReceivers.clear();
-    m_dmxReceiverOf.clear();
-    m_dmxMulticastInputs.clear();
-    m_received.clear();
-    m_midi.clear();
-    m_virtualIn.clear();
-    m_values.clear();
-    m_written.clear();
-    m_midiSent.clear();
+    m_transports->clear();
+    m_receivers->clear();
+    m_board->levels.clearLevels();
+    m_memory->midi.clear();
     for (const auto &entry : json.value("remembered_endpoints").toArray()) {
         auto endpoint = core::endpointFromJson(QJsonDocument(entry.toObject()).toJson(QJsonDocument::Compact).toStdString());
         if (!endpoint || endpoint->kind != Kind::OscQuery || endpoint->name.empty()) continue;
@@ -77,13 +73,13 @@ bool Devices::fromJson(const QJsonObject &json)
     }
     std::vector<pxs::dmx::Output> outputs;
     for (const auto &entry : json.value("dmx_outputs").toArray()) outputs.push_back(pxs::dmx::Output::fromJson(entry.toObject()));
-    setDmxOutputs(outputs);
+    m_board->install(outputs, nextDmxOutputId());
     m_appMidiMade = json.value("application_midi").toBool();
     ensureApplicationMidi(); // a show that never had them gets them
     for (const Endpoint *e : endpointList()) connectEndpoint(e->id);
     rebuildDmx();
+    emit outputsChanged();
     emit changed();
-    emit dmxChanged();
     return true;
 }
 
@@ -106,7 +102,7 @@ void Devices::restore(const State &state)
     // The endpoints first: the devices' patches name them
     for (const auto &[id, e] : now.endpoints)
         if (!state.endpoints.count(id)) {
-            m_links.erase(id);
+            m_transports->drop(id);
             m_registry.remove(id);
         }
     for (const auto &[id, e] : state.endpoints) {
@@ -120,23 +116,20 @@ void Devices::restore(const State &state)
     for (const auto &[id, d] : now.devices)
         if (!state.devices.count(id)) {
             m_registry.remove(id);
-            forgetReceived(id);
-            for (auto it = m_values.begin(); it != m_values.end();) it = it->first.first == id ? m_values.erase(it) : std::next(it);
-            for (auto it = m_written.begin(); it != m_written.end();) it = it->first.first == id ? m_written.erase(it) : std::next(it);
-            forgetOutputState(id);
+            m_receivers->forget(id);
+            m_memory->forget(m_registry, id);
         }
     for (const auto &[id, d] : state.devices) {
         const auto was = now.devices.find(id);
         if (was != now.devices.end() && was->second == d) continue;
         if (was == now.devices.end() || was->second.patches != d.patches || was->second.addresses != d.addresses)
-            forgetReceived(id);
+            m_receivers->forget(id);
         m_registry.put(d);
-        forgetOutputState(id);
+        m_memory->forget(m_registry, id);
     }
     pruneMidi();
     rebuildDmx();
     emit changed();
-    emit dmxChanged();
 }
 
 // ---- the application's own MIDI
@@ -188,8 +181,7 @@ void Devices::pruneMidi()
     std::set<QString> used;
     for (const Endpoint *e : endpointList())
         if (e->kind == Kind::Midi) used.insert(midiKey(*e));
-    for (auto it = m_midi.begin(); it != m_midi.end();) it = used.count(it->first) ? std::next(it) : m_midi.erase(it);
-    for (auto it = m_virtualIn.begin(); it != m_virtualIn.end();) it = used.count(it->first) ? std::next(it) : m_virtualIn.erase(it);
+    m_transports->keepMidi(used);
 }
 
 

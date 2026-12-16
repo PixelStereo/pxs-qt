@@ -5,7 +5,16 @@ application must write to build against it is listed under **Breaking**, with wh
 
 ## Unreleased
 
+### Changed
+- Accessibility: buttons, check boxes, radio buttons, combos and fields are at least 24 px high; a focused button shows a 2 px ring; the envelope, the XY pad and fold boxes work from the keyboard.
+- Texts set on widgets (labels, buttons, tooltips, menus, accessible names) are translatable; status strings, combo items, headers and the remote page are not yet; `pxs` ships no translation.
+- Every painted view (curves, lanes, grids, cue list, DMX view) takes its colours from the applied `Palette` (new: `canvas`, `gridMinor`, `gridMajor`); `pxs::dmxview`, `pxs::curveview`, `pxs::timelineview` and `pxs::sequenceview` link `pxs::theme`. `pxs::tokens` names the spacing, radius and type measures, which the style sheets (`@radius-m`, `@caption`…) and layouts use; `test/design_tokens` fails on a colour, radius, type size or gap written out. Paddings and gaps sit on a 4 px grid.
+- Icon buttons (+, −, ×, rewind) have accessible names; the remote page shows the palette's status colours.
+- A focused button shows a light ring, told from the accent of a button that is on; captions are 11 px.
+- The controls web page names no application ("Remote control").
+
 ### Fixed
+- A destination that comes back (an endpoint connected again, refreshed, or resolved after a lookup) is told the current values again by every device patched on it, whatever the other destinations of the device were told.
 - A value is sent again to a destination that has not been told it: when an endpoint moves (host, port, MIDI port) or an OSCQuery server comes back, every device patched on it forgets what it sent (OSC values and MIDI messages), and so does a device whose patches change, on undo and redo too. It forgot an id of the wrong kind (an endpoint's, for a cache kept by device), so the same value was not sent to the new destination.
 - `Devices::send` looks at the route and the destinations before it skips a value that has not changed: a muted or offline device says so (false).
 - A new DMX output takes an id no output has had and no fixture is patched on: a fixture left on a deleted output did not move to the next output made.
@@ -25,6 +34,7 @@ application must write to build against it is listed under **Breaking**, with wh
   `claude/exciting-dirac-g3eh9d` (PixelStereo/pxs-core#63), not yet on its `main`.
 
 ### Breaking
+- `pxs::nyxmap()` is gone: the library knows no application. An application that wants another look makes its own `Palette` from `pxs::graphite()`.
 - **`devices::Devices::dmxChanged` is emitted once per turn of the event loop for the values sent**, no longer inside each `send()`: an application that needs the signal before `send()` returns reads `dmxUniverses()` or `dmxLevel()`, which are up to date at once. Before, every value sent rebuilt every universe, and a frame of 512 circuits took 30 ms.
 - `presetview::addParameterEditors` takes `edits` as a function that gives the preset to write in (`const std::function<tree::Preset *()> &`), not a reference: what is typed is entered later, and the preset may have moved or gone meanwhile. For a preset that stays put, write `[&preset] { return &preset; }`; else find it each time (by its id) and give null when it is gone.
 - **The controls model and server are pxs-core's** (`pxs-core::controls`: `Control`, the list functions, `Filters`, `Physics`, and the protocol in `Hub`). `pxs::controls::Control`, `ControlList.h`, `Filters.h`, `Physics.h` and `src/osc` (`WebSocketFrame`) are gone: write `pxs::core::controls::Control` (UTF-8 `std::string`, `Value`, no `QString`/`QJson`) and its list functions. `pxs::controls::Server` is a thin Qt transport over the hub (`QTcpServer`, a 50 ms timer, a 16 ms one while physics moves); its hooks take a `ClientId` instead of a `QTcpSocket *` (`message(ClientId, type, object)`, `clientGone(ClientId)`), and a `Backend` is pxs-core's, with `std::string` and `std::uint64_t`. `oscquery::RemoteSource` and `NodeEditor` speak `core::controls::ParameterSource` (UTF-8 paths, `core::Value`). Toggle views now read any non-zero number as on. Projects and pages saved by the former model are not read.
@@ -79,7 +89,7 @@ application must write to build against it is listed under **Breaking**, with wh
   `start(oscPort, httpPort, announce)` is `core::app::Options`, `setLocalOnly` is `Options::localOnly`, `setBindAddress`, `setExtensions` and
   `setHostInfoMore` are `core::net::ServiceOptions::bindAddress`, `extensionsJson` and `moreJson` (restart the service with them), `setTargets` is
   `addTarget` / `clearTargets`, `setBeforeAnswer` and `pollSubscriptions` are on the same service. Not carried over: `QueryServer::packetReceived`
-  (a WebSocket frame is applied to the tree like a UDP packet; an application with a tree of its own that has no `Tree` behind it — NyxMap's namespace —
+  (a WebSocket frame is applied to the tree like a UDP packet; an application with a tree of its own that has no `Tree` behind it — an application's namespace —
   moves its parameters onto one), `setCorsOpen` (CORS follows `localOnly`), `stream()`/`broadcast()` by hand (the tree's observers do it). The tests
   that used them as a fixture (`oscclient`, `devicemanager`, `websocket`) use `pxs::App`; the HTTP, UDP and CORS checks of `oscquery_test` moved to
   pxs-core's `net_test`, and `oscquery_spec_test` reads pxs-core's answers with Qt's JSON.
@@ -117,14 +127,14 @@ application must write to build against it is listed under **Breaking**, with wh
 
   The sequencer called only the `…Timed` ones; the others were a fallback chain (and `-Woverloaded-virtual` found them hidden in hosts).
   The new virtuals have defaults (no snapshots, no presets), so a host still written on the old signatures compiles and recalls nothing
-  unless its overrides say `override`: **mark every override `override`** and the compiler lists what is left to change. NyxMap's
+  unless its overrides say `override`: **mark every override `override`** and the compiler lists what is left to change. An application's
   `EngineSequencerHost` (`Engine.cpp`) is the one to port.
 - **`Sequencer::setRecaller` and `setPresetRecaller` take a `std::function<void(int, const StepFade &)>`** (they took the fade in
   seconds); `setTimedRecaller` and `setTimedPresetRecaller` are gone. An application that called `setTimedRecaller(f)` calls `setRecaller(f)`.
 
 - **`InteractionStage::curve` is `std::vector<AnimKey>`, not an `AnimTrack`** (only its keys were ever read). `stage.curve.keys` becomes `stage.curve`;
   `Interaction::straightCurve()` returns the keys. `Interactions.h` no longer includes `Anim.h` (it was a cycle, resolved by an include at the
-  bottom of `Anim.h`): `Anim.h` includes `Interactions.h`. Include `Anim.h` where you use `AnimKey` or `AnimTrack` (read in NyxMap: 2 files include `Interactions.h` and use the `Anim*` names without `Anim.h`; none in Synop; read, not built).
+  bottom of `Anim.h`): `Anim.h` includes `Interactions.h`. Include `Anim.h` where you use `AnimKey` or `AnimTrack` (read in an application: 2 files include `Interactions.h` and use the `Anim*` names without `Anim.h`; read, not built).
 
 ### Changed
 - The build declares C++20 (pxs-core's headers need it) and turns on `-Wall -Wextra -Woverloaded-virtual` on this repository's own

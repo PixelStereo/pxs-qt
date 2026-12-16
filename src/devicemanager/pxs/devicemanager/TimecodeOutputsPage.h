@@ -1,5 +1,5 @@
 // The timecode devices' outputs: where each one is sent (MTC on MIDI ports, LTC on channels of audio outputs). No clock here: it is the host's
-// (Synop's TimecodePage makes its own, NyxMap's Timecode generators are its clocks). The page only lists the Timecode devices and patches their
+// (the clocks are the application's). The page only lists the Timecode devices and patches their
 // Out side, so a host with its own clocks has the same outputs as any other.
 #pragma once
 #include <pxs/devicemanager/ListPage.h>

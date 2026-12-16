@@ -1,3 +1,5 @@
+#include <QCoreApplication>
+#include <pxs/Theme.h>
 #include "pxs/SequenceView.h"
 #include <pxs/PresetView.h>
 #include <QDialog>
@@ -36,11 +38,11 @@ namespace {
 
 enum Column { TextColumn = 0, PreWaitColumn, ActionColumn, TimelineColumn, ValueColumn, PostWaitColumn, NextColumn, ColumnCount };
 
-// NyxMap's colours: the step GO plays, the one played, and the times of a step on its way
-const QColor kStandby(232, 76, 61);
-const QColor kPlayed(76, 217, 100);
-const QColor kPreWait(224, 180, 58);
-const QColor kAction(76, 217, 100);
+// The step GO plays, the one played, and the times of a step on its way
+inline QColor kStandby() { return pxs::current().bad; }
+inline QColor kPlayed() { return pxs::current().live; }
+inline QColor kPreWait() { return pxs::current().warn; }
+inline QColor kAction() { return pxs::current().live; }
 const QColor kPostWait(86, 156, 230);
 
 // What a step does to a timeline, in the order of pxs::core::timeline::Action
@@ -49,7 +51,7 @@ const QStringList kActions = {QStringLiteral("Play"), QStringLiteral("Pause"),  
 
 constexpr int kFractionRole = Qt::UserRole + 1; // how far a time of a step on its way is: 0..1 (absent: not on its way)
 
-// Where a step on its way is in each of its times (NyxMap's): -1 not there yet, 0..1 on the way, 1 over
+// Where a step on its way is in each of its times: -1 not there yet, 0..1 on the way, 1 over
 struct Phases {
     double pre = -1, action = -1, post = -1;
 };
@@ -99,7 +101,7 @@ public:
     {
         if (idx.column() == NextColumn) { // the badge
             const bool autoFollow = idx.data(Qt::UserRole).toBool();
-            const QColor ink = autoFollow ? QColor("#b7a1d9") : QColor("#d5bd82");
+            const QColor ink = autoFollow ? pxs::current().link : pxs::current().secondaryAccent;
             QColor fill = ink, edge = ink;
             fill.setAlphaF(.12f);
             edge.setAlphaF(.6f);
@@ -119,7 +121,7 @@ public:
         }
         const QVariant fraction = idx.data(kFractionRole);
         if (fraction.isValid()) { // a time on its way: the part gone by, in its colour
-            QColor c = idx.column() == PreWaitColumn ? kPreWait : idx.column() == PostWaitColumn ? kPostWait : kAction;
+            QColor c = idx.column() == PreWaitColumn ? kPreWait() : idx.column() == PostWaitColumn ? kPostWait : kAction();
             c.setAlphaF(.32f);
             QRect r = opt.rect.adjusted(1, 1, -1, -1);
             r.setWidth(int(r.width() * std::clamp(fraction.toDouble(), 0.0, 1.0)));
@@ -153,21 +155,21 @@ SequenceView::SequenceView(Sequencer &sequencer, SequenceViewHost *host, QUndoSt
     : QWidget(parent), m_seq(sequencer), m_host(host), m_undo(undo)
 {
     auto *outer = new QVBoxLayout(this);
-    outer->setContentsMargins(0, 8, 0, 0);
-    outer->setSpacing(10);
+    outer->setContentsMargins(0, pxs::tokens::kSpaceS, 0, 0);
+    outer->setSpacing(pxs::tokens::kSpaceM);
 
     // The transport: GO, the step on standby, GO BACK, Stop, Stop all
     auto *top = new QHBoxLayout;
-    top->setSpacing(6);
-    m_go = new QPushButton(QStringLiteral("GO"));
+    top->setSpacing(pxs::tokens::kSpaceS);
+    m_go = new QPushButton(QCoreApplication::translate("pxs", "GO"));
     m_go->setObjectName(QStringLiteral("go"));
-    m_go->setToolTip(QStringLiteral("Plays the step on standby (space bar)"));
+    m_go->setToolTip(QCoreApplication::translate("pxs", "Plays the step on standby (space bar)"));
     m_go->setMinimumSize(54, 36);
     m_go->setProperty("tone", "ok");
     top->addWidget(m_go);
     auto *standby = new QVBoxLayout;
-    auto *standbyTitle = new QLabel(QStringLiteral("STANDBY"));
-    standbyTitle->setStyleSheet(QStringLiteral("color: #8a8e97; font-weight: 500;"));
+    auto *standbyTitle = new QLabel(QCoreApplication::translate("pxs", "STANDBY"));
+    standbyTitle->setStyleSheet(pxs::resolve(QStringLiteral("color: @muted; font-weight: 500;"), pxs::current()));
     m_next = new QLabel;
     m_next->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     m_next->setWordWrap(true);
@@ -178,12 +180,12 @@ SequenceView::SequenceView(Sequencer &sequencer, SequenceViewHost *host, QUndoSt
     standby->addWidget(m_next);
     standby->addWidget(m_state);
     top->addLayout(standby, 1);
-    auto *back = new QPushButton(QStringLiteral("◀  GO BACK"));
-    back->setToolTip(QStringLiteral("The step before, at once"));
-    auto *stop = new QPushButton(QStringLiteral("Stop"));
-    stop->setToolTip(QStringLiteral("The waits and follows on their way stopped; what plays goes on"));
-    auto *stopAll = new QPushButton(QStringLiteral("■  Stop all"));
-    stopAll->setToolTip(QStringLiteral("Every wait and follow, and every timeline, stopped (Escape)"));
+    auto *back = new QPushButton(QCoreApplication::translate("pxs", "◀  GO BACK"));
+    back->setToolTip(QCoreApplication::translate("pxs", "The step before, at once"));
+    auto *stop = new QPushButton(QCoreApplication::translate("pxs", "Stop"));
+    stop->setToolTip(QCoreApplication::translate("pxs", "The waits and follows on their way stopped; what plays goes on"));
+    auto *stopAll = new QPushButton(QCoreApplication::translate("pxs", "■  Stop all"));
+    stopAll->setToolTip(QCoreApplication::translate("pxs", "Every wait and follow, and every timeline, stopped (Escape)"));
     stopAll->setProperty("tone", "bad");
     top->addWidget(back);
     top->addWidget(stop);
@@ -201,10 +203,10 @@ SequenceView::SequenceView(Sequencer &sequencer, SequenceViewHost *host, QUndoSt
              {TextColumn, 112}, {PreWaitColumn, 66}, {ActionColumn, 80}, {TimelineColumn, 108},
              {ValueColumn, 58}, {PostWaitColumn, 66}, {NextColumn, 53}})
         m_table->setColumnWidth(c, w);
-    m_table->horizontalHeaderItem(NextColumn)->setToolTip(QStringLiteral("GO: the next step waits for GO. AUTO: it follows once this one's "
+    m_table->horizontalHeaderItem(NextColumn)->setToolTip(QCoreApplication::translate("pxs", "GO: the next step waits for GO. AUTO: it follows once this one's "
                                                                          "action and post-wait are over. Double-click to flip"));
     m_table->verticalHeader()->setDefaultSectionSize(34);
-    m_table->verticalHeader()->setToolTip(QStringLiteral("Double-click: play this step. Right-click: Load as Next"));
+    m_table->verticalHeader()->setToolTip(QCoreApplication::translate("pxs", "Double-click: play this step. Right-click: Load as Next"));
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_table->setSelectionMode(QAbstractItemView::SingleSelection);
     m_table->setDragEnabled(true);
@@ -216,7 +218,7 @@ SequenceView::SequenceView(Sequencer &sequencer, SequenceViewHost *host, QUndoSt
 
     m_dropLine = new QFrame(m_table->viewport());
     m_dropLine->setObjectName(QStringLiteral("stepDropLine"));
-    m_dropLine->setStyleSheet(QStringLiteral("background:#4cd964;"));
+    m_dropLine->setStyleSheet(pxs::resolve(QStringLiteral("background:@focus;"), pxs::current()));
     m_dropLine->setAttribute(Qt::WA_TransparentForMouseEvents);
     m_dropLine->hide();
 
@@ -225,15 +227,15 @@ SequenceView::SequenceView(Sequencer &sequencer, SequenceViewHost *host, QUndoSt
         const int row = m_table->rowAt(pos.y());
         if (row < 0) return;
         QMenu menu(this);
-        menu.addAction(QStringLiteral("Inspect Step…"), this, [this, row] { inspectStep(row); });
-        auto *load = menu.addAction(QStringLiteral("Load as Next"), this, [this, row] {
+        menu.addAction(QCoreApplication::translate("pxs", "Inspect Step…"), this, [this, row] { inspectStep(row); });
+        auto *load = menu.addAction(QCoreApplication::translate("pxs", "Load as Next"), this, [this, row] {
             m_seq.loadAsNext(std::max(0, m_seq.current()), row);
             refresh();
         });
-        load->setToolTip(QStringLiteral("GO plays this step next"));
-        menu.addAction(QStringLiteral("Play this step"), this, [this, row] { m_seq.goTo(row); });
+        load->setToolTip(QCoreApplication::translate("pxs", "GO plays this step next"));
+        menu.addAction(QCoreApplication::translate("pxs", "Play this step"), this, [this, row] { m_seq.goTo(row); });
         menu.addSeparator();
-        menu.addAction(QStringLiteral("Duplicate step"), this, [this, row] {
+        menu.addAction(QCoreApplication::translate("pxs", "Duplicate step"), this, [this, row] {
             Sequencer::Sequence s = sequence();
             if (row < int(s.steps.size())) {
                 Sequencer::Step copy = s.steps[size_t(row)];
@@ -243,7 +245,7 @@ SequenceView::SequenceView(Sequencer &sequencer, SequenceViewHost *host, QUndoSt
                 m_table->selectRow(row + 1);
             }
         });
-        menu.addAction(QStringLiteral("Delete step"), this, [this, row] {
+        menu.addAction(QCoreApplication::translate("pxs", "Delete step"), this, [this, row] {
             Sequencer::Sequence s = sequence();
             if (row < int(s.steps.size())) {
                 s.steps.erase(s.steps.begin() + row);
@@ -301,9 +303,10 @@ SequenceView::SequenceView(Sequencer &sequencer, SequenceViewHost *host, QUndoSt
     connect(m_table, &QTableWidget::cellClicked, this, [this] { scheduleInspectorUpdate(); });
     connect(&m_seq, &Sequencer::changed, this, [this] { rebuild(); });
     connect(&m_seq, &Sequencer::positionChanged, this, [this] { refresh(); });
-    auto *poll = new QTimer(this); // the steps on their way
-    poll->start(50);
-    connect(poll, &QTimer::timeout, this, [this] { refresh(); });
+    m_poll = new QTimer(this);
+    m_poll->setObjectName(QStringLiteral("sequenceProgress"));
+    m_poll->setInterval(50);
+    connect(m_poll, &QTimer::timeout, this, [this] { refresh(); });
     rebuild();
 }
 
@@ -318,8 +321,21 @@ bool SequenceView::typing() const
     return qobject_cast<const QLineEdit *>(focus) || qobject_cast<const QAbstractSpinBox *>(focus) || qobject_cast<const QComboBox *>(focus);
 }
 
+void SequenceView::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
+    refresh();
+}
+
+void SequenceView::hideEvent(QHideEvent *event)
+{
+    m_poll->stop();
+    QWidget::hideEvent(event);
+}
+
 void SequenceView::rebuild()
 {
+    m_refreshAll = true;
     if (typing() && m_table->rowCount() == int(sequence().steps.size())) { // a cell being edited stays: only what is shown moves
         refresh();
         return;
@@ -374,24 +390,40 @@ void SequenceView::rebuild()
 
 void SequenceView::refresh()
 {
-    const Sequencer::Sequence s = sequence();
+    const auto &steps = m_seq.sequence(std::max(0, m_seq.current())).steps;
+    const auto count = steps.size();
     const int next = m_seq.next(), played = m_seq.position();
+    const QString nextText = next >= 0 && next < int(count)
+        ? QStringLiteral("%1   %2").arg(next + 1).arg(QString::fromStdString(steps[size_t(next)].description))
+        : QStringLiteral("— end of the sequence —");
+    const auto runs = m_seq.runs();
+    if (runs.empty() || !isVisible()) m_poll->stop();
+    else if (!m_poll->isActive()) m_poll->start();
     std::map<int, Phases> phases;
-    for (const Sequencer::Run &r : m_seq.runs()) phases[r.step] = phasesOf(r);
+    std::set<int> current{next, played};
+    for (const auto &r : runs) {
+        phases[r.step] = phasesOf(r);
+        current.insert(r.step);
+    }
+    // Clear the last progress marks even when all runs just ended.
+    auto dirty = std::move(m_previousRows);
+    dirty.insert(current.begin(), current.end());
+    m_previousRows = std::move(current);
     const QSignalBlocker block(m_table);
-    for (int row = 0; row < m_table->rowCount(); ++row) {
+    const auto refreshRow = [&](int row) {
+        if (row < 0 || row >= m_table->rowCount()) return;
         auto *head = m_table->verticalHeaderItem(row);
         if (!head) {
             head = new QTableWidgetItem;
             m_table->setVerticalHeaderItem(row, head);
         }
         head->setText(row == next ? QStringLiteral("▶ %1").arg(row + 1) : QString::number(row + 1));
-        head->setForeground(row == next ? kStandby : row == played ? kPlayed : QColor(0x8a, 0x8e, 0x97));
+        head->setForeground(row == next ? kStandby() : row == played ? kPlayed() : pxs::current().muted);
         if (QTableWidgetItem *text = m_table->item(row, TextColumn)) {
             QFont f = text->font();
             f.setBold(row == next);
             text->setFont(f);
-            text->setForeground(row == next ? kStandby : row == played ? kPlayed : QColor(0xe6, 0xe8, 0xec));
+            text->setForeground(row == next ? kStandby() : row == played ? kPlayed() : pxs::current().text);
         }
         const auto ph = phases.find(row);
         const auto mark = [&](int column, double fraction) {
@@ -401,13 +433,18 @@ void SequenceView::refresh()
         mark(PreWaitColumn, ph != phases.end() ? ph->second.pre : -1);
         mark(TextColumn, ph != phases.end() ? ph->second.action : -1);
         mark(PostWaitColumn, ph != phases.end() ? ph->second.post : -1);
+    };
+    if (m_refreshAll) {
+        m_refreshAll = false;
+        for (int row = 0; row < m_table->rowCount(); ++row) refreshRow(row);
+    } else {
+        for (int row : dirty) refreshRow(row);
     }
     m_go->setEnabled(next >= 0);
-    m_next->setText(next >= 0 && next < int(s.steps.size()) ? QStringLiteral("%1   %2").arg(next + 1).arg(QString::fromStdString(s.steps[size_t(next)].description))
-                                                            : QStringLiteral("— end of the sequence —"));
-    QString state = QStringLiteral("%1 step(s)").arg(s.steps.size());
+    m_next->setText(nextText);
+    QString state = QStringLiteral("%1 step(s)").arg(count);
     if (!phases.empty()) {
-        const Sequencer::Run r = m_seq.runs().back();
+        const auto &r = runs.back();
         const char *phase = r.elapsed < r.preWait ? "pre-wait" : !std::isfinite(r.duration) || r.elapsed < r.preWait + r.duration ? "action" : "post-wait";
         state = QStringLiteral("step %1 · %2 · %3").arg(r.step + 1).arg(QString::fromLatin1(phase), seconds(r.elapsed));
     }
@@ -471,7 +508,7 @@ void SequenceView::inspectStep(int row)
         return;
     }
     QDialog dialog(this);
-    dialog.setWindowTitle(QStringLiteral("Inspect Step"));
+    dialog.setWindowTitle(QCoreApplication::translate("pxs", "Inspect Step"));
     auto *layout = new QVBoxLayout(&dialog);
     layout->addWidget(stepInspector(row, &dialog));
     dialog.resize(680, 440);
@@ -488,7 +525,7 @@ QWidget *SequenceView::stepInspector(int row, QWidget *parent)
     auto *form = new QFormLayout;
     layout->addLayout(form);
     auto *description = new QLineEdit(QString::fromStdString(step->description));
-    form->addRow(QStringLiteral("Step"), description);
+    form->addRow(QCoreApplication::translate("pxs", "Step"), description);
     const auto waitField = [form](const QString &label, double value) {
         auto *field = new QDoubleSpinBox;
         field->setDecimals(3);
@@ -503,17 +540,17 @@ QWidget *SequenceView::stepInspector(int row, QWidget *parent)
     auto *follow = new QComboBox;
     follow->addItems({QStringLiteral("GO"), QStringLiteral("AUTO")});
     follow->setCurrentIndex(step->next == Sequencer::Continue::AutoFollow ? 1 : 0);
-    form->addRow(QStringLiteral("Next"), follow);
+    form->addRow(QCoreApplication::translate("pxs", "Next"), follow);
     post->setEnabled(follow->currentIndex() == 1);
     connect(follow, &QComboBox::currentIndexChanged, post, [post](int index) { post->setEnabled(index == 1); });
 
     const auto *source = step->preset && m_host ? m_host->preset(step->preset) : nullptr;
     if (source) {
         const auto preset = *source;
-        form->addRow(QStringLiteral("Preset"), new QLabel(QString::fromStdString(preset.name)));
+        form->addRow(QCoreApplication::translate("pxs", "Preset"), new QLabel(QString::fromStdString(preset.name)));
         auto *fade = new QLineEdit(step->fade.seconds < 0 ? QString() : QString::number(step->fade.seconds));
-        fade->setPlaceholderText(QStringLiteral("%1 · inherited").arg(preset.fade));
-        form->addRow(QStringLiteral("Default fade (s)"), fade);
+        fade->setPlaceholderText(QCoreApplication::translate("pxs", "%1 · inherited").arg(preset.fade));
+        form->addRow(QCoreApplication::translate("pxs", "Default fade (s)"), fade);
         auto *tree = new QTreeWidget;
         tree->setHeaderLabels({QStringLiteral("Parameter"), QStringLiteral("Value"), QStringLiteral("Time (s)"), QStringLiteral("Delay (s)"), QStringLiteral("Curve")});
         tree->header()->setSectionResizeMode(QHeaderView::Interactive);
@@ -526,7 +563,7 @@ QWidget *SequenceView::stepInspector(int row, QWidget *parent)
             bool ok = false;
             const auto seconds = fade->text().toDouble(&ok);
             step->fade.seconds = ok && seconds >= 0 && seconds <= 3600 ? seconds : -1;
-            duration->setText(QStringLiteral("Effective duration: %1 s").arg(preset.resolved(step->presetOverrides, step->fade.seconds).duration()));
+            duration->setText(QCoreApplication::translate("pxs", "Effective duration: %1 s").arg(preset.resolved(step->presetOverrides, step->fade.seconds).duration()));
         };
         const auto populate = [step, preset, tree, update] {
             tree->clear();
@@ -555,7 +592,7 @@ QWidget *SequenceView::stepInspector(int row, QWidget *parent)
     } else {
         layout->addStretch(1);
     }
-    auto *save = new QPushButton(QStringLiteral("Apply to Step"));
+    auto *save = new QPushButton(QCoreApplication::translate("pxs", "Apply to Step"));
     layout->addWidget(save);
     const int sequenceIndex = m_seq.current();
     connect(save, &QPushButton::clicked, panel, [this, step, description, pre, post, follow, sequenceIndex] {
