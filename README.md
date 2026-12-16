@@ -62,6 +62,13 @@ Two more examples:
 
 Both need Qt Multimedia.
 
+[scripts/build_examples.sh](scripts/build_examples.sh) builds the three into `build/examples`, with MIDI (macOS and Linux):
+
+```bash
+scripts/build_examples.sh             # build them
+scripts/build_examples.sh run devices # build, then run one: lights, timecoder or devices
+```
+
 ## Animate a value
 
 A parameter can also be declared without a widget. The core's frames run only while something moves.
