@@ -82,7 +82,7 @@ Manager::Page dmx(Context &context) { return dmxPage(context, new DmxPage(contex
 
 Manager::Page fixtures(Context &context)
 {
-    return {text("Fixtures"), text("The DMX fixtures, their circuits and where they are patched"), railicons::dmx, new FixturePage(context),
+    return {text("Fixtures"), text("The DMX fixtures, their circuits and where they are patched"), railicons::fixture, new FixturePage(context),
             std::nullopt, QString(), count(context, Kind::Dmx), online(context, Kind::Dmx)};
 }
 

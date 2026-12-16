@@ -98,10 +98,12 @@ static void timecodes()
                 CHECK(box && box->isChecked());
                 if (!box) return;
                 box->setChecked(false);
-                pump([] { return false; }, 120);
-                CHECK(clocks.audioRoutes() == 0 && popup->isVisible() && ltc->text().startsWith(QStringLiteral("Off")));
+                // The line follows on the page's beat: waited for, as long as a loaded machine takes
+                const auto off = [&] { return clocks.audioRoutes() == 0 && ltc->text().startsWith(QStringLiteral("Off")); };
+                pump(off, 2000);
+                CHECK(off() && popup->isVisible());
                 box->setChecked(true);
-                pump([] { return false; }, 120);
+                pump([&] { return clocks.audioRoutes() == 1; }, 2000);
                 CHECK(clocks.audioRoutes() == 1 && popup->isVisible());
                 popup->close();
             }

@@ -435,7 +435,9 @@ static QString standard(const char *source) { return QCoreApplication::translate
 
 Manager::Page timecode(Context &context, Timecodes &timecodes)
 {
-    return {standard("Timecode"), standard("Clocks, read from MIDI or audio and sent as MTC and LTC"), railicons::timecode,
+    QString tip = standard("Clocks, read from MIDI or audio and sent as MTC and LTC");
+    for (const TimecodeExtra &extra : timecodes.extras()) tip += QStringLiteral(", ") + extra.label; // the application's own outputs
+    return {standard("Timecode"), tip, railicons::timecode,
             new TimecodePage(context, timecodes), Kind::Timecode,
             standard("No timecode is read or sent. The clocks and their settings are kept."), count(context, Kind::Timecode),
             [&context, &timecodes] {
