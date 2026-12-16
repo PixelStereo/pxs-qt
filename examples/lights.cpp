@@ -25,6 +25,8 @@
 
 using pxs::core::Value;
 
+constexpr const char *kWarm = "#ffc46b"; // theme: data (the lamp's own colour)
+
 int main(int argc, char **argv)
 {
     QApplication qt(argc, argv);
@@ -78,12 +80,12 @@ int main(int argc, char **argv)
     size.onChange([dial](double v) { dial->setValue(v); });
     QObject::connect(dial, &pxs::RangeKnob::valueEdited, dial, [&](double v) { size = v; });
     add("Size", dial, [&] { set("/lamp/size", Value(0.6)); });
-    auto &colour = core.text("/lamp/color", "#ffc46b");
+    auto &colour = core.text("/lamp/color", kWarm);
     auto *chip = new pxs::ColorChip(false);
-    chip->setColor(QColor("#ffc46b"));
+    chip->setColor(QColor(kWarm));
     colour.onChange([chip](const std::string &v) { chip->setColor(pxs::ColorChip::parse(QString::fromStdString(v))); });
     QObject::connect(chip, &pxs::ColorChip::colorEdited, chip, [&](const QColor &c) { colour = c.name().toStdString(); });
-    add("Colour", chip, [&] { set("/lamp/color", Value(std::string("#ffc46b"))); });
+    add("Colour", chip, [&] { set("/lamp/color", Value(std::string(kWarm))); });
     auto &x = core.number("/lamp/x", 0.5, 0, 1);
     auto &y = core.number("/lamp/y", 0.5, 0, 1);
     auto *pad = new pxs::widgets::XYPad;

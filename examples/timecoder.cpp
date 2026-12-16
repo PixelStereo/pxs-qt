@@ -30,7 +30,7 @@ int main(int argc, char **argv)
     auto *column = new QVBoxLayout(&window);
     auto *time = new QLabel;
     time->setAlignment(Qt::AlignCenter);
-    time->setStyleSheet(QStringLiteral("font-size: 48px; font-family: Menlo, Consolas, monospace;"));
+    time->setStyleSheet(pxs::resolve("font-size:@display; font-family:Menlo,Consolas,monospace;", pxs::current()));
     auto *rate = new QComboBox;
     rate->addItems({"24", "25", "29.97df", "30"}); // in the order of TcRate
     rate->setCurrentIndex(1);
@@ -42,7 +42,7 @@ int main(int argc, char **argv)
     ltc->addItem("No LTC", QString());
     ltc->addItem("LTC: system output", QStringLiteral("@default"));
     for (const auto &d : pxs::core::audio::devices(pxs::core::audio::Direction::Output))
-        ltc->addItem("LTC: " + QString::fromStdString(d.name), QString::fromStdString(d.name));
+        if (!d.isDefault) ltc->addItem("LTC: " + QString::fromStdString(d.name), QString::fromStdString(d.name));
     auto *status = new QLabel;
     status->setObjectName("caption");
     for (QWidget *w : {static_cast<QWidget *>(time), static_cast<QWidget *>(rate), static_cast<QWidget *>(start),
@@ -62,9 +62,9 @@ int main(int argc, char **argv)
     const auto patch = [&] { // MTC always, LTC on the first channel of the output chosen
         const QString device = ltc->currentData().toString();
         QStringList routes{tcroute::midi(1)};
-        if (!device.isEmpty()) routes << tcroute::audio(1);
-        router.configure({{1, [&clock] { return clock.sent(); }, {}, routes}}, {{1, "Timecoder", MidiOutput::kVirtualPort}},
-                         {{1, "LTC", device, 0}});
+        std::vector<AudioChannelOutput> audio;
+        if (!device.isEmpty()) { routes << tcroute::audio(1); audio.push_back({1, "LTC", device, 0}); }
+        router.configure({{1, [&clock] { return clock.sent(); }, {}, routes}}, {{1, "Timecoder", MidiOutput::kVirtualPort}}, audio);
     };
     QObject::connect(ltc, &QComboBox::currentIndexChanged, ltc, patch);
     patch();

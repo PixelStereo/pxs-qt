@@ -56,8 +56,9 @@ Two more examples:
 - [timecoder.cpp](examples/timecoder.cpp) generates MIDI timecode on a virtual port and LTC on the audio output chosen, run,
   paused and rewound by hand or over OSC and OSCQuery. MTC needs a build with MIDI (`-DPXS_CORE_BUILD_RTMIDI=ON`, or an RtMidi
   of your own).
-- [devices.cpp](examples/devices.cpp) is the whole device manager on its own: OSC, OSCQuery, MIDI, DMX, timecode, audio and
-  ports, with discovery, undo, and everything kept from one run to the next.
+- [devices.cpp](examples/devices.cpp) is the device manager on its own with every page of the toolkit: OSC, OSCQuery, MIDI, DMX
+  outputs and fixtures, timecode, audio, ports and a log, with discovery, undo and saved state. ATC over NDI or OMT is not in it
+  (it needs pxs-av).
 
 Both need Qt Multimedia.
 
