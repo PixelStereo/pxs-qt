@@ -8,9 +8,13 @@
 #include <QFrame>
 #include <QHeaderView>
 #include <QLabel>
+#include <QPainter>
+#include <QPainterPath>
 #include <QPushButton>
 #include <QScrollBar>
+#include <QStyle>
 #include <QTableView>
+#include <QtMath>
 
 #include <algorithm>
 #include <cstddef>
@@ -27,6 +31,7 @@ QColor LogModel::channelColor(int channel)
     case EventLog::MidiOut: return p.midi;
     case EventLog::DmxIn: return p.dmx;
     case EventLog::TimecodeIn: return p.timecode;
+    case EventLog::Keyboard: return p.secondaryAccent;
     default: return p.muted;
     }
 }
@@ -74,6 +79,60 @@ bool LogModel::update(const std::vector<EventLog::Entry> &now)
     return true;
 }
 
+namespace {
+
+constexpr int kHeight = 30;
+
+// The settings of a protocol: a gear drawn with the palette's ink, so that it is sharp at any density
+class GearButton : public QPushButton
+{
+public:
+    using QPushButton::QPushButton;
+
+protected:
+    void paintEvent(QPaintEvent *e) override
+    {
+        QPushButton::paintEvent(e);
+        const pxs::Palette pal = pxs::current();
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.translate(QRectF(rect()).center());
+        p.setPen(QPen(underMouse() || isDown() ? pal.text : pal.muted, 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.setBrush(Qt::NoBrush);
+        QPainterPath gear; // eight flat teeth around a ring
+        constexpr int teeth = 8;
+        constexpr double outer = 7.2, inner = 5.4, step = 360.0 / teeth;
+        const auto at = [](double r, double degrees) { return QPointF(r * std::cos(qDegreesToRadians(degrees)), r * std::sin(qDegreesToRadians(degrees))); };
+        gear.moveTo(at(inner, -0.36 * step));
+        for (int i = 0; i < teeth; ++i) {
+            const double a = i * step;
+            gear.lineTo(at(outer, a - 0.18 * step));
+            gear.lineTo(at(outer, a + 0.18 * step));
+            gear.lineTo(at(inner, a + 0.36 * step));
+            gear.lineTo(at(inner, a + 0.64 * step));
+        }
+        gear.closeSubpath();
+        p.drawPath(gear);
+        p.drawEllipse(QPointF(0, 0), 2.1, 2.1);
+    }
+};
+
+// Full when the protocol is shown, a ring when it is hidden
+QIcon dot(const QColor &colour, bool on)
+{
+    QPixmap pixmap(24, 24);
+    pixmap.setDevicePixelRatio(2);
+    pixmap.fill(Qt::transparent);
+    QPainter p(&pixmap);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(colour, 1.5));
+    p.setBrush(on ? QBrush(colour) : QBrush(Qt::NoBrush));
+    p.drawEllipse(QPointF(6, 6), 3.5, 3.5);
+    return QIcon(pixmap);
+}
+
+} // namespace
+
 LogPage::LogPage(Context &context, EventLog &log, QWidget *parent) : QWidget(parent), m_context(context), m_log(log)
 {
     auto *table = new QWidget;
@@ -104,14 +163,34 @@ LogPage::LogPage(Context &context, EventLog &log, QWidget *parent) : QWidget(par
                    {tr("Keyboard"), {EventLog::Keyboard}}};
     for (size_t i = 0; i < m_protocols.size(); ++i) {
         Protocol &p = m_protocols[i];
-        p.button = new QPushButton(p.name + QStringLiteral("  ▾"));
-        p.button->setObjectName(QStringLiteral("filter") + QString::number(p.channels.front()));
-        p.button->setToolTip(tr("What of %1 is shown (hidden: not even recorded)").arg(p.name));
-        connect(p.button, &QPushButton::clicked, this, [this, i] { openFilter(i); });
+        const QString number = QString::number(p.channels.front());
+        p.button = new QPushButton;
+        p.button->setObjectName(QStringLiteral("filter") + number);
+        p.button->setCheckable(true);
+        p.gear = new GearButton;
+        p.gear->setObjectName(QStringLiteral("filterGear") + number);
+        p.gear->setToolTip(tr("%1 settings").arg(p.name));
+        p.gear->setAccessibleName(p.gear->toolTip());
+        static const char *const keys[] = {"osc", "midi", "dmx", "timecode", "keyboard"};
+        for (QPushButton *part : {p.button, p.gear}) {
+            part->setProperty("protocol", QLatin1String(keys[i]));
+            part->setFocusPolicy(Qt::TabFocus); // no focus ring left behind by a click
+        }
+        p.button->setProperty("segment", QStringLiteral("first"));
+        p.gear->setProperty("segment", QStringLiteral("last"));
+        p.button->setFixedHeight(kHeight);
+        p.gear->setFixedSize(kHeight + 2, kHeight);
+        connect(p.button, &QPushButton::clicked, this, [this, i](bool on) { setShown(i, on); });
+        connect(p.gear, &QPushButton::clicked, this, [this, i] { openFilter(i); });
         showState(p);
-        filters->addWidget(p.button);
+        auto *row = new QHBoxLayout; // one control in two parts, sharing their contour
+        row->setSpacing(0);
+        row->addWidget(p.button, 1);
+        row->addWidget(p.gear);
+        filters->addLayout(row);
     }
-    m_protocols.back().button->hide(); // until showKeyboard()
+    showKeys(false); // until showKeyboard()
+    filters->addSpacing(pxs::tokens::kSpaceS);
     auto *clear = new QPushButton(tr("Clear"));
     filters->addWidget(clear);
     m_status = new QLabel;
@@ -129,16 +208,44 @@ LogPage::LogPage(Context &context, EventLog &log, QWidget *parent) : QWidget(par
     m_timer.start();
 }
 
-void LogPage::showKeyboard() { m_protocols.back().button->show(); }
+void LogPage::showKeyboard() { showKeys(true); }
 
-// Outlined in the protocol's colour while something of it is shown
+void LogPage::showKeys(bool on)
+{
+    m_protocols.back().button->setVisible(on);
+    m_protocols.back().gear->setVisible(on);
+}
+
+// Switched off, what was shown of it is remembered: switched on again, it comes back as it was
+void LogPage::setShown(size_t protocol, bool on)
+{
+    Protocol &p = m_protocols[protocol];
+    if (!on) {
+        p.last.clear();
+        for (const int c : p.channels)
+            if (m_log.wants(c)) p.last.push_back(c);
+    }
+    for (const int c : on && !p.last.empty() ? p.last : p.channels) m_log.setWanted(c, on);
+    showState(p);
+}
+
+// Outlined in the protocol's colour while something of it is shown (the theme reads "shown"); a direction shown alone is named
 void LogPage::showState(const Protocol &p)
 {
-    bool on = false;
-    for (const int c : p.channels) on = on || m_log.wants(c);
-    p.button->setStyleSheet(QStringLiteral("QPushButton { background:transparent; border:1px solid %1; border-radius:%2px; }")
-                                .arg(on ? LogModel::channelColor(p.channels.front()).name() : pxs::current().border.name())
-                                .arg(pxs::tokens::kRadiusM));
+    std::vector<int> shown;
+    for (const int c : p.channels)
+        if (m_log.wants(c)) shown.push_back(c);
+    const bool on = !shown.empty(), one = on && shown.size() < p.channels.size();
+    const pxs::Palette pal = pxs::current();
+    p.button->setChecked(on);
+    p.button->setIcon(dot(on ? LogModel::channelColor(p.channels.front()) : pal.placeholder, on));
+    p.button->setText(QStringLiteral(" ") + p.name + (one ? (shown.front() == p.channels.front() ? tr(" \u00b7 in") : tr(" \u00b7 out")) : QString()));
+    p.button->setToolTip((on ? tr("Hide %1") : tr("Show %1")).arg(p.name) + tr("\nHidden: not even recorded"));
+    for (QPushButton *part : {p.button, p.gear}) {
+        part->setProperty("shown", on);
+        part->style()->unpolish(part); // the sheet reads the property again
+        part->style()->polish(part);
+    }
 }
 
 QStringList LogPage::devices(int channel) const
@@ -157,7 +264,7 @@ QStringList LogPage::devices(int channel) const
 void LogPage::openFilter(size_t protocol)
 {
     const Protocol &p = m_protocols[protocol];
-    auto *popup = new QFrame(p.button, Qt::Popup);
+    auto *popup = new QFrame(p.gear, Qt::Popup);
     popup->setObjectName(QStringLiteral("filterPopup"));
     popup->setAttribute(Qt::WA_DeleteOnClose);
     popup->setFrameShape(QFrame::StyledPanel);
@@ -166,6 +273,7 @@ void LogPage::openFilter(size_t protocol)
     for (size_t k = 0; k < p.channels.size(); ++k) {
         const int c = p.channels[k];
         auto *box = new QCheckBox(!both ? tr("Show") : k == 0 ? tr("In") : tr("Out"));
+        box->setObjectName(QStringLiteral("filterChannel"));
         box->setChecked(m_log.wants(c));
         column->addWidget(box);
         connect(box, &QCheckBox::toggled, popup, [this, c, protocol](bool on) {
@@ -188,7 +296,7 @@ void LogPage::openFilter(size_t protocol)
         }
     }
     popup->adjustSize();
-    popup->move(p.button->mapToGlobal(QPoint(0, p.button->height())));
+    popup->move(p.gear->mapToGlobal(QPoint(p.gear->width() - popup->width(), p.gear->height() + pxs::tokens::kSpaceXs)));
     popup->show();
 }
 

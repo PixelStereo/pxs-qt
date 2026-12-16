@@ -1,5 +1,5 @@
-// The Log page: the table of an EventLog, shown at most 10 times a second whatever the traffic, and beside it one button a protocol
-// that opens what is shown of it: in, out, and each of its devices. It follows the end only while the view is at the end.
+// The Log page: the table of an EventLog, shown at most 10 times a second whatever the traffic, and beside it one control a protocol:
+// its button shows or hides it at a click, the gear next to it chooses what of it is shown (in, out, each of its devices). It follows the end only while the view is at the end.
 #pragma once
 #include <pxs/devicemanager/Context.h>
 #include <pxs/devicemanager/EventLog.h>
@@ -46,10 +46,13 @@ private:
     struct Protocol {
         QString name;
         std::vector<int> channels;
-        QPushButton *button = nullptr;
+        QPushButton *button = nullptr, *gear = nullptr;
+        std::vector<int> last; // what was shown when it was last switched off
     };
     QStringList devices(int channel) const;
     void openFilter(size_t protocol);
+    void setShown(size_t protocol, bool on);
+    void showKeys(bool on);
     void showState(const Protocol &p);
 
     Context &m_context;
