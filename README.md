@@ -8,7 +8,7 @@ a device manager, a timeline editor, presets, mappings and filters. pxs-qt is th
 
 ## Expose two widgets
 
-Link `pxs::app`, `pxs::bind` and `pxs::widgets`, and run this program. Send an OSC float to `/mix/level` or a boolean to
+Link `pxs::app`, `pxs::bind` and `pxs::widgets`: this is the whole program. Send an OSC float to `/mix/level` or a boolean to
 `/mix/on`. OSCQuery clients can discover the app, read its tree, listen to its changes and drive it.
 
 ```cpp
@@ -42,7 +42,14 @@ int main(int argc, char **argv)
 }
 ```
 
-This is [lights.cpp](examples/lights.cpp).
+[lights.cpp](examples/lights.cpp) goes further, as a short tour: the pxs look, a fold box, names that bring their value back
+with a click, the pxs slider, dial, colour chip and XY pad, presets recalled with a fade and an oscillator. A lamp drawn on screen
+follows the values, moved by hand or by a message; it sends no DMX. Build `pxs_example_lights` with the tests, and drive it from
+a terminal with the OSC port its window shows:
+
+```bash
+oscsend localhost <port> /lamp/level f 0.3
+```
 
 ## Animate a value
 
