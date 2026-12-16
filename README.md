@@ -51,6 +51,13 @@ a terminal with the OSC port its window shows:
 oscsend localhost <port> /lamp/level f 0.3
 ```
 
+Two more examples:
+
+- [timecoder.cpp](examples/timecoder.cpp) generates MIDI timecode on a virtual port, run, paused and rewound by hand or over
+  OSC and OSCQuery. It needs a build with MIDI (`-DPXS_CORE_BUILD_RTMIDI=ON`, or an RtMidi of your own). It sends no LTC.
+- [devices.cpp](examples/devices.cpp) is the device manager on its own: the network is discovered, and OSC, OSCQuery, MIDI and
+  DMX devices are added, patched and driven.
+
 ## Animate a value
 
 A parameter can also be declared without a widget. The core's frames run only while something moves.
