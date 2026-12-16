@@ -2,7 +2,7 @@
 
 #include <QJsonArray>
 
-#include <pxs/core/audio/audio.h>
+#include <pxs/LtcOutput.h>
 
 #include <algorithm>
 #include <cmath>
@@ -13,36 +13,12 @@ namespace pxs::devicemanager {
 
 namespace {
 
-// An audio output for LTC (48 kHz float, with the device's own channels); opened on the router's thread
-class LtcDevice : public TimecodeRouter::AudioDevice
-{
-public:
-    static constexpr int kRate = 48000;
-    bool openPlayback(const QString &name, Playback cb, QString *error) override
-    {
-        pxs::core::audio::StreamOptions options;
-        options.sampleRate = kRate;
-        options.channels = 0;
-        if (name != QLatin1String("@default")) options.device = name.toStdString();
-
-        std::string reason;
-        m_stream = pxs::core::audio::openOutput(options, std::move(cb), &reason);
-        if (!m_stream && error) *error = QString::fromStdString(reason);
-        return bool(m_stream);
-    }
-    QString name() const override { return m_stream ? QString::fromStdString(m_stream->deviceName()) : QString(); }
-    int channels() const override { return m_stream ? m_stream->channels() : 0; }
-
-private:
-    std::unique_ptr<pxs::core::audio::Stream> m_stream;
-};
-
 quint64 channelId(const pxs::core::device::Patch &p) { return p.endpoint * 1000 + quint64(p.channel); }
 
 } // namespace
 
 Timecodes::Timecodes(Context &context, std::vector<TimecodeExtra> extras)
-    : m_context(context), m_extras(std::move(extras)), m_router([] { return std::make_unique<LtcDevice>(); }, LtcDevice::kRate)
+    : m_context(context), m_extras(std::move(extras)), m_router(pxs::LtcOutput::make, pxs::LtcOutput::kRate)
 {
     connect(&m_context.devices, &dev::Devices::changed, this, [this] { sync(); });
     connect(&m_context.router, &Router::muteChanged, this, [this] { sync(); });

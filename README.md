@@ -53,10 +53,13 @@ oscsend localhost <port> /lamp/level f 0.3
 
 Two more examples:
 
-- [timecoder.cpp](examples/timecoder.cpp) generates MIDI timecode on a virtual port, run, paused and rewound by hand or over
-  OSC and OSCQuery. It needs a build with MIDI (`-DPXS_CORE_BUILD_RTMIDI=ON`, or an RtMidi of your own). It sends no LTC.
-- [devices.cpp](examples/devices.cpp) is the device manager on its own: the network is discovered, and OSC, OSCQuery, MIDI and
-  DMX devices are added, patched and driven.
+- [timecoder.cpp](examples/timecoder.cpp) generates MIDI timecode on a virtual port and LTC on the audio output chosen, run,
+  paused and rewound by hand or over OSC and OSCQuery. MTC needs a build with MIDI (`-DPXS_CORE_BUILD_RTMIDI=ON`, or an RtMidi
+  of your own).
+- [devices.cpp](examples/devices.cpp) is the whole device manager on its own: OSC, OSCQuery, MIDI, DMX, timecode, audio and
+  ports, with discovery, undo, and everything kept from one run to the next.
+
+Both need Qt Multimedia.
 
 ## Animate a value
 

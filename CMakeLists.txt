@@ -26,7 +26,7 @@ target_link_libraries(pxs_devices PUBLIC pxs-core::device pxs-core::net pxs::par
 
 # SMPTE timecode values, LTC audio encoding and decoding, and MIDI timecode messages.
 add_library(pxs_timecode STATIC
-    src/timecode/TimecodeOutputs.cpp src/timecode/pxs/TimecodeOutputs.h)
+    src/timecode/TimecodeOutputs.cpp src/timecode/pxs/TimecodeOutputs.h src/timecode/pxs/LtcOutput.h)
 add_library(pxs::timecode ALIAS pxs_timecode)
 set_target_properties(pxs_timecode PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_timecode PUBLIC src/timecode)
@@ -389,10 +389,12 @@ if(PXS_BUILD_TESTS)
     add_test(NAME app COMMAND pxs_app_test)
     add_executable(pxs_example_lights examples/lights.cpp)
     target_link_libraries(pxs_example_lights PRIVATE pxs::app pxs::bind pxs::widgets pxs::theme)
-    add_executable(pxs_example_timecoder examples/timecoder.cpp)
-    target_link_libraries(pxs_example_timecoder PRIVATE pxs::app pxs::bind pxs::theme pxs::timecode)
-    add_executable(pxs_example_devices examples/devices.cpp)
-    target_link_libraries(pxs_example_devices PRIVATE pxs::app pxs::devicemanager pxs::theme)
+    if(TARGET pxs::devicemanager_media) # the sound card: LTC, the Timecode and Audio pages
+        add_executable(pxs_example_timecoder examples/timecoder.cpp)
+        target_link_libraries(pxs_example_timecoder PRIVATE pxs::app pxs::bind pxs::theme pxs::timecode pxs-core::audio)
+        add_executable(pxs_example_devices examples/devices.cpp)
+        target_link_libraries(pxs_example_devices PRIVATE pxs::app pxs::devicemanager_media pxs::theme)
+    endif()
     add_executable(pxs_bind_test test/bind_test.cpp)
     target_link_libraries(pxs_bind_test PRIVATE pxs::bind pxs-core::oscquery)
     add_test(NAME bind COMMAND pxs_bind_test)

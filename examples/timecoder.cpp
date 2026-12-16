@@ -1,9 +1,9 @@
-// A timecode generator: MIDI timecode (MTC) on a virtual port named "Timecoder Out", and the time, the transport, the rate and
-// the start over OSC and OSCQuery. No LTC: that needs an audio output
+// A timecode generator: MIDI timecode (MTC) on a virtual port named "Timecoder Out", LTC (audio) on the output chosen, if any,
+// and the time, the transport, the rate and the start over OSC and OSCQuery
 #include <pxs/App.h>
 #include <pxs/Bind.h>
+#include <pxs/LtcOutput.h>
 #include <pxs/Theme.h>
-#include <pxs/TimecodeOutputs.h>
 #include <pxs/core/timecode/clock.h>
 
 #include <QApplication>
@@ -38,10 +38,15 @@ int main(int argc, char **argv)
     auto *run = new QPushButton("Run");
     run->setCheckable(true);
     auto *rewind = new QPushButton("Rewind");
+    auto *ltc = new QComboBox; // none at first: LTC is loud on speakers
+    ltc->addItem("No LTC", QString());
+    ltc->addItem("LTC: system output", QStringLiteral("@default"));
+    for (const auto &d : pxs::core::audio::devices(pxs::core::audio::Direction::Output))
+        ltc->addItem("LTC: " + QString::fromStdString(d.name), QString::fromStdString(d.name));
     auto *status = new QLabel;
     status->setObjectName("caption");
     for (QWidget *w : {static_cast<QWidget *>(time), static_cast<QWidget *>(rate), static_cast<QWidget *>(start),
-                       static_cast<QWidget *>(run), static_cast<QWidget *>(rewind), static_cast<QWidget *>(status)})
+                       static_cast<QWidget *>(ltc), static_cast<QWidget *>(run), static_cast<QWidget *>(rewind), static_cast<QWidget *>(status)})
         column->addWidget(w);
 
     const auto tcRate = [&] { return TcRate(rate->currentIndex()); };
@@ -53,9 +58,16 @@ int main(int argc, char **argv)
     QObject::connect(start, &QLineEdit::editingFinished, start, locate);
     locate();
 
-    TimecodeRouter router({}, 48000); // no audio device: MTC only
-    router.configure({{1, [&clock] { return clock.sent(); }, {}, {tcroute::midi(1)}}},
-                     {{1, "Timecoder", MidiOutput::kVirtualPort}}, {});
+    TimecodeRouter router(pxs::LtcOutput::make, pxs::LtcOutput::kRate);
+    const auto patch = [&] { // MTC always, LTC on the first channel of the output chosen
+        const QString device = ltc->currentData().toString();
+        QStringList routes{tcroute::midi(1)};
+        if (!device.isEmpty()) routes << tcroute::audio(1);
+        router.configure({{1, [&clock] { return clock.sent(); }, {}, routes}}, {{1, "Timecoder", MidiOutput::kVirtualPort}},
+                         {{1, "LTC", device, 0}});
+    };
+    QObject::connect(ltc, &QComboBox::currentIndexChanged, ltc, patch);
+    patch();
 
     pxs::bindToggle(app.tree(), "/timecode/run", run);
     pxs::bindAction(app.tree(), "/timecode/rewind", rewind);
@@ -69,7 +81,9 @@ int main(int argc, char **argv)
         const std::string tc = clock.shown().timecode().toString();
         if (tc != now.value()) now = tc;
         time->setText(QString::fromStdString(tc));
-        status->setText(QStringLiteral("%1 · OSC UDP %2").arg(router.midiStatus(1)).arg(app.oscPort()));
+        QStringList lines{router.midiStatus(1), router.audioStatus(1), QStringLiteral("OSC UDP %1").arg(app.oscPort())};
+        lines.removeAll(QString());
+        status->setText(lines.join(QStringLiteral(" · ")));
     });
     frame.start(15);
     window.show();
