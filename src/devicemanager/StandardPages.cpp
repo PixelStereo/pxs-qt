@@ -8,15 +8,8 @@
 
 #include <QCoreApplication>
 #include <QJsonDocument>
-#include <QPointer>
 
 namespace pxs::devicemanager {
-
-LogPage::LogPage(QWidget *parent) : QPlainTextEdit(parent)
-{
-    setReadOnly(true);
-    setMaximumBlockCount(1000);
-}
 
 namespace pages {
 
@@ -100,28 +93,33 @@ Manager::Page ports(Context &context)
 
 Manager::Page log(Context &context)
 {
-    auto *page = new LogPage;
-    const auto say = [log = QPointer<LogPage>(page)](const QString &line) {
-        if (log) log->say(line);
-    };
+    auto *page = new LogPage(context);
+    EventLog *events = &page->log();
     const auto values = [](const QJsonArray &v) { return QString::fromUtf8(QJsonDocument(v).toJson(QJsonDocument::Compact)); };
-    context.remoteWrote = [say, values](const QString &server, const QString &path, const QJsonArray &v) {
-        say(server + " ← " + path + " " + values(v));
+    context.remoteWrote = [events, values](const QString &server, const QString &path, const QJsonArray &v) {
+        events->append(EventLog::OscOut, path + " = " + values(v), {server});
     };
-    context.remoteReceived = [say, values](const QString &server, const QString &path, const QJsonArray &v) {
-        say(server + " → " + path + " " + values(v));
+    context.remoteReceived = [events, values](const QString &server, const QString &path, const QJsonArray &v) {
+        events->append(EventLog::OscIn, path + " = " + values(v), {server});
     };
-    context.router.sentOsc = [say](const auto &, const QString &path, double v) { say("OSC ← " + path + " " + QString::number(v)); };
-    context.router.sentMidi = [say](const QString &port, const std::vector<uint8_t> &m) {
-        say(port + " ← " + QByteArray(reinterpret_cast<const char *>(m.data()), qsizetype(m.size())).toHex(' '));
+    context.router.sentOsc = [events](const auto &, const QString &path, double v) {
+        events->append(EventLog::OscOut, path + " = " + QString::number(v));
     };
-    // What the devices receive (OSC, MIDI, DMX patched IN), by the name of the device
+    context.router.sentMidi = [events](const QString &port, const std::vector<uint8_t> &m) {
+        events->append(EventLog::MidiOut,
+                       port + "  " + QByteArray(reinterpret_cast<const char *>(m.data()), qsizetype(m.size())).toHex(' '));
+    };
+    // What the devices receive (patched IN), on the channel of their kind
     QObject::connect(&context.devices, &dev::Devices::received, page,
-                     [say, &devices = context.devices](quint64 id, const QString &path, double v) {
+                     [events, &devices = context.devices](quint64 id, const QString &path, double v) {
                          const auto *d = devices.find(id);
-                         say((d ? QString::fromStdString(d->name) : QString::number(id)) + " → " + path + " " + QString::number(v));
+                         if (!d) return;
+                         const int channel = d->kind == Kind::Midi ? EventLog::MidiIn
+                                             : d->kind == Kind::Dmx ? EventLog::DmxIn
+                                             : d->kind == Kind::Timecode ? EventLog::TimecodeIn : EventLog::OscIn;
+                         const QStringList name{QString::fromStdString(d->name)};
+                         if (events->wants(channel, name)) events->append(channel, path + " = " + QString::number(v), name);
                      });
-    page->setPlaceholderText(text("Nothing yet. Test messages sent from this manager and what its devices receive show here."));
     return {text("Log"), text("What is sent and heard"), railicons::log, page, std::nullopt, QString(), {}, {}};
 }
 
