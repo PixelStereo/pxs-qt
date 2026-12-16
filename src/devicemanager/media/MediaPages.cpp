@@ -6,6 +6,9 @@
 #include <QJsonDocument>
 #include <QSettings>
 #include <pxs/devicemanager/MediaPages.h>
+
+#include "../LogNames.h"
+#include <pxs/core/device/routing.h>
 #include <pxs/devicemanager/Absent.h>
 
 #include <pxs/devicemanager/AudioGen.h>
@@ -474,8 +477,13 @@ Manager::Page log(Context &context, DmxPage &dmx, Timecodes &timecodes)
     const Manager::Page page = log(context);
     EventLog *events = &static_cast<LogPage *>(page.widget)->log();
     dmx.heard = [events](const QString &line) { events->append(EventLog::DmxIn, line); };
-    timecodes.heard = [events](const QString &protocol, const QString &from, const pxs::core::timecode::Timecode &tc) {
-        events->append(EventLog::TimecodeIn, protocol + " " + from + "  " + QString::fromStdString(tc.toString()));
+    timecodes.heard = [events, &context](const QString &protocol, const QString &from, const pxs::core::timecode::Timecode &tc) {
+        if (!events->wants(EventLog::TimecodeIn)) return;
+        const auto who = devicesOn(context, Kind::Timecode, Direction::In, [&](const auto &e) { // the clocks that read this source
+            return from == ports::label(e) || from == qs(e.midiPort) || from == qs(e.audioDevice)
+                || (e.isVirtual() && from == qs(pxs::core::device::virtualPortName(e, Direction::In)));
+        });
+        events->append(EventLog::TimecodeIn, QStringLiteral("%1 \u00b7 %2 \u00b7 %3").arg(protocol, from, QString::fromStdString(tc.toString())), who);
     };
     return page;
 }
