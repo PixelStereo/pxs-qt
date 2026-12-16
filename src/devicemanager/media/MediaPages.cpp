@@ -4,7 +4,6 @@
 #include <QCoreApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QPointer>
 #include <QSettings>
 #include <pxs/devicemanager/MediaPages.h>
 #include <pxs/devicemanager/Absent.h>
@@ -472,13 +471,11 @@ Manager::Page audio(Context &context)
 
 Manager::Page log(Context &context, DmxPage &dmx, Timecodes &timecodes)
 {
-    Manager::Page page = log(context);
-    const auto say = [log = QPointer<LogPage>(static_cast<LogPage *>(page.widget))](const QString &line) {
-        if (log) log->say(line);
-    };
-    dmx.heard = say;
-    timecodes.heard = [say](const QString &protocol, const QString &from, const pxs::core::timecode::Timecode &tc) {
-        say(protocol + " " + from + " → " + QString::fromStdString(tc.toString()));
+    const Manager::Page page = log(context);
+    EventLog *events = &static_cast<LogPage *>(page.widget)->log();
+    dmx.heard = [events](const QString &line) { events->append(EventLog::DmxIn, line); };
+    timecodes.heard = [events](const QString &protocol, const QString &from, const pxs::core::timecode::Timecode &tc) {
+        events->append(EventLog::TimecodeIn, protocol + " " + from + "  " + QString::fromStdString(tc.toString()));
     };
     return page;
 }
