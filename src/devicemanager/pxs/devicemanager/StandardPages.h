@@ -4,20 +4,10 @@
 // MediaPages.h has those that need audio: timecode (clocks made or read here) and audio.
 #pragma once
 #include <pxs/devicemanager/DmxPage.h>
+#include <pxs/devicemanager/LogPage.h>
 #include <pxs/devicemanager/Manager.h>
 
-#include <QPlainTextEdit>
-
 namespace pxs::devicemanager {
-
-// What the manager says it does, line by line (none is merged with another)
-class LogPage : public QPlainTextEdit
-{
-    Q_OBJECT
-public:
-    explicit LogPage(QWidget *parent = nullptr);
-    void say(const QString &line) { appendPlainText(line); }
-};
 
 namespace pages {
 

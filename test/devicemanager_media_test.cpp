@@ -5,6 +5,7 @@
 
 
 #include <QApplication>
+#include <QTableView>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QElapsedTimer>
@@ -229,6 +230,22 @@ static void standardPages()
         }
         CHECK(osc.count() == 1 && pages::count(context, Kind::Timecode)() == 1);
         CHECK(save(context, dmxPage, clocks)["devices"] == kept["devices"]);
+        // The log: a line for each value a device receives, and none for what is filtered out
+        auto *log = static_cast<LogPage *>(manager.page(8));
+        auto *view = log->findChild<QTableView *>();
+        const auto *first = devices.all().front();
+        const quint64 heard = first->id;
+        const QString name = QString::fromStdString(first->name);
+        log->log().clear();
+        for (int i = 0; i < 2; ++i) emit devices.received(heard, QStringLiteral("/heard"), 0.5); // never merged
+        log->refresh();
+        CHECK(view && view->model()->rowCount() == 2);
+        CHECK(view->model()->index(1, 2).data().toString() == name + QStringLiteral(" · /heard = 0.5"));
+        for (int c = 0; c < EventLog::ChannelCount; ++c) log->log().setSourceWanted(c, name, false);
+        emit devices.received(heard, QStringLiteral("/heard"), 0.7);
+        log->refresh();
+        CHECK(view->model()->rowCount() == 2);
+        for (int c = 0; c < EventLog::ChannelCount; ++c) log->log().setSourceWanted(c, name, true);
     }
 }
 
