@@ -115,6 +115,13 @@ Manager::Page log(Context &context)
     context.router.sentMidi = [say](const QString &port, const std::vector<uint8_t> &m) {
         say(port + " ← " + QByteArray(reinterpret_cast<const char *>(m.data()), qsizetype(m.size())).toHex(' '));
     };
+    // What the devices receive (OSC, MIDI, DMX patched IN), by the name of the device
+    QObject::connect(&context.devices, &dev::Devices::received, page,
+                     [say, &devices = context.devices](quint64 id, const QString &path, double v) {
+                         const auto *d = devices.find(id);
+                         say((d ? QString::fromStdString(d->name) : QString::number(id)) + " → " + path + " " + QString::number(v));
+                     });
+    page->setPlaceholderText(text("Nothing yet. Test messages sent from this manager and what its devices receive show here."));
     return {text("Log"), text("What is sent and heard"), railicons::log, page, std::nullopt, QString(), {}, {}};
 }
 

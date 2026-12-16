@@ -6,6 +6,7 @@ application must write to build against it is listed under **Breaking**, with wh
 ## Unreleased
 
 ### Changed
+- The Log page shows what the devices receive, and says what it shows while it is empty.
 - `examples/lights.cpp` is a short tour of the toolkit: look, fields, reset labels, presets with a fade, an oscillator.
 - `examples/timecoder.cpp` generates MTC and LTC; `examples/devices.cpp` opens the whole device manager. `pxs::devicemanager::pages`: the standard pages of the device manager, declared once (names, tips, icons, muted texts, badges),
   and `LogPage`. `pxs/LtcOutput.h`: the

@@ -229,6 +229,9 @@ static void standardPages()
         }
         CHECK(osc.count() == 1 && pages::count(context, Kind::Timecode)() == 1);
         CHECK(save(context, dmxPage, clocks)["devices"] == kept["devices"]);
+        auto *log = static_cast<LogPage *>(manager.page(8));
+        emit devices.received(devices.all().front()->id, QStringLiteral("/heard"), 0.5);
+        CHECK(log->toPlainText().contains(QStringLiteral("/heard 0.5")));
     }
 }
 
