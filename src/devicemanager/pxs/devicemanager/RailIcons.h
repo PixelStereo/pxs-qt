@@ -45,6 +45,21 @@ inline void oscquery(QPainter &p, const QRectF &b)
         path.lineTo(8.4, 8.8);
     });
 }
+// A projector on its yoke and the beam it throws
+inline void fixture(QPainter &p, const QRectF &b)
+{
+    draw(p, b, [](QPainterPath &path, QPainter &) {
+        path.addEllipse(QPointF(5.5, 8), 3.5, 3.5);
+        path.moveTo(5.5, 11.5);
+        path.lineTo(5.5, 15.5);
+        path.moveTo(2.5, 15.5);
+        path.lineTo(8.5, 15.5);
+        for (const QLineF &ray : {QLineF(11, 5.5, 15.5, 3), QLineF(11.5, 8, 16.5, 8), QLineF(11, 10.5, 15.5, 13)}) {
+            path.moveTo(ray.p1());
+            path.lineTo(ray.p2());
+        }
+    });
+}
 // The five pins of a DIN connector
 inline void midi(QPainter &p, const QRectF &b)
 {

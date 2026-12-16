@@ -1,3 +1,11 @@
+#include <pxs/devicemanager/RailIcons.h>
+
+#include <QAudioDevice>
+#include <QCoreApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QPointer>
+#include <QSettings>
 #include <pxs/devicemanager/MediaPages.h>
 #include <pxs/devicemanager/Absent.h>
 
@@ -419,6 +427,90 @@ QWidget *AudioPage::inspect(quint64 eid)
     }
     v->addStretch(1);
     return page;
+}
+
+namespace pages {
+
+static QString standard(const char *source) { return QCoreApplication::translate("pxs", source); }
+
+Manager::Page timecode(Context &context, Timecodes &timecodes)
+{
+    QString tip = standard("Clocks, read from MIDI or audio and sent as MTC and LTC");
+    for (const TimecodeExtra &extra : timecodes.extras()) tip += QStringLiteral(", ") + extra.label; // the application's own outputs
+    return {standard("Timecode"), tip, railicons::timecode,
+            new TimecodePage(context, timecodes), Kind::Timecode,
+            standard("No timecode is read or sent. The clocks and their settings are kept."), count(context, Kind::Timecode),
+            [&context, &timecodes] {
+                for (const auto *d : context.devices.all())
+                    if (d->kind == Kind::Timecode && timecodes.online(d->id)) return true;
+                return false;
+            }};
+}
+
+Manager::Page audio(Context &context)
+{
+    auto &devices = context.devices;
+    if (devices.audioDeviceNames(true).isEmpty() && devices.audioDeviceNames(false).isEmpty())
+        devices.setAudioLister([](bool inputs) {
+            QStringList names;
+            for (const QAudioDevice &d : inputs ? QMediaDevices::audioInputs() : QMediaDevices::audioOutputs()) names << d.description();
+            return names;
+        });
+    return {standard("Audio"), standard("The audio devices of the machine and their level"), railicons::audio, new AudioPage(context),
+            Kind::Audio, standard("No input is listened to, no test signal is played, and no LTC is read or sent."),
+            [&devices] {
+                int n = 0;
+                for (const auto *e : devices.endpoints()) n += e->kind == Kind::Audio;
+                return n;
+            },
+            [&devices] {
+                for (const auto *e : devices.endpoints())
+                    if (e->kind == Kind::Audio && devices.endpointOnline(e->id)) return true;
+                return false;
+            }};
+}
+
+Manager::Page log(Context &context, DmxPage &dmx, Timecodes &timecodes)
+{
+    Manager::Page page = log(context);
+    const auto say = [log = QPointer<LogPage>(static_cast<LogPage *>(page.widget))](const QString &line) {
+        if (log) log->say(line);
+    };
+    dmx.heard = say;
+    timecodes.heard = [say](const QString &protocol, const QString &from, const pxs::core::timecode::Timecode &tc) {
+        say(protocol + " " + from + " → " + QString::fromStdString(tc.toString()));
+    };
+    return page;
+}
+
+} // namespace pages
+
+QJsonObject save(const Context &context, const DmxPage &dmx, const Timecodes &timecodes)
+{
+    QJsonArray outputs, inputs;
+    for (const auto &o : dmx.outputs()) outputs << o.toJson();
+    for (const auto &i : dmx.inputs()) inputs << i.toJson();
+    return {{"timecodes", timecodes.toJson()}, {"devices", context.devices.toJson()}, {"outputs", outputs}, {"inputs", inputs}};
+}
+
+void load(const QJsonObject &json, Context &context, DmxPage &dmx, Timecodes &timecodes)
+{
+    if (!json.contains("devices")) return; // nothing kept yet
+    timecodes.fromJson(json["timecodes"].toObject()); // before the devices
+    context.devices.fromJson(json["devices"].toObject());
+    QList<pxs::dmx::Output> outputs;
+    for (const auto &o : json["outputs"].toArray()) outputs << pxs::dmx::Output::fromJson(o.toObject());
+    dmx.setOutputs(outputs);
+    const QJsonArray in = json["inputs"].toArray();
+    if (in.size() == 2) dmx.setInputs({DmxInput::fromJson(in[0].toObject(), false), DmxInput::fromJson(in[1].toObject(), true)});
+}
+
+void keepInSettings(Context &context, DmxPage &dmx, Timecodes &timecodes, const QString &key)
+{
+    load(QJsonDocument::fromJson(QSettings().value(key).toByteArray()).object(), context, dmx, timecodes);
+    QObject::connect(qApp, &QCoreApplication::aboutToQuit, &dmx, [&context, &dmx, &timecodes, key] {
+        QSettings().setValue(key, QJsonDocument(save(context, dmx, timecodes)).toJson());
+    });
 }
 
 } // namespace pxs::devicemanager

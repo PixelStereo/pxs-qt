@@ -1,4 +1,5 @@
 // The timecode and audio pages of the device manager (the manager itself is in devicemanager_test). Offscreen. No audio input is ever opened: a machine would ask for the microphone.
+#include <pxs/devicemanager/StandardPages.h>
 #include <pxs/devicemanager/Connections.h>
 #include <pxs/devicemanager/MediaPages.h>
 
@@ -97,10 +98,12 @@ static void timecodes()
                 CHECK(box && box->isChecked());
                 if (!box) return;
                 box->setChecked(false);
-                pump([] { return false; }, 120);
-                CHECK(clocks.audioRoutes() == 0 && popup->isVisible() && ltc->text().startsWith(QStringLiteral("Off")));
+                // The line follows on the page's beat: waited for, as long as a loaded machine takes
+                const auto off = [&] { return clocks.audioRoutes() == 0 && ltc->text().startsWith(QStringLiteral("Off")); };
+                pump(off, 2000);
+                CHECK(off() && popup->isVisible());
                 box->setChecked(true);
-                pump([] { return false; }, 120);
+                pump([&] { return clocks.audioRoutes() == 1; }, 2000);
                 CHECK(clocks.audioRoutes() == 1 && popup->isVisible());
                 popup->close();
             }
@@ -200,12 +203,42 @@ static void audio()
     CHECK(ports::describe(devices, *devices.endpoint(used)) == QStringLiteral("Spk 2 (not here)"));
 }
 
+// The standard pages: badges that follow the devices, and what is saved comes back in another manager
+static void standardPages()
+{
+    QJsonObject kept;
+    for (int run = 0; run < 2; ++run) {
+        pxs::dmx::Sender sender;
+        dev::Devices devices(pxs::testing::testLoop(), QStringLiteral("DmTest"));
+        Context context(devices, QStringLiteral("DmTest"));
+        Timecodes clocks(context);
+        Manager manager(context);
+        const Manager::Page dmx = pages::dmx(context, sender), osc = pages::osc(context);
+        auto &dmxPage = *static_cast<DmxPage *>(dmx.widget);
+        for (const Manager::Page &page : {osc, pages::oscQuery(context), pages::midi(context), dmx, pages::fixtures(context),
+                                          pages::timecode(context, clocks), pages::audio(context), pages::ports(context),
+                                          pages::log(context, dmxPage, clocks)})
+            manager.addPage(page);
+        CHECK(manager.pageCount() == 9 && osc.count() == 0);
+        if (run == 0) {
+            devices.add(Kind::Osc);
+            devices.add(Kind::Timecode);
+            kept = save(context, dmxPage, clocks);
+        } else {
+            load(kept, context, dmxPage, clocks);
+        }
+        CHECK(osc.count() == 1 && pages::count(context, Kind::Timecode)() == 1);
+        CHECK(save(context, dmxPage, clocks)["devices"] == kept["devices"]);
+    }
+}
+
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("DmTest"));
     timecodes();
     audio();
+    standardPages();
     std::printf(failures ? "%d failure(s)\n" : "devicemanager: ok\n", failures);
     return failures ? 1 : 0;
 }

@@ -8,7 +8,7 @@ a device manager, a timeline editor, presets, mappings and filters. pxs-qt is th
 
 ## Expose two widgets
 
-Link `pxs::app`, `pxs::bind` and `pxs::widgets`, and run this program. Send an OSC float to `/mix/level` or a boolean to
+Link `pxs::app`, `pxs::bind` and `pxs::widgets`: this is the whole program. Send an OSC float to `/mix/level` or a boolean to
 `/mix/on`. OSCQuery clients can discover the app, read its tree, listen to its changes and drive it.
 
 ```cpp
@@ -42,7 +42,33 @@ int main(int argc, char **argv)
 }
 ```
 
-This is [lights.cpp](examples/lights.cpp).
+[lights.cpp](examples/lights.cpp) goes further, as a short tour: the pxs look, a fold box, names that bring their value back
+with a click, the pxs slider, dial, colour chip and XY pad, presets recalled with a fade and an oscillator. A lamp drawn on screen
+follows the values, moved by hand or by a message; it sends no DMX. Build `pxs_example_lights` with the tests, and drive it from
+a terminal with the OSC port its window shows:
+
+```bash
+oscsend localhost <port> /lamp/level f 0.3
+```
+
+Two more examples:
+
+- [timecoder.cpp](examples/timecoder.cpp) generates MIDI timecode on a virtual port and LTC on the audio output chosen, run,
+  paused and rewound by hand or over OSC and OSCQuery. MTC needs a build with MIDI (`-DPXS_CORE_BUILD_RTMIDI=ON`, or an RtMidi
+  of your own).
+- [devices.cpp](examples/devices.cpp) is the Device Manager as an application, one line for each standard page
+  (`pxs::devicemanager::pages`): OSC, OSCQuery, MIDI, DMX outputs and fixtures, timecode, audio, ports and a log, with discovery,
+  undo and saved state. An application takes the pages it wants and adds its own. ATC over NDI or OMT is not in it (it needs
+  pxs-av).
+
+Both need Qt Multimedia.
+
+[scripts/build_examples.sh](scripts/build_examples.sh) builds the three into `build/examples`, with MIDI (macOS and Linux):
+
+```bash
+scripts/build_examples.sh             # build them
+scripts/build_examples.sh run devices # build, then run one: lights, timecoder or devices
+```
 
 ## Animate a value
 

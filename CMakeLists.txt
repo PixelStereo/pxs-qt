@@ -26,7 +26,7 @@ target_link_libraries(pxs_devices PUBLIC pxs-core::device pxs-core::net pxs::par
 
 # SMPTE timecode values, LTC audio encoding and decoding, and MIDI timecode messages.
 add_library(pxs_timecode STATIC
-    src/timecode/TimecodeOutputs.cpp src/timecode/pxs/TimecodeOutputs.h)
+    src/timecode/TimecodeOutputs.cpp src/timecode/pxs/TimecodeOutputs.h src/timecode/pxs/LtcOutput.h)
 add_library(pxs::timecode ALIAS pxs_timecode)
 set_target_properties(pxs_timecode PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_timecode PUBLIC src/timecode)
@@ -47,6 +47,7 @@ add_library(pxs_devicemanager STATIC
     src/devicemanager/ListPage.cpp src/devicemanager/Pages.cpp src/devicemanager/OscQueryView.cpp src/devicemanager/Manager.cpp
     src/devicemanager/TimecodeOutputsPage.cpp src/devicemanager/DmxPage.cpp src/devicemanager/DmxOutputs.cpp src/devicemanager/DmxInputs.cpp
     src/devicemanager/Addresses.cpp src/devicemanager/Fixtures.cpp src/devicemanager/PortsPage.cpp
+    src/devicemanager/StandardPages.cpp src/devicemanager/pxs/devicemanager/StandardPages.h
     src/devicemanager/pxs/devicemanager/Absent.h src/devicemanager/pxs/devicemanager/Addresses.h src/devicemanager/pxs/devicemanager/Fixtures.h src/devicemanager/pxs/devicemanager/PortsPage.h src/devicemanager/pxs/devicemanager/Connections.h src/devicemanager/pxs/devicemanager/Context.h src/devicemanager/pxs/devicemanager/DmxInputs.h src/devicemanager/pxs/devicemanager/DmxOutputs.h src/devicemanager/pxs/devicemanager/DmxPage.h src/devicemanager/pxs/devicemanager/History.h src/devicemanager/pxs/devicemanager/IconRail.h src/devicemanager/pxs/devicemanager/ListPage.h src/devicemanager/pxs/devicemanager/Manager.h src/devicemanager/pxs/devicemanager/OscQueryView.h src/devicemanager/pxs/devicemanager/Pages.h src/devicemanager/pxs/devicemanager/Ports.h src/devicemanager/pxs/devicemanager/ProtocolColor.h src/devicemanager/pxs/devicemanager/RailIcons.h 
     src/devicemanager/pxs/devicemanager/Router.h src/devicemanager/pxs/devicemanager/RowList.h src/devicemanager/pxs/devicemanager/SideFrame.h src/devicemanager/pxs/devicemanager/TimecodeOutputsPage.h)
 add_library(pxs::devicemanager ALIAS pxs_devicemanager)
@@ -388,7 +389,14 @@ if(PXS_BUILD_TESTS)
     target_link_libraries(pxs_app_test PRIVATE pxs::app pxs::bind Qt6::Network)
     add_test(NAME app COMMAND pxs_app_test)
     add_executable(pxs_example_lights examples/lights.cpp)
-    target_link_libraries(pxs_example_lights PRIVATE pxs::app pxs::bind)
+    target_link_libraries(pxs_example_lights PRIVATE pxs::app pxs::bind pxs::widgets pxs::theme)
+    if(TARGET pxs::devicemanager_media) # the sound card: LTC, the Timecode and Audio pages
+        add_executable(pxs_example_timecoder examples/timecoder.cpp)
+        target_link_libraries(pxs_example_timecoder PRIVATE pxs::app pxs::bind pxs::theme pxs::timecode pxs-core::audio)
+        add_executable(pxs_example_devices examples/devices.cpp)
+        target_link_libraries(pxs_example_devices PRIVATE pxs::app pxs::devicemanager_media pxs::theme)
+        set_target_properties(pxs_example_devices PROPERTIES OUTPUT_NAME "Device Manager") # what macOS calls it in its menu
+    endif()
     add_executable(pxs_bind_test test/bind_test.cpp)
     target_link_libraries(pxs_bind_test PRIVATE pxs::bind pxs-core::oscquery)
     add_test(NAME bind COMMAND pxs_bind_test)
