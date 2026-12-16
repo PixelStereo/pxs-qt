@@ -1,9 +1,12 @@
-// The pxs device manager as an application: what is on the network is found, and what is made is kept from one run to the next
+// The pxs device manager as an application: the standard pages, one line each. An application takes those it wants and adds its own
 #include <pxs/App.h>
 #include <pxs/Theme.h>
-#include <pxs/devicemanager/DeviceManager.h>
+#include <pxs/devicemanager/MediaPages.h>
+#include <pxs/devicemanager/StandardPages.h>
 
 #include <QApplication>
+
+using namespace pxs::devicemanager;
 
 int main(int argc, char **argv)
 {
@@ -19,8 +22,26 @@ int main(int argc, char **argv)
     devices.setApplicationMidi(qt.applicationName());
     devices.startDiscovery();
 
-    pxs::devicemanager::DeviceManager manager(devices, qt.applicationName());
-    manager.keepInSettings();
+    pxs::dmx::Sender sender; // streams the DMX outputs
+    Context context(devices, qt.applicationName());
+    Timecodes clocks(context); // pxs-core's clocks, read and sent
+    Manager manager(context);
+    const Manager::Page dmx = pages::dmx(context, sender);
+    auto &dmxPage = *static_cast<DmxPage *>(dmx.widget);
+
+    manager.addPage(pages::osc(context));
+    manager.addPage(pages::oscQuery(context));
+    manager.addPage(pages::midi(context));
+    manager.addPage(dmx);
+    manager.addPage(pages::fixtures(context));
+    manager.addPage(pages::timecode(context, clocks));
+    manager.addPage(pages::audio(context));
+    manager.addPage(pages::ports(context));
+    manager.addPage(pages::log(context, dmxPage, clocks));
+
+    keepInSettings(context, dmxPage, clocks); // from one run to the next
+    manager.setWindowTitle(qt.applicationName());
+    manager.resize(1100, 700);
     manager.show();
     return qt.exec();
 }

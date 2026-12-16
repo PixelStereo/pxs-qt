@@ -47,6 +47,7 @@ add_library(pxs_devicemanager STATIC
     src/devicemanager/ListPage.cpp src/devicemanager/Pages.cpp src/devicemanager/OscQueryView.cpp src/devicemanager/Manager.cpp
     src/devicemanager/TimecodeOutputsPage.cpp src/devicemanager/DmxPage.cpp src/devicemanager/DmxOutputs.cpp src/devicemanager/DmxInputs.cpp
     src/devicemanager/Addresses.cpp src/devicemanager/Fixtures.cpp src/devicemanager/PortsPage.cpp
+    src/devicemanager/StandardPages.cpp src/devicemanager/pxs/devicemanager/StandardPages.h
     src/devicemanager/pxs/devicemanager/Absent.h src/devicemanager/pxs/devicemanager/Addresses.h src/devicemanager/pxs/devicemanager/Fixtures.h src/devicemanager/pxs/devicemanager/PortsPage.h src/devicemanager/pxs/devicemanager/Connections.h src/devicemanager/pxs/devicemanager/Context.h src/devicemanager/pxs/devicemanager/DmxInputs.h src/devicemanager/pxs/devicemanager/DmxOutputs.h src/devicemanager/pxs/devicemanager/DmxPage.h src/devicemanager/pxs/devicemanager/History.h src/devicemanager/pxs/devicemanager/IconRail.h src/devicemanager/pxs/devicemanager/ListPage.h src/devicemanager/pxs/devicemanager/Manager.h src/devicemanager/pxs/devicemanager/OscQueryView.h src/devicemanager/pxs/devicemanager/Pages.h src/devicemanager/pxs/devicemanager/Ports.h src/devicemanager/pxs/devicemanager/ProtocolColor.h src/devicemanager/pxs/devicemanager/RailIcons.h 
     src/devicemanager/pxs/devicemanager/Router.h src/devicemanager/pxs/devicemanager/RowList.h src/devicemanager/pxs/devicemanager/SideFrame.h src/devicemanager/pxs/devicemanager/TimecodeOutputsPage.h)
 add_library(pxs::devicemanager ALIAS pxs_devicemanager)
@@ -91,8 +92,7 @@ endif()
 
 if(TARGET Qt6::Multimedia AND TARGET pxs-core::audio)
     add_library(pxs_devicemanager_media STATIC
-        src/devicemanager/media/Timecodes.cpp src/devicemanager/media/MediaPages.cpp src/devicemanager/media/DeviceManager.cpp
-        src/devicemanager/pxs/devicemanager/DeviceManager.h
+        src/devicemanager/media/Timecodes.cpp src/devicemanager/media/MediaPages.cpp
         src/devicemanager/pxs/devicemanager/Timecodes.h src/devicemanager/pxs/devicemanager/MediaPages.h
         src/devicemanager/pxs/devicemanager/AudioTap.h src/devicemanager/pxs/devicemanager/AudioGen.h)
     add_library(pxs::devicemanager_media ALIAS pxs_devicemanager_media)

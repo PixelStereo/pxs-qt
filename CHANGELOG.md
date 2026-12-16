@@ -7,7 +7,8 @@ application must write to build against it is listed under **Breaking**, with wh
 
 ### Changed
 - `examples/lights.cpp` is a short tour of the toolkit: look, fields, reset labels, presets with a fade, an oscillator.
-- `examples/timecoder.cpp` generates MTC and LTC; `examples/devices.cpp` opens the whole device manager. `pxs::devicemanager::DeviceManager`: the whole device manager in one widget. `pxs/LtcOutput.h`: the
+- `examples/timecoder.cpp` generates MTC and LTC; `examples/devices.cpp` opens the whole device manager. `pxs::devicemanager::pages`: the standard pages of the device manager, declared once (names, tips, icons, muted texts, badges),
+  and `LogPage`. `pxs/LtcOutput.h`: the
   sound card as `TimecodeRouter` takes it.
 - Accessibility: buttons, check boxes, radio buttons, combos and fields are at least 24 px high; a focused button shows a 2 px ring; the envelope, the XY pad and fold boxes work from the keyboard.
 - Texts set on widgets (labels, buttons, tooltips, menus, accessible names) are translatable; status strings, combo items, headers and the remote page are not yet; `pxs` ships no translation.

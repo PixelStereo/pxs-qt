@@ -1,6 +1,7 @@
 // The pages that need audio: Timecode and Audio.
 #pragma once
 #include <pxs/devicemanager/ListPage.h>
+#include <pxs/devicemanager/StandardPages.h>
 #include <pxs/devicemanager/TimecodeOutputsPage.h>
 #include <pxs/devicemanager/Timecodes.h>
 
@@ -48,5 +49,19 @@ private:
     bool there(const Endpoint &e) const;
     QMediaDevices m_media;
 };
+
+// The standard pages that need audio (StandardPages.h)
+namespace pages {
+Manager::Page timecode(Context &context, Timecodes &timecodes);
+Manager::Page audio(Context &context); // the machine's sound cards are listed to the devices, unless the application already does
+// The log, hearing the DMX network and the timecodes too
+Manager::Page log(Context &context, DmxPage &dmx, Timecodes &timecodes);
+} // namespace pages
+
+// What the manager keeps of its own: the devices, the clocks, the DMX outputs and inputs
+QJsonObject save(const Context &context, const DmxPage &dmx, const Timecodes &timecodes);
+void load(const QJsonObject &json, Context &context, DmxPage &dmx, Timecodes &timecodes);
+// For an application with no project file: loaded now from its QSettings under `key`, written there when it quits
+void keepInSettings(Context &context, DmxPage &dmx, Timecodes &timecodes, const QString &key = QStringLiteral("devicemanager"));
 
 } // namespace pxs::devicemanager

@@ -56,9 +56,10 @@ Two more examples:
 - [timecoder.cpp](examples/timecoder.cpp) generates MIDI timecode on a virtual port and LTC on the audio output chosen, run,
   paused and rewound by hand or over OSC and OSCQuery. MTC needs a build with MIDI (`-DPXS_CORE_BUILD_RTMIDI=ON`, or an RtMidi
   of your own).
-- [devices.cpp](examples/devices.cpp) is the Device Manager as an application, in one widget
-  (`pxs::devicemanager::DeviceManager`): OSC, OSCQuery, MIDI, DMX outputs and fixtures, timecode, audio, ports and a log, with
-  discovery, undo and saved state. ATC over NDI or OMT is not in it (it needs pxs-av).
+- [devices.cpp](examples/devices.cpp) is the Device Manager as an application, one line for each standard page
+  (`pxs::devicemanager::pages`): OSC, OSCQuery, MIDI, DMX outputs and fixtures, timecode, audio, ports and a log, with discovery,
+  undo and saved state. An application takes the pages it wants and adds its own. ATC over NDI or OMT is not in it (it needs
+  pxs-av).
 
 Both need Qt Multimedia.
 
