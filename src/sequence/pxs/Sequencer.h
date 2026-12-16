@@ -49,6 +49,7 @@ signals:
 
 private:
     void tick();
+    void schedule();
 
     QTimer m_timer;
     pxs::core::FrameClock m_clock;
