@@ -1,4 +1,5 @@
 // The timecode and audio pages of the device manager (the manager itself is in devicemanager_test). Offscreen. No audio input is ever opened: a machine would ask for the microphone.
+#include <pxs/devicemanager/DeviceManager.h>
 #include <pxs/devicemanager/Connections.h>
 #include <pxs/devicemanager/MediaPages.h>
 
@@ -200,12 +201,33 @@ static void audio()
     CHECK(ports::describe(devices, *devices.endpoint(used)) == QStringLiteral("Spk 2 (not here)"));
 }
 
+// The whole manager in one widget: what it keeps comes back in another
+static void wholeManager()
+{
+    QJsonObject kept;
+    {
+        dev::Devices devices(pxs::testing::testLoop(), QStringLiteral("DmTest"));
+        DeviceManager manager(devices, QStringLiteral("DmTest"));
+        CHECK(manager.manager().pageCount() == 9);
+        devices.add(Kind::Osc);
+        devices.add(Kind::Timecode);
+        kept = manager.toJson();
+    }
+    dev::Devices devices(pxs::testing::testLoop(), QStringLiteral("DmTest"));
+    DeviceManager manager(devices, QStringLiteral("DmTest"));
+    manager.fromJson(kept);
+    int osc = 0, timecode = 0;
+    for (const auto *d : devices.all()) osc += d->kind == Kind::Osc, timecode += d->kind == Kind::Timecode;
+    CHECK(osc == 1 && timecode == 1 && manager.toJson()["devices"] == kept["devices"]);
+}
+
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("DmTest"));
     timecodes();
     audio();
+    wholeManager();
     std::printf(failures ? "%d failure(s)\n" : "devicemanager: ok\n", failures);
     return failures ? 1 : 0;
 }

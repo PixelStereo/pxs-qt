@@ -91,7 +91,8 @@ endif()
 
 if(TARGET Qt6::Multimedia AND TARGET pxs-core::audio)
     add_library(pxs_devicemanager_media STATIC
-        src/devicemanager/media/Timecodes.cpp src/devicemanager/media/MediaPages.cpp
+        src/devicemanager/media/Timecodes.cpp src/devicemanager/media/MediaPages.cpp src/devicemanager/media/DeviceManager.cpp
+        src/devicemanager/pxs/devicemanager/DeviceManager.h
         src/devicemanager/pxs/devicemanager/Timecodes.h src/devicemanager/pxs/devicemanager/MediaPages.h
         src/devicemanager/pxs/devicemanager/AudioTap.h src/devicemanager/pxs/devicemanager/AudioGen.h)
     add_library(pxs::devicemanager_media ALIAS pxs_devicemanager_media)
@@ -394,6 +395,7 @@ if(PXS_BUILD_TESTS)
         target_link_libraries(pxs_example_timecoder PRIVATE pxs::app pxs::bind pxs::theme pxs::timecode pxs-core::audio)
         add_executable(pxs_example_devices examples/devices.cpp)
         target_link_libraries(pxs_example_devices PRIVATE pxs::app pxs::devicemanager_media pxs::theme)
+        set_target_properties(pxs_example_devices PROPERTIES OUTPUT_NAME "Device Manager") # what macOS calls it in its menu
     endif()
     add_executable(pxs_bind_test test/bind_test.cpp)
     target_link_libraries(pxs_bind_test PRIVATE pxs::bind pxs-core::oscquery)

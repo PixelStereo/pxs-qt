@@ -23,5 +23,7 @@ targets=$(cmake --build "$build" --target help | grep -oE 'pxs_example_[a-z]+' |
 cmake --build "$build" --parallel --target $targets
 
 echo
-for t in $targets; do echo "Built: $build/$t"; done
-if [ "${1:-}" = run ]; then exec "$build/pxs_example_$2"; fi
+# devices is the program "Device Manager"
+program() { if [ "$1" = devices ]; then echo "$build/Device Manager"; else echo "$build/pxs_example_$1"; fi; }
+for t in $targets; do echo "Built: $(program "${t#pxs_example_}")"; done
+if [ "${1:-}" = run ]; then exec "$(program "$2")"; fi
