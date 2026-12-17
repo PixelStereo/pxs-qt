@@ -343,64 +343,92 @@ void editPreset(Scenario &show, QWidget *parent, int index)
 
 void Scenario::editRule(QWidget *parent, int rule) { editTrigger(*this, parent, rule); }
 
+namespace {
+class ParameterRows final : public QAbstractTableModel {
+public:
+    explicit ParameterRows(Scenario &scenario, QObject *parent) : QAbstractTableModel(parent), m_show(scenario) {}
+    void select(quint64 id)
+    {
+        auto snapshot = m_show.context().devices.parameterSnapshot(id);
+        if (m_id == id && m_params == snapshot) return;
+        beginResetModel();
+        m_id = id;
+        m_params = std::move(snapshot);
+        endResetModel();
+    }
+    int rowCount(const QModelIndex &parent = {}) const override { return parent.isValid() || !m_params ? 0 : int(m_params->size()); }
+    int columnCount(const QModelIndex &parent = {}) const override { return parent.isValid() ? 0 : 2; }
+    QVariant headerData(int section, Qt::Orientation orientation, int role) const override
+    {
+        if (orientation != Qt::Horizontal || role != Qt::DisplayRole) return {};
+        return section == 0 ? tr("Parameter") : tr("Value");
+    }
+    QVariant data(const QModelIndex &index, int role) const override
+    {
+        if (!index.isValid() || (role != Qt::DisplayRole && role != Qt::ToolTipRole)) return {};
+        const auto &path = m_params->at(std::size_t(index.row())).path;
+        if (!index.column() || role == Qt::ToolTipRole) return QString::fromStdString(path);
+        double value = 0;
+        const bool known = m_show.animParamValue(m_id, path, &value)
+            || m_show.context().devices.value(m_id, QString::fromStdString(path), &value);
+        return known ? QString::number(value, 'g', 4) : QStringLiteral("—");
+    }
+private:
+    Scenario &m_show;
+    quint64 m_id = 0;
+    std::shared_ptr<const std::vector<ParamInfo>> m_params;
+};
+}
+
 QWidget *Scenario::parameterView(QWidget *parent)
 {
     auto *panel = new QWidget(parent);
     auto *layout = column(panel);
+    auto *device = new QComboBox(panel);
+    device->setPlaceholderText(tr("Choose a device"));
     auto *filter = new QLineEdit(panel);
-    filter->setPlaceholderText(tr("Filter devices or addresses"));
-    auto *tree = new QTreeWidget(panel);
-    tree->setHeaderLabels({tr("Parameter"), tr("Value")});
-    tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
-    tree->header()->setStretchLastSection(false);
-    tree->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    filter->setPlaceholderText(tr("Filter addresses"));
+    filter->setClearButtonEnabled(true);
+    auto *tree = new QTreeView(panel);
+    auto *rows = new ParameterRows(*this, tree);
+    auto *proxy = new QSortFilterProxyModel(tree);
+    proxy->setSourceModel(rows);
+    proxy->setFilterCaseSensitivity(Qt::CaseInsensitive);
+    tree->setModel(proxy);
+    tree->setRootIsDecorated(false);
     tree->setUniformRowHeights(true);
     tree->setAlternatingRowColors(true);
+    tree->header()->setStretchLastSection(false);
+    tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+    tree->header()->setSectionResizeMode(1, QHeaderView::Fixed);
+    layout->addWidget(device);
     layout->addWidget(filter);
     layout->addWidget(tree, 1);
-    const auto refresh = [this, tree, filter] {
-        tree->clear();
-        const auto text = filter->text().trimmed();
-        for (const auto *device : m_context.devices.all()) {
-            const auto name = QString::fromStdString(device->name);
-            const auto params = m_context.devices.params(device->id);
-            auto group = std::make_unique<QTreeWidgetItem>(QStringList{name});
-            for (const auto &parameter : params) {
-                const auto path = QString::fromStdString(parameter.path);
-                if (!name.contains(text, Qt::CaseInsensitive) && !path.contains(text, Qt::CaseInsensitive)) continue;
-                auto *item = new QTreeWidgetItem(group.get(), QStringList{path, "—"});
-                item->setData(0, Qt::UserRole, QVariant::fromValue<qulonglong>(device->id));
-                item->setToolTip(0, path);
-            }
-            if (!group->childCount() && !name.contains(text, Qt::CaseInsensitive)) continue;
-            auto *item = group.release();
-            tree->addTopLevelItem(item);
-            item->setExpanded(true);
-            item->setToolTip(0, m_context.devices.status(device->id));
-        }
-    };
-    connect(filter, &QLineEdit::textChanged, panel, refresh);
-    connect(&m_context.devices, &devices::Devices::changed, panel, refresh);
-    auto *timer = new QTimer(panel);
-    timer->setInterval(160);
-    connect(timer, &QTimer::timeout, panel, [this, tree] {
-        if (!tree->isVisible()) return;
-        for (int i = 0; i < tree->topLevelItemCount(); ++i) {
-            const auto *group = tree->topLevelItem(i);
-            if (!group->isExpanded()) continue;
-            for (int n = 0; n < group->childCount(); ++n) {
-                auto *item = group->child(n);
-                double value = 0;
-                const auto device = item->data(0, Qt::UserRole).toULongLong();
-                const auto path = item->text(0);
-                const bool known = currentNumber(device, path.toStdString(), &value)
-                    || m_context.devices.value(device, path, &value);
-                item->setText(1, known ? QString::number(value, 'g', 4) : "—");
-            }
-        }
+    auto *delay = new QTimer(panel);
+    delay->setSingleShot(true);
+    connect(filter, &QLineEdit::textChanged, delay, [delay] { delay->start(120); });
+    connect(delay, &QTimer::timeout, proxy, [proxy, filter] { proxy->setFilterFixedString(filter->text()); });
+    const auto select = [device, rows] { rows->select(device->currentData().toULongLong()); };
+    connect(device, &QComboBox::currentIndexChanged, rows, select);
+    auto *refresh = new QTimer(panel);
+    refresh->setSingleShot(true);
+    connect(&m_context.devices, &devices::Devices::changed, refresh, [refresh] { refresh->start(50); });
+    connect(refresh, &QTimer::timeout, panel, [this, device, select] {
+        const auto previous = device->currentData();
+        const QSignalBlocker block(device);
+        device->clear();
+        for (const auto *d : m_context.devices.all())
+            device->addItem(QString::fromStdString(d->name), QVariant::fromValue<qulonglong>(d->id));
+        device->setCurrentIndex(previous.isValid() ? device->findData(previous) : -1);
+        select();
     });
-    timer->start();
-    refresh();
+    refresh->start(0);
+    // Qt asks the model for visible cells only. Never resize a column by probing the entire namespace.
+    auto *timer = new QTimer(tree);
+    connect(timer, &QTimer::timeout, tree, [tree] {
+        if (tree->isVisible()) tree->viewport()->update();
+    });
+    timer->start(160);
     return panel;
 }
 
