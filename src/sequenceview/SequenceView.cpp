@@ -1,3 +1,5 @@
+#include <pxs/core/sequence/simplify.h>
+#include <pxs/LibraryRail.h>
 #include <pxs/StepClipboard.h>
 #include <pxs/core/sequence/edit.h>
 #include <QCoreApplication>
@@ -603,6 +605,13 @@ SetProfiles::SetProfiles(Sequencer &seq, std::vector<Sequencer::TimingProfile> b
 void SetProfiles::redo() { if (!std::exchange(m_applied, false)) m_seq.setProfiles(m_after); }
 void SetProfiles::undo() { m_seq.setProfiles(m_before); }
 
+void addSimplifyCueAction(QMenu &menu, const Sequencer::Sequence &sequence, int step, QObject *context,
+                          std::function<void()> simplify)
+{
+    auto *action = menu.addAction(QObject::tr("Simplify Against Previous Cue"), context, std::move(simplify));
+    action->setEnabled(step >= 0 && core::sequence::canSimplify(sequence, std::size_t(step)));
+}
+
 QString timecodeText(double seconds)
 {
     if (!std::isfinite(seconds) || seconds < 0 || seconds > 1e9) return {};
@@ -852,7 +861,7 @@ bool SequenceView::eventFilter(QObject *o, QEvent *e)
             if (m_dropLine) m_dropLine->hide();
         } else if (e->type() == QEvent::DragEnter || e->type() == QEvent::DragMove) {
             auto *d = static_cast<QDropEvent *>(e);
-            if (d->source() == m_table || d->mimeData()->hasFormat("application/x-pxs-preset") || d->mimeData()->hasFormat("application/x-pxs-timeline")) {
+            if (d->source() == m_table || d->mimeData()->hasFormat(presetMime) || d->mimeData()->hasFormat(timelineMime) || d->mimeData()->hasFormat(snapshotMime)) {
                 const int y = d->position().toPoint().y();
                 const int over = m_table->rowAt(y);
                 int lineY = 0;
@@ -876,7 +885,7 @@ bool SequenceView::eventFilter(QObject *o, QEvent *e)
         } else if (e->type() == QEvent::Drop) {
             if (m_dropLine) m_dropLine->hide();
             auto *d = static_cast<QDropEvent *>(e);
-            if (d->source() == m_table || d->mimeData()->hasFormat("application/x-pxs-preset") || d->mimeData()->hasFormat("application/x-pxs-timeline")) {
+            if (d->source() == m_table || d->mimeData()->hasFormat(presetMime) || d->mimeData()->hasFormat(timelineMime) || d->mimeData()->hasFormat(snapshotMime)) {
                 const int y = d->position().toPoint().y();
                 const int over = m_table->rowAt(y);
                 int target = 0;
@@ -890,9 +899,13 @@ bool SequenceView::eventFilter(QObject *o, QEvent *e)
                 if (d->source() != m_table) {
                     Sequencer::Step step;
                     const auto *mime = d->mimeData();
-                    step.preset = mime->data("application/x-pxs-preset").toULongLong();
-                    step.timeline = mime->data("application/x-pxs-timeline").toULongLong();
-                    if (step.preset && m_host) {
+                    step.preset = mime->data(presetMime).toULongLong();
+                    step.snapshot = mime->data(snapshotMime).toULongLong();
+                    step.timeline = mime->data(timelineMime).toULongLong();
+                    if (step.snapshot && m_host) {
+                        step.description = m_host->snapshotName(step.snapshot).toStdString();
+                        if (step.description.empty()) return true;
+                    } else if (step.preset && m_host) {
                         if (const auto *preset = m_host->preset(step.preset)) step.description = preset->name;
                         else return true;
                     } else if (step.timeline && m_host) {

@@ -214,8 +214,8 @@ target_link_libraries(pxs_sequence PUBLIC pxs-core::sequence pxs::params Qt6::Co
 
 # A sequence as a cue list on screen, for an application whose steps drive timelines (OSCQlock): GO, the step on standby, the times
 # of the steps on their way in their colours, undo steps. Qt Widgets
-add_library(pxs_sequenceview STATIC src/sequenceview/SequenceView.cpp src/sequenceview/StepClipboard.cpp
-    src/sequenceview/pxs/SequenceView.h src/sequenceview/pxs/StepClipboard.h)
+add_library(pxs_sequenceview STATIC src/sequenceview/SequenceView.cpp src/sequenceview/StepClipboard.cpp src/sequenceview/LibraryRail.cpp src/sequenceview/SnapshotView.cpp
+    src/sequenceview/pxs/SequenceView.h src/sequenceview/pxs/StepClipboard.h src/sequenceview/pxs/LibraryRail.h src/sequenceview/pxs/LibraryTree.h src/sequenceview/pxs/SnapshotView.h)
 add_library(pxs::sequenceview ALIAS pxs_sequenceview)
 target_link_libraries(pxs_sequenceview PUBLIC pxs::theme)
 set_target_properties(pxs_sequenceview PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)

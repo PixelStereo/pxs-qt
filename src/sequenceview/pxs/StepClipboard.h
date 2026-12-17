@@ -5,6 +5,8 @@
 
 namespace pxs::sequenceview {
 
+inline constexpr auto stepsMime = "application/x-pxs-sequence-steps";
+
 bool copySteps(std::span<const core::sequence::Step> steps);
 std::vector<core::sequence::Step> readSteps();
 

@@ -9,7 +9,6 @@
 
 namespace pxs::sequenceview {
 namespace {
-constexpr auto mimeType = "application/x-pxs-sequence-steps";
 constexpr qsizetype maxBytes = 4 * 1024 * 1024;
 constexpr std::size_t maxSteps = 1024;
 }
@@ -23,7 +22,7 @@ bool copySteps(std::span<const core::sequence::Step> steps)
     const auto bytes = QJsonDocument(QJsonObject{{"steps", rows}}).toJson(QJsonDocument::Compact);
     if (bytes.size() > maxBytes) return false;
     auto *mime = new QMimeData;
-    mime->setData(mimeType, bytes);
+    mime->setData(stepsMime, bytes);
     mime->setText(QString::fromUtf8(bytes));
     QApplication::clipboard()->setMimeData(mime);
     return true;
@@ -33,7 +32,7 @@ std::vector<core::sequence::Step> readSteps()
 {
     const auto *mime = QApplication::clipboard()->mimeData();
     if (!mime) return {};
-    const auto bytes = mime->data(mimeType);
+    const auto bytes = mime->data(stepsMime);
     if (bytes.isEmpty() || bytes.size() > maxBytes) return {};
     const auto document = QJsonDocument::fromJson(bytes).object();
     const auto rows = document["steps"].toArray();

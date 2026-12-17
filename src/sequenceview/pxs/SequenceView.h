@@ -15,6 +15,7 @@
 #include <vector>
 
 class QFrame;
+class QMenu;
 class QLabel;
 class QPushButton;
 class QTableWidget;
@@ -67,6 +68,8 @@ private:
     bool m_applied;
 };
 
+void addSimplifyCueAction(QMenu &menu, const Sequencer::Sequence &sequence, int step, QObject *context,
+                          std::function<void()> simplify);
 QString timecodeText(double seconds);
 double parseTimecode(const QString &text);
 
