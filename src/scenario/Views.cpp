@@ -141,8 +141,8 @@ protected:
     {
         class Edit final : public QUndoCommand {
         public:
-            Edit(Scenario &show, anim::Animation before, anim::Animation after, const QString &text, const QString &key)
-                : QUndoCommand(text), show(show), before(std::move(before)), after(std::move(after)), key(key) {}
+            Edit(Scenario &model, anim::Animation original, anim::Animation replacement, const QString &text, const QString &merge)
+                : QUndoCommand(text), show(model), before(std::move(original)), after(std::move(replacement)), key(merge) {}
             int id() const override { return key.isEmpty() ? -1 : 0x514c; }
             bool mergeWith(const QUndoCommand *command) override
             {
@@ -554,16 +554,16 @@ QWidget *Scenario::sequenceEditor(QUndoStack *undo, QWidget *parent)
     connect(group, &QPushButton::clicked, panel, [this, panel, edit] {
         QDialog dialog(panel);
         dialog.setWindowTitle(tr("Parallel cue"));
-        auto *layout = column(&dialog);
+        auto *dialogLayout = column(&dialog);
         auto *list = new QListWidget(&dialog);
         list->setSelectionMode(QAbstractItemView::MultiSelection);
         for (const auto &[id, name] : timelines()) {
             auto *item = new QListWidgetItem(name, list);
             item->setData(Qt::UserRole, QVariant::fromValue<qulonglong>(id));
         }
-        layout->addWidget(list);
+        dialogLayout->addWidget(list);
         auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-        layout->addWidget(buttons);
+        dialogLayout->addWidget(buttons);
         buttons->button(QDialogButtonBox::Ok)->setEnabled(false);
         connect(list, &QListWidget::itemSelectionChanged, &dialog, [=] {
             buttons->button(QDialogButtonBox::Ok)->setEnabled(list->selectedItems().size() > 1);
