@@ -42,7 +42,8 @@ Scenario::Scenario(devicemanager::Context &context, QObject *parent)
     });
     connect(&context.devices, &devices::Devices::received, this,
             [this](quint64 device, const QString &path, double value) {
-        if (!m_simulation && !m_ticking && !m_writing) input({device, path}, value);
+        if ((!m_simulation || m_recording) && !m_replaying && !m_ticking && !m_writing)
+            input({device, path}, value);
     });
     m_timer.start(20);
     connect(&m_sessionUiTimer, &QTimer::timeout, this, &Scenario::sessionChanged);
