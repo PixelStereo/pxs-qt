@@ -81,7 +81,7 @@ bool LogModel::update(const std::vector<EventLog::Entry> &now)
 
 namespace {
 
-constexpr int kHeight = 30;
+constexpr int kHeight = 30, kWay = 36;
 
 // The settings of a protocol: a gear drawn with the palette's ink, so that it is sharp at any density
 class GearButton : public QPushButton
@@ -97,7 +97,7 @@ protected:
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
         p.translate(QRectF(rect()).center());
-        p.setPen(QPen(underMouse() || isDown() ? pal.text : pal.muted, 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.setPen(QPen(!isEnabled() ? pal.border : underMouse() || isDown() ? pal.text : pal.muted, 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         p.setBrush(Qt::NoBrush);
         QPainterPath gear; // eight flat teeth around a ring
         constexpr int teeth = 8;
@@ -180,13 +180,41 @@ LogPage::LogPage(Context &context, EventLog &log, QWidget *parent) : QWidget(par
         p.gear->setProperty("segment", QStringLiteral("last"));
         p.button->setFixedHeight(kHeight);
         p.gear->setFixedSize(kHeight + 2, kHeight);
+        // IN and OUT, each switched where it is read. A protocol that only comes in has its OUT place left empty
+        for (size_t k = 0; k < p.channels.size(); ++k) {
+            const int c = p.channels[k];
+            auto *way = new QPushButton(k == 0 ? tr("IN") : tr("OUT"));
+            way->setObjectName((k == 0 ? QStringLiteral("filterIn") : QStringLiteral("filterOut")) + number);
+            way->setCheckable(true);
+            way->setProperty("protocol", QLatin1String(keys[i]));
+            way->setProperty("segment", QStringLiteral("middle"));
+            way->setFocusPolicy(Qt::TabFocus);
+            way->setFixedSize(kWay, kHeight);
+            way->setAccessibleName(p.name + QLatin1Char(' ') + way->text());
+            connect(way, &QPushButton::clicked, this, [this, i, c](bool on) {
+                m_log.setWanted(c, on);
+                showState(m_protocols[i]);
+            });
+            p.ways.push_back(way);
+        }
         connect(p.button, &QPushButton::clicked, this, [this, i](bool on) { setShown(i, on); });
         connect(p.gear, &QPushButton::clicked, this, [this, i] { openFilter(i); });
         showState(p);
         auto *row = new QHBoxLayout; // one control in two parts, sharing their contour
         row->setSpacing(0);
         row->addWidget(p.button, 1);
+        for (QPushButton *way : p.ways) row->addWidget(way);
+        if (p.ways.size() == 1) { // nothing of it is logged going out: its place is there, and says so
+            auto *none = new QPushButton(QStringLiteral("\u2013"));
+            none->setEnabled(false);
+            none->setProperty("protocol", QLatin1String(keys[i]));
+            none->setProperty("segment", QStringLiteral("middle"));
+            none->setFixedSize(kWay, kHeight);
+            p.none = none;
+            row->addWidget(none);
+        }
         row->addWidget(p.gear);
+        if (p.channels.front() == EventLog::Keyboard) p.gear->setEnabled(false); // no device to choose
         filters->addLayout(row);
     }
     showKeys(false); // until showKeyboard()
@@ -214,6 +242,8 @@ void LogPage::showKeys(bool on)
 {
     m_protocols.back().button->setVisible(on);
     m_protocols.back().gear->setVisible(on);
+    m_protocols.back().none->setVisible(on);
+    for (QPushButton *way : m_protocols.back().ways) way->setVisible(on);
 }
 
 // Switched off, what was shown of it is remembered: switched on again, it comes back as it was
@@ -235,13 +265,23 @@ void LogPage::showState(const Protocol &p)
     std::vector<int> shown;
     for (const int c : p.channels)
         if (m_log.wants(c)) shown.push_back(c);
-    const bool on = !shown.empty(), one = on && shown.size() < p.channels.size();
+    const bool on = !shown.empty();
     const pxs::Palette pal = pxs::current();
     p.button->setChecked(on);
     p.button->setIcon(dot(on ? LogModel::channelColor(p.channels.front()) : pal.placeholder, on));
-    p.button->setText(QStringLiteral(" ") + p.name + (one ? (shown.front() == p.channels.front() ? tr(" \u00b7 in") : tr(" \u00b7 out")) : QString()));
+    p.button->setText(QStringLiteral(" ") + p.name);
+    for (size_t k = 0; k < p.ways.size(); ++k) {
+        QPushButton *way = p.ways[k];
+        const bool wanted = m_log.wants(p.channels[k]);
+        way->setChecked(wanted);
+        way->setToolTip((wanted ? tr("Hide %1") : tr("Show %1")).arg(way->accessibleName()));
+    }
     p.button->setToolTip((on ? tr("Hide %1") : tr("Show %1")).arg(p.name) + tr("\nHidden: not even recorded"));
-    for (QPushButton *part : {p.button, p.gear}) {
+    std::vector<QPushButton *> parts = p.ways;
+    parts.push_back(p.button);
+    if (p.none) parts.push_back(p.none);
+    parts.push_back(p.gear);
+    for (QPushButton *part : parts) {
         part->setProperty("shown", on);
         part->style()->unpolish(part); // the sheet reads the property again
         part->style()->polish(part);
@@ -269,24 +309,13 @@ void LogPage::openFilter(size_t protocol)
     popup->setAttribute(Qt::WA_DeleteOnClose);
     popup->setFrameShape(QFrame::StyledPanel);
     auto *column = new QVBoxLayout(popup);
-    const bool both = p.channels.size() > 1;
-    for (size_t k = 0; k < p.channels.size(); ++k) {
-        const int c = p.channels[k];
-        auto *box = new QCheckBox(!both ? tr("Show") : k == 0 ? tr("In") : tr("Out"));
-        box->setObjectName(QStringLiteral("filterChannel"));
-        box->setChecked(m_log.wants(c));
-        column->addWidget(box);
-        connect(box, &QCheckBox::toggled, popup, [this, c, protocol](bool on) {
-            m_log.setWanted(c, on);
-            showState(m_protocols[protocol]);
-        });
-    }
     const int first = p.channels.front();
     const QStringList names = devices(first);
-    if (!names.isEmpty()) {
-        auto *line = new QFrame;
-        line->setFrameShape(QFrame::HLine);
-        column->addWidget(line);
+    auto *title = new QLabel(tr("%1 devices").arg(p.name));
+    title->setProperty("role", QStringLiteral("kicker"));
+    column->addWidget(title);
+    if (names.isEmpty()) column->addWidget(new QLabel(tr("No device yet")));
+    else {
         for (const QString &name : names + QStringList{QString()}) {
             auto *box = new QCheckBox(name.isEmpty() ? tr("Others") : name);
             box->setObjectName(QStringLiteral("filterDevice"));

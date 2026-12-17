@@ -872,16 +872,17 @@ static void logFilters()
     CHECK(!osc->isChecked() && !log.wants(EventLog::OscIn) && !log.wants(EventLog::OscOut) && log.wants(EventLog::MidiIn));
     osc->click();
     CHECK(log.wants(EventLog::OscIn) && log.wants(EventLog::OscOut));
-    gear->click();
-    auto *popup = page.findChild<QFrame *>(QStringLiteral("filterPopup"));
-    CHECK(popup && log.wants(EventLog::OscIn));
-    const auto boxes = popup->findChildren<QCheckBox *>(QStringLiteral("filterChannel"));
-    CHECK(boxes.size() == 2);
-    boxes[1]->setChecked(false); // Out alone hidden: still on, and kept so across a switch off and on
-    CHECK(osc->isChecked() && !log.wants(EventLog::OscOut));
+    auto *out = page.findChild<QPushButton *>(QStringLiteral("filterOut%1").arg(int(EventLog::OscIn)));
+    CHECK(out && out->isChecked());
+    out->click(); // Out alone hidden: still on, and kept so across a switch off and on
+    CHECK(osc->isChecked() && !log.wants(EventLog::OscOut) && log.wants(EventLog::OscIn));
     osc->click();
+    CHECK(!out->isChecked());
     osc->click();
     CHECK(log.wants(EventLog::OscIn) && !log.wants(EventLog::OscOut));
+    gear->click();
+    auto *popup = page.findChild<QFrame *>(QStringLiteral("filterPopup"));
+    CHECK(popup && !log.wants(EventLog::OscOut)); // the settings switch nothing
     popup->close();
 }
 

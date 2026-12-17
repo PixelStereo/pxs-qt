@@ -127,6 +127,12 @@ QString buttons(const Palette &p)
     const std::pair<const char *, QColor> protocols[] = {{"osc", p.osc}, {"midi", p.midi}, {"dmx", p.dmx}, {"timecode", p.timecode}, {"keyboard", p.secondaryAccent}};
     for (const auto &[name, colour] : protocols)
         sheet += QStringLiteral("QPushButton[protocol=\"%1\"][shown=\"true\"] { border-color:%2; }\n").arg(QLatin1String(name), colour.name());
+    // A direction of it, in its middle: lit in the protocol's colour when it is shown, faded when it is not
+    sheet += QStringLiteral("QPushButton[segment=\"middle\"] { color:@placeholder; border-left-color:@border; border-right:none; padding:0; "
+                            "font-size:@caption; font-weight:600; }\n");
+    for (const auto &[name, colour] : protocols)
+        sheet += QStringLiteral("QPushButton[segment=\"middle\"][protocol=\"%1\"]:checked { color:%2; background:%3; }\n")
+                     .arg(QLatin1String(name), colour.name(), mix(p.button, colour, 0.22).name());
     sheet += QStringLiteral("QPushButton[segment=\"last\"][shown] { border-left-color:@border; }\n");
     // The keyboard's place is always seen, on every button, whatever colour it has: a light ring, not the accent that says "on"
     sheet += QStringLiteral("QPushButton:focus, QToolButton:focus, QPushButton:checked:focus, QToolButton:checked:focus, QPushButton#accent:focus, "
