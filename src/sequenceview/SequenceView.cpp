@@ -753,9 +753,9 @@ QWidget *SequenceView::stepInspector(int row, QWidget *parent)
                     action->action = Action(index);
                     refresh();
                 });
-                connect(value, &QDoubleSpinBox::valueChanged, panel, [action](double value) {
-                    if (action->action == Action::Speed) action->speed = value;
-                    if (action->action == Action::Seek) action->seekTime = value;
+                connect(value, &QDoubleSpinBox::valueChanged, panel, [action](double amount) {
+                    if (action->action == Action::Speed) action->speed = amount;
+                    if (action->action == Action::Seek) action->seekTime = amount;
                 });
                 refresh();
             }

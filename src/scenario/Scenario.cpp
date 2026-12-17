@@ -522,7 +522,7 @@ QJsonObject Scenario::toJson() const
     }
     for (const auto &[id, pos] : m_positions) positions.append(QJsonArray{idText(id), pos.x(), pos.y()});
     for (const auto &sample : m_session.samples())
-        samples.append(QJsonArray{sample.offset, idText(sample.source.device), QString::fromStdString(sample.source.path), sample.value});
+        samples.append(QJsonArray{qint64(sample.offset), idText(sample.source.device), QString::fromStdString(sample.source.path), sample.value});
     for (const auto &[id, time] : m_sessionBaseline) baseline.append(QJsonArray{idText(id), time});
     for (const auto &[key, value] : m_sessionInitialValues)
         initialValues.append(QJsonArray{idText(key.first), key.second, value});

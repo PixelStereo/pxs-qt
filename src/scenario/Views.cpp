@@ -17,8 +17,8 @@ QString tr(const char *text) { return QCoreApplication::translate("pxs::scenario
 QVBoxLayout *column(QWidget *widget)
 {
     auto *layout = new QVBoxLayout(widget);
-    layout->setContentsMargins(8, 8, 8, 8);
-    layout->setSpacing(6);
+    layout->setContentsMargins(tokens::kSpaceS, tokens::kSpaceS, tokens::kSpaceS, tokens::kSpaceS);
+    layout->setSpacing(tokens::kSpaceS);
     return layout;
 }
 

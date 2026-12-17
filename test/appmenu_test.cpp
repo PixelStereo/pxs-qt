@@ -107,15 +107,17 @@ int main(int argc, char **argv)
 
     CHECK(menu.recentFiles().isEmpty());
     for (QAction *a : menu.fileMenu()->actions()) if (a->text() == "Open Recent") CHECK(!a->isEnabled());
-    menu.addRecentFile("/tmp/a.pxs");
-    menu.addRecentFile("/tmp/b.pxs");
-    menu.addRecentFile("/tmp/a.pxs");
-    CHECK((menu.recentFiles() == QStringList{"/tmp/a.pxs", "/tmp/b.pxs"}));
+    const QString first = QDir::temp().absoluteFilePath("a.pxs");
+    const QString second = QDir::temp().absoluteFilePath("b.pxs");
+    menu.addRecentFile(first);
+    menu.addRecentFile(second);
+    menu.addRecentFile(first);
+    CHECK((menu.recentFiles() == QStringList{first, second}));
     QMenu *openRecent = nullptr;
     for (QAction *a : menu.fileMenu()->actions()) if (a->text() == "Open Recent") openRecent = a->menu();
     CHECK(openRecent && openRecent->actions().at(0)->text() == "a.pxs");
     openRecent->actions().at(1)->trigger();
-    CHECK(recent.count() == 1 && recent.at(0).at(0).toString() == "/tmp/b.pxs");
+    CHECK(recent.count() == 1 && recent.at(0).at(0).toString() == second);
     menu.clearRecentFiles();
     CHECK(menu.recentFiles().isEmpty());
 

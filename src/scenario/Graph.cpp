@@ -261,7 +261,7 @@ QWidget *Scenario::graphView(QUndoStack *undo, QWidget *parent)
 {
     auto *panel = new QWidget(parent);
     auto *root = new QVBoxLayout(panel);
-    root->setContentsMargins(8, 8, 8, 8);
+    root->setContentsMargins(tokens::kSpaceS, tokens::kSpaceS, tokens::kSpaceS, tokens::kSpaceS);
     auto *toolbar = new QHBoxLayout;
     auto *add = new QPushButton(tr("+ Rule"), panel);
     auto *addTimeline = new QPushButton(tr("+ Timeline"), panel);
