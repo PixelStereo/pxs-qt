@@ -34,7 +34,8 @@ public:
         QImage thumbnail;
     };
     using Catalog = std::function<std::vector<Item>(Kind)>;
-    explicit LibraryRail(Sequencer &sequencer, Catalog catalog, QWidget *parent = nullptr);
+    using Count = std::function<std::size_t(Kind)>;
+    explicit LibraryRail(Sequencer &sequencer, Catalog catalog, Count count = {}, QWidget *parent = nullptr);
     Kind kind() const;
     static constexpr int kWidth = 440;
     QSize sizeHint() const override { return QSize(kWidth, 300); }
@@ -58,6 +59,7 @@ private:
     void picked();
     Sequencer &m_sequencer;
     Catalog m_catalog;
+    Count m_count;
     QButtonGroup *m_tabs;
     QLineEdit *m_search;
     QListWidget *m_list;

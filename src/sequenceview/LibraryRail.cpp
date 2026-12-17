@@ -151,8 +151,8 @@ std::size_t LibraryRail::usesOf(const Sequencer &sequencer, Kind kind, quint64 i
     return countAssetUses(sequencer.document().sequences, {kinds[int(kind)], id});
 }
 
-LibraryRail::LibraryRail(Sequencer &sequencer, Catalog catalog, QWidget *parent)
-    : QWidget(parent), m_sequencer(sequencer), m_catalog(std::move(catalog))
+LibraryRail::LibraryRail(Sequencer &sequencer, Catalog catalog, Count count, QWidget *parent)
+    : QWidget(parent), m_sequencer(sequencer), m_catalog(std::move(catalog)), m_count(std::move(count))
 {
     setObjectName(QStringLiteral("libraryRail"));
     setFixedWidth(kWidth); // not resizable: wide enough for a chip, a name, its uses and its distance from the show
@@ -314,9 +314,9 @@ void LibraryRail::picked()
 void LibraryRail::refresh()
 {
     const Kind shown = kind();
-    // The counts, on the tabs
-    m_tabs->button(int(Snapshots))->setText(QStringLiteral("Library  %1").arg(m_catalog(Snapshots).size() + m_catalog(Presets).size()));
-    m_tabs->button(int(Timelines))->setText(QStringLiteral("Timelines  %1").arg(m_catalog(Timelines).size()));
+    const auto count = [this](Kind kind) { return m_count ? m_count(kind) : m_catalog(kind).size(); };
+    m_tabs->button(int(Snapshots))->setText(QStringLiteral("Library  %1").arg(count(Snapshots) + count(Presets)));
+    m_tabs->button(int(Timelines))->setText(QStringLiteral("Timelines  %1").arg(count(Timelines)));
     m_tabs->button(int(Profiles))->setText(QStringLiteral("Profiles  %1").arg(int(m_sequencer.profiles().size())));
     const bool embedded = shown == Snapshots && m_libraryHolder->layout()->count() > 0;
     m_pages->setCurrentIndex(embedded ? 0 : 1);
