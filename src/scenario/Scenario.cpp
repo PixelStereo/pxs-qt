@@ -279,6 +279,10 @@ void Scenario::replaySession()
     m_sequenceClock.reset();
     m_sequenceClock.setSequences(m_seq.document().sequences);
     m_values = m_sessionInitialValues;
+    m_sequenceClock.advance([this](auto device, const std::string &path) {
+        const auto found = m_sessionInitialValues.find({device, QString::fromStdString(path)});
+        return found == m_sessionInitialValues.end() ? std::numeric_limits<double>::quiet_NaN() : found->second;
+    }, [](auto, auto) {});
     for (const auto &[key, value] : m_sessionInitialValues)
         m_graph.seed(coreAddress({key.first, key.second}), value);
     for (const auto &[id, time] : m_sessionBaseline) {
@@ -604,6 +608,7 @@ bool Scenario::fromJson(const QJsonObject &object)
     m_samples.clear();
     m_testBaseline.clear();
     m_lastTest.reset();
+    m_sequenceClock.reset();
     m_seq.setDocument(*sequence);
     emit sessionChanged();
     emit selectionChanged();

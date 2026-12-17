@@ -750,7 +750,7 @@ QWidget *Scenario::eventView(QWidget *parent)
             const auto &event = m_events[i];
             rowValues(log, i, {QString("%1 s").arg(event.time, 0, 'f', 3), event.source, event.result});
         }
-        replay->setEnabled(m_simulation && m_lastTest.has_value());
+        replay->setEnabled(m_simulation && !recording() && !replaying() && m_lastTest.has_value());
         log->scrollToBottom();
     };
     const auto session = [this, record, playSession, count, replay] {

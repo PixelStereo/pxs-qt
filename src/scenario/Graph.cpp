@@ -33,7 +33,7 @@ struct Node : QGraphicsRectItem {
         caption->setText(QFontMetrics(caption->font()).elidedText(detail, Qt::ElideRight, 186));
         caption->setBrush(palette.muted);
         caption->setPos(10, 32);
-        if (kind == Kind::Rule || kind == Kind::Timeline) {
+        if (kind != Kind::Target) {
             auto *port = new QGraphicsEllipseItem(200, 21, 16, 16, this);
             port->setBrush(accent);
             port->setPen(QPen(palette.canvas, 2));
@@ -101,7 +101,7 @@ protected:
     void mousePressEvent(QMouseEvent *event) override
     {
         auto *node = at(event->position().toPoint());
-        if (node && (node->kind == Kind::Rule || node->kind == Kind::Timeline)
+        if (node && node->kind != Kind::Target
             && QLineF(mapToScene(event->position().toPoint()), node->output()).length() <= 12) {
             m_origin = node;
             m_preview = scene()->addPath(wire(node->output(), node->output()), QPen(current().warn, 2, Qt::DashLine));
@@ -134,6 +134,10 @@ protected:
                 auto &rule = rules[qsizetype(origin->index)];
                 rule.timeline = destination->index;
                 if (rule.other == rule.timeline) rule.mode = Trigger::Mode::Parallel;
+            } else if (origin->kind == Kind::Sensor && destination->kind == Kind::Rule) {
+                auto &rule = rules[qsizetype(destination->index)];
+                rule.source = rules[qsizetype(origin->index)].source;
+                rule.completed = 0;
             } else if (origin->kind == Kind::Timeline && destination->kind == Kind::Rule) {
                 auto &rule = rules[qsizetype(destination->index)];
                 if (!rule.timeline) return;
@@ -210,6 +214,7 @@ private:
                 m_scenario.timelinePosition(id).value_or(QPointF(540, row++ * 82))));
         }
         const auto &rules = m_scenario.triggers();
+        std::map<std::pair<quint64, QString>, Node *> sensors;
         for (int i = 0; i < rules.size(); ++i) {
             const auto &rule = rules.at(i);
             const QString mode[] = {tr("In parallel"), tr("Replace"), tr("Wait for completion")};
@@ -223,8 +228,11 @@ private:
                 const auto found = timelines.find(rule.completed);
                 if (found != timelines.end()) input = found->second;
             } else {
-                input = append(Kind::Sensor, quint64(i), m_scenario.context().devices.nameOf(rule.source.device),
-                               rule.source.path, QPointF(0, i * 82));
+                auto [sensor, inserted] = sensors.try_emplace({rule.source.device, rule.source.path}, nullptr);
+                if (inserted)
+                    sensor->second = append(Kind::Sensor, quint64(i), m_scenario.context().devices.nameOf(rule.source.device),
+                                             rule.source.path, QPointF(0, i * 82));
+                input = sensor->second;
             }
             connectNodes(input, gate, current().warn);
             if (rule.timeline) {
