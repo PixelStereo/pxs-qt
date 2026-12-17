@@ -16,6 +16,39 @@
 #include <memory>
 
 namespace pxs::devicemanager {
+namespace {
+
+class PageStack final : public QStackedWidget
+{
+public:
+    PageStack()
+    {
+        connect(this, &QStackedWidget::currentChanged, this, [this] { updateGeometry(); });
+    }
+
+    void setActiveSizing(bool enabled)
+    {
+        m_activeSizing = enabled;
+        updateGeometry();
+    }
+
+    QSize sizeHint() const override
+    {
+        return m_activeSizing && currentWidget() ? currentWidget()->sizeHint() : QStackedWidget::sizeHint();
+    }
+
+    QSize minimumSizeHint() const override
+    {
+        return m_activeSizing && currentWidget()
+            ? currentWidget()->minimumSizeHint().expandedTo(currentWidget()->minimumSize())
+            : QStackedWidget::minimumSizeHint();
+    }
+
+private:
+    bool m_activeSizing = false;
+};
+
+} // namespace
 
 Manager::Manager(Context &context, QWidget *parent) : QWidget(parent), m_context(context)
 {
@@ -23,7 +56,7 @@ Manager::Manager(Context &context, QWidget *parent) : QWidget(parent), m_context
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
     m_rail = new IconRail;
-    m_stack = new QStackedWidget;
+    m_stack = new PageStack;
     layout->addWidget(m_rail);
     layout->addWidget(m_stack, 1);
     m_rail->picked = [this](int row) { m_stack->setCurrentIndex(row); };
@@ -64,9 +97,19 @@ Manager::Manager(Context &context, QWidget *parent) : QWidget(parent), m_context
     ports->start(2000);
 }
 
+void Manager::setCompact(bool compact)
+{
+    m_compact = compact;
+    m_rail->setCompact(compact);
+    static_cast<PageStack *>(m_stack)->setActiveSizing(compact);
+    for (const Entry &entry : m_pages)
+        static_cast<PageStack *>(entry.holder)->setActiveSizing(compact);
+}
+
 int Manager::addPage(Page page)
 {
-    auto *holder = new QStackedWidget;
+    auto *holder = new PageStack;
+    holder->setActiveSizing(m_compact);
     holder->addWidget(page.widget);
     if (page.kind) {
         auto *muted = new QWidget;

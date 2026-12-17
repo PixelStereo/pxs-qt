@@ -111,6 +111,15 @@ if(TARGET pxs::devicemanager_media AND TARGET pxs-av::core AND TARGET pxs-av::nd
     target_link_libraries(pxs_atc PUBLIC pxs::devicemanager_media pxs-av::core PRIVATE pxs-av::ndi pxs-av::omt)
 endif()
 
+if(TARGET pxs-core::scenario)
+    # Device-backed show composition and its embeddable editors.
+    add_library(pxs_scenario STATIC src/scenario/Scenario.cpp src/scenario/Views.cpp src/scenario/Trace.cpp src/scenario/Graph.cpp src/scenario/pxs/Scenario.h)
+    add_library(pxs::scenario ALIAS pxs_scenario)
+    set_target_properties(pxs_scenario PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
+    target_include_directories(pxs_scenario PUBLIC src/scenario)
+    target_link_libraries(pxs_scenario PUBLIC pxs-core::scenario pxs::sequenceview pxs::timelineview pxs::devicemanager pxs::devicesview)
+endif()
+
 if(PXS_BUILD_TESTS)
     find_package(Qt6 6.4 REQUIRED COMPONENTS Test)
 endif()
@@ -205,7 +214,8 @@ target_link_libraries(pxs_sequence PUBLIC pxs-core::sequence pxs::params Qt6::Co
 
 # A sequence as a cue list on screen, for an application whose steps drive timelines (OSCQlock): GO, the step on standby, the times
 # of the steps on their way in their colours, undo steps. Qt Widgets
-add_library(pxs_sequenceview STATIC src/sequenceview/SequenceView.cpp src/sequenceview/pxs/SequenceView.h)
+add_library(pxs_sequenceview STATIC src/sequenceview/SequenceView.cpp src/sequenceview/StepClipboard.cpp
+    src/sequenceview/pxs/SequenceView.h src/sequenceview/pxs/StepClipboard.h)
 add_library(pxs::sequenceview ALIAS pxs_sequenceview)
 target_link_libraries(pxs_sequenceview PUBLIC pxs::theme)
 set_target_properties(pxs_sequenceview PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)

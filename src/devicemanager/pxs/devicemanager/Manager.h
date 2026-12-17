@@ -37,6 +37,7 @@ public:
     QWidget *page(int row) const;
     IconRail &rail() { return *m_rail; }
     void updateRail();
+    void setCompact(bool compact); // icon rail and size hints from the active page
 
 private:
     void applyMute();
@@ -45,6 +46,7 @@ private:
     Context &m_context;
     IconRail *m_rail;
     QStackedWidget *m_stack;
+    bool m_compact = false;
     struct Entry {
         Page page;
         QStackedWidget *holder; // the page, or what says it is muted
