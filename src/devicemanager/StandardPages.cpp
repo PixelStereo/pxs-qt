@@ -1,5 +1,8 @@
 #include <pxs/devicemanager/StandardPages.h>
 
+#include "LogNames.h"
+
+#include <pxs/core/device/routing.h>
 #include <pxs/devicemanager/Fixtures.h>
 #include <pxs/devicemanager/Pages.h>
 #include <pxs/devicemanager/PortsPage.h>
@@ -96,24 +99,34 @@ Manager::Page log(Context &context)
     auto *page = new LogPage(context);
     EventLog *events = &page->log();
     const auto values = [](const QJsonArray &v) { return QString::fromUtf8(QJsonDocument(v).toJson(QJsonDocument::Compact)); };
-    context.remoteWrote = [events, values](const QString &server, const QString &path, const QJsonArray &v) {
-        events->append(EventLog::OscOut, path + " = " + values(v), {server});
+    // An OSCQuery server is named by what its view calls it: a device's name, or its address
+    const auto remote = [events, values, &context](int channel, const QString &server, const QString &path, const QJsonArray &v) {
+        QStringList who = devicesOn(context, Kind::OscQuery, Direction::Out,
+                                    [&](const auto &e) { return ports::label(e) == server; });
+        for (const auto *d : context.devices.all())
+            if (who.isEmpty() && d->kind == Kind::OscQuery && qs(d->name) == server) who << server;
+        if (!events->wants(channel, who)) return;
+        events->append(channel, (who.contains(server) ? path : server + " " + path) + " = " + values(v), who);
     };
-    context.remoteReceived = [events, values](const QString &server, const QString &path, const QJsonArray &v) {
-        events->append(EventLog::OscIn, path + " = " + values(v), {server});
+    context.remoteWrote = [remote](const QString &server, const QString &path, const QJsonArray &v) { remote(EventLog::OscOut, server, path, v); };
+    context.remoteReceived = [remote](const QString &server, const QString &path, const QJsonArray &v) { remote(EventLog::OscIn, server, path, v); };
+    context.router.sentOsc = [events, &context](const Endpoint &to, const QString &path, double v) {
+        if (!events->wants(EventLog::OscOut)) return;
+        const auto who = devicesOn(context, Kind::Osc, Direction::Out, [&](const auto &e) { return e.host == to.host && e.port == to.port; });
+        events->append(EventLog::OscOut, QStringLiteral("%1:%2 %3 = %4").arg(qs(to.host)).arg(to.port).arg(path).arg(v), who);
     };
-    context.router.sentOsc = [events](const auto &, const QString &path, double v) {
-        events->append(EventLog::OscOut, path + " = " + QString::number(v));
-    };
-    context.router.sentMidi = [events](const QString &port, const std::vector<uint8_t> &m) {
-        events->append(EventLog::MidiOut,
-                       port + "  " + QByteArray(reinterpret_cast<const char *>(m.data()), qsizetype(m.size())).toHex(' '));
+    context.router.sentMidi = [events, &context](const QString &port, const std::vector<uint8_t> &m) {
+        if (!events->wants(EventLog::MidiOut)) return;
+        const auto who = devicesOn(context, Kind::Midi, Direction::Out, [&](const auto &e) {
+            return port == qs(e.isVirtual() ? pxs::core::device::virtualPortName(e, Direction::Out) : e.midiPort);
+        });
+        events->append(EventLog::MidiOut, port + QStringLiteral(" \u00b7 ") + midiText(m.data(), m.size()), who);
     };
     // What the devices receive (patched IN), on the channel of their kind
     QObject::connect(&context.devices, &dev::Devices::received, page,
-                     [events, &devices = context.devices](quint64 id, const QString &path, double v) {
+                     [events, page, &devices = context.devices](quint64 id, const QString &path, double v) {
                          const auto *d = devices.find(id);
-                         if (!d) return;
+                         if (!d || (d->kind == Kind::Midi && page->property("hearsMidi").toBool())) return;
                          const int channel = d->kind == Kind::Midi ? EventLog::MidiIn
                                              : d->kind == Kind::Dmx ? EventLog::DmxIn
                                              : d->kind == Kind::Timecode ? EventLog::TimecodeIn : EventLog::OscIn;

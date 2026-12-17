@@ -24,6 +24,8 @@
 #include <pxs/App.h>
 #include <pxs/core/oscquery/description.h>
 
+#include <pxs/devicemanager/LogPage.h>
+
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
@@ -856,6 +858,34 @@ static void manager()
     CHECK(!context.router.muted(Kind::Osc) && !rail.off(0) && muted && !muted->isVisible());
 }
 
+// The Log's filters: a protocol is hidden and shown by its button, as it was; its gear only opens the settings
+static void logFilters()
+{
+    pxs::devices::Devices devices(pxs::testing::testLoop(), QStringLiteral("DmTest"));
+    Context context(devices, QStringLiteral("DmTest"));
+    EventLog log;
+    LogPage page(context, log);
+    auto *osc = page.findChild<QPushButton *>(QStringLiteral("filter%1").arg(int(EventLog::OscIn)));
+    auto *gear = page.findChild<QPushButton *>(QStringLiteral("filterGear%1").arg(int(EventLog::OscIn)));
+    CHECK(osc && gear && osc->isChecked());
+    osc->click();
+    CHECK(!osc->isChecked() && !log.wants(EventLog::OscIn) && !log.wants(EventLog::OscOut) && log.wants(EventLog::MidiIn));
+    osc->click();
+    CHECK(log.wants(EventLog::OscIn) && log.wants(EventLog::OscOut));
+    auto *out = page.findChild<QPushButton *>(QStringLiteral("filterOut%1").arg(int(EventLog::OscIn)));
+    CHECK(out && out->isChecked());
+    out->click(); // Out alone hidden: still on, and kept so across a switch off and on
+    CHECK(osc->isChecked() && !log.wants(EventLog::OscOut) && log.wants(EventLog::OscIn));
+    osc->click();
+    CHECK(!out->isChecked());
+    osc->click();
+    CHECK(log.wants(EventLog::OscIn) && !log.wants(EventLog::OscOut));
+    gear->click();
+    auto *popup = page.findChild<QFrame *>(QStringLiteral("filterPopup"));
+    CHECK(popup && !log.wants(EventLog::OscOut)); // the settings switch nothing
+    popup->close();
+}
+
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
@@ -878,5 +908,6 @@ int main(int argc, char **argv)
     oscQuery();
     manager();
     std::printf(failures ? "%d failure(s)\n" : "devicemanager: ok\n", failures);
+    logFilters();
     return failures ? 1 : 0;
 }

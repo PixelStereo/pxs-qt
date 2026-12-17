@@ -23,6 +23,8 @@ Manager::Page timecodeOutputs(Context &context, const QString &emptyHint = {});
 Manager::Page ports(Context &context);
 // Takes the hooks of the context and of its router: an application that listens to them itself writes its own log
 Manager::Page log(Context &context); // widget: a LogPage
+// For an application that shows all the machine does: its Log also hears the keys and every MIDI input. `log`: what log() gave
+void hearMachine(Context &context, const Manager::Page &log);
 
 // How many devices of a kind there are, and whether one of them is there: the badge and the dot of a page of that kind
 std::function<int()> count(Context &context, Kind kind);

@@ -118,13 +118,30 @@ QString buttons(const Palette &p)
     coloured(QStringLiteral("QPushButton[tone=\"bad\"]"), p.bad, true);
     coloured(QStringLiteral("QPushButton#learn"), p.bad, false);
     coloured(QStringLiteral("QPushButton[tone=\"warn\"]"), p.warn, false);
+    // A control in two parts (the Log's filters: the protocol, then its settings), outlined in the protocol's colour while it is shown
+    sheet += QStringLiteral("QPushButton[segment] { background:@button; color:@muted; border:1px solid @border; border-radius:0; }\n"
+                            "QPushButton[segment]:checked { color:@text; }\n"
+                            "QPushButton[segment]:hover { background:@alternate; }\nQPushButton[segment]:pressed { background:@window; }\n"
+                            "QPushButton[segment=\"first\"] { text-align:left; border-right:none; border-top-left-radius:@radius-m; border-bottom-left-radius:@radius-m; }\n"
+                            "QPushButton[segment=\"last\"] { border-top-right-radius:@radius-m; border-bottom-right-radius:@radius-m; }\n");
+    const std::pair<const char *, QColor> protocols[] = {{"osc", p.osc}, {"midi", p.midi}, {"dmx", p.dmx}, {"timecode", p.timecode}, {"keyboard", p.secondaryAccent}};
+    for (const auto &[name, colour] : protocols)
+        sheet += QStringLiteral("QPushButton[protocol=\"%1\"][shown=\"true\"] { border-color:%2; }\n").arg(QLatin1String(name), colour.name());
+    // A direction of it, in its middle: lit in the protocol's colour when it is shown, faded when it is not
+    sheet += QStringLiteral("QPushButton[segment=\"middle\"] { color:@placeholder; border-left-color:@border; border-right:none; padding:0; "
+                            "font-size:@caption; font-weight:600; }\n");
+    for (const auto &[name, colour] : protocols)
+        sheet += QStringLiteral("QPushButton[segment=\"middle\"][protocol=\"%1\"]:checked { color:%2; background:%3; }\n")
+                     .arg(QLatin1String(name), colour.name(), mix(p.button, colour, 0.22).name());
+    sheet += QStringLiteral("QPushButton[segment=\"last\"][shown] { border-left-color:@border; }\n");
     // The keyboard's place is always seen, on every button, whatever colour it has: a light ring, not the accent that says "on"
     sheet += QStringLiteral("QPushButton:focus, QToolButton:focus, QPushButton:checked:focus, QToolButton:checked:focus, QPushButton#accent:focus, "
                             "QPushButton#trigger:focus, QPushButton#learn:focus, QPushButton#learn:checked:focus, QPushButton[tone]:focus, "
                             "QPushButton[tone]:checked:focus { border:2px solid @text; }\n"
                             "QPushButton:focus { padding:3px 7px; }\nQToolButton:focus { padding:1px 7px; }\n"
                             "QPushButton#toggle:focus { padding:3px 7px; }\nQPushButton[role=\"tab\"]:focus { padding:1px 7px; }\n"
-                            "QPushButton[role=\"chip\"]:focus { padding:3px 11px; }\n");
+                            "QPushButton[role=\"chip\"]:focus { padding:3px 11px; }\n"
+                            "QPushButton[segment]:focus { padding:3px 7px; }\n");
     return resolve(sheet, p);
 }
 } // namespace
