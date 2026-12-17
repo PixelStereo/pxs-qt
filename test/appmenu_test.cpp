@@ -43,6 +43,8 @@ int main(int argc, char **argv)
     CHECK(!UpdateChecker::isNewer("0.9.9", "1.0.0"));
     CHECK(UpdateChecker::isNewer("1.0.0", "1.0.0-beta"));
     CHECK(!UpdateChecker::isNewer("1.0.0-beta", "1.0.0"));
+    CHECK(!UpdateChecker::isNewer("v0.3.2", "0.3.2+1+")); // a local build
+    CHECK(UpdateChecker::isNewer("v0.3.3", "0.3.2+1+"));
 
     // The files of a release (what GitHub lists) and the one that replaces this application on each system
     QJsonArray assets;

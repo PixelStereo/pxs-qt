@@ -34,6 +34,7 @@ Parsed parse(QString v)
 {
     v = v.trimmed();
     if (v.startsWith('v') || v.startsWith('V')) v.remove(0, 1);
+    if (const qsizetype plus = v.indexOf('+'); plus >= 0) v.truncate(plus); // "0.3.2+1+": a build after 0.3.2, not a pre-release of it
     Parsed p;
     int i = 0;
     while (i < v.size()) {
