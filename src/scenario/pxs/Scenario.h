@@ -1,0 +1,197 @@
+#pragma once
+
+#include <pxs/devicemanager/Context.h>
+#include <pxs/core/animation/animation.h>
+#include <pxs/core/animation/host.h>
+#include <pxs/core/scenario/scenario.h>
+#include <pxs/core/sequence/clock_follower.h>
+#include <QPointF>
+#include <pxs/SequenceView.h>
+
+#include <QElapsedTimer>
+#include <QTimer>
+#include <functional>
+#include <map>
+#include <set>
+
+class QUndoStack;
+
+namespace pxs::scenario {
+
+struct Address {
+    quint64 device = 0;
+    QString path;
+    bool operator==(const Address &) const = default;
+};
+
+struct Trigger {
+    using Mode = core::scenario::Mode;
+    using Retrigger = core::scenario::Retrigger;
+    using Edge = core::scenario::Edge;
+    QString name;
+    Address source, target; // target for a numeric relay
+    quint64 timeline = 0;  // or launch this timeline on a rising edge
+    quint64 other = 0;     // timeline to replace or wait for
+    double threshold = 0.65;
+    int debounce = 300;
+    Mode mode = Mode::Parallel;
+    Retrigger retrigger = Retrigger::Ignore;
+    quint64 onlyWhile = 0;
+    Edge edge = Edge::Rising;
+    quint64 completed = 0;
+    std::optional<QPointF> graphPosition;
+};
+
+struct Preset {
+    QString name;
+    Address target;
+    double value = 0;
+};
+
+struct Event {
+    double time;
+    QString source, result;
+    quint64 cause = 0;
+};
+
+struct Sample {
+    double time;
+    Address source;
+    double value, threshold;
+    quint64 cause;
+};
+
+struct RunSpan {
+    quint64 timeline;
+    double start, end, passDuration;
+    int passes; // 0: endless
+    bool completed = false;
+};
+
+class Scenario : public QObject, public Sequencer::Host, public sequenceview::SequenceViewHost,
+             public core::animation::Host, private core::animation::Sink
+{
+    Q_OBJECT
+public:
+    using Animation = core::animation::Animation;
+    explicit Scenario(devicemanager::Context &context, QObject *parent = nullptr);
+    devicemanager::Context &context() const { return m_context; }
+    Sequencer &sequencer() { return m_seq; }
+    const Animation *animation(quint64 id) const;
+    void setAnimation(quint64 id, const Animation &animation);
+    quint64 addTimeline(const QString &name);
+    void removeTimeline(quint64 id);
+    void setCurrentTimeline(quint64 id);
+    void setTriggers(QList<Trigger> triggers);
+    void setPresets(QList<Preset> presets);
+    const QList<Trigger> &triggers() const { return m_triggers; }
+    const QList<Preset> &presets() const { return m_presets; }
+    const QList<Event> &events() const { return m_events; }
+    const QList<RunSpan> &runs() const { return m_runs; }
+    const QList<Sample> &samples() const { return m_samples; }
+    double elapsed() const { return double(m_uptime.elapsed()) / 1000.0; }
+    void simulate(const Address &source, double value);
+    void replay();
+    void startRecording();
+    void stopRecording();
+    void replaySession();
+    void stopReplay();
+    bool recording() const { return m_recording; }
+    bool replaying() const { return m_replaying; }
+    int recordedSamples() const { return int(m_session.samples().size()); }
+    void editRule(QWidget *parent, int rule);
+    QWidget *graphView(QUndoStack *undo, QWidget *parent = nullptr);
+    std::optional<QPointF> timelinePosition(quint64 id) const;
+    void setTimelinePosition(quint64 id, QPointF position);
+    void setRulePosition(int index, QPointF position);
+    void setSimulation(bool on);
+    bool simulation() const { return m_simulation; }
+    bool recall(int index);
+    void transport(quint64 id, core::timeline::Action action, double value = 0);
+    QJsonObject toJson() const;
+    bool fromJson(const QJsonObject &object);
+
+    // Independent embeddable views of the same model.
+    QWidget *parameterView(QWidget *parent = nullptr);
+    QWidget *timelineEditor(QUndoStack *undo, QWidget *parent = nullptr);
+    QWidget *sequenceEditor(QUndoStack *undo, QWidget *parent = nullptr);
+    QWidget *interactionEditor(QWidget *parent = nullptr);
+    QWidget *presetEditor(QWidget *parent = nullptr);
+    QWidget *activityView(QWidget *parent = nullptr);
+    QWidget *eventView(QWidget *parent = nullptr);
+    QWidget *traceView(QWidget *parent = nullptr);
+
+    std::vector<std::pair<quint64, QString>> timelines() const override;
+    quint64 currentTimeline() const override { return m_current; }
+    void controlTimeline(std::uint64_t id, core::timeline::Action action, double value,
+                         core::timeline::Loop loop, int repeat) override;
+    double timelinePlayTime(std::uint64_t id) const override;
+    double timelineRemaining(std::uint64_t id) const override;
+    const pxs::BeatClock &beatClock() const override { return m_beat; }
+    void stopAll(Sequencer &sequencer) override;
+    QString snapshotName(quint64 id) const override;
+    bool hasSnapshot(std::uint64_t id) const override;
+    bool recallSnapshot(std::uint64_t id, const Sequencer::StepFade &) override;
+    std::vector<core::tree::ParamInfo> animatableParams(std::uint64_t holder) const override;
+    bool animParamValue(std::uint64_t holder, const std::string &path, double *value) const override;
+    bool animationFilterSignal(const core::animation::Player::Key &key, double *input,
+                               std::vector<double> *stages) const override;
+
+signals:
+    void changed();
+    void selectionChanged();
+    void frame();
+    void eventAdded();
+    void simulationChanged(bool on);
+    void sessionChanged();
+    void graphLayoutChanged();
+
+private:
+    void syncGraph();
+    void input(Address source, double value, core::scenario::Time logicalTime = -1);
+    core::scenario::State state(core::scenario::Id id) const;
+    void dispatch(const core::scenario::Decision &decision);
+    void tick();
+    void note(const QString &source, const QString &result);
+    void endSpan(quint64 id, bool completed = false);
+    bool output(Address address, double value, bool event = false);
+    bool setNumber(std::uint64_t holder, const std::string &path, double value) override;
+    bool setColor(std::uint64_t holder, const std::string &path, const std::array<double, 3> &value) override;
+    bool setPoint(std::uint64_t holder, const std::string &path, double x, double y) override;
+    bool setEvent(std::uint64_t holder, const std::string &path, const core::timeline::Key &key) override;
+    bool currentNumber(std::uint64_t holder, const std::string &path, double *value) const override;
+    QString addressName(const Address &address) const;
+
+    devicemanager::Context &m_context;
+    pxs::BeatClock m_beat;
+    Sequencer m_seq;
+    core::sequence::ClockFollower m_sequenceClock;
+    std::map<quint64, Animation> m_animations;
+    core::animation::Player m_player;
+    quint64 m_current = 0, m_next = 1, m_writing = 0;
+    QList<Trigger> m_triggers;
+    core::scenario::Graph m_graph;
+    core::scenario::Session m_session;
+    QElapsedTimer m_sessionClock;
+    qint64 m_replayOrigin = 0;
+    bool m_recording = false, m_replaying = false;
+    QTimer m_sessionUiTimer;
+    std::map<quint64, QPointF> m_positions;
+    std::map<quint64, double> m_sessionBaseline;
+    std::map<std::pair<quint64, QString>, double> m_sessionInitialValues;
+    QList<Preset> m_presets;
+    QList<Event> m_events;
+    QList<RunSpan> m_runs;
+    QList<Sample> m_samples;
+    QList<quint64> m_testBaseline;
+    quint64 m_cause = 0, m_nextCause = 1;
+    std::optional<std::pair<Address, double>> m_lastTest;
+    QTimer m_timer;
+    QElapsedTimer m_clock, m_uptime;
+    bool m_simulation = true;
+    bool m_ticking = false;
+    std::map<std::pair<quint64, QString>, double> m_values;
+    std::set<std::tuple<quint64, QString, quint64>> m_conflicts;
+};
+
+} // namespace pxs::scenario

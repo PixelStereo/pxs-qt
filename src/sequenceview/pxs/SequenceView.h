@@ -15,6 +15,7 @@
 #include <vector>
 
 class QFrame;
+class QMenu;
 class QLabel;
 class QPushButton;
 class QTableWidget;
@@ -32,6 +33,7 @@ public:
     virtual std::vector<std::pair<quint64, QString>> timelines() const = 0;
     // The timeline a new step drives (the one the application shows)
     virtual quint64 currentTimeline() const { return 0; }
+    virtual QString snapshotName(quint64) const { return {}; }
     virtual const pxs::core::tree::Preset *preset(quint64) const { return nullptr; }
     // Stop all: every wait and follow, and what the application stops with them (its timelines)
     virtual void stopAll(Sequencer &sequencer) { sequencer.stopAll(); }
@@ -41,21 +43,42 @@ public:
 class SetSequence : public QUndoCommand
 {
 public:
-    SetSequence(Sequencer &seq, int index, const Sequencer::Sequence &before, const Sequencer::Sequence &after, const QString &text);
+    SetSequence(Sequencer &seq, int index, const Sequencer::Sequence &before, const Sequencer::Sequence &after, const QString &text, bool applied = false);
     void redo() override;
     void undo() override;
 
 private:
     Sequencer &m_seq;
-    int m_index;
+    quint64 m_id;
+    bool m_applied;
     Sequencer::Sequence m_before, m_after;
 };
+
+class SetProfiles : public QUndoCommand
+{
+public:
+    SetProfiles(Sequencer &seq, std::vector<Sequencer::TimingProfile> before,
+                std::vector<Sequencer::TimingProfile> after, const QString &text, bool applied = false);
+    void redo() override;
+    void undo() override;
+
+private:
+    Sequencer &m_seq;
+    std::vector<Sequencer::TimingProfile> m_before, m_after;
+    bool m_applied;
+};
+
+void addSimplifyCueAction(QMenu &menu, const Sequencer::Sequence &sequence, int step, QObject *context,
+                          std::function<void()> simplify);
+QString timecodeText(double seconds);
+double parseTimecode(const QString &text);
 
 class SequenceView : public QWidget
 {
 public:
     SequenceView(Sequencer &sequencer, SequenceViewHost *host, QUndoStack *undo, QWidget *parent = nullptr);
 
+    void fillStepColumn(bool fill);
     void rebuild(); // Refresh the steps and their available targets.
     void inspectStep(int row);
     QWidget *stepInspector(int row, QWidget *parent);
@@ -89,6 +112,7 @@ private:
     QPushButton *m_go;
     QLabel *m_next, *m_state;
     std::function<void(QWidget *)> m_inspectorSink;
+    quint64 m_renderedSequence = 0;
     bool m_filling = false;
     bool m_inspectorUpdatePending = false;
 };

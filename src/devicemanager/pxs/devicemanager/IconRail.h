@@ -49,6 +49,14 @@ public:
         updateGeometry();
         update();
     }
+    void setCompact(bool compact)
+    {
+        if (m_compact == compact) return;
+        m_compact = compact;
+        setFixedWidth(railWidth());
+        updateGeometry();
+        update();
+    }
     int count() const { return int(m_items.size()); }
     int current() const { return m_current; }
     void setCurrent(int i)
@@ -63,7 +71,7 @@ public:
     void setBadge(int i, int badge) { if (valid(i) && m_state[size_t(i)].badge != badge) { m_state[size_t(i)].badge = badge; update(); } }
     void setActive(int i, bool active) { if (valid(i) && m_state[size_t(i)].active != active) { m_state[size_t(i)].active = active; update(); } }
     QColor accent(int i, const pxs::Palette &pal) const { return m_items[size_t(i)].color.isValid() ? m_items[size_t(i)].color : pal.link; }
-    QSize sizeHint() const override { return QSize(kWidth, int(m_items.size()) * kStep + 2 * kMargin); }
+    QSize sizeHint() const override { return QSize(railWidth(), int(m_items.size()) * step() + 2 * kMargin); }
 
 protected:
     void paintEvent(QPaintEvent *) override
@@ -100,7 +108,7 @@ protected:
             }
             QColor ink = current ? pal.text : hover ? pal.text : pal.muted;
             if (s.off) ink = pal.placeholder;
-            const QRectF box(r.center().x() - 10, r.top() + 9, 20, 20);
+            const QRectF box(r.center().x() - 10, (m_compact ? r.center().y() - 10 : r.top() + 9), 20, 20);
             // At rest the icon already leans to its colour, so that the pages are told apart without being opened
             const QColor tint = accent(i, pal);
             const QColor leaning =
@@ -114,7 +122,8 @@ protected:
             f.setStrikeOut(s.off);
             p.setFont(f);
             p.setPen(ink);
-            p.drawText(QRectF(r.left(), r.top() + 32, r.width(), 14), Qt::AlignHCenter | Qt::AlignVCenter, m_items[size_t(i)].name);
+            if (!m_compact)
+                p.drawText(QRectF(r.left(), r.top() + 32, r.width(), 14), Qt::AlignHCenter | Qt::AlignVCenter, m_items[size_t(i)].name);
             if (s.off) { // struck through, cut out of the rail so that it reads over the icon
                 const QPointF a(box.left() - 3, box.bottom() + 2), b(box.right() + 3, box.top() - 2);
                 p.setPen(QPen(current ? pal.window : pal.base, 4.5, Qt::SolidLine, Qt::RoundCap));
@@ -191,7 +200,9 @@ private:
     static constexpr int kWidth = 84, kStep = 62, kMargin = 8, kRadius = 12;
     struct State { bool off = false, active = false; int badge = 0; };
     bool valid(int i) const { return i >= 0 && i < count(); }
-    QRectF tab(int i) const { return QRectF(kMargin / 2.0, kMargin + i * kStep, kWidth - kMargin / 2.0 - 1, kStep - 4); }
+    int railWidth() const { return m_compact ? 48 : kWidth; }
+    int step() const { return m_compact ? 40 : kStep; }
+    QRectF tab(int i) const { return QRectF(kMargin / 2.0, kMargin + i * step(), railWidth() - kMargin / 2.0 - 1, step() - 4); }
     int at(const QPoint &pos) const
     {
         for (int i = 0; i < count(); ++i)
@@ -203,6 +214,7 @@ private:
     std::vector<Item> m_items;
     std::vector<State> m_state;
     int m_current = -1, m_hover = -1;
+    bool m_compact = false;
 };
 
 } // namespace pxs::devicemanager

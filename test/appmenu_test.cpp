@@ -1,0 +1,127 @@
+// The application menu and File menu every application has, and the comparison of versions of the update check
+#include <pxs/AppMenu.h>
+#include <pxs/UpdateChecker.h>
+#include <pxs/UpdateInstaller.h>
+
+#include <QApplication>
+#include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QProcess>
+#include <QTemporaryDir>
+#include <QMainWindow>
+#include <QMenu>
+#include <QMenuBar>
+#include <QSettings>
+#include <QSignalSpy>
+#include <cstdio>
+
+static int failures = 0;
+#define CHECK(condition) do { if (!(condition)) { std::fprintf(stderr, "FAILED %s:%d %s\n", __FILE__, __LINE__, #condition); ++failures; } } while (0)
+
+static QStringList titles(const QMenu *menu)
+{
+    QStringList out;
+    for (const QAction *a : menu->actions()) if (!a->isSeparator()) out << a->text();
+    return out;
+}
+
+int main(int argc, char **argv)
+{
+    qputenv("QT_QPA_PLATFORM", "offscreen");
+    QApplication app(argc, argv);
+    QCoreApplication::setOrganizationName("pxs-appmenu-test");
+    QCoreApplication::setApplicationName("pxs-appmenu-test");
+    QSettings().clear();
+
+    using pxs::UpdateChecker;
+    CHECK(UpdateChecker::isNewer("v1.10.0", "1.9.2"));
+    CHECK(UpdateChecker::isNewer("1.0.1", "1.0"));
+    CHECK(!UpdateChecker::isNewer("1.0.0", "1.0"));
+    CHECK(!UpdateChecker::isNewer("v1.2.3", "1.2.3"));
+    CHECK(!UpdateChecker::isNewer("0.9.9", "1.0.0"));
+    CHECK(UpdateChecker::isNewer("1.0.0", "1.0.0-beta"));
+    CHECK(!UpdateChecker::isNewer("1.0.0-beta", "1.0.0"));
+    CHECK(!UpdateChecker::isNewer("v0.3.2", "0.3.2+1+")); // a local build
+    CHECK(UpdateChecker::isNewer("v0.3.3", "0.3.2+1+"));
+
+    // The files of a release (what GitHub lists) and the one that replaces this application on each system
+    QJsonArray assets;
+    for (const char *name : {"Krumb-linux-arm64-v1.0.0.AppImage", "Krumb-linux-x64-v1.0.0.AppImage", "Krumb-linux-x64-v1.0.0.tar.gz",
+                             "Krumb-macos-arm64-v1.0.0.zip", "Krumb-macos-x64-v1.0.0.zip", "Krumb-windows-x64-v1.0.0-Setup.exe"})
+        assets.append(QJsonObject{{"name", name}, {"browser_download_url", QString("https://example.org/") + name},
+                                  {"digest", "sha256:" + QString(64, 'A')}});
+    using pxs::UpdateInstaller;
+    CHECK(UpdateInstaller::pick(assets, "macos", "arm64", false).name == "Krumb-macos-arm64-v1.0.0.zip");
+    CHECK(UpdateInstaller::pick(assets, "macos", "x64", false).name == "Krumb-macos-x64-v1.0.0.zip");
+    CHECK(UpdateInstaller::pick(assets, "linux", "x64", true).name == "Krumb-linux-x64-v1.0.0.AppImage");
+    CHECK(!UpdateInstaller::pick(assets, "linux", "x64", false).valid()); // a tarball cannot replace itself
+    CHECK(UpdateInstaller::pick(assets, "windows", "x64", false).name == "Krumb-windows-x64-v1.0.0-Setup.exe");
+    CHECK(!UpdateInstaller::pick(assets, "windows", "arm64", false).valid());
+    CHECK(UpdateInstaller::pick(assets, "macos", "arm64", false).sha256 == QString(64, 'a'));
+    QJsonArray noDigest{QJsonObject{{"name", "Krumb-macos-arm64-v1.0.0.zip"}, {"browser_download_url", "https://example.org/x"}}};
+    CHECK(!UpdateInstaller::pick(noDigest, "macos", "arm64", false).valid()); // nothing to check it against: not installed
+
+#ifndef Q_OS_WIN
+    {   // The script swaps the folders when the process has ended, brings the old one back when it cannot, and starts the new one
+        QTemporaryDir dir;
+        for (const char *d : {"old", "new", "work"}) CHECK(QDir(dir.path()).mkpath(d));
+        for (const char *f : {"/old/v", "/new/w"}) CHECK(QFile(dir.path() + f).open(QIODevice::WriteOnly));
+        QFile script(dir.path() + "/swap.sh");
+        CHECK(script.open(QIODevice::WriteOnly));
+        script.write(UpdateInstaller::swapScript().toUtf8());
+        script.close();
+        QProcess p;
+        p.start("/bin/sh", {script.fileName(), "999999", dir.path() + "/old", dir.path() + "/new", dir.path() + "/work", "/usr/bin/true"});
+        CHECK(p.waitForFinished(10000) && p.exitCode() == 0);
+        CHECK(QFile::exists(dir.path() + "/old/w") && !QFile::exists(dir.path() + "/old/v"));
+        CHECK(!QFile::exists(dir.path() + "/old.old") && !QDir(dir.path() + "/work").exists());
+
+        QDir(dir.path()).mkpath("work");
+        QProcess q; // the new one is missing: the old one stays
+        q.start("/bin/sh", {script.fileName(), "999999", dir.path() + "/old", dir.path() + "/absent", dir.path() + "/work", "/usr/bin/true"});
+        CHECK(q.waitForFinished(10000));
+        CHECK(QFile::exists(dir.path() + "/old/w") && !QFile::exists(dir.path() + "/old.old"));
+    }
+#endif
+
+    QMainWindow window;
+    pxs::AppMenu menu({"Demo", "PixelStereo/Demo", "1.0.0"}, window.menuBar(), &window);
+    menu.updates()->setAutomatic(false); // the test does not go on the network
+
+    CHECK((titles(menu.appMenu()) == QStringList{"Settings…", "Check for Updates…", "Check for updates automatically"}));
+    CHECK((titles(menu.fileMenu()) == QStringList{"New", "Open…", "Open Recent", "Close", "Save", "Save As…"}));
+    CHECK(menu.appMenu()->title() == "Demo");
+
+    QSignalSpy settings(&menu, &pxs::AppMenu::settingsRequested), save(&menu, &pxs::AppMenu::saveRequested),
+        recent(&menu, &pxs::AppMenu::openRecentRequested);
+    menu.appMenu()->actions().at(0)->trigger();
+    CHECK(settings.count() == 1);
+    for (QAction *a : menu.fileMenu()->actions()) if (a->text() == "Save") a->trigger();
+    CHECK(save.count() == 1);
+
+    menu.setDocumentOpen(false);
+    for (QAction *a : menu.fileMenu()->actions()) if (a->text() == "Save") CHECK(!a->isEnabled());
+    menu.setDocumentOpen(true);
+
+    CHECK(menu.recentFiles().isEmpty());
+    for (QAction *a : menu.fileMenu()->actions()) if (a->text() == "Open Recent") CHECK(!a->isEnabled());
+    const QString first = QDir::temp().absoluteFilePath("a.pxs");
+    const QString second = QDir::temp().absoluteFilePath("b.pxs");
+    menu.addRecentFile(first);
+    menu.addRecentFile(second);
+    menu.addRecentFile(first);
+    CHECK((menu.recentFiles() == QStringList{first, second}));
+    QMenu *openRecent = nullptr;
+    for (QAction *a : menu.fileMenu()->actions()) if (a->text() == "Open Recent") openRecent = a->menu();
+    CHECK(openRecent && openRecent->actions().at(0)->text() == "a.pxs");
+    openRecent->actions().at(1)->trigger();
+    CHECK(recent.count() == 1 && recent.at(0).at(0).toString() == second);
+    menu.clearRecentFiles();
+    CHECK(menu.recentFiles().isEmpty());
+
+    QSettings().clear();
+    if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);
+    return failures ? 1 : 0;
+}

@@ -1,3 +1,7 @@
+#include <pxs/core/sequence/simplify.h>
+#include <pxs/LibraryRail.h>
+#include <pxs/StepClipboard.h>
+#include <pxs/core/sequence/edit.h>
 #include <QCoreApplication>
 #include <pxs/Theme.h>
 #include "pxs/SequenceView.h"
@@ -27,6 +31,9 @@
 #include <QTimer>
 #include <QUndoCommand>
 #include <QUndoStack>
+#include <QToolButton>
+#include <QSpinBox>
+#include <QTabWidget>
 #include <QVBoxLayout>
 
 #include <cmath>
@@ -208,7 +215,7 @@ SequenceView::SequenceView(Sequencer &sequencer, SequenceViewHost *host, QUndoSt
     m_table->verticalHeader()->setDefaultSectionSize(34);
     m_table->verticalHeader()->setToolTip(QCoreApplication::translate("pxs", "Double-click: play this step. Right-click: Load as Next"));
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
-    m_table->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_table->setSelectionMode(QAbstractItemView::ExtendedSelection);
     m_table->setDragEnabled(true);
     m_table->setAcceptDrops(true);
     m_table->viewport()->setAcceptDrops(true);
@@ -256,6 +263,86 @@ SequenceView::SequenceView(Sequencer &sequencer, SequenceViewHost *host, QUndoSt
     });
 
     outer->addWidget(m_table, 1);
+
+    const auto selectedRows = [this] {
+        QList<int> rows;
+        for (const auto &row : m_table->selectionModel()->selectedRows()) rows.append(row.row());
+        std::sort(rows.begin(), rows.end());
+        return rows;
+    };
+    const auto editSelection = [this, selectedRows](const QString &operation) {
+        auto after = sequence();
+        const auto rows = selectedRows();
+        const int position = rows.isEmpty() ? int(after.steps.size()) : rows.back() + 1;
+        if (operation == "paste") {
+            auto steps = readSteps();
+            if (steps.empty()) return;
+            for (auto &step : steps) step.folder = 0;
+            after.steps.insert(after.steps.begin() + position, steps.begin(), steps.end());
+        } else {
+            if (rows.isEmpty()) return;
+            if (operation == "group") {
+                if (rows.back() - rows.front() + 1 != rows.size()
+                    || !core::sequence::groupTogether(after, rows.front(), rows.back())) return;
+            } else if (operation == "one-go-each") {
+                if (rows.back() - rows.front() + 1 != rows.size()) return;
+                const auto folder = core::sequence::newFolderId(after);
+                if (rows.size() == 1 && !after.steps[size_t(rows.front())].actions.empty()) {
+                    if (!core::sequence::splitGroup(after, rows.front(), folder)) return;
+                } else {
+                    for (int row : rows) {
+                        auto &step = after.steps[size_t(row)];
+                        if (!step.actions.empty()) return;
+                        step.folder = folder;
+                        step.next = Sequencer::Continue::Wait;
+                    }
+                    core::sequence::normalizeFolders(after);
+                }
+            } else if (operation == "ungroup") {
+                if (rows.size() != 1) return;
+                const auto folder = after.steps[size_t(rows.front())].folder;
+                if (folder && after.steps[size_t(rows.front())].actions.empty()) {
+                    const auto [first, last] = core::sequence::folderRange(after, rows.front());
+                    for (int row = first; row <= last; ++row) after.steps[size_t(row)].folder = 0;
+                    core::sequence::normalizeFolders(after);
+                } else if (!core::sequence::splitGroup(after, rows.front())) return;
+            } else {
+                std::vector<Sequencer::Step> selected;
+                for (int row : rows) selected.push_back(after.steps[size_t(row)]);
+                if (operation == "copy") { copySteps(selected); return; }
+                if (operation == "cut") {
+                    if (!copySteps(selected)) return;
+                    for (auto row = rows.crbegin(); row != rows.crend(); ++row)
+                        after.steps.erase(after.steps.begin() + *row);
+                } else {
+                    auto copies = core::sequence::duplicateSteps(selected);
+                    after.steps.insert(after.steps.begin() + position, copies.begin(), copies.end());
+                }
+            }
+        }
+        apply(after, QStringLiteral("Edit sequence cues"));
+    };
+    auto *editMenu = new QMenu(this);
+    auto *editCues = new QToolButton(this);
+    editCues->setText(QStringLiteral("Edit cues"));
+    editCues->setPopupMode(QToolButton::InstantPopup);
+    editCues->setMenu(editMenu);
+    top->insertWidget(2, editCues);
+    for (const auto &[title, operation] : {std::pair{"Copy", "copy"}, {"Cut", "cut"}, {"Paste", "paste"},
+                                          {"Duplicate", "duplicate"}, {"Group together", "group"},
+                                          {"Group one GO each", "one-go-each"}, {"Ungroup", "ungroup"}}) {
+        editMenu->addAction(QString::fromLatin1(title), this, [editSelection, operation] {
+            editSelection(QString::fromLatin1(operation));
+        });
+    }
+    for (const auto &[key, operation] : {std::pair{QKeySequence::Copy, "copy"}, {QKeySequence::Cut, "cut"},
+                                        {QKeySequence::Paste, "paste"}}) {
+        auto *shortcut = new QShortcut(QKeySequence(key), m_table);
+        shortcut->setContext(Qt::WidgetWithChildrenShortcut);
+        connect(shortcut, &QShortcut::activated, this, [this, editSelection, operation] {
+            if (!typing()) editSelection(QString::fromLatin1(operation));
+        });
+    }
 
     connect(m_go, &QPushButton::clicked, this, [this] { m_seq.go(); });
     connect(back, &QPushButton::clicked, this, [this] { m_seq.back(); });
@@ -333,13 +420,21 @@ void SequenceView::hideEvent(QHideEvent *event)
     QWidget::hideEvent(event);
 }
 
+void SequenceView::fillStepColumn(bool fill)
+{
+    m_table->horizontalHeader()->setSectionResizeMode(TextColumn, fill ? QHeaderView::Stretch : QHeaderView::Interactive);
+}
+
 void SequenceView::rebuild()
 {
     m_refreshAll = true;
-    if (typing() && m_table->rowCount() == int(sequence().steps.size())) { // a cell being edited stays: only what is shown moves
+    const auto selected = m_seq.sequenceId(m_seq.current());
+    if (selected == m_renderedSequence && typing() && m_table->isAncestorOf(QApplication::focusWidget())
+        && m_table->rowCount() == int(sequence().steps.size())) { // keep the cell editor in the current sequence
         refresh();
         return;
     }
+    m_renderedSequence = selected;
     m_filling = true;
     const Sequencer::Sequence s = sequence();
     const auto timelines = m_host ? m_host->timelines() : std::vector<std::pair<quint64, QString>>{};
@@ -366,6 +461,12 @@ void SequenceView::rebuild()
             action->setEnabled(false);
             const auto *preset = m_host ? m_host->preset(st.preset) : nullptr;
             timeline->addItem(preset ? QString::fromStdString(preset->name) : QStringLiteral("Missing preset"));
+            timeline->setEnabled(false);
+        } else if (st.snapshot && !group) {
+            action->addItem(QStringLiteral("Recall"));
+            action->setEnabled(false);
+            const auto name = m_host ? m_host->snapshotName(st.snapshot) : QString();
+            timeline->addItem(name.isEmpty() ? QString::fromStdString(st.description) : name);
             timeline->setEnabled(false);
         } else if (group) { // several actions (a group): shown, not edited here
             action->addItem(QStringLiteral("%1 actions").arg(st.actions.size()));
@@ -460,7 +561,7 @@ void SequenceView::store()
         if (const QTableWidgetItem *text = m_table->item(row, TextColumn)) st.description = text->text().toStdString();
         if (const QTableWidgetItem *pre = m_table->item(row, PreWaitColumn)) st.preWait = pre->data(Qt::EditRole).toDouble();
         if (const QTableWidgetItem *post = m_table->item(row, PostWaitColumn)) st.postWait = post->data(Qt::EditRole).toDouble();
-        if (!st.actions.empty() || st.preset) continue; // a group: its actions as they are
+        if (!st.actions.empty() || st.preset || st.snapshot) continue; // a group: its actions as they are
         if (auto *action = qobject_cast<QComboBox *>(m_table->cellWidget(row, ActionColumn))) st.action = pxs::core::timeline::Action(action->currentIndex());
         if (auto *timeline = qobject_cast<QComboBox *>(m_table->cellWidget(row, TimelineColumn))) st.timeline = timeline->currentData().toULongLong();
         if (const QTableWidgetItem *value = m_table->item(row, ValueColumn); value && !value->text().isEmpty()) {
@@ -483,12 +584,55 @@ void SequenceView::apply(const Sequencer::Sequence &after, const QString &text)
     else m_seq.setSequence(index, after);
 }
 
-SetSequence::SetSequence(Sequencer &seq, int index, const Sequencer::Sequence &before, const Sequencer::Sequence &after, const QString &text)
-    : QUndoCommand(text), m_seq(seq), m_index(index), m_before(before), m_after(after)
+SetSequence::SetSequence(Sequencer &seq, int index, const Sequencer::Sequence &before,
+                         const Sequencer::Sequence &after, const QString &text, bool applied)
+    : QUndoCommand(text), m_seq(seq), m_id(seq.sequenceId(index)), m_applied(applied), m_before(before), m_after(after)
 {
 }
-void SetSequence::redo() { m_seq.setSequence(m_index, m_after); }
-void SetSequence::undo() { m_seq.setSequence(m_index, m_before); }
+
+void SetSequence::redo()
+{
+    if (!std::exchange(m_applied, false)) m_seq.setSequence(m_seq.indexOfSequence(m_id), m_after);
+}
+
+void SetSequence::undo() { m_seq.setSequence(m_seq.indexOfSequence(m_id), m_before); }
+
+SetProfiles::SetProfiles(Sequencer &seq, std::vector<Sequencer::TimingProfile> before,
+                         std::vector<Sequencer::TimingProfile> after, const QString &text, bool applied)
+    : QUndoCommand(text), m_seq(seq), m_before(std::move(before)), m_after(std::move(after)), m_applied(applied)
+{
+}
+void SetProfiles::redo() { if (!std::exchange(m_applied, false)) m_seq.setProfiles(m_after); }
+void SetProfiles::undo() { m_seq.setProfiles(m_before); }
+
+void addSimplifyCueAction(QMenu &menu, const Sequencer::Sequence &sequence, int step, QObject *context,
+                          std::function<void()> simplify)
+{
+    auto *action = menu.addAction(QObject::tr("Simplify Against Previous Cue"), context, std::move(simplify));
+    action->setEnabled(step >= 0 && core::sequence::canSimplify(sequence, std::size_t(step)));
+}
+
+QString timecodeText(double seconds)
+{
+    if (!std::isfinite(seconds) || seconds < 0 || seconds > 1e9) return {};
+    const auto hundredths = qRound64(seconds * 100);
+    return QStringLiteral("%1:%2.%3").arg(hundredths / 6000)
+        .arg(hundredths / 100 % 60, 2, 10, QLatin1Char('0')).arg(hundredths % 100, 2, 10, QLatin1Char('0'));
+}
+
+double parseTimecode(const QString &text)
+{
+    const auto parts = text.trimmed().split(QLatin1Char(':'));
+    if (text.trimmed().isEmpty() || parts.size() > 3) return -1;
+    double elapsed = 0;
+    for (const auto &part : parts) {
+        bool ok = false;
+        const double seconds = QString(part).replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&ok);
+        if (!ok || !std::isfinite(seconds) || seconds < 0) return -1;
+        elapsed = elapsed * 60 + seconds;
+    }
+    return elapsed <= 1e9 ? elapsed : -1;
+}
 
 void SequenceView::scheduleInspectorUpdate()
 {
@@ -526,6 +670,10 @@ QWidget *SequenceView::stepInspector(int row, QWidget *parent)
     layout->addLayout(form);
     auto *description = new QLineEdit(QString::fromStdString(step->description));
     form->addRow(QCoreApplication::translate("pxs", "Step"), description);
+    auto *timecode = new QLineEdit(timecodeText(step->at));
+    timecode->setPlaceholderText(QStringLiteral("m:ss.ss"));
+    timecode->setEnabled(!current.clockParam.empty());
+    form->addRow(QCoreApplication::translate("pxs", "Timecode"), timecode);
     const auto waitField = [form](const QString &label, double value) {
         auto *field = new QDoubleSpinBox;
         field->setDecimals(3);
@@ -543,6 +691,88 @@ QWidget *SequenceView::stepInspector(int row, QWidget *parent)
     form->addRow(QCoreApplication::translate("pxs", "Next"), follow);
     post->setEnabled(follow->currentIndex() == 1);
     connect(follow, &QComboBox::currentIndexChanged, post, [post](int index) { post->setEnabled(index == 1); });
+
+    using Action = pxs::core::timeline::Action;
+    using Loop = pxs::core::timeline::Loop;
+    const auto loopFields = [panel](QFormLayout *fields, const std::shared_ptr<Sequencer::Step> &edited) {
+        auto *mode = new QComboBox;
+        mode->addItems({QStringLiteral("Once"), QStringLiteral("Loop"), QStringLiteral("Ping-pong")});
+        mode->setCurrentIndex(int(edited->loop));
+        auto *passes = new QSpinBox;
+        passes->setRange(0, 100000);
+        passes->setSpecialValueText(QStringLiteral("∞"));
+        passes->setValue(edited->repeat);
+        passes->setEnabled(edited->loop != Loop::Once);
+        fields->addRow(QStringLiteral("Loop mode"), mode);
+        fields->addRow(QStringLiteral("Passes"), passes);
+        QObject::connect(mode, &QComboBox::currentIndexChanged, panel, [edited, passes](int index) {
+            edited->loop = Loop(index);
+            passes->setEnabled(edited->loop != Loop::Once);
+        });
+        QObject::connect(passes, &QSpinBox::valueChanged, panel, [edited](int count) { edited->repeat = count; });
+        return std::pair<QWidget *, QWidget *>{mode, passes};
+    };
+    if (step->actions.empty() && step->action == Action::LoopMode)
+        loopFields(form, step);
+
+    if (!step->actions.empty()) {
+        auto *tabs = new QTabWidget;
+        const auto timelines = m_host ? m_host->timelines() : std::vector<std::pair<quint64, QString>>{};
+        for (size_t i = 0; i < step->actions.size(); ++i) {
+            auto action = std::shared_ptr<Sequencer::Step>(step, &step->actions[i]);
+            auto *page = new QWidget;
+            auto *fields = new QFormLayout(page);
+            auto *name = new QLineEdit(QString::fromStdString(action->description));
+            fields->addRow(QStringLiteral("Action name"), name);
+            connect(name, &QLineEdit::textChanged, panel, [action](const QString &text) { action->description = text.toStdString(); });
+            auto *delay = new QDoubleSpinBox;
+            delay->setDecimals(3);
+            delay->setRange(0, 3600);
+            delay->setValue(action->preWait);
+            fields->addRow(QStringLiteral("Pre-wait") + unit, delay);
+            connect(delay, &QDoubleSpinBox::valueChanged, panel, [action](double value) { action->preWait = value; });
+            if (action->timeline) {
+                auto *target = new QComboBox;
+                for (const auto &[id, label] : timelines) target->addItem(label, QVariant::fromValue<qulonglong>(id));
+                const auto id = QVariant::fromValue<qulonglong>(action->timeline);
+                if (target->findData(id) < 0) target->addItem(QStringLiteral("Missing timeline"), id);
+                target->setCurrentIndex(target->findData(id));
+                connect(target, &QComboBox::currentIndexChanged, panel, [action, target] {
+                    action->timeline = target->currentData().toULongLong();
+                });
+                fields->addRow(QStringLiteral("Timeline"), target);
+                auto *type = new QComboBox;
+                type->addItems(kActions);
+                type->setCurrentIndex(int(action->action));
+                fields->addRow(QStringLiteral("Command"), type);
+                auto *value = new QDoubleSpinBox;
+                value->setDecimals(3);
+                fields->addRow(QStringLiteral("Value"), value);
+                const auto [mode, passes] = loopFields(fields, action);
+                const auto refresh = [=] {
+                    const QSignalBlocker blocker(value);
+                    const bool speed = action->action == Action::Speed;
+                    fields->setRowVisible(value, speed || action->action == Action::Seek);
+                    value->setRange(0, speed ? 10 : 3600);
+                    value->setValue(speed ? action->speed : action->seekTime);
+                    fields->setRowVisible(mode, action->action == Action::LoopMode);
+                    fields->setRowVisible(passes, action->action == Action::LoopMode);
+                };
+                connect(type, &QComboBox::currentIndexChanged, panel, [action, refresh](int index) {
+                    action->action = Action(index);
+                    refresh();
+                });
+                connect(value, &QDoubleSpinBox::valueChanged, panel, [action](double amount) {
+                    if (action->action == Action::Speed) action->speed = amount;
+                    if (action->action == Action::Seek) action->seekTime = amount;
+                });
+                refresh();
+            }
+            const auto title = QString::fromStdString(action->description);
+            tabs->addTab(page, title.isEmpty() ? QString::number(i + 1) : title);
+        }
+        layout->addWidget(tabs, 1);
+    }
 
     const auto *source = step->preset && m_host ? m_host->preset(step->preset) : nullptr;
     if (source) {
@@ -595,15 +825,25 @@ QWidget *SequenceView::stepInspector(int row, QWidget *parent)
     auto *save = new QPushButton(QCoreApplication::translate("pxs", "Apply to Step"));
     layout->addWidget(save);
     const int sequenceIndex = m_seq.current();
-    connect(save, &QPushButton::clicked, panel, [this, step, description, pre, post, follow, sequenceIndex] {
+    connect(save, &QPushButton::clicked, panel, [this, step, description, timecode, pre, post, follow, sequenceIndex] {
         if (sequenceIndex != m_seq.current()) return;
         auto after = sequence();
         const auto found = std::find_if(after.steps.begin(), after.steps.end(), [step](const auto &item) { return item.runtimeId == step->runtimeId; });
         if (found == after.steps.end()) return;
+        if (timecode->isEnabled()) {
+            const double at = parseTimecode(timecode->text());
+            if (at < 0 && !timecode->text().trimmed().isEmpty()) { timecode->setFocus(); return; }
+            found->at = at;
+        }
         found->description = description->text().toStdString();
         found->preWait = pre->value();
         found->postWait = post->value();
         found->next = follow->currentIndex() ? Sequencer::Continue::AutoFollow : Sequencer::Continue::Wait;
+        if (found->action == core::timeline::Action::LoopMode && step->action == found->action) {
+            found->loop = step->loop;
+            found->repeat = step->repeat;
+        }
+        if (found->actions.size() == step->actions.size()) found->actions = step->actions;
         if (found->preset == step->preset) {
             found->fade = step->fade;
             found->presetOverrides = step->presetOverrides;
@@ -621,7 +861,7 @@ bool SequenceView::eventFilter(QObject *o, QEvent *e)
             if (m_dropLine) m_dropLine->hide();
         } else if (e->type() == QEvent::DragEnter || e->type() == QEvent::DragMove) {
             auto *d = static_cast<QDropEvent *>(e);
-            if (d->source() == m_table || d->mimeData()->hasFormat("application/x-pxs-preset") || d->mimeData()->hasFormat("application/x-pxs-timeline")) {
+            if (d->source() == m_table || d->mimeData()->hasFormat(presetMime) || d->mimeData()->hasFormat(timelineMime) || d->mimeData()->hasFormat(snapshotMime)) {
                 const int y = d->position().toPoint().y();
                 const int over = m_table->rowAt(y);
                 int lineY = 0;
@@ -645,7 +885,7 @@ bool SequenceView::eventFilter(QObject *o, QEvent *e)
         } else if (e->type() == QEvent::Drop) {
             if (m_dropLine) m_dropLine->hide();
             auto *d = static_cast<QDropEvent *>(e);
-            if (d->source() == m_table || d->mimeData()->hasFormat("application/x-pxs-preset") || d->mimeData()->hasFormat("application/x-pxs-timeline")) {
+            if (d->source() == m_table || d->mimeData()->hasFormat(presetMime) || d->mimeData()->hasFormat(timelineMime) || d->mimeData()->hasFormat(snapshotMime)) {
                 const int y = d->position().toPoint().y();
                 const int over = m_table->rowAt(y);
                 int target = 0;
@@ -659,9 +899,13 @@ bool SequenceView::eventFilter(QObject *o, QEvent *e)
                 if (d->source() != m_table) {
                     Sequencer::Step step;
                     const auto *mime = d->mimeData();
-                    step.preset = mime->data("application/x-pxs-preset").toULongLong();
-                    step.timeline = mime->data("application/x-pxs-timeline").toULongLong();
-                    if (step.preset && m_host) {
+                    step.preset = mime->data(presetMime).toULongLong();
+                    step.snapshot = mime->data(snapshotMime).toULongLong();
+                    step.timeline = mime->data(timelineMime).toULongLong();
+                    if (step.snapshot && m_host) {
+                        step.description = m_host->snapshotName(step.snapshot).toStdString();
+                        if (step.description.empty()) return true;
+                    } else if (step.preset && m_host) {
                         if (const auto *preset = m_host->preset(step.preset)) step.description = preset->name;
                         else return true;
                     } else if (step.timeline && m_host) {

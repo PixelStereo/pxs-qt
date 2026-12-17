@@ -111,6 +111,15 @@ if(TARGET pxs::devicemanager_media AND TARGET pxs-av::core AND TARGET pxs-av::nd
     target_link_libraries(pxs_atc PUBLIC pxs::devicemanager_media pxs-av::core PRIVATE pxs-av::ndi pxs-av::omt)
 endif()
 
+if(TARGET pxs-core::scenario)
+    # Device-backed show composition and its embeddable editors.
+    add_library(pxs_scenario STATIC src/scenario/Scenario.cpp src/scenario/Views.cpp src/scenario/Trace.cpp src/scenario/Graph.cpp src/scenario/pxs/Scenario.h)
+    add_library(pxs::scenario ALIAS pxs_scenario)
+    set_target_properties(pxs_scenario PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
+    target_include_directories(pxs_scenario PUBLIC src/scenario)
+    target_link_libraries(pxs_scenario PUBLIC pxs-core::scenario pxs::sequenceview pxs::timelineview pxs::devicemanager pxs::devicesview)
+endif()
+
 if(PXS_BUILD_TESTS)
     find_package(Qt6 6.4 REQUIRED COMPONENTS Test)
 endif()
@@ -134,6 +143,14 @@ add_library(pxs_theme STATIC src/theme/Theme.cpp src/theme/pxs/Theme.h)
 add_library(pxs::theme ALIAS pxs_theme)
 target_include_directories(pxs_theme PUBLIC src/theme)
 target_link_libraries(pxs_theme PUBLIC Qt6::Widgets)
+
+# The application menu and the File menu every application has (Settings, Check for Updates, New, Open, Open Recent, Close, Save, Save As),
+# and the update check against the application's GitHub Releases. Qt Widgets and Network.
+add_library(pxs_appmenu STATIC src/appmenu/AppMenu.cpp src/appmenu/UpdateChecker.cpp src/appmenu/UpdateInstaller.cpp src/appmenu/pxs/AppMenu.h src/appmenu/pxs/UpdateChecker.h src/appmenu/pxs/UpdateInstaller.h)
+add_library(pxs::appmenu ALIAS pxs_appmenu)
+set_target_properties(pxs_appmenu PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
+target_include_directories(pxs_appmenu PUBLIC src/appmenu)
+target_link_libraries(pxs_appmenu PUBLIC Qt6::Widgets Qt6::Network)
 
 add_library(pxs_tree INTERFACE)
 add_library(pxs::tree ALIAS pxs_tree)
@@ -197,7 +214,8 @@ target_link_libraries(pxs_sequence PUBLIC pxs-core::sequence pxs::params Qt6::Co
 
 # A sequence as a cue list on screen, for an application whose steps drive timelines (OSCQlock): GO, the step on standby, the times
 # of the steps on their way in their colours, undo steps. Qt Widgets
-add_library(pxs_sequenceview STATIC src/sequenceview/SequenceView.cpp src/sequenceview/pxs/SequenceView.h)
+add_library(pxs_sequenceview STATIC src/sequenceview/SequenceView.cpp src/sequenceview/StepClipboard.cpp src/sequenceview/LibraryRail.cpp src/sequenceview/SnapshotView.cpp
+    src/sequenceview/pxs/SequenceView.h src/sequenceview/pxs/StepClipboard.h src/sequenceview/pxs/LibraryRail.h src/sequenceview/pxs/LibraryTree.h src/sequenceview/pxs/SnapshotView.h)
 add_library(pxs::sequenceview ALIAS pxs_sequenceview)
 target_link_libraries(pxs_sequenceview PUBLIC pxs::theme)
 set_target_properties(pxs_sequenceview PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
@@ -310,6 +328,9 @@ if(PXS_BUILD_TESTS)
     add_executable(pxs_controls_page_test test/controls_page_test.cpp)
     target_link_libraries(pxs_controls_page_test PRIVATE pxs::controls)
     add_test(NAME controls_page COMMAND pxs_controls_page_test)
+    add_executable(pxs_appmenu_test test/appmenu_test.cpp)
+    target_link_libraries(pxs_appmenu_test PRIVATE pxs::appmenu Qt6::Test)
+    add_test(NAME appmenu COMMAND pxs_appmenu_test)
     add_executable(pxs_dmxnet_test test/dmxnet_test.cpp)
     target_link_libraries(pxs_dmxnet_test PRIVATE pxs::dmxnet)
     add_test(NAME dmxnet COMMAND pxs_dmxnet_test)
