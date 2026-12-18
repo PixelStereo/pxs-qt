@@ -8,7 +8,9 @@
 namespace pxs::devices {
 
 struct Link {
-    std::unique_ptr<Client> client; // OSCQuery
+    std::shared_ptr<Client> client;
+    mutable std::shared_ptr<const std::vector<ParamInfo>> parameters;
+    ~Link() { if (client) client->close(); }
     QHostAddress address;           // OSC: resolved
     bool ready = false;             // OSCQuery: its namespace is read
     QString error;                  // why it cannot carry values

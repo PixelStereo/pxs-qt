@@ -8,6 +8,8 @@
 #include <pxs/core/net/client.h>
 
 #include <QObject>
+#include <QHash>
+#include <QSet>
 #include <QString>
 
 namespace pxs::oscquery {
@@ -36,6 +38,7 @@ public:
     void ignore(const QString &path);
     // Writes: the arguments of a node, over OSC (false: no such leaf, not writable, or not ready)
     bool write(const QString &path, const pxs::core::ValueList &values);
+    void watchRows(const QObject *view, const QSet<QString> &paths);
     void refresh(); // the tree again
 
 signals:
@@ -47,6 +50,8 @@ signals:
 private:
     pxs::core::net::OscQueryClient m_core;
     QString m_host;
+    QHash<const QObject *, QSet<QString>> m_views;
+    QSet<QString> m_explicit;
 };
 
 } // namespace pxs::oscquery

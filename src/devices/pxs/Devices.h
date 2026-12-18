@@ -165,6 +165,9 @@ public:
 
     // The values a device takes: an OSCQuery device has writable numeric nodes, the others their addresses
     std::vector<ParamInfo> params(quint64 id) const;
+    // Immutable snapshots can outlive a reconnect or an open parameter picker.
+    std::shared_ptr<const std::vector<ParamInfo>> parameterSnapshot(quint64 id) const;
+    std::shared_ptr<oscquery::Client> queryClient(quint64 endpoint) const;
     bool value(quint64 id, const QString &path, double *v) const; // the last one known (read from the device, or sent)
     // Sends a value in the device's units. Sent again only when it changed (DMX: written in its universes, streamed by the outputs).
     // `always`: sent even when it is the same as the last one (an event fires: each time it fires).

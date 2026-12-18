@@ -119,7 +119,7 @@ void Devices::openClient(quint64 endpoint)
         return;
     }
     if (!l.client) {
-        l.client = std::make_unique<Client>(m_loop);
+        l.client = std::make_shared<Client>(m_loop);
         Client *c = l.client.get();
         connect(c, &Client::ready, this, [this, endpoint, c] {
             Link &x = m_transports->link(endpoint);
@@ -137,7 +137,10 @@ void Devices::openClient(quint64 endpoint)
                     }
             emit changed();
         });
-        connect(c, &Client::treeChanged, this, &Devices::changed);
+        connect(c, &Client::treeChanged, this, [this, endpoint] {
+            m_transports->link(endpoint).parameters.reset();
+            emit changed();
+        });
         connect(c, &Client::failed, this, [this, endpoint](const QString &reason) {
             Link &x = m_transports->link(endpoint);
             x.ready = false;
@@ -148,6 +151,7 @@ void Devices::openClient(quint64 endpoint)
     l.ready = false;
     l.error = QStringLiteral("Reading its namespace…");
     m_memory->forgetEndpoint(m_registry, endpoint);
+    l.parameters.reset();
     l.client->open(text(e->host), e->port);
 }
 
