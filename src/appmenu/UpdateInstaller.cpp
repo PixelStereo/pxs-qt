@@ -95,11 +95,22 @@ while kill -0 "$1" 2>/dev/null; do
   if [ "$i" -gt 600 ]; then rm -rf "$4"; exit 1; fi
   sleep 0.2
 done
-if mv "$2" "$2.old"; then
-  if mv "$3" "$2"; then rm -rf "$2.old"; else mv "$2.old" "$2"; fi
+# macOS bundles can include the version in their name.
+target="$2"
+case "$3" in
+  *.app) target="${2%/*}/${3##*/}" ;;
+esac
+launch="$2"
+if [ ! -e "$2.old" ] && [ ! -L "$2.old" ] && mv "$2" "$2.old"; then
+  if [ ! -e "$target" ] && [ ! -L "$target" ] && mv "$3" "$target"; then
+    launch="$target"
+    rm -rf "$2.old"
+  else
+    mv "$2.old" "$2"
+  fi
 fi
 rm -rf "$4"
-"$5" "$2"
+"$5" "$launch"
 )");
 }
 
@@ -169,7 +180,8 @@ void UpdateInstaller::finish(const QString &path)
     };
     const QString pid = QString::number(QCoreApplication::applicationPid());
     const QString scriptPath = folder + "/swap.sh";
-    auto writeScript = [&] {
+    // On macOS, ditto finishes after finish() returns. Keep the path alive.
+    auto writeScript = [scriptPath] {
         QFile s(scriptPath);
         if (!s.open(QIODevice::WriteOnly)) return false;
         s.write(swapScript().toUtf8());

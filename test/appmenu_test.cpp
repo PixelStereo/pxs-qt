@@ -83,6 +83,23 @@ int main(int argc, char **argv)
         q.start("/bin/sh", {script.fileName(), "999999", dir.path() + "/old", dir.path() + "/absent", dir.path() + "/work", "/usr/bin/true"});
         CHECK(q.waitForFinished(10000));
         CHECK(QFile::exists(dir.path() + "/old/w") && !QFile::exists(dir.path() + "/old.old"));
+
+        const QString current = dir.filePath("Demo 0.3.3.app");
+        const QString next = dir.filePath("Demo 0.3.4.app");
+        const QString staged = dir.filePath("work/Demo 0.3.4.app");
+        CHECK(QDir().mkpath(current) && QDir().mkpath(staged));
+        CHECK(QFile(staged + "/new").open(QIODevice::WriteOnly));
+        p.start("/bin/sh", {script.fileName(), "999999", current, staged, dir.filePath("work"), "/bin/echo"});
+        CHECK(p.waitForFinished(10000) && p.exitCode() == 0);
+        CHECK(!QFile::exists(current) && QFile::exists(next + "/new"));
+        CHECK(p.readAllStandardOutput().trimmed() == next.toUtf8());
+
+        // An existing destination must survive and the original must reopen.
+        CHECK(QDir().mkpath(current) && QDir().mkpath(staged));
+        p.start("/bin/sh", {script.fileName(), "999999", current, staged, dir.filePath("work"), "/bin/echo"});
+        CHECK(p.waitForFinished(10000) && p.exitCode() == 0);
+        CHECK(QFile::exists(current) && QFile::exists(next + "/new"));
+        CHECK(p.readAllStandardOutput().trimmed() == current.toUtf8());
     }
 #endif
 
