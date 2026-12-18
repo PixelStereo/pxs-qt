@@ -11,6 +11,11 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QListView>
+#include <QSortFilterProxyModel>
+#include <QStringListModel>
+#include <QVBoxLayout>
+#include <QTimer>
 #include <QSpinBox>
 #include <QUndoCommand>
 #include <QUndoStack>
@@ -192,7 +197,49 @@ void addDeviceParameters(QMenu *menu, const Devices &devices, QObject *context,
             });
             action->setObjectName(QStringLiteral("newAddress"));
         };
-        const auto params = devices.params(id);
+        const auto snapshot = devices.parameterSnapshot(id);
+        const auto &params = *snapshot;
+        if (device->kind == Kind::OscQuery && params.size() > 128) {
+            // Search a model on demand instead of creating thousands of native menu actions.
+            sub->addAction(QCoreApplication::translate("Devices", "Search parameters…"), context,
+                           [snapshot, select, id, selectedDevice, selectedPath] {
+                QDialog dialog(QApplication::activeWindow());
+                dialog.setWindowTitle(QCoreApplication::translate("Devices", "Choose a parameter"));
+                QVBoxLayout layout(&dialog);
+                QLineEdit search;
+                search.setPlaceholderText(QCoreApplication::translate("Devices", "Filter addresses"));
+                QListView list;
+                list.setUniformItemSizes(true);
+                QStringList paths;
+                for (const auto &p : *snapshot) paths.append(text(p.path));
+                QStringListModel model(paths);
+                QSortFilterProxyModel filter;
+                filter.setSourceModel(&model);
+                filter.setFilterCaseSensitivity(Qt::CaseInsensitive);
+                list.setModel(&filter);
+                list.setEditTriggers(QAbstractItemView::NoEditTriggers);
+                if (selectedDevice == id) list.setCurrentIndex(filter.index(int(paths.indexOf(selectedPath)), 0));
+                QTimer debounce;
+                debounce.setSingleShot(true);
+                QObject::connect(&search, &QLineEdit::textChanged, &dialog, [&] { debounce.start(120); });
+                QObject::connect(&debounce, &QTimer::timeout, &dialog, [&] {
+                    filter.setFilterFixedString(search.text());
+                    list.setCurrentIndex(filter.index(0, 0));
+                });
+                QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+                QObject::connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+                QObject::connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+                QObject::connect(&list, &QListView::activated, &dialog, &QDialog::accept);
+                layout.addWidget(&search);
+                layout.addWidget(&list);
+                layout.addWidget(&buttons);
+                dialog.resize(520, 460);
+                if (dialog.exec() != QDialog::Accepted) return;
+                const int row = filter.mapToSource(list.currentIndex()).row();
+                if (row >= 0) select(id, snapshot->at(std::size_t(row)));
+            });
+            continue;
+        }
         if (params.empty()) {
             if (!declarable)
                 sub->addAction(input ? QStringLiteral("No declared addresses") : QStringLiteral("No writable parameters"))->setEnabled(false);

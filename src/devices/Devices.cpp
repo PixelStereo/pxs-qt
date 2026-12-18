@@ -107,7 +107,7 @@ QString Devices::status(quint64 id) const
         const int footprint = std::max(1, d->footprint());
         return QStringLiteral("Universe %1, channels %2–%3").arg(p.universe).arg(p.start).arg(p.start + footprint - 1);
     }
-    const auto n = d->kind == Kind::OscQuery ? params(id).size() : d->addresses.size();
+    const auto n = d->kind == Kind::OscQuery ? parameterSnapshot(id)->size() : d->addresses.size();
     if (d->kind == Kind::Osc && n == 0) return QStringLiteral("Any address");
     return QStringLiteral("%1 address%2").arg(n).arg(n == 1 ? "" : "es");
 }
@@ -221,17 +221,33 @@ void Devices::refresh(quint64 id)
     emit changed();
 }
 
+std::shared_ptr<Client> Devices::queryClient(quint64 endpoint) const
+{
+    const auto *link = m_transports->linkOf(endpoint);
+    return link ? link->client : nullptr;
+}
+
+std::shared_ptr<const std::vector<ParamInfo>> Devices::parameterSnapshot(quint64 id) const
+{
+    const auto *device = find(id);
+    const auto *patch = device && device->kind == Kind::OscQuery ? firstOut(*device) : nullptr;
+    const auto *link = patch ? m_transports->linkOf(patch->endpoint) : nullptr;
+    if (!device || device->kind != Kind::OscQuery) return std::make_shared<const std::vector<ParamInfo>>(params(id));
+    if (!link || !link->client || !link->client->tree().loaded()) return std::make_shared<const std::vector<ParamInfo>>();
+    if (!link->parameters) {
+        auto result = std::make_shared<std::vector<ParamInfo>>();
+        collect(link->client->tree().root(), {}, *result);
+        link->parameters = result;
+    }
+    return link->parameters;
+}
+
 std::vector<ParamInfo> Devices::params(quint64 id) const
 {
     std::vector<ParamInfo> out;
     const Device *d = m_registry.findDevice(id);
     if (!d) return out;
-    if (d->kind == Kind::OscQuery) {
-        const Patch *outPatch = firstOut(*d);
-        const Link *l = outPatch ? m_transports->linkOf(outPatch->endpoint) : nullptr;
-        if (l && l->client && l->client->tree().loaded()) collect(l->client->tree().root(), std::string(), out);
-        return out;
-    }
+    if (d->kind == Kind::OscQuery) return *parameterSnapshot(id);
     for (const Address &a : d->addresses) {
         ParamInfo p;
         p.path = a.path;

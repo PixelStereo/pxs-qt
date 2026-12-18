@@ -282,7 +282,7 @@ QWidget *OscQueryPage::inspect(quint64 id)
     }
     stateRow(form, id);
     v->addLayout(form);
-    if (e) v->addWidget(new OscQueryView(m_context, qs(e->host), e->port), 1);
+    if (e) v->addWidget(new OscQueryView(m_context, qs(e->host), e->port, nullptr, m_context.devices.queryClient(e->id)), 1);
     return page;
 }
 
