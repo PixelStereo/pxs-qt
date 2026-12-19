@@ -826,8 +826,8 @@ bool Scenario::fromJson(const QJsonObject &object, const std::function<bool()> &
         if (scope < 0 || scope > 2 || !p["entries"].isArray()) return false;
         Preset preset{p["name"].toString(), Preset::Scope(scope), {}};
         for (const auto &item : p["entries"].toArray()) {
-            const auto entry = item.toObject();
-            preset.entries.append({readAddress(entry["target"]), entry["value"].toDouble()});
+            const auto presetEntry = item.toObject();
+            preset.entries.append({readAddress(presetEntry["target"]), presetEntry["value"].toDouble()});
         }
         presets.append(std::move(preset));
     }

@@ -76,10 +76,10 @@ QPushButton *addressPicker(Scenario &show, const Address &address, bool source, 
             button->setText(label(show, *value));
             select(*value);
         };
-        if (!devicesOnly) addShowAddresses(menu, show, source, actions, [&show, button, value, select](Address address) {
-            *value = address;
-            button->setText(label(show, address));
-            select(address);
+        if (!devicesOnly) addShowAddresses(menu, show, source, actions, [&show, button, value, select](Address picked) {
+            *value = picked;
+            button->setText(label(show, picked));
+            select(picked);
         });
         const auto declare = devices::declareOnDevices(&devices, &show.context().history.stack());
         if (source)
@@ -443,7 +443,7 @@ void editPreset(Scenario &show, QWidget *parent, int index)
     for (auto *button : {add, edit, remove, capture}) controls->addWidget(button);
     form->addRow(controls);
     const auto refresh = [&] {
-        entries->setRowCount(preset.entries.size());
+        entries->setRowCount(int(preset.entries.size()));
         for (int i = 0; i < preset.entries.size(); ++i) {
             const auto &entry = preset.entries[i];
             rowValues(entries, i, {label(show, entry.target), QString::number(entry.value, 'g', 8)});
@@ -680,7 +680,7 @@ QWidget *Scenario::variablesView(QWidget *parent)
     layout->addWidget(view);
     const auto refresh = [=, this] {
         const QSignalBlocker blocker(view);
-        view->setRowCount(m_variables.size());
+        view->setRowCount(int(m_variables.size()));
         const auto text = [this](const Address &address) {
             const auto current = value(address);
             return current ? QString::number(*current, 'g', 7) : QStringLiteral("—");
@@ -1017,7 +1017,7 @@ QWidget *Scenario::activityView(QWidget *parent)
             const auto *a = animation(id);
             return a ? QString::fromStdString(a->name) : tr("Missing timeline");
         };
-        waiting->setRowCount(m_triggers.size());
+        waiting->setRowCount(int(m_triggers.size()));
         for (int i = 0; i < m_triggers.size(); ++i) {
             const auto &rule = m_triggers[i];
             QString condition;
@@ -1046,15 +1046,15 @@ QWidget *Scenario::activityView(QWidget *parent)
             if (next >= int(sequence.steps.size())) next = sequence.loop ? 0 : -1;
             QString cue = tr("End of list");
             if (next >= 0 && next < int(sequence.steps.size())) {
-                const auto &step = sequence.steps[next];
+                const auto &step = sequence.steps[std::size_t(next)];
                 cue = QString::fromStdString(step.description);
                 if (cue.isEmpty()) cue = step.timeline ? timelineName(step.timeline)
                     : step.snapshot ? snapshotName(step.snapshot) : tr("Cue %1").arg(next + 1);
             }
             const auto status = m_seq.active(i) ? tr("Cue in progress")
                 : next < 0 || sequence.steps.empty() ? tr("Idle")
-                : !sequence.clockParam.empty() && sequence.steps[next].at >= 0
-                    ? tr("Waiting for GO or timecode %1 s").arg(sequence.steps[next].at) : tr("Waiting for GO");
+                : !sequence.clockParam.empty() && sequence.steps[std::size_t(next)].at >= 0
+                    ? tr("Waiting for GO or timecode %1 s").arg(sequence.steps[std::size_t(next)].at) : tr("Waiting for GO");
             rowValues(cues, i, {QString::fromStdString(sequence.name), status, cue});
         }
         cues->setVisible(m_seq.count() > 0);
