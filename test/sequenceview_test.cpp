@@ -101,11 +101,15 @@ int main(int argc, char **argv)
     // A timeline dragged below the last cue is inserted as an undoable step.
     QMimeData timelineDrag;
     timelineDrag.setData("application/x-pxs-timeline", QByteArray("6"));
+#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
+    const QPointF dropAt(10, table->rowHeight(0) + 10);
+#else
     const QPoint dropAt(10, table->rowHeight(0) + 10);
+#endif
     QDragEnterEvent enter(dropAt, Qt::CopyAction, &timelineDrag, Qt::LeftButton, Qt::NoModifier);
     QApplication::sendEvent(table->viewport(), &enter);
     check(enter.isAccepted(), "timeline drag accepted");
-    QDropEvent drop(QPointF(dropAt), Qt::CopyAction, &timelineDrag, Qt::LeftButton, Qt::NoModifier);
+    QDropEvent drop(dropAt, Qt::CopyAction, &timelineDrag, Qt::LeftButton, Qt::NoModifier);
     QApplication::sendEvent(table->viewport(), &drop);
     check(seq.sequence(0).steps.size() == 2 && seq.sequence(0).steps[1].timeline == 6 && undo.count() == 1, "a step made, on the current timeline, undoable");
     check(table->rowCount() == 2, "its row");
