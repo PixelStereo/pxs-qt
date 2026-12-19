@@ -32,6 +32,7 @@ Address readAddress(const QJsonValue &value)
 Scenario::Scenario(devicemanager::Context &context, QObject *parent)
     : QObject(parent), m_context(context), m_seq(*this)
 {
+    m_graph.enabled = [this](size_t i) { return armed(m_triggers.at(qsizetype(i))); };
     m_uptime.start();
     m_clock.start();
     m_timer.setTimerType(Qt::PreciseTimer);
@@ -84,6 +85,9 @@ quint64 Scenario::addTimeline(const QString &name)
 void Scenario::removeTimeline(quint64 id)
 {
     if (!m_animations.erase(id)) return;
+    m_fades.erase(id);
+    std::erase_if(m_owners, [id](const auto &item) { return item.second == id; });
+    m_controls.erase(id);
     const bool wasCurrent = m_current == id;
     m_player.clearHistory(0, id);
     m_positions.erase(id);
@@ -154,7 +158,9 @@ void Scenario::saveVariable(Variable variable)
     if (found == m_variables.end()) m_variables.append(variable);
     else *found = variable;
     m_values.erase({VariableHolder, QString::number(variable.id)});
+    m_received.erase(variable.id);
     m_variableTargets.erase(variable.id);
+    checkHolds();
     syncGraph();
     emit changed();
 }
@@ -167,7 +173,9 @@ void Scenario::removeVariable(quint64 id)
     for (auto &preset : m_presets)
         preset.entries.removeIf([&](const auto &entry) { return entry.target == address; });
     m_values.erase({address.device, address.path});
+    m_received.erase(id);
     m_variableTargets.erase(id);
+    checkHolds();
     for (auto &[timeline, animation] : m_animations) {
         for (auto &track : animation.tracks) {
             if (track.holder == address.device && track.path == address.path.toStdString()) {
@@ -246,10 +254,206 @@ void Scenario::transport(quint64 id, tl::Action action, double value)
     if (a) controlTimeline(id, action, value, a->loop, a->repeat);
 }
 
+core::sequence::CueControl::Assessment Scenario::assess(const core::sequence::CueControl &control) const
+{
+    return control.assess([this](quint64 id) { return value({VariableHolder, QString::number(id)}); },
+        [this](quint64 id) {
+            auto seen = m_received.find(id);
+            return seen != m_received.end() && (m_simulation || m_uptime.elapsed() - seen->second <= 750);
+        });
+}
+
+bool Scenario::permits(const core::sequence::CueControl &control) const
+{
+    return assess(control).permitted;
+}
+
+QList<Scenario::Cause> Scenario::causes(const Sequencer::Step &step, bool currentCue) const
+{
+    using Gate = core::sequence::CueControl::Condition;
+    using Mode = core::sequence::CueRelease::Mode;
+    QList<Cause> rows;
+    const auto &control = step.control;
+    const auto assessment = assess(control);
+    const auto reading = [&](const Address &a) {
+        const auto v = value(a);
+        return v ? QString::number(*v, 'g', 4) : QStringLiteral("—");
+    };
+    const auto inputName = [&](const Address &address) {
+        if (address.device == VariableHolder) {
+            for (const auto &v : m_variables)
+                if (v.id == address.path.toULongLong())
+                    return v.source.path + "  →  " + v.name + "  " + reading(address);
+            return tr("Missing variable #%1").arg(address.path);
+        }
+        return addressName(address) + "  " + reading(address);
+    };
+    const auto &release = control.release;
+    QString response = tr("Stop");
+    if (release.mode == Mode::Pause) response = tr("Pause · manual resume");
+    if (release.mode == Mode::Fade) response = tr("Fade to zero · %1 s").arg(release.seconds);
+    if (release.mode == Mode::Preset) response = tr("Stop + recall %1").arg(snapshotName(release.snapshot));
+    const QStringList levels{tr("Section"), tr("Group"), tr("Cue")};
+    for (int i = 0; i < 3; ++i) {
+        const auto gate = assessment.gates[std::size_t(i)];
+        if (gate == Gate::Unused) continue;
+        const auto state = gate == Gate::Held ? tr("Held") : gate == Gate::Missing ? tr("No input")
+            : gate == Gate::Expired ? tr("Heartbeat lost") : tr("Below 0.5");
+        rows.append({inputName({VariableHolder, QString::number(control.holds[std::size_t(i)])}),
+                     levels[i] + " · " + state, tr("On release · %1").arg(response), gate != Gate::Held});
+    }
+    if (control.weight) {
+        rows.append({inputName({VariableHolder, QString::number(control.weight)}),
+            tr("Weight · %1% depth").arg(qRound(control.depth * 100)),
+            assessment.multiplier ? tr("Numeric outputs × %1").arg(*assessment.multiplier, 0, 'f', 2)
+                                  : tr("Waiting for first value"), !assessment.multiplier});
+    }
+    const auto describe = [&](const Sequencer::Step &action, QString source, QString condition, bool waiting) {
+        if (action.snapshot) {
+            if (!hasSnapshot(action.snapshot)) rows.append({source, tr("Missing preset"), {}, true});
+            else {
+                const auto &preset = m_presets.at(int(action.snapshot - 1));
+                if (preset.entries.empty()) rows.append({source, preset.name, tr("Empty preset")});
+                for (const auto &entry : preset.entries)
+                    rows.append({source, preset.name, addressName(entry.target) + " ← " + QString::number(entry.value), waiting});
+            }
+            return;
+        }
+        const auto *a = animation(action.timeline);
+        if (!a) {
+            rows.append({source, condition, action.sequence ? tr("Start sequence #%1").arg(action.sequence) : tr("Missing timeline"), !action.sequence});
+            return;
+        }
+        const auto name = QString::fromStdString(a->name);
+        const auto fade = m_fades.find(action.timeline);
+        const auto state = fade != m_fades.end() ? tr("Fading %1%").arg(qRound(100 * fade->second.gain(elapsed())))
+            : a->state == tl::State::Playing ? tr("Playing") : a->state == tl::State::Paused ? tr("Paused") : tr("Stopped");
+        const auto title = condition + " · " + name;
+        bool any = false;
+        for (const auto &track : a->tracks) {
+            if (!track.enabled || !track.holder) continue;
+            const Address target{track.holder, QString::fromStdString(track.path)};
+            rows.append({source, title, state + "   " + target.path + "   " + reading(target), waiting});
+            any = true;
+        }
+        if (!any) rows.append({source, title, state, waiting});
+    };
+    const auto cue = currentCue ? tr("Current cue") : assessment.permitted ? tr("Ready for GO") : tr("GO blocked");
+    const auto describeAction = [&](const Sequencer::Step &action) {
+        const auto verb = action.action == tl::Action::Stop ? tr("Stop") : action.action == tl::Action::Pause ? tr("Pause")
+            : action.action == tl::Action::Play ? tr("Play") : tr("Control");
+        describe(action, cue, verb, !assessment.permitted);
+    };
+    if (step.actions.empty()) describeAction(step);
+    else for (const auto &action : step.actions) describeAction(action);
+    for (int index = 0; index < m_triggers.size(); ++index) {
+        const auto &rule = m_triggers[index];
+        if (!rule.scene.isEmpty() && rule.scene.toStdString() != step.scene) continue;
+        const auto related = [&](const Sequencer::Step &action) {
+            if (!action.timeline) return false;
+            if (rule.timeline == action.timeline || rule.completed == action.timeline
+                || rule.onlyWhile == action.timeline || rule.other == action.timeline) return true;
+            const auto *a = animation(action.timeline);
+            return a && std::ranges::any_of(a->tracks, [&](const auto &track) {
+                return track.enabled && track.holder == rule.source.device && track.path == rule.source.path.toStdString();
+            });
+        };
+        if (rule.scene.isEmpty() && !related(step) && !std::ranges::any_of(step.actions, related)) continue;
+        auto input = rule.completed ? tr("Completion #%1").arg(rule.completed) : inputName(rule.source);
+        auto condition = !rule.timeline ? tr("Relay") : rule.completed ? tr("On completion")
+            : QString("%1 %2").arg(rule.edge == Trigger::Edge::Rising ? "↑" : "↓").arg(rule.threshold);
+        const bool active = armed(rule) && (!rule.onlyWhile || state(rule.onlyWhile) == logic::State::Playing);
+        const auto last = value(rule.source);
+        const bool rearm = rule.timeline && !rule.completed && last
+            && ((*last >= rule.threshold) == (rule.edge == Trigger::Edge::Rising));
+        const bool queued = m_waiting.contains(size_t(index));
+        if (queued) condition += tr(" · queued");
+        else if (!active) condition += tr(" · inactive");
+        else if (rearm) condition += rule.edge == Trigger::Edge::Rising ? tr(" · reset below threshold") : tr(" · reset above threshold");
+        else condition += tr(" · armed");
+        if (rule.timeline) describe({.timeline = rule.timeline}, input, condition, !active || queued || rearm);
+        else rows.append({input, condition, addressName(rule.target) + "  " + reading(rule.target), !active});
+    }
+    return rows;
+}
+
+void Scenario::cueTimeline(const Sequencer::Step &st)
+{
+    if (st.action == tl::Action::Play) {
+        if (m_fades.contains(st.timeline)) transport(st.timeline, tl::Action::Stop);
+        if (st.control.controlled()) m_controls[st.timeline] = st.control;
+        else m_controls.erase(st.timeline);
+    }
+    Sequencer::Host::cueTimeline(st);
+}
+
+void Scenario::checkHolds()
+{
+    m_seq.revokeScenes();
+    QList<quint64> lost;
+    for (const auto &[id, control] : m_controls)
+        if (!permits(control)) lost.append(id);
+    using Mode = core::sequence::CueRelease::Mode;
+    QList<quint64> presets;
+    for (auto id : lost) {
+        const auto *a = animation(id);
+        if (!a || !m_controls.contains(id)) continue;
+        const auto release = m_controls.at(id).release;
+        if (release.mode == Mode::Pause && a->state == tl::State::Paused) continue;
+        if (release.mode == Mode::Pause || release.mode == Mode::Fade) {
+            transport(id, tl::Action::Pause);
+            if (release.mode == Mode::Pause) {
+                note(tr("Hold released"), tr("Paused · restore input and press Play"));
+                continue;
+            }
+            Fade fade{elapsed(), release, {}};
+            for (const auto &[key, owner] : m_owners)
+                if (owner == id && m_values.contains(key)) fade.values.emplace(key, m_values.at(key));
+            m_controls.erase(id);
+            m_fades.emplace(id, std::move(fade));
+            note(tr("Hold released"), tr("Fading to zero · %1 s").arg(release.seconds));
+        } else {
+            transport(id, tl::Action::Stop);
+            if (release.mode == Mode::Preset) {
+                if (!presets.contains(release.snapshot)) presets.append(release.snapshot);
+            }
+            else note(tr("Hold released"), tr("Timeline stopped · GO required"));
+        }
+    }
+    // Stop all affected voices before recalling a shared preset once.
+    for (auto snapshot : presets)
+        if (!recallSnapshot(snapshot, {})) note(tr("Hold released"), tr("Preset missing or incomplete"));
+}
+
+void Scenario::advanceFades()
+{
+    const double now = elapsed();
+    QList<quint64> done;
+    for (auto &[id, fade] : m_fades) {
+        QScopedValueRollback writing(m_writing, id);
+        const bool ended = fade.advance(now, [&](const OutputKey &key, double value) {
+            const auto owner = m_owners.find(key);
+            if (owner != m_owners.end() && owner->second == id)
+                output({key.first, key.second}, value);
+        });
+        if (ended) done.append(id);
+    }
+    for (auto id : done) transport(id, tl::Action::Stop);
+
+}
+
 void Scenario::controlTimeline(std::uint64_t id, tl::Action action, double value, tl::Loop loop, int repeat)
 {
     auto found = m_animations.find(id);
     if (found == m_animations.end()) return;
+    if (action == tl::Action::Stop) {
+        m_controls.erase(id);
+        m_fades.erase(id);
+        std::erase_if(m_owners, [id](const auto &item) { return item.second == id; });
+    } else if (action != tl::Action::Pause) {
+        if (m_fades.contains(id)) return;
+        if (auto it = m_controls.find(id); it != m_controls.end() && !permits(it->second)) return;
+    }
     QScopedValueRollback writing(m_writing, quint64(id));
     auto &a = found->second;
     const auto previous = a.state;
@@ -291,6 +495,8 @@ double Scenario::timelineRemaining(std::uint64_t id) const
 void Scenario::stopAll(Sequencer &sequencer)
 {
     sequencer.stopAll();
+    m_fades.clear();
+    m_owners.clear();
     m_graph.cancelWaiting();
     m_waiting.clear();
     stopReplay();
@@ -355,11 +561,24 @@ void Scenario::setSimulation(bool on)
     if (m_recording) stopRecording();
     stopAll(m_seq);
     m_simulation = on;
+    m_received.clear();
+    m_controls.clear();
     m_values.clear();
     m_graph.reset();
     m_waiting.clear();
     m_variableTargets.clear();
     emit simulationChanged(on);
+}
+
+bool Scenario::armed(const Trigger &rule) const
+{
+    if (rule.scene.isEmpty()) return true;
+    for (int i = 0; i < m_seq.count(); ++i) {
+        const auto row = m_seq.positionOf(i);
+        const auto &steps = m_seq.sequence(i).steps;
+        if (m_seq.sceneActive(i) && steps[std::size_t(row)].scene == rule.scene.toStdString()) return true;
+    }
+    return false;
 }
 
 void Scenario::syncGraph()
@@ -369,7 +588,9 @@ void Scenario::syncGraph()
     for (const auto &t : m_triggers)
         rules.push_back({coreAddress(t.source), coreAddress(t.target), t.timeline, t.other, t.onlyWhile,
                          t.completed, t.threshold, t.debounce, t.mode, t.retrigger, t.edge});
+    // Scene bindings live outside the core rules and may change independently.
     m_graph.setRules(std::move(rules));
+    m_graph.reset();
     m_waiting.clear();
     for (const auto &[key, number] : m_values) m_graph.seed(coreAddress({key.first, key.second}), number);
 }
@@ -453,6 +674,7 @@ void Scenario::input(Address source, double value, logic::Time logicalTime)
     }
     const QScopedValueRollback cause(m_cause, m_nextCause++);
     const auto time = logicalTime < 0 ? m_uptime.elapsed() : logicalTime;
+    if (m_simulation && !m_replaying) note(addressName(source), tr("Input %1").arg(value));
     evaluate(source, value, time);
     for (const auto &variable : m_variables) {
         if (source != variable.source) continue;
@@ -464,6 +686,7 @@ void Scenario::input(Address source, double value, logic::Time logicalTime)
             mapped = std::lerp(variable.outputLow, variable.outputHigh, ratio);
         }
         if (!std::isfinite(mapped)) continue;
+        m_received[variable.id] = m_uptime.elapsed();
         if (variable.smoothing && this->value(destination)) m_variableTargets[variable.id] = mapped;
         else evaluate(destination, mapped, time);
     }
@@ -475,6 +698,7 @@ void Scenario::evaluate(const Address &source, double value, logic::Time time)
     if (!std::isfinite(value) || !m_evaluating.insert(key).second) return;
     const auto address = coreAddress(source);
     m_values[{source.device, source.path}] = value;
+    if (source.device == VariableHolder && value < .5) checkHolds();
     const auto monitored = std::ranges::find_if(m_triggers, [&](const Trigger &rule) {
         return !rule.completed && rule.source == source && rule.timeline != 0;
     });
@@ -482,7 +706,6 @@ void Scenario::evaluate(const Address &source, double value, logic::Time time)
         if (m_samples.size() >= 2400) m_samples.removeFirst();
         m_samples.append({elapsed(), source, value, monitored->threshold, m_cause});
     }
-    if (m_simulation && !m_replaying) note(addressName(source), tr("Input %1").arg(value));
     m_sequenceClock.advance([&](auto device, const std::string &path) {
         return address.device == device && address.path == path ? value : std::numeric_limits<double>::quiet_NaN();
     }, [this](auto sequence, auto cue) { m_seq.cueById(sequence, cue); });
@@ -505,7 +728,7 @@ void Scenario::dispatch(const logic::Decision &decision)
     case Kind::Start: m_waiting.erase(decision.rule); transport(decision.timeline, tl::Action::Play); break;
     case Kind::Stop: transport(decision.timeline, tl::Action::Stop); break;
     case Kind::Missing: m_waiting.erase(decision.rule); note(rule.name, tr("Missing timeline or invalid dependency")); break;
-    case Kind::Blocked: note(rule.name, tr("Required timeline is not playing")); break;
+    case Kind::Blocked: m_waiting.erase(decision.rule); note(rule.name, tr("Condition no longer met")); break;
     case Kind::Cooldown: note(rule.name, tr("Ignored · debounce")); break;
     case Kind::Busy: note(rule.name, tr("Ignored · already running")); break;
     case Kind::Waiting: m_waiting.insert(decision.rule); note(rule.name, tr("Waiting for completion")); break;
@@ -516,6 +739,8 @@ void Scenario::tick()
 {
     if (m_ticking) return;
     const QScopedValueRollback ticking(m_ticking, true);
+    checkHolds();
+    advanceFades();
     const double dt = double(m_clock.nsecsElapsed()) / 1e9;
     m_clock.restart();
     bool active = false;
@@ -526,6 +751,8 @@ void Scenario::tick()
         const QScopedValueRollback writing(m_writing, id);
         m_player.advance(animation, dt, *this);
         if (animation.state == tl::State::Stopped) {
+            m_controls.erase(id);
+            std::erase_if(m_owners, [id](const auto &item) { return item.second == id; });
             completed.append(id);
             endSpan(id, true);
             note(QString::fromStdString(animation.name), tr("Completed"));
@@ -655,12 +882,20 @@ bool Scenario::output(Address address, double value, bool event)
         }
     }
     if (!m_simulation && !m_context.devices.send(address.device, address.path, value, event)) return false;
-    m_values[{address.device, address.path}] = value;
+    const OutputKey key{address.device, address.path};
+    if (m_writing && !event && (m_controls.contains(m_writing) || m_fades.contains(m_writing)))
+        m_owners[key] = m_writing;
+    else m_owners.erase(key);
+    m_values[key] = value;
     return true;
 }
 
 bool Scenario::setNumber(std::uint64_t id, const std::string &path, double value)
 {
+    if (const auto it = m_controls.find(m_writing); it != m_controls.end() && it->second.weight && id < TimelineHolder) {
+        const auto &control = it->second;
+        value *= control.factor(this->value({VariableHolder, QString::number(control.weight)}).value_or(0));
+    }
     return output({id, QString::fromStdString(path)}, value);
 }
 
@@ -764,6 +999,7 @@ QJsonObject Scenario::toJson() const
             {"timeline", idText(t.timeline)}, {"other", idText(t.other)}, {"threshold", t.threshold},
             {"debounce", t.debounce}, {"mode", int(t.mode)}, {"retrigger", int(t.retrigger)},
             {"onlyWhile", idText(t.onlyWhile)}, {"edge", int(t.edge)}, {"completed", idText(t.completed)}};
+        if (!t.scene.isEmpty()) rule["scene"] = t.scene;
         if (t.graphPosition) rule["position"] = QJsonArray{t.graphPosition->x(), t.graphPosition->y()};
         rules.append(rule);
     }
@@ -817,7 +1053,7 @@ bool Scenario::fromJson(const QJsonObject &object, const std::function<bool()> &
             readId(t["timeline"]), readId(t["other"]), t["threshold"].toDouble(0.65),
             qBound(0, t["debounce"].toInt(300), 60000), Trigger::Mode(mode), Trigger::Retrigger(retrigger),
             readId(t["onlyWhile"]), Trigger::Edge(edge), readId(t["completed"]),
-            position.size() == 2 ? std::optional(QPointF(position[0].toDouble(), position[1].toDouble())) : std::nullopt});
+            position.size() == 2 ? std::optional(QPointF(position[0].toDouble(), position[1].toDouble())) : std::nullopt, t["scene"].toString()});
     }
     QList<Preset> presets;
     for (const auto &entry : object["presets"].toArray()) {
@@ -883,6 +1119,8 @@ bool Scenario::fromJson(const QJsonObject &object, const std::function<bool()> &
     m_variableTargets.clear();
     m_deferredWrites.clear();
     m_variables = std::move(variables);
+    m_received.clear();
+    m_controls.clear();
     m_values.clear();
     syncGraph();
     m_conflicts.clear();
