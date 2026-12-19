@@ -25,18 +25,50 @@ QVBoxLayout *column(QWidget *widget)
 QString label(const Scenario &show, Address address)
 {
     if (!address.device) return tr("Choose a parameter…");
-    const auto name = show.context().devices.nameOf(address.device);
-    return (name.isEmpty() ? tr("Missing device") : name) + "  " + address.path;
+    return show.addressName(address);
+}
+
+void addShowAddresses(QMenu &menu, const Scenario &show, bool source, bool actions,
+                      const std::function<void(Address)> &select)
+{
+    const auto add = [&](QMenu *submenu, const QString &title, Address address) {
+        submenu->addAction(title, &menu, [select, address] { select(address); });
+    };
+    auto *variables = menu.addMenu(tr("Variables"));
+    for (const auto &variable : show.variables())
+        add(variables, variable.name, {VariableHolder, QString::number(variable.id)});
+    variables->setEnabled(!variables->isEmpty());
+    auto *timelines = menu.addMenu(tr("Timelines"));
+    for (const auto &[id, name] : show.timelines()) {
+        auto *timeline = timelines->addMenu(name);
+        const auto prefix = QString::number(id) + '/';
+        if (source) {
+            add(timeline, tr("Position (s)"), {TimelineHolder, prefix + "position"});
+            add(timeline, tr("Progress (0–1)"), {TimelineHolder, prefix + "progress"});
+            add(timeline, tr("Playing (0 or 1)"), {TimelineHolder, prefix + "playing"});
+        } else {
+            add(timeline, tr("Seek position (s)"), {TimelineHolder, prefix + "seek"});
+            add(timeline, tr("Speed"), {TimelineHolder, prefix + "speed"});
+            if (actions) {
+                add(timeline, tr("Play"), {TimelineHolder, prefix + "play"});
+                add(timeline, tr("Pause"), {TimelineHolder, prefix + "pause"});
+                add(timeline, tr("Stop"), {TimelineHolder, prefix + "stop"});
+                add(timeline, tr("Rewind"), {TimelineHolder, prefix + "rewind"});
+            }
+        }
+    }
+    timelines->setEnabled(!timelines->isEmpty());
+    menu.addSeparator();
 }
 
 QPushButton *addressPicker(Scenario &show, const Address &address, bool source, QWidget *parent,
-                           std::function<void(Address)> select)
+                           std::function<void(Address)> select, bool devicesOnly = false, bool actions = true)
 {
     auto *button = new QPushButton(label(show, address), parent);
     auto value = std::make_shared<Address>(address);
     QObject::connect(&show.context().devices, &devices::Devices::changed, button,
                      [&show, button, value] { button->setText(label(show, *value)); });
-    QObject::connect(button, &QPushButton::clicked, button, [&show, button, value, source, select] {
+    QObject::connect(button, &QPushButton::clicked, button, [&show, button, value, source, select, devicesOnly, actions] {
         QMenu menu(button);
         auto &devices = show.context().devices;
         const auto choose = [&show, button, value, select](quint64 id, const ParamInfo &param) {
@@ -44,6 +76,11 @@ QPushButton *addressPicker(Scenario &show, const Address &address, bool source, 
             button->setText(label(show, *value));
             select(*value);
         };
+        if (!devicesOnly) addShowAddresses(menu, show, source, actions, [&show, button, value, select](Address picked) {
+            *value = picked;
+            button->setText(label(show, picked));
+            select(picked);
+        });
         const auto declare = devices::declareOnDevices(&devices, &show.context().history.stack());
         if (source)
             devices::addDeviceSources(&menu, devices, button, choose, value->device, value->path, declare);
@@ -75,7 +112,7 @@ protected:
                 track().holder = address.device;
                 track().path = address.path.toStdString();
                 changed(true);
-            });
+            }, false, track().isEvents());
         layout->addWidget(m_target, layout->rowCount(), 0, 1, std::max(1, layout->columnCount()));
     }
 
@@ -306,33 +343,189 @@ void editTrigger(Scenario &show, QWidget *parent, int index)
     show.setTriggers(std::move(rules));
 }
 
+QDoubleSpinBox *numberField(QWidget *parent, double number)
+{
+    auto *field = new QDoubleSpinBox(parent);
+    field->setRange(-1e9, 1e9);
+    field->setDecimals(6);
+    field->setValue(number);
+    return field;
+}
+
+void editVariable(Scenario &show, QWidget *parent, Variable variable)
+{
+    QDialog dialog(parent);
+    dialog.setWindowTitle(tr("Variable"));
+    auto *form = new QFormLayout(&dialog);
+    auto *name = new QLineEdit(variable.name, &dialog);
+    form->addRow(tr("Name"), name);
+    auto *source = addressPicker(show, variable.source, true, &dialog,
+        [&variable](Address address) { variable.source = address; }, true);
+    auto *disconnect = new QPushButton(tr("Clear source"), &dialog);
+    QObject::connect(disconnect, &QPushButton::clicked, &dialog, [&] {
+        variable.source = {};
+        source->setText(label(show, {}));
+    });
+    form->addRow(tr("OSC / MIDI / DMX source"), source);
+    form->addRow(QString(), disconnect);
+    auto *mapping = new QCheckBox(tr("Remap range"), &dialog);
+    auto *clamp = new QCheckBox(tr("Clamp to output range"), &dialog);
+    mapping->setChecked(variable.mapping);
+    clamp->setChecked(variable.clamp);
+    auto *inLow = numberField(&dialog, variable.inputLow);
+    auto *inHigh = numberField(&dialog, variable.inputHigh);
+    auto *outLow = numberField(&dialog, variable.outputLow);
+    auto *outHigh = numberField(&dialog, variable.outputHigh);
+    auto *smooth = new QSpinBox(&dialog);
+    smooth->setRange(0, 60000);
+    smooth->setSuffix(" ms");
+    smooth->setValue(variable.smoothing);
+    form->addRow(mapping);
+    form->addRow(tr("Input start"), inLow);
+    form->addRow(tr("Input end"), inHigh);
+    form->addRow(tr("Output start"), outLow);
+    form->addRow(tr("Output end"), outHigh);
+    form->addRow(clamp);
+    form->addRow(tr("Smoothing"), smooth);
+    const auto update = [=](bool enabled) {
+        for (auto *field : QList<QWidget *>{inLow, inHigh, outLow, outHigh, clamp})
+            form->setRowVisible(field, enabled);
+    };
+    QObject::connect(mapping, &QCheckBox::toggled, &dialog, update);
+    update(mapping->isChecked());
+    auto *error = new QLabel(&dialog);
+    form->addRow(error);
+    QObject::connect(dialogButtons(dialog, *form), &QDialogButtonBox::accepted, &dialog, [&] {
+        variable.name = name->text().trimmed();
+        if (variable.name.isEmpty() || (mapping->isChecked() && inLow->value() == inHigh->value())) {
+            error->setText(tr("Enter a name and use two distinct input endpoints."));
+            return;
+        }
+        if (std::ranges::any_of(show.variables(), [&](const Variable &v) {
+            return v.id != variable.id && v.name.compare(variable.name, Qt::CaseInsensitive) == 0;
+        })) {
+            error->setText(tr("A variable already uses this name."));
+            return;
+        }
+        variable.mapping = mapping->isChecked();
+        variable.clamp = clamp->isChecked();
+        variable.inputLow = inLow->value();
+        variable.inputHigh = inHigh->value();
+        variable.outputLow = outLow->value();
+        variable.outputHigh = outHigh->value();
+        variable.smoothing = smooth->value();
+        dialog.accept();
+    });
+    if (dialog.exec() == QDialog::Accepted) show.saveVariable(std::move(variable));
+}
+
 void editPreset(Scenario &show, QWidget *parent, int index)
 {
     auto presets = show.presets();
     Preset preset = index < 0 ? Preset{} : presets.value(index);
     QDialog dialog(parent);
     dialog.setWindowTitle(tr("Preset"));
+    dialog.resize(600, 410);
     auto *form = new QFormLayout(&dialog);
     auto *name = new QLineEdit(preset.name, &dialog);
-    auto *value = new QDoubleSpinBox(&dialog);
-    value->setRange(-1e9, 1e9);
-    value->setDecimals(4);
-    value->setValue(preset.value);
+    auto *scope = new QComboBox(&dialog);
+    scope->addItems({tr("Empty"), tr("Full"), tr("Custom")});
+    scope->setCurrentIndex(int(preset.scope));
     form->addRow(tr("Name"), name);
-    form->addRow(tr("Target"), addressPicker(show, preset.target, false, &dialog, [&preset](Address a) { preset.target = a; }));
-    form->addRow(tr("Value"), value);
-    auto *error = new QLabel(&dialog);
-    form->addRow(error);
-    auto *buttons = dialogButtons(dialog, *form);
-    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
-        preset.name = name->text().trimmed();
-        preset.value = value->value();
-        if (preset.name.isEmpty() || !preset.target.device) {
-            error->setText(tr("Enter a name and select a target."));
-            return;
+    form->addRow(tr("Scope"), scope);
+    auto *entries = table(&dialog, {tr("Target"), tr("Value")});
+    form->addRow(entries);
+    auto *controls = new QHBoxLayout;
+    auto *add = new QPushButton(tr("Add target"), &dialog);
+    auto *edit = new QPushButton(tr("Edit value"), &dialog);
+    auto *remove = new QPushButton(tr("Remove target"), &dialog);
+    auto *capture = new QPushButton(tr("Capture current values"), &dialog);
+    for (auto *button : {add, edit, remove, capture}) controls->addWidget(button);
+    form->addRow(controls);
+    const auto refresh = [&] {
+        entries->setRowCount(int(preset.entries.size()));
+        for (int i = 0; i < preset.entries.size(); ++i) {
+            const auto &entry = preset.entries[i];
+            rowValues(entries, i, {label(show, entry.target), QString::number(entry.value, 'g', 8)});
         }
-        dialog.accept();
+        const bool custom = preset.scope == Preset::Scope::Custom;
+        add->setEnabled(custom);
+        remove->setEnabled(custom);
+        edit->setEnabled(preset.scope != Preset::Scope::Empty);
+        capture->setEnabled(preset.scope != Preset::Scope::Empty);
+    };
+    auto *status = new QLabel(&dialog);
+    status->setWordWrap(true);
+    form->addRow(status);
+    const auto captureValues = [&] {
+        if (preset.scope == Preset::Scope::Full) preset.entries.clear();
+        int unavailable = 0;
+        if (preset.scope == Preset::Scope::Full) {
+            for (const auto &target : show.presetScope()) {
+                if (const auto current = show.value(target)) preset.entries.append({target, *current});
+                else ++unavailable;
+            }
+        } else {
+            for (auto &entry : preset.entries) {
+                if (const auto current = show.value(entry.target)) entry.value = *current;
+                else ++unavailable;
+            }
+        }
+        status->setText(unavailable ? tr("%1 targets have no current value.").arg(unavailable) : QString());
+        refresh();
+    };
+    QObject::connect(scope, &QComboBox::currentIndexChanged, &dialog, [&](int selection) {
+        preset.scope = Preset::Scope(selection);
+        status->clear();
+        if (preset.scope == Preset::Scope::Empty) preset.entries.clear();
+        if (preset.scope == Preset::Scope::Full) captureValues();
+        refresh();
     });
+    QObject::connect(capture, &QPushButton::clicked, &dialog, captureValues);
+    QObject::connect(add, &QPushButton::clicked, &dialog, [&] {
+        QDialog targetDialog(&dialog);
+        targetDialog.setWindowTitle(tr("Preset target"));
+        auto *targetForm = new QFormLayout(&targetDialog);
+        Address address;
+        auto *value = numberField(&targetDialog, 0);
+        targetForm->addRow(tr("Target"), addressPicker(show, {}, false, &targetDialog, [&](Address chosen) {
+            address = chosen;
+            const auto action = chosen.path.section('/', 1);
+            const bool command = chosen.device == TimelineHolder && (action == "play" || action == "pause" || action == "stop" || action == "rewind");
+            value->setValue(show.value(chosen).value_or(command ? 1 : 0));
+        }));
+        targetForm->addRow(tr("Value"), value);
+        QObject::connect(dialogButtons(targetDialog, *targetForm), &QDialogButtonBox::accepted, &targetDialog, [&] {
+            if (address.device) targetDialog.accept();
+        });
+        if (targetDialog.exec() != QDialog::Accepted) return;
+        const auto found = std::ranges::find(preset.entries, address, &Preset::Entry::target);
+        if (found == preset.entries.end()) preset.entries.append({address, value->value()});
+        else found->value = value->value();
+        refresh();
+    });
+    const auto editValue = [&] {
+        const int row = entries->currentRow();
+        if (row < 0) return;
+        bool accepted;
+        const double value = QInputDialog::getDouble(&dialog, tr("Preset value"), tr("Value"),
+            preset.entries[row].value, -1e9, 1e9, 6, &accepted);
+        if (accepted) preset.entries[row].value = value;
+        refresh();
+    };
+    QObject::connect(entries, &QTableWidget::cellDoubleClicked, &dialog, editValue);
+    QObject::connect(edit, &QPushButton::clicked, &dialog, editValue);
+    QObject::connect(remove, &QPushButton::clicked, &dialog, [&] {
+        if (entries->currentRow() < 0) return;
+        preset.entries.removeAt(entries->currentRow());
+        refresh();
+    });
+    QObject::connect(dialogButtons(dialog, *form), &QDialogButtonBox::accepted, &dialog, [&] {
+        preset.name = name->text().trimmed();
+        if (!preset.name.isEmpty()) dialog.accept();
+        else status->setText(tr("Enter a preset name."));
+    });
+    refresh();
     if (dialog.exec() != QDialog::Accepted) return;
     if (index < 0) presets.append(preset);
     else presets[index] = preset;
@@ -432,6 +625,96 @@ QWidget *Scenario::parameterView(QWidget *parent)
     return panel;
 }
 
+void Scenario::confirmRemoveTimeline(QWidget *parent, quint64 id, QUndoStack *undo)
+{
+    const auto *selected = animation(id);
+    if (!selected) return;
+    if (QMessageBox::question(parent, tr("Delete timeline"),
+            tr("Delete “%1” and clear its references in rules, presets, tracks and cues? This clears the undo history.")
+                .arg(QString::fromStdString(selected->name)), QMessageBox::Yes | QMessageBox::Cancel,
+            QMessageBox::Cancel) != QMessageBox::Yes) return;
+    if (undo) undo->clear();
+    removeTimeline(id);
+}
+
+QWidget *Scenario::timelineList(QUndoStack *undo, QWidget *parent)
+{
+    auto *panel = new QWidget(parent);
+    auto *layout = column(panel);
+    auto *list = new QListWidget(panel);
+    layout->addWidget(list, 1);
+    auto *remove = new QPushButton(tr("Delete timeline"), panel);
+    layout->addWidget(remove);
+    const auto refresh = [=, this] {
+        const QSignalBlocker blocker(list);
+        list->clear();
+        for (const auto &[id, name] : timelines()) {
+            auto *item = new QListWidgetItem(name, list);
+            item->setData(Qt::UserRole, QVariant::fromValue<qulonglong>(id));
+            if (id == currentTimeline()) list->setCurrentItem(item);
+        }
+        remove->setEnabled(list->currentItem() != nullptr);
+    };
+    connect(this, &Scenario::changed, panel, refresh);
+    connect(this, &Scenario::selectionChanged, panel, refresh);
+    connect(list, &QListWidget::currentRowChanged, panel, [this, list] {
+        if (const auto *item = list->currentItem()) setCurrentTimeline(item->data(Qt::UserRole).toULongLong());
+    });
+    connect(remove, &QPushButton::clicked, panel, [=, this] { confirmRemoveTimeline(panel, currentTimeline(), undo); });
+    refresh();
+    return panel;
+}
+
+QWidget *Scenario::variablesView(QWidget *parent)
+{
+    auto *panel = new QWidget(parent);
+    auto *layout = column(panel);
+    auto *controls = new QHBoxLayout;
+    auto *add = new QPushButton(tr("+ Variable"), panel);
+    auto *edit = new QPushButton(tr("Edit"), panel);
+    auto *remove = new QPushButton(tr("Delete"), panel);
+    for (auto *button : {add, edit, remove}) controls->addWidget(button);
+    controls->addStretch();
+    layout->addLayout(controls);
+    auto *view = table(panel, {tr("Variable"), tr("Source"), tr("Input"), tr("Value")});
+    layout->addWidget(view);
+    const auto refresh = [=, this] {
+        const QSignalBlocker blocker(view);
+        view->setRowCount(int(m_variables.size()));
+        const auto text = [this](const Address &address) {
+            const auto current = value(address);
+            return current ? QString::number(*current, 'g', 7) : QStringLiteral("—");
+        };
+        for (int row = 0; row < m_variables.size(); ++row) {
+            const auto &variable = m_variables[row];
+            rowValues(view, row, {variable.name, addressName(variable.source), text(variable.source),
+                                  text({VariableHolder, QString::number(variable.id)})});
+        }
+        edit->setEnabled(view->currentRow() >= 0);
+        remove->setEnabled(view->currentRow() >= 0);
+    };
+    auto *timer = new QTimer(panel);
+    connect(timer, &QTimer::timeout, panel, [=] { if (view->isVisible()) refresh(); });
+    timer->start(100);
+    connect(this, &Scenario::changed, panel, refresh);
+    connect(view, &QTableWidget::itemSelectionChanged, panel, refresh);
+    connect(add, &QPushButton::clicked, panel, [=, this] { editVariable(*this, panel, {}); });
+    const auto open = [=, this] {
+        if (view->currentRow() >= 0) editVariable(*this, panel, m_variables.value(view->currentRow()));
+    };
+    connect(edit, &QPushButton::clicked, panel, open);
+    connect(view, &QTableWidget::cellDoubleClicked, panel, open);
+    connect(remove, &QPushButton::clicked, panel, [=, this] {
+        const auto variable = m_variables.value(view->currentRow());
+        if (variable.id && QMessageBox::question(panel, tr("Delete variable"),
+                tr("Delete “%1” and clear its references in rules, presets, tracks and clocks?").arg(variable.name),
+                QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) == QMessageBox::Yes)
+            removeVariable(variable.id);
+    });
+    refresh();
+    return panel;
+}
+
 QWidget *Scenario::timelineEditor(QUndoStack *undo, QWidget *parent)
 {
     auto *panel = new QWidget(parent);
@@ -441,10 +724,12 @@ QWidget *Scenario::timelineEditor(QUndoStack *undo, QWidget *parent)
     selector->setSizeAdjustPolicy(QComboBox::AdjustToContents);
     auto *add = new QPushButton(tr("+ Timeline"), panel);
     auto *rename = new QPushButton(tr("Rename"), panel);
+    auto *remove = new QPushButton(tr("Delete"), panel);
     auto *inspector = new QCheckBox(tr("Track inspector"), panel);
     toolbar->addWidget(selector, 1);
     toolbar->addWidget(add);
     toolbar->addWidget(rename);
+    toolbar->addWidget(remove);
     toolbar->addWidget(inspector);
     layout->addLayout(toolbar);
     auto *split = new QSplitter(Qt::Horizontal, panel);
@@ -457,12 +742,13 @@ QWidget *Scenario::timelineEditor(QUndoStack *undo, QWidget *parent)
     connect(inspector, &QCheckBox::toggled, filters, &QWidget::setVisible);
     layout->addWidget(split, 1);
 
-    const auto update = [this, selector, rename] {
+    const auto update = [this, selector, rename, remove] {
         const QSignalBlocker blocker(selector);
         selector->clear();
         for (const auto &[id, name] : timelines()) selector->addItem(name, QVariant::fromValue<qulonglong>(id));
         selector->setCurrentIndex(selector->findData(QVariant::fromValue<qulonglong>(currentTimeline())));
         rename->setEnabled(currentTimeline() != 0);
+        remove->setEnabled(currentTimeline() != 0);
     };
     connect(this, &Scenario::changed, panel, update);
     connect(this, &Scenario::selectionChanged, panel, update);
@@ -482,6 +768,9 @@ QWidget *Scenario::timelineEditor(QUndoStack *undo, QWidget *parent)
         auto edited = copy;
         edited.name = name.toStdString();
         setAnimation(edited.id, edited);
+    });
+    connect(remove, &QPushButton::clicked, panel, [this, panel, undo] {
+        confirmRemoveTimeline(panel, currentTimeline(), undo);
     });
     update();
     return panel;
@@ -521,7 +810,8 @@ QWidget *Scenario::sequenceEditor(QUndoStack *undo, QWidget *parent)
         group->setEnabled(index >= 0 && m_animations.size() > 1);
         clock->setEnabled(index >= 0);
         const auto &sequence = m_seq.sequence(index);
-        clock->setText(sequence.clockParam.empty() ? tr("Clock source") : QString::fromStdString(sequence.clockParam));
+        clock->setText(sequence.clockParam.empty() ? tr("Clock source")
+            : label(*this, {sequence.clockLayer, QString::fromStdString(sequence.clockParam)}));
         view->rebuild();
     };
     connect(this, &Scenario::changed, panel, update);
@@ -560,6 +850,7 @@ QWidget *Scenario::sequenceEditor(QUndoStack *undo, QWidget *parent)
         };
         menu.addAction(tr("Clear clock"), clock, [configure] { configure(0, {}); });
         menu.addSeparator();
+        addShowAddresses(menu, *this, true, false, [configure](Address address) { configure(address.device, address.path); });
         devices::addDeviceSources(&menu, m_context.devices, clock, [configure](quint64 id, const ParamInfo &param) {
             configure(id, QString::fromStdString(param.path));
         }, sequence.clockLayer, QString::fromStdString(sequence.clockParam));
@@ -677,13 +968,14 @@ QWidget *Scenario::presetEditor(QWidget *parent)
     for (auto *action : {add, edit, recall}) actions->addWidget(action);
     actions->addStretch();
     layout->addLayout(actions);
-    auto *presets = table(panel, {tr("Preset"), tr("Target"), tr("Value")});
+    auto *presets = table(panel, {tr("Preset"), tr("Scope"), tr("Values")});
     layout->addWidget(presets);
     const auto refresh = [this, presets] {
         presets->setRowCount(int(m_presets.size()));
         for (int i = 0; i < m_presets.size(); ++i) {
             const auto &p = m_presets[i];
-            rowValues(presets, i, {p.name, label(*this, p.target), QString::number(p.value)});
+            const QString scopes[] = {tr("Empty"), tr("Full"), tr("Custom")};
+            rowValues(presets, i, {p.name, scopes[int(p.scope)], QString::number(p.entries.size())});
         }
     };
     connect(this, &Scenario::changed, panel, refresh);
@@ -712,8 +1004,62 @@ QWidget *Scenario::activityView(QWidget *parent)
     layout->addLayout(actions);
     auto *view = table(panel, {tr("Timeline"), tr("State"), tr("Pass"), tr("Position"), tr("Progress")});
     layout->addWidget(view);
-    const auto update = [this, view] {
+    auto *waiting = table(panel, {tr("Rule"), tr("Waiting for"), tr("Action")});
+    layout->addWidget(waiting);
+    auto *cues = table(panel, {tr("Cue list"), tr("State"), tr("Next cue")});
+    layout->addWidget(cues);
+    auto *lastPreset = new QLabel(panel);
+    lastPreset->setWordWrap(true);
+    layout->addWidget(lastPreset);
+    const auto update = [this, view, waiting, cues, lastPreset] {
         if (!view->isVisible()) return;
+        const auto timelineName = [this](quint64 id) {
+            const auto *a = animation(id);
+            return a ? QString::fromStdString(a->name) : tr("Missing timeline");
+        };
+        waiting->setRowCount(int(m_triggers.size()));
+        for (int i = 0; i < m_triggers.size(); ++i) {
+            const auto &rule = m_triggers[i];
+            QString condition;
+            if (m_waiting.contains(std::size_t(i))) {
+                const auto dependency = rule.mode == Trigger::Mode::After &&
+                    state(rule.other) != core::scenario::State::Stopped ? rule.other : rule.timeline;
+                condition = tr("Queued · %1 to finish").arg(timelineName(dependency));
+            } else if (rule.onlyWhile && state(rule.onlyWhile) != core::scenario::State::Playing) {
+                condition = tr("%1 to play").arg(timelineName(rule.onlyWhile));
+            } else if (rule.completed) {
+                condition = tr("%1 to finish").arg(timelineName(rule.completed));
+            } else if (rule.timeline) {
+                condition = tr("%1 crosses %2 %3").arg(addressName(rule.source))
+                    .arg(rule.threshold).arg(rule.edge == Trigger::Edge::Rising ? "↑" : "↓");
+            } else {
+                condition = tr("Value from %1").arg(addressName(rule.source));
+            }
+            rowValues(waiting, i, {rule.name, condition, rule.timeline
+                ? tr("Play %1").arg(timelineName(rule.timeline)) : addressName(rule.target)});
+        }
+        cues->setRowCount(m_seq.count());
+        for (int i = 0; i < m_seq.count(); ++i) {
+            const auto &sequence = m_seq.sequence(i);
+            const int position = m_seq.positionOf(i);
+            int next = position + 1;
+            if (next >= int(sequence.steps.size())) next = sequence.loop ? 0 : -1;
+            QString cue = tr("End of list");
+            if (next >= 0 && next < int(sequence.steps.size())) {
+                const auto &step = sequence.steps[std::size_t(next)];
+                cue = QString::fromStdString(step.description);
+                if (cue.isEmpty()) cue = step.timeline ? timelineName(step.timeline)
+                    : step.snapshot ? snapshotName(step.snapshot) : tr("Cue %1").arg(next + 1);
+            }
+            const auto status = m_seq.active(i) ? tr("Cue in progress")
+                : next < 0 || sequence.steps.empty() ? tr("Idle")
+                : !sequence.clockParam.empty() && sequence.steps[std::size_t(next)].at >= 0
+                    ? tr("Waiting for GO or timecode %1 s").arg(sequence.steps[std::size_t(next)].at) : tr("Waiting for GO");
+            rowValues(cues, i, {QString::fromStdString(sequence.name), status, cue});
+        }
+        cues->setVisible(m_seq.count() > 0);
+        lastPreset->setText(m_lastPreset);
+        lastPreset->setVisible(!m_lastPreset.isEmpty());
         view->setRowCount(int(m_animations.size()));
         int row = 0;
         for (const auto &[id, a] : m_animations) {

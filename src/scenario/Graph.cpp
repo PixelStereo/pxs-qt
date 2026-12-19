@@ -230,8 +230,8 @@ private:
             } else {
                 auto [sensor, inserted] = sensors.try_emplace({rule.source.device, rule.source.path}, nullptr);
                 if (inserted)
-                    sensor->second = append(Kind::Sensor, quint64(i), m_scenario.context().devices.nameOf(rule.source.device),
-                                             rule.source.path, QPointF(0, i * 82));
+                    sensor->second = append(Kind::Sensor, quint64(i), m_scenario.addressName(rule.source),
+                                             tr("Signal"), QPointF(0, i * 82));
                 input = sensor->second;
             }
             connectNodes(input, gate, current().warn);
@@ -239,8 +239,8 @@ private:
                 const auto found = timelines.find(rule.timeline);
                 if (found != timelines.end()) connectNodes(gate, found->second, current().secondaryAccent);
             } else {
-                auto *target = append(Kind::Target, quint64(i), m_scenario.context().devices.nameOf(rule.target.device),
-                                      rule.target.path, QPointF(810, i * 82));
+                auto *target = append(Kind::Target, quint64(i), m_scenario.addressName(rule.target),
+                                      tr("Destination"), QPointF(810, i * 82));
                 connectNodes(gate, target, current().live);
             }
         }
