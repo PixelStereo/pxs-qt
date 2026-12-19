@@ -84,11 +84,52 @@ quint64 Scenario::addTimeline(const QString &name)
 void Scenario::removeTimeline(quint64 id)
 {
     if (!m_animations.erase(id)) return;
+    const bool wasCurrent = m_current == id;
     m_player.clearHistory(0, id);
     m_positions.erase(id);
     endSpan(id);
-    if (m_current == id)
-        setCurrentTimeline(m_animations.empty() ? 0 : m_animations.begin()->first);
+    if (wasCurrent) m_current = m_animations.empty() ? 0 : m_animations.begin()->first;
+    m_sessionBaseline.erase(id);
+    m_testBaseline.removeAll(id);
+    const auto belongs = [id](const Address &a) {
+        return a.device == TimelineHolder && a.path.startsWith(QString::number(id) + '/');
+    };
+    m_triggers.removeIf([&](const Trigger &r) {
+        return r.timeline == id || r.other == id || r.onlyWhile == id || r.completed == id
+            || belongs(r.source) || belongs(r.target);
+    });
+    for (auto &preset : m_presets)
+        preset.entries.removeIf([&](const auto &entry) { return belongs(entry.target); });
+    std::erase_if(m_values, [&](const auto &entry) { return belongs({entry.first.first, entry.first.second}); });
+    for (auto &[other, animation] : m_animations) {
+        for (auto &track : animation.tracks) {
+            if (belongs({track.holder, QString::fromStdString(track.path)})) {
+                track.holder = 0;
+                track.path.clear();
+            }
+        }
+    }
+    for (int index = 0; index < m_seq.count(); ++index) {
+        auto sequence = m_seq.sequence(index);
+        bool edited = false;
+        for (auto &step : sequence.steps) {
+            for (auto &action : step.actions) {
+                if (action.timeline == id) { action.timeline = 0; edited = true; }
+            }
+            if (step.timeline == id) { step.timeline = 0; edited = true; }
+        }
+        if (sequence.clockLayer == TimelineHolder && belongs({TimelineHolder, QString::fromStdString(sequence.clockParam)})) {
+            sequence.clockLayer = 0;
+            sequence.clockParam.clear();
+            edited = true;
+        }
+        if (edited) {
+            m_seq.stopSequence(index);
+            m_seq.setSequence(index, std::move(sequence));
+        }
+    }
+    syncGraph();
+    if (wasCurrent) emit selectionChanged();
     emit changed();
 }
 
@@ -104,6 +145,85 @@ void Scenario::setTriggers(QList<Trigger> triggers)
     m_triggers = std::move(triggers);
     syncGraph();
     emit changed();
+}
+
+void Scenario::saveVariable(Variable variable)
+{
+    if (!variable.id) variable.id = m_next++;
+    const auto found = std::ranges::find(m_variables, variable.id, &Variable::id);
+    if (found == m_variables.end()) m_variables.append(variable);
+    else *found = variable;
+    m_values.erase({VariableHolder, QString::number(variable.id)});
+    m_variableTargets.erase(variable.id);
+    syncGraph();
+    emit changed();
+}
+
+void Scenario::removeVariable(quint64 id)
+{
+    const Address address{VariableHolder, QString::number(id)};
+    if (!m_variables.removeIf([id](const Variable &v) { return v.id == id; })) return;
+    m_triggers.removeIf([&](const Trigger &r) { return r.source == address || r.target == address; });
+    for (auto &preset : m_presets)
+        preset.entries.removeIf([&](const auto &entry) { return entry.target == address; });
+    m_values.erase({address.device, address.path});
+    m_variableTargets.erase(id);
+    for (auto &[timeline, animation] : m_animations) {
+        for (auto &track : animation.tracks) {
+            if (track.holder == address.device && track.path == address.path.toStdString()) {
+                track.holder = 0;
+                track.path.clear();
+            }
+        }
+    }
+    for (int index = 0; index < m_seq.count(); ++index) {
+        auto sequence = m_seq.sequence(index);
+        if (sequence.clockLayer != address.device || sequence.clockParam != address.path.toStdString()) continue;
+        sequence.clockLayer = 0;
+        sequence.clockParam.clear();
+        m_seq.stopSequence(index);
+        m_seq.setSequence(index, std::move(sequence));
+    }
+    syncGraph();
+    emit changed();
+}
+
+std::optional<double> Scenario::value(const Address &address) const
+{
+    if (address.device == TimelineHolder) {
+        const auto *selected = animation(address.path.section('/', 0, 0).toULongLong());
+        if (!selected) return {};
+        const auto field = address.path.section('/', 1);
+        if (field == "seek") return selected->position();
+        if (field == "speed") return selected->speed;
+    }
+    double number;
+    if (!m_simulation && address.device < TimelineHolder &&
+        m_context.devices.value(address.device, address.path, &number)) return number;
+    const auto found = m_values.find({address.device, address.path});
+    if (found != m_values.end()) return found->second;
+    if (address.device < TimelineHolder && m_context.devices.value(address.device, address.path, &number))
+        return number;
+    return {};
+}
+
+QList<Address> Scenario::presetScope() const
+{
+    QList<Address> result;
+    for (const auto *device : m_context.devices.all()) {
+        for (const auto &param : m_context.devices.params(device->id)) {
+            using Param = core::tree::ParamInfo;
+            if ((param.access & Param::Write) && !param.components() &&
+                param.type != Param::Type::Text && param.type != Param::Type::Trigger)
+                result.append({device->id, QString::fromStdString(param.path)});
+        }
+    }
+    for (const auto &v : m_variables) result.append({VariableHolder, QString::number(v.id)});
+    for (const auto &[id, animation] : m_animations) {
+        result.append({TimelineHolder, QString::number(id) + "/seek"});
+        result.append({TimelineHolder, QString::number(id) + "/speed"});
+    }
+    return result;
 }
 
 void Scenario::setPresets(QList<Preset> presets)
@@ -172,18 +292,26 @@ void Scenario::stopAll(Sequencer &sequencer)
 {
     sequencer.stopAll();
     m_graph.cancelWaiting();
+    m_waiting.clear();
     stopReplay();
     for (const auto &[id, a] : m_animations)
         if (a.state != tl::State::Stopped) transport(id, tl::Action::Stop);
+    m_deferredWrites.clear();
 }
 
 bool Scenario::recall(int index)
 {
     if (index < 0 || index >= m_presets.size()) return false;
-    const auto &preset = m_presets[index];
-    const bool sent = output(preset.target, preset.value, true);
-    note(preset.name, sent ? tr("Preset recalled") : tr("Target unavailable"));
-    return sent;
+    const auto preset = m_presets[index];
+    int sent = 0;
+    for (const auto &entry : preset.entries)
+        if (output(entry.target, entry.value, true)) ++sent;
+    const auto count = preset.entries.size();
+    const auto result = sent == count ? tr("Preset recalled · %1 values").arg(sent)
+                                       : tr("Preset recalled · %1 / %2 values sent").arg(sent).arg(count);
+    m_lastPreset = tr("%1 · %2").arg(preset.name, result);
+    note(preset.name, result);
+    return sent == count;
 }
 
 QString Scenario::snapshotName(quint64 id) const
@@ -215,6 +343,8 @@ void Scenario::replay()
     setSimulation(true);
     stopAll(m_seq);
     m_graph.reset();
+    m_waiting.clear();
+    m_variableTargets.clear();
     for (const auto id : m_testBaseline) transport(id, tl::Action::Play);
     input(m_lastTest->first, m_lastTest->second);
 }
@@ -227,6 +357,8 @@ void Scenario::setSimulation(bool on)
     m_simulation = on;
     m_values.clear();
     m_graph.reset();
+    m_waiting.clear();
+    m_variableTargets.clear();
     emit simulationChanged(on);
 }
 
@@ -238,6 +370,8 @@ void Scenario::syncGraph()
         rules.push_back({coreAddress(t.source), coreAddress(t.target), t.timeline, t.other, t.onlyWhile,
                          t.completed, t.threshold, t.debounce, t.mode, t.retrigger, t.edge});
     m_graph.setRules(std::move(rules));
+    m_waiting.clear();
+    for (const auto &[key, number] : m_values) m_graph.seed(coreAddress({key.first, key.second}), number);
 }
 
 logic::State Scenario::state(logic::Id id) const
@@ -277,6 +411,8 @@ void Scenario::replaySession()
     setSimulation(true);
     stopAll(m_seq);
     m_graph.reset();
+    m_waiting.clear();
+    m_variableTargets.clear();
     m_sequenceClock.reset();
     m_sequenceClock.setSequences(m_seq.document().sequences);
     m_values = m_sessionInitialValues;
@@ -316,6 +452,28 @@ void Scenario::input(Address source, double value, logic::Time logicalTime)
         note(tr("Session"), tr("Capture limit reached"));
     }
     const QScopedValueRollback cause(m_cause, m_nextCause++);
+    const auto time = logicalTime < 0 ? m_uptime.elapsed() : logicalTime;
+    evaluate(source, value, time);
+    for (const auto &variable : m_variables) {
+        if (source != variable.source) continue;
+        const Address destination{VariableHolder, QString::number(variable.id)};
+        double mapped = value;
+        if (variable.mapping) {
+            double ratio = (value - variable.inputLow) / (variable.inputHigh - variable.inputLow);
+            if (variable.clamp) ratio = qBound(0.0, ratio, 1.0);
+            mapped = std::lerp(variable.outputLow, variable.outputHigh, ratio);
+        }
+        if (!std::isfinite(mapped)) continue;
+        if (variable.smoothing && this->value(destination)) m_variableTargets[variable.id] = mapped;
+        else evaluate(destination, mapped, time);
+    }
+}
+
+void Scenario::evaluate(const Address &source, double value, logic::Time time)
+{
+    const auto key = std::pair{source.device, source.path};
+    if (!std::isfinite(value) || !m_evaluating.insert(key).second) return;
+    const auto address = coreAddress(source);
     m_values[{source.device, source.path}] = value;
     const auto monitored = std::ranges::find_if(m_triggers, [&](const Trigger &rule) {
         return !rule.completed && rule.source == source && rule.timeline != 0;
@@ -328,9 +486,10 @@ void Scenario::input(Address source, double value, logic::Time logicalTime)
     m_sequenceClock.advance([&](auto device, const std::string &path) {
         return address.device == device && address.path == path ? value : std::numeric_limits<double>::quiet_NaN();
     }, [this](auto sequence, auto cue) { m_seq.cueById(sequence, cue); });
-    m_graph.input(address, value, logicalTime < 0 ? m_uptime.elapsed() : logicalTime, m_cause,
+    m_graph.input(address, value, time, m_cause,
                   [this](auto id) { return state(id); },
                   [this](const auto &decision) { dispatch(decision); });
+    m_evaluating.erase(key);
 }
 
 void Scenario::dispatch(const logic::Decision &decision)
@@ -343,13 +502,13 @@ void Scenario::dispatch(const logic::Decision &decision)
         note(addressName(rule.source), tr("Threshold crossed · %1").arg(decision.value));
         break;
     case Kind::Relay: output(rule.target, decision.value); break;
-    case Kind::Start: transport(decision.timeline, tl::Action::Play); break;
+    case Kind::Start: m_waiting.erase(decision.rule); transport(decision.timeline, tl::Action::Play); break;
     case Kind::Stop: transport(decision.timeline, tl::Action::Stop); break;
-    case Kind::Missing: note(rule.name, tr("Missing timeline or invalid dependency")); break;
+    case Kind::Missing: m_waiting.erase(decision.rule); note(rule.name, tr("Missing timeline or invalid dependency")); break;
     case Kind::Blocked: note(rule.name, tr("Required timeline is not playing")); break;
     case Kind::Cooldown: note(rule.name, tr("Ignored · debounce")); break;
     case Kind::Busy: note(rule.name, tr("Ignored · already running")); break;
-    case Kind::Waiting: note(rule.name, tr("Waiting for completion")); break;
+    case Kind::Waiting: m_waiting.insert(decision.rule); note(rule.name, tr("Waiting for completion")); break;
     }
 }
 
@@ -372,11 +531,26 @@ void Scenario::tick()
             note(QString::fromStdString(animation.name), tr("Completed"));
         }
     }
+    for (const auto &write : std::exchange(m_deferredWrites, {}))
+        output(write.address, write.value, write.event);
+    for (const auto &variable : m_variables) {
+        const auto target = m_variableTargets.find(variable.id);
+        if (target == m_variableTargets.end()) continue;
+        const Address destination{VariableHolder, QString::number(variable.id)};
+        const double goal = target->second;
+        const auto last = value(destination).value_or(goal);
+        const QScopedValueRollback cause(m_cause, m_nextCause++);
+        const double next = std::lerp(last, goal, -std::expm1(-1000 * dt / variable.smoothing));
+        const bool settled = std::abs(next - goal) <= 1e-8 * std::max(1.0, std::abs(goal));
+        if (settled) m_variableTargets.erase(target);
+        evaluate(destination, settled ? goal : next, m_uptime.elapsed());
+    }
     const auto status = [this](auto id) { return state(id); };
     const auto send = [this](const auto &decision) { dispatch(decision); };
     for (const auto id : completed)
         m_graph.completed(id, m_uptime.elapsed(), m_nextCause++, status, send);
     m_graph.advance(status, send);
+    publishTimelineSignals();
     if (m_replaying) {
         for (const auto &sample : m_session.due(m_sessionClock.elapsed()))
             input({sample.source.device, QString::fromStdString(sample.source.path)}, sample.value, m_replayOrigin + sample.offset);
@@ -407,12 +581,62 @@ void Scenario::endSpan(quint64 id, bool completed)
 
 QString Scenario::addressName(const Address &a) const
 {
-    return m_context.devices.nameOf(a.device) + "  " + a.path;
+    if (a.device == VariableHolder) {
+        const auto found = std::ranges::find(m_variables, a.path.toULongLong(), &Variable::id);
+        return found == m_variables.end() ? tr("Missing variable") : found->name;
+    }
+    if (a.device == TimelineHolder) {
+        const auto *selected = animation(a.path.section('/', 0, 0).toULongLong());
+        return selected ? QString::fromStdString(selected->name) + " · " + a.path.section('/', 1)
+                        : tr("Missing timeline");
+    }
+    return a.device ? m_context.devices.nameOf(a.device) + "  " + a.path : tr("Unassigned");
+}
+
+void Scenario::publishTimelineSignals()
+{
+    for (const auto &[id, animation] : m_animations) {
+        const auto prefix = QString::number(id) + '/';
+        for (const auto &[path, number] : {std::pair{QString("position"), animation.position()},
+                                          std::pair{QString("progress"), animation.progress()},
+                                          std::pair{QString("playing"), double(animation.state == tl::State::Playing)}}) {
+            const Address signal{TimelineHolder, prefix + path};
+            const auto prior = value(signal);
+            if (!prior || *prior != number) {
+                const QScopedValueRollback cause(m_cause, m_nextCause++);
+                evaluate(signal, number, m_uptime.elapsed());
+            }
+        }
+    }
 }
 
 bool Scenario::output(Address address, double value, bool event)
 {
     if (!address.device || address.path.isEmpty() || !std::isfinite(value)) return false;
+    if (address.device >= TimelineHolder && m_writing) {
+        m_deferredWrites.append({address, value, event});
+        return true;
+    }
+    if (address.device == VariableHolder) {
+        if (std::ranges::find(m_variables, address.path.toULongLong(), &Variable::id) == m_variables.end()
+            || m_evaluating.contains({address.device, address.path})) return false;
+        m_variableTargets.erase(address.path.toULongLong());
+        evaluate(address, value, m_uptime.elapsed());
+        return true;
+    }
+    if (address.device == TimelineHolder) {
+        const auto id = address.path.section('/', 0, 0).toULongLong();
+        if (!animation(id)) return false;
+        const auto action = address.path.section('/', 1);
+        if (action == "seek") transport(id, tl::Action::Seek, value);
+        else if (action == "speed") transport(id, tl::Action::Speed, value);
+        else if ((event || value != 0) && action == "play") transport(id, tl::Action::Play);
+        else if ((event || value != 0) && action == "pause") transport(id, tl::Action::Pause);
+        else if ((event || value != 0) && action == "stop") transport(id, tl::Action::Stop);
+        else if ((event || value != 0) && action == "rewind") transport(id, tl::Action::Rewind);
+        else return false;
+        return true;
+    }
     if (m_writing && !event) {
         // A later track owner wins without alternating packets each frame.
         for (auto it = m_animations.upper_bound(m_writing); it != m_animations.end(); ++it) {
@@ -458,14 +682,20 @@ bool Scenario::setColor(std::uint64_t id, const std::string &path, const std::ar
 bool Scenario::setEvent(std::uint64_t id, const std::string &path, const tl::Key &key)
 {
     const auto address = QString::fromStdString(path);
-    if (key.args.empty()) return output({id, address}, key.v, true);
+    if (id >= TimelineHolder || key.args.empty()) return output({id, address}, key.v, true);
     return id && !address.isEmpty() && (m_simulation || m_context.devices.sendEvent(id, address, key.args));
 }
 
 bool Scenario::currentNumber(std::uint64_t id, const std::string &path, double *value) const
 {
     const auto name = QString::fromStdString(path);
-    if (!m_simulation) return m_context.devices.value(id, name, value);
+    if (id >= TimelineHolder) {
+        const auto current = this->value({id, name});
+        if (!current) return false;
+        *value = *current;
+        return true;
+    }
+    if (!m_simulation && id < TimelineHolder) return m_context.devices.value(id, name, value);
     const auto it = m_values.find({id, name});
     if (it == m_values.end()) return false;
     *value = it->second;
@@ -484,7 +714,24 @@ bool Scenario::animationFilterSignal(const anim::Player::Key &key, double *input
 
 std::vector<core::tree::ParamInfo> Scenario::animatableParams(std::uint64_t id) const
 {
-    return m_context.devices.params(id);
+    if (id < TimelineHolder) return m_context.devices.params(id);
+    std::vector<core::tree::ParamInfo> result;
+    const auto add = [&](QString path, QString name) {
+        core::tree::ParamInfo param;
+        param.path = path.toStdString();
+        param.label = name.toStdString();
+        param.animatable = true;
+        result.push_back(std::move(param));
+    };
+    if (id == VariableHolder) {
+        for (const auto &variable : m_variables) add(QString::number(variable.id), variable.name);
+    } else {
+        for (const auto &[timeline, name] : timelines()) {
+            add(QString::number(timeline) + "/seek", tr("%1 · Position").arg(name));
+            add(QString::number(timeline) + "/speed", tr("%1 · Speed").arg(name));
+        }
+    }
+    return result;
 }
 
 std::optional<QPointF> Scenario::timelinePosition(quint64 id) const
@@ -509,7 +756,7 @@ void Scenario::setRulePosition(int index, QPointF position)
 
 QJsonObject Scenario::toJson() const
 {
-    QJsonArray timelines, rules, presets, positions, samples, baseline, initialValues;
+    QJsonArray timelines, rules, presets, variables, positions, samples, baseline, initialValues;
     for (const auto &[id, animation] : m_animations)
         timelines.append(QJsonDocument::fromJson(QByteArray::fromStdString(anim::toJson(animation))).object());
     for (const auto &t : m_triggers) {
@@ -526,18 +773,26 @@ QJsonObject Scenario::toJson() const
     for (const auto &[id, time] : m_sessionBaseline) baseline.append(QJsonArray{idText(id), time});
     for (const auto &[key, value] : m_sessionInitialValues)
         initialValues.append(QJsonArray{idText(key.first), key.second, value});
-    for (const auto &p : m_presets)
-        presets.append(QJsonObject{{"name", p.name}, {"target", saveAddress(p.target)}, {"value", p.value}});
+    for (const auto &p : m_presets) {
+        QJsonArray entries;
+        for (const auto &entry : p.entries)
+            entries.append(QJsonObject{{"target", saveAddress(entry.target)}, {"value", entry.value}});
+        presets.append(QJsonObject{{"name", p.name}, {"scope", int(p.scope)}, {"entries", entries}});
+    }
+    for (const auto &v : m_variables)
+        variables.append(QJsonObject{{"id", idText(v.id)}, {"name", v.name}, {"source", saveAddress(v.source)},
+            {"mapping", v.mapping}, {"clamp", v.clamp}, {"inputLow", v.inputLow}, {"inputHigh", v.inputHigh},
+            {"outputLow", v.outputLow}, {"outputHigh", v.outputHigh}, {"smoothing", v.smoothing}});
     return {{"timelines", timelines}, {"sequences", QJsonDocument::fromJson(QByteArray::fromStdString(m_seq.toJson())).object()},
-            {"triggers", rules}, {"presets", presets}, {"current", idText(m_current)}, {"nextId", idText(m_next)},
+            {"triggers", rules}, {"variables", variables}, {"presets", presets}, {"current", idText(m_current)}, {"nextId", idText(m_next)},
             {"positions", positions}, {"session", QJsonObject{{"samples", samples}, {"baseline", baseline}, {"initialValues", initialValues}}}};
 }
 
-bool Scenario::fromJson(const QJsonObject &object)
+bool Scenario::fromJson(const QJsonObject &object, const std::function<bool()> &prepare)
 {
     using core::sequence::documentFromJson;
     if (!object["timelines"].isArray() || !object["sequences"].isObject()
-        || !object["triggers"].isArray() || !object["presets"].isArray()) return false;
+        || !object["triggers"].isArray() || !object["presets"].isArray() || !object["variables"].isArray()) return false;
     const auto sequence = documentFromJson(QJsonDocument(object["sequences"].toObject()).toJson().toStdString());
     if (!sequence) return false;
 
@@ -545,12 +800,12 @@ bool Scenario::fromJson(const QJsonObject &object)
     quint64 next = std::max<quint64>(readId(object["nextId"]), 1);
     for (const auto &entry : object["timelines"].toArray()) {
         auto animation = anim::animationFromJson(QJsonDocument(entry.toObject()).toJson().toStdString());
-        if (!animation || !animation->id || animation->id >= std::numeric_limits<quint64>::max() - 1
+        if (!animation || !animation->id || animation->id >= TimelineHolder - 1
             || loaded.contains(animation->id)) return false;
         next = std::max(next, quint64(animation->id) + 1);
         loaded.emplace(animation->id, std::move(*animation));
     }
-    if (next >= std::numeric_limits<quint64>::max() - 1) return false;
+    if (next >= TimelineHolder - 1) return false;
     QList<Trigger> triggers;
     for (const auto &entry : object["triggers"].toArray()) {
         const auto t = entry.toObject();
@@ -567,7 +822,29 @@ bool Scenario::fromJson(const QJsonObject &object)
     QList<Preset> presets;
     for (const auto &entry : object["presets"].toArray()) {
         const auto p = entry.toObject();
-        presets.append({p["name"].toString(), readAddress(p["target"]), p["value"].toDouble()});
+        const int scope = p["scope"].toInt(-1);
+        if (scope < 0 || scope > 2 || !p["entries"].isArray()) return false;
+        Preset preset{p["name"].toString(), Preset::Scope(scope), {}};
+        for (const auto &item : p["entries"].toArray()) {
+            const auto entry = item.toObject();
+            preset.entries.append({readAddress(entry["target"]), entry["value"].toDouble()});
+        }
+        presets.append(std::move(preset));
+    }
+    QList<Variable> variables;
+    for (const auto &entry : object["variables"].toArray()) {
+        const auto v = entry.toObject();
+        const auto id = readId(v["id"]);
+        if (!id || id >= TimelineHolder - 1 || loaded.contains(id) ||
+            std::ranges::find(variables, id, &Variable::id) != variables.end()) return false;
+        next = std::max(next, id + 1);
+        Variable variable{id, v["name"].toString(), readAddress(v["source"]), v["mapping"].toBool(),
+            v["clamp"].toBool(), v["inputLow"].toDouble(), v["inputHigh"].toDouble(),
+            v["outputLow"].toDouble(), v["outputHigh"].toDouble(), v["smoothing"].toInt(-1)};
+        if (variable.name.isEmpty() || variable.source.device >= TimelineHolder ||
+            (variable.mapping && variable.inputLow == variable.inputHigh) ||
+            variable.smoothing < 0 || variable.smoothing > 60000) return false;
+        variables.append(std::move(variable));
     }
     logic::Session session;
     const auto stored = object["session"].toObject();
@@ -576,6 +853,7 @@ bool Scenario::fromJson(const QJsonObject &object)
         if (row.size() != 4 || !session.append({row[0].toInteger(-1),
                 {readId(row[1]), row[2].toString().toStdString()}, row[3].toDouble(NAN)})) return false;
     }
+    if (prepare && !prepare()) return false;
     stopRecording();
     stopAll(m_seq);
     m_session = std::move(session);
@@ -600,9 +878,13 @@ bool Scenario::fromJson(const QJsonObject &object)
     m_current = readId(object["current"]);
     if (!animation(m_current)) m_current = m_animations.empty() ? 0 : m_animations.begin()->first;
     m_triggers = std::move(triggers);
-    syncGraph();
     m_presets = std::move(presets);
+    m_lastPreset.clear();
+    m_variableTargets.clear();
+    m_deferredWrites.clear();
+    m_variables = std::move(variables);
     m_values.clear();
+    syncGraph();
     m_conflicts.clear();
     m_events.clear();
     m_runs.clear();
