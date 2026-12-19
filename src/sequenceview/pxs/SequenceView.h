@@ -8,6 +8,7 @@
 #include <pxs/Sequencer.h>
 
 #include <QUndoCommand>
+#include <QPointer>
 #include <QWidget>
 
 #include <set>
@@ -48,7 +49,8 @@ public:
     void undo() override;
 
 private:
-    Sequencer &m_seq;
+    QPointer<Sequencer> m_seq;
+    quint64 m_revision;
     quint64 m_id;
     bool m_applied;
     Sequencer::Sequence m_before, m_after;
@@ -63,7 +65,8 @@ public:
     void undo() override;
 
 private:
-    Sequencer &m_seq;
+    QPointer<Sequencer> m_seq;
+    quint64 m_revision;
     std::vector<Sequencer::TimingProfile> m_before, m_after;
     bool m_applied;
 };
