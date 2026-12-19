@@ -22,6 +22,15 @@ namespace pxs {
 
 namespace {
 
+// A document can veto close while prompting for unsaved changes.
+[[maybe_unused]] bool closeForUpdate()
+{
+    QApplication::closeAllWindows();
+    for (const auto *window : QApplication::topLevelWidgets())
+        if (window->isVisible() && window->windowType() != Qt::ToolTip) return false;
+    return true;
+}
+
 QString thisArch()
 {
     const QString cpu = QSysInfo::currentCpuArchitecture();
@@ -124,7 +133,13 @@ void UpdateInstaller::install(const ReleaseAsset &asset, QWidget *window)
     delete dir;
 
     auto *file = new QFile(folder + "/" + asset.name, this);
-    if (!file->open(QIODevice::WriteOnly)) { file->deleteLater(); emit failed(file->errorString()); return; }
+    if (!file->open(QIODevice::WriteOnly)) {
+        const auto error = file->errorString();
+        file->deleteLater();
+        QDir(folder).removeRecursively();
+        emit failed(error);
+        return;
+    }
 
     auto *net = new QNetworkAccessManager(this);
     QNetworkRequest request(asset.url);
@@ -137,16 +152,23 @@ void UpdateInstaller::install(const ReleaseAsset &asset, QWidget *window)
     progress->setMinimumDuration(0);
     progress->setValue(0);
     connect(progress, &QProgressDialog::canceled, reply, &QNetworkReply::abort);
-    connect(reply, &QNetworkReply::readyRead, this, [reply, file] { file->write(reply->readAll()); });
+    const QPointer<QProgressDialog> dialog(progress);
+    connect(reply, &QNetworkReply::readyRead, this, [reply, file] {
+        const auto bytes = reply->readAll();
+        if (file->write(bytes) != bytes.size()) reply->abort();
+    });
     connect(reply, &QNetworkReply::downloadProgress, progress, [progress](qint64 got, qint64 total) {
         if (total > 0) progress->setValue(int(got * 100 / total));
     });
 
     connect(reply, &QNetworkReply::finished, this, [=, this] {
-        file->write(reply->readAll());
+        const auto bytes = reply->readAll();
+        const bool written = file->error() == QFile::NoError && file->write(bytes) == bytes.size() && file->flush();
         file->close();
-        progress->close();
-        progress->deleteLater();
+        if (dialog) {
+            dialog->close();
+            dialog->deleteLater();
+        }
         const auto error = reply->error();
         const QString text = reply->errorString();
         reply->deleteLater();
@@ -156,12 +178,15 @@ void UpdateInstaller::install(const ReleaseAsset &asset, QWidget *window)
             file->deleteLater();
             emit failed(why);
         };
+        if (!written) return fail(tr("the download could not be saved"));
         if (error == QNetworkReply::OperationCanceledError) return fail(tr("cancelled"));
         if (error != QNetworkReply::NoError) return fail(text);
 
         QFile check(file->fileName());
         QCryptographicHash hash(QCryptographicHash::Sha256);
-        if (!check.open(QIODevice::ReadOnly) || !hash.addData(&check))
+        const bool verified = check.open(QIODevice::ReadOnly) && hash.addData(&check);
+        check.close();
+        if (!verified)
             return fail(tr("the download cannot be read"));
         if (QString::fromLatin1(hash.result().toHex()) != asset.sha256)
             return fail(tr("the download does not match the checksum GitHub announces"));
@@ -174,9 +199,10 @@ void UpdateInstaller::install(const ReleaseAsset &asset, QWidget *window)
 void UpdateInstaller::finish(const QString &path)
 {
     const QString folder = QFileInfo(path).absolutePath();
-    [[maybe_unused]] auto fail = [&](const QString &why) {
+    const QPointer<UpdateInstaller> owner(this);
+    [[maybe_unused]] auto fail = [owner, folder](const QString &why) {
         QDir(folder).removeRecursively();
-        emit failed(why);
+        if (owner) emit owner->failed(why);
     };
     const QString pid = QString::number(QCoreApplication::applicationPid());
     const QString scriptPath = folder + "/swap.sh";
@@ -184,9 +210,9 @@ void UpdateInstaller::finish(const QString &path)
     auto writeScript = [scriptPath] {
         QFile s(scriptPath);
         if (!s.open(QIODevice::WriteOnly)) return false;
-        s.write(swapScript().toUtf8());
-        s.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
-        return true;
+        const auto script = swapScript().toUtf8();
+        return s.write(script) == script.size() && s.flush()
+            && s.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
     };
 
 #if defined(Q_OS_MACOS)
@@ -196,30 +222,37 @@ void UpdateInstaller::finish(const QString &path)
     unzip->start("/usr/bin/ditto", {"-x", "-k", path, out});
     connect(unzip, &QProcess::finished, this, [=, this](int code) {
         unzip->deleteLater();
-        auto failHere = [&](const QString &why) { QDir(folder).removeRecursively(); emit failed(why); };
+        const auto failHere = fail;
         const QStringList apps = QDir(out).entryList({"*.app"}, QDir::Dirs);
         if (code != 0 || apps.size() != 1) return failHere(tr("the download holds no application"));
         if (!writeScript()) return failHere(tr("the update cannot be prepared"));
+        if (!closeForUpdate()) return failHere(tr("update cancelled"));
         if (!QProcess::startDetached("/bin/sh", {scriptPath, pid, runningBundle(), out + "/" + apps.first(), folder, "/usr/bin/open"}))
             return failHere(tr("the update cannot be started"));
-        QApplication::closeAllWindows();
     });
 #elif defined(Q_OS_LINUX)
     const QString target = qEnvironmentVariable("APPIMAGE");
     const QString staged = target + ".new";
-    QFile::remove(staged);
     if (target.isEmpty() || !QFile::copy(path, staged)) return fail(tr("the AppImage cannot be replaced"));
-    QFile::setPermissions(staged, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner | QFileDevice::ReadGroup |
+    const bool executable = QFile::setPermissions(staged, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner | QFileDevice::ReadGroup |
                                       QFileDevice::ExeGroup | QFileDevice::ReadOther | QFileDevice::ExeOther);
-    if (!writeScript()) return fail(tr("the update cannot be prepared"));
+    if (!executable || !writeScript()) {
+        QFile::remove(staged);
+        return fail(tr("the update cannot be prepared"));
+    }
+    if (!closeForUpdate()) {
+        QFile::remove(staged);
+        return fail(tr("update cancelled"));
+    }
     // `$5 $2`: the new AppImage is started with its own path as its first argument, so go through env
-    if (!QProcess::startDetached("/bin/sh", {scriptPath, pid, target, staged, folder, "/usr/bin/env"}))
+    if (!QProcess::startDetached("/bin/sh", {scriptPath, pid, target, staged, folder, "/usr/bin/env"})) {
+        QFile::remove(staged);
         return fail(tr("the update cannot be started"));
-    QApplication::closeAllWindows();
+    }
 #elif defined(Q_OS_WIN)
     Q_UNUSED(pid) Q_UNUSED(writeScript)
+    if (!closeForUpdate()) return fail(tr("update cancelled"));
     if (!QProcess::startDetached(path, {"/S"})) return fail(tr("the installer cannot be started"));
-    QApplication::closeAllWindows();
 #else
     Q_UNUSED(writeScript) Q_UNUSED(pid)
     fail(tr("this system cannot update itself"));
