@@ -24,6 +24,20 @@ struct Address {
     bool operator==(const Address &) const = default;
 };
 
+// Track holders are serialized as exact JSON numbers.
+inline constexpr quint64 VariableHolder = (quint64(1) << 53) - 1;
+inline constexpr quint64 TimelineHolder = VariableHolder - 1;
+
+struct Variable {
+    quint64 id = 0;
+    QString name;
+    Address source;
+    bool mapping = false;
+    bool clamp = true;
+    double inputLow = 0, inputHigh = 1, outputLow = 0, outputHigh = 1;
+    int smoothing = 0; // response time in milliseconds
+};
+
 struct Trigger {
     using Mode = core::scenario::Mode;
     using Retrigger = core::scenario::Retrigger;
@@ -43,9 +57,11 @@ struct Trigger {
 };
 
 struct Preset {
+    enum class Scope { Empty, Full, Custom };
+    struct Entry { Address target; double value = 0; };
     QString name;
-    Address target;
-    double value = 0;
+    Scope scope = Scope::Empty;
+    QList<Entry> entries;
 };
 
 struct Event {
@@ -83,6 +99,13 @@ public:
     void removeTimeline(quint64 id);
     void setCurrentTimeline(quint64 id);
     void setTriggers(QList<Trigger> triggers);
+    const QList<Variable> &variables() const { return m_variables; }
+    void saveVariable(Variable variable);
+    void removeVariable(quint64 id);
+    QString addressName(const Address &address) const;
+    std::optional<double> value(const Address &address) const;
+    QList<Address> presetScope() const;
+    void confirmRemoveTimeline(QWidget *parent, quint64 id, QUndoStack *undo);
     void setPresets(QList<Preset> presets);
     const QList<Trigger> &triggers() const { return m_triggers; }
     const QList<Preset> &presets() const { return m_presets; }
@@ -109,9 +132,11 @@ public:
     bool recall(int index);
     void transport(quint64 id, core::timeline::Action action, double value = 0);
     QJsonObject toJson() const;
-    bool fromJson(const QJsonObject &object);
+    bool fromJson(const QJsonObject &object, const std::function<bool()> &prepare = {});
 
     // Independent embeddable views of the same model.
+    QWidget *variablesView(QWidget *parent = nullptr);
+    QWidget *timelineList(QUndoStack *undo, QWidget *parent = nullptr);
     QWidget *parameterView(QWidget *parent = nullptr);
     QWidget *timelineEditor(QUndoStack *undo, QWidget *parent = nullptr);
     QWidget *sequenceEditor(QUndoStack *undo, QWidget *parent = nullptr);
@@ -160,7 +185,8 @@ private:
     bool setPoint(std::uint64_t holder, const std::string &path, double x, double y) override;
     bool setEvent(std::uint64_t holder, const std::string &path, const core::timeline::Key &key) override;
     bool currentNumber(std::uint64_t holder, const std::string &path, double *value) const override;
-    QString addressName(const Address &address) const;
+    void evaluate(const Address &source, double value, core::scenario::Time time);
+    void publishTimelineSignals();
 
     devicemanager::Context &m_context;
     pxs::BeatClock m_beat;
@@ -180,6 +206,13 @@ private:
     std::map<quint64, double> m_sessionBaseline;
     std::map<std::pair<quint64, QString>, double> m_sessionInitialValues;
     QList<Preset> m_presets;
+    QString m_lastPreset;
+    QList<Variable> m_variables;
+    std::map<quint64, double> m_variableTargets;
+    struct DeferredWrite { Address address; double value; bool event; };
+    QList<DeferredWrite> m_deferredWrites;
+    std::set<std::pair<quint64, QString>> m_evaluating;
+    std::set<std::size_t> m_waiting;
     QList<Event> m_events;
     QList<RunSpan> m_runs;
     QList<Sample> m_samples;
