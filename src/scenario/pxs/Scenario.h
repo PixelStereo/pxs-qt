@@ -62,6 +62,7 @@ struct Preset {
     QString name;
     Scope scope = Scope::Empty;
     QList<Entry> entries;
+    quint64 id = 0; // Zero requests a new identity on insertion.
 };
 
 struct Event {
@@ -177,6 +178,9 @@ private:
     core::scenario::State state(core::scenario::Id id) const;
     void dispatch(const core::scenario::Decision &decision);
     void tick();
+    void advanceTimelines(double dt, core::scenario::Time now);
+    void receive(Address source, double value);
+    void drainInputs();
     void note(const QString &source, const QString &result);
     void endSpan(quint64 id, bool completed = false);
     bool output(Address address, double value, bool event = false);
@@ -186,7 +190,7 @@ private:
     bool setEvent(std::uint64_t holder, const std::string &path, const core::timeline::Key &key) override;
     bool currentNumber(std::uint64_t holder, const std::string &path, double *value) const override;
     void evaluate(const Address &source, double value, core::scenario::Time time);
-    void publishTimelineSignals();
+    void publishTimelineSignals(core::scenario::Time now);
 
     devicemanager::Context &m_context;
     pxs::BeatClock m_beat;
@@ -199,12 +203,19 @@ private:
     core::scenario::Graph m_graph;
     core::scenario::Session m_session;
     QElapsedTimer m_sessionClock;
-    qint64 m_replayOrigin = 0;
+    qint64 m_captureOrigin = 0, m_replayOrigin = 0, m_replayOffset = 0;
+    quint64 m_replayGeneration = 0;
+    struct PendingInput { Address source; double value; qint64 time; };
+    QList<PendingInput> m_inputs;
+    bool m_draining = false;
+    bool m_overflow = false;
     bool m_recording = false, m_replaying = false;
     QTimer m_sessionUiTimer;
     std::map<quint64, QPointF> m_positions;
     std::map<quint64, double> m_sessionBaseline;
     std::map<std::pair<quint64, QString>, double> m_sessionInitialValues;
+    int presetIndex(quint64 id) const;
+    quint64 m_nextPreset = 1;
     QList<Preset> m_presets;
     QString m_lastPreset;
     QList<Variable> m_variables;

@@ -179,19 +179,20 @@ protected:
         class Edit final : public QUndoCommand {
         public:
             Edit(Scenario &model, anim::Animation original, anim::Animation replacement, const QString &text, const QString &merge)
-                : QUndoCommand(text), show(model), before(std::move(original)), after(std::move(replacement)), key(merge) {}
+                : QUndoCommand(text), show(&model), revision(model.sequencer().documentRevision()), before(std::move(original)), after(std::move(replacement)), key(merge) {}
             int id() const override { return key.isEmpty() ? -1 : 0x514c; }
             bool mergeWith(const QUndoCommand *command) override
             {
                 const auto *edit = dynamic_cast<const Edit *>(command);
-                if (!edit || &edit->show != &show || edit->after.id != after.id || edit->key != key) return false;
+                if (!edit || edit->show != show || edit->revision != revision || edit->after.id != after.id || edit->key != key) return false;
                 after = edit->after;
                 return true;
             }
-            void undo() override { show.setAnimation(before.id, before); }
-            void redo() override { show.setAnimation(after.id, after); }
+            void undo() override { if (show && show->sequencer().documentRevision() == revision) show->setAnimation(before.id, before); }
+            void redo() override { if (show && show->sequencer().documentRevision() == revision) show->setAnimation(after.id, after); }
         private:
-            Scenario &show;
+            QPointer<Scenario> show;
+            quint64 revision;
             anim::Animation before, after;
             QString key;
         };
@@ -861,13 +862,15 @@ QWidget *Scenario::sequenceEditor(QUndoStack *undo, QWidget *parent)
     });
     connect(preset, &QPushButton::clicked, panel, [this, panel, edit] {
         QStringList names;
-        for (int i = 0; i < m_presets.size(); ++i) names << QString("%1 · %2").arg(i + 1).arg(m_presets[i].name);
+        const auto choices = m_presets;
+        for (int i = 0; i < choices.size(); ++i) names << QString("%1 · %2").arg(i + 1).arg(choices[i].name);
         const auto selected = QInputDialog::getItem(panel, tr("Preset cue"), tr("Preset"), names, 0, false);
         const auto index = names.indexOf(selected);
         if (index < 0) return;
         Sequencer::Step step;
-        step.snapshot = quint64(index + 1);
-        step.description = m_presets[index].name.toStdString();
+        step.snapshot = choices[index].id;
+        if (!hasSnapshot(step.snapshot)) return;
+        step.description = snapshotName(step.snapshot).toStdString();
         edit(tr("Add preset cue"), [step](auto &seq) { seq.steps.push_back(step); });
     });
     connect(group, &QPushButton::clicked, panel, [this, panel, edit] {
