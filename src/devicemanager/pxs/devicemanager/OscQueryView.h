@@ -14,6 +14,8 @@
 #include <QLabel>
 #include <QTreeWidget>
 #include <memory>
+#include <functional>
+#include <optional>
 
 namespace pxs::remoteview {
 class NodeEditor;
@@ -29,11 +31,23 @@ public:
                  std::shared_ptr<pxs::oscquery::Client> client = {});
     ~OscQueryView() override;
 
+    // A missing state leaves the row without a checkbox.
+    using CheckState = std::function<std::optional<bool>(const QString &)>;
+    void setCheckStateProvider(CheckState provider);
+    void refreshChecks();
+    void setReadOnly(bool readOnly);
+    QString searchText() const { return m_search->text().trimmed(); }
+
     bool loaded() const { return m_client->tree().loaded(); }
     bool select(const QString &path); // brings the row of an address on screen, with its widgets
     QWidget *editorAt(const QString &path) const; // the widgets in that row, none until it has been on screen
 
+signals:
+    void pathChecked(const QString &path, bool checked);
+
 private:
+    CheckState m_checkState;
+    bool m_readOnly = false;
     void fill();
     void add(const pxs::core::oscquery::RemoteNode &node, QTreeWidgetItem *parent);
     void showEvent(QShowEvent *) override;

@@ -29,11 +29,11 @@ public:
     std::uint64_t received(std::uint64_t s, const std::string &p) const override { return remote.received(s, p); }
     bool setNumber(std::uint64_t s, const std::string &p, double v) override
     {
-        return told(remote.setNumber(s, p, v), pxs::convert::fromUtf8(p), QJsonArray{v});
+        return !m_view.m_readOnly && told(remote.setNumber(s, p, v), pxs::convert::fromUtf8(p), QJsonArray{v});
     }
     bool setValue(std::uint64_t s, const std::string &p, const pxs::core::Value &v) override
     {
-        return told(remote.setValue(s, p, v), pxs::convert::fromUtf8(p), QJsonArray{pxs::convert::toJson(v)});
+        return !m_view.m_readOnly && told(remote.setValue(s, p, v), pxs::convert::fromUtf8(p), QJsonArray{pxs::convert::toJson(v)});
     }
     bool told(bool ok, const QString &path, const QJsonArray &v)
     {
@@ -99,6 +99,13 @@ OscQueryView::OscQueryView(Context &context, const QString &host, quint16 port, 
         if (loaded()) fill();
     });
     m_tree = new QTreeWidget;
+    connect(m_tree, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem *item, int column) {
+        if (column || !m_checkState || !item->data(0, Qt::CheckStateRole).isValid()) return;
+        const auto path = item->data(0, Qt::UserRole).toString();
+        const auto old = m_checkState(path);
+        const bool checked = item->checkState(0) == Qt::Checked;
+        if (old && *old != checked) emit pathChecked(path, checked);
+    });
     m_tree->setItemDelegate(new RowLines(m_tree));
     m_tree->setHeaderLabels({tr("Address"), tr("Type"), tr("Value")});
     m_tree->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel); // rows can be tall: a colour, a pad
@@ -158,6 +165,29 @@ OscQueryView::~OscQueryView()
     delete m_tree; // its widgets, before the source and the client they read
 }
 
+void OscQueryView::setReadOnly(bool readOnly)
+{
+    m_readOnly = readOnly;
+    for (auto editor : std::as_const(m_editors))
+        if (editor) editor->setDisabled(readOnly);
+}
+
+void OscQueryView::setCheckStateProvider(CheckState provider)
+{
+    m_checkState = std::move(provider);
+    refreshChecks();
+}
+
+void OscQueryView::refreshChecks()
+{
+    const QSignalBlocker block(m_tree);
+    for (auto it = m_items.cbegin(); it != m_items.cend(); ++it) {
+        const auto state = m_checkState ? m_checkState(it.key()) : std::nullopt;
+        if (state) it.value()->setCheckState(0, *state ? Qt::Checked : Qt::Unchecked);
+        else it.value()->setData(0, Qt::CheckStateRole, QVariant());
+    }
+}
+
 void OscQueryView::fill()
 {
     if (!isVisible()) { m_pending = true; return; }
@@ -171,6 +201,7 @@ void OscQueryView::fill()
     m_items.clear();
     m_editors.clear();
     add(m_client->tree().root(), m_tree->invisibleRootItem());
+    if (m_checkState) refreshChecks();
     m_tree->expandAll();
     const bool more = m_seen > (m_page + 1) * pageSize;
     if (m_page && m_items.isEmpty()) { m_page = 0; fill(); return; }
@@ -193,7 +224,7 @@ void OscQueryView::add(const pxs::core::oscquery::RemoteNode &node, QTreeWidgetI
         const QString path = pxs::convert::fromUtf8(child.path);
         const bool edited = channel(child) && parent != m_tree->invisibleRootItem() &&
             (node.type.empty() || (!node.extendedType.empty() && startsWith(node.extendedType[0], "color.rgb")));
-        if (edited) return;
+        if (edited && !m_checkState) return;
         bool match = needle.isEmpty() || path.contains(needle, Qt::CaseInsensitive);
         if (!match) {
             for (const auto &[key, part] : child.children)
@@ -313,12 +344,15 @@ void OscQueryView::furnish(QTreeWidgetItem *item)
     const QString path = pxs::convert::fromUtf8(node->path);
     std::function<void(const QJsonArray &)> write;
     if (node->access & 2)
-        write = [this, path](const QJsonArray &v) { m_source->told(m_client->write(path, pxs::convert::fromJsonArray(v)), path, v); };
+        write = [this, path](const QJsonArray &v) {
+            if (!m_readOnly) m_source->told(m_client->write(path, pxs::convert::fromJsonArray(v)), path, v);
+        };
     const auto read = [this, path] {
         const auto *now = m_client->tree().find(pxs::convert::toUtf8(path));
         return now ? pxs::convert::toJsonArray(now->value) : QJsonArray();
     };
     auto *editor = new pxs::remoteview::NodeEditor(*m_source, *node, read, write, nullptr, m_compact);
+    editor->setDisabled(m_readOnly);
     editor->layout()->setContentsMargins(0, kRowMargin, kRowMargin, kRowMargin);
     // The row is already named: the editor's own name, its first label, is not repeated
     auto *name = editor->findChild<QLabel *>(QString(), Qt::FindDirectChildrenOnly);
