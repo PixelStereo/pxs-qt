@@ -183,19 +183,20 @@ protected:
         class Edit final : public QUndoCommand {
         public:
             Edit(Scenario &model, anim::Animation original, anim::Animation replacement, const QString &text, const QString &merge)
-                : QUndoCommand(text), show(model), before(std::move(original)), after(std::move(replacement)), key(merge) {}
+                : QUndoCommand(text), show(&model), revision(model.sequencer().documentRevision()), before(std::move(original)), after(std::move(replacement)), key(merge) {}
             int id() const override { return key.isEmpty() ? -1 : 0x514c; }
             bool mergeWith(const QUndoCommand *command) override
             {
                 const auto *edit = dynamic_cast<const Edit *>(command);
-                if (!edit || &edit->show != &show || edit->after.id != after.id || edit->key != key) return false;
+                if (!edit || edit->show != show || edit->revision != revision || edit->after.id != after.id || edit->key != key) return false;
                 after = edit->after;
                 return true;
             }
-            void undo() override { show.setAnimation(before.id, before); }
-            void redo() override { show.setAnimation(after.id, after); }
+            void undo() override { if (show && show->sequencer().documentRevision() == revision) show->setAnimation(before.id, before); }
+            void redo() override { if (show && show->sequencer().documentRevision() == revision) show->setAnimation(after.id, after); }
         private:
-            Scenario &show;
+            QPointer<Scenario> show;
+            quint64 revision;
             anim::Animation before, after;
             QString key;
         };
@@ -888,7 +889,7 @@ void Scenario::appendPresetCue(int preset, QUndoStack *undo)
     const auto before = m_seq.sequence(index);
     auto after = before;
     auto &step = after.steps.emplace_back();
-    step.preset = std::uint64_t(preset + 1);
+    step.preset = m_presets.at(preset).id;
     if (undo) undo->push(new sequenceview::SetSequence(m_seq, index, before, after, tr("Add preset cue")));
     else m_seq.setSequence(index, after);
 }
@@ -978,7 +979,8 @@ QWidget *Scenario::sequenceEditor(QUndoStack *undo, QWidget *parent)
     });
     connect(preset, &QPushButton::clicked, panel, [this, panel, undo] {
         QStringList names;
-        for (int i = 0; i < m_presets.size(); ++i) names << QString("%1 · %2").arg(i + 1).arg(m_presets[i].name);
+        const auto choices = m_presets;
+        for (int i = 0; i < choices.size(); ++i) names << QString("%1 · %2").arg(i + 1).arg(choices[i].name);
         const auto selected = QInputDialog::getItem(panel, tr("Preset cue"), tr("Preset"), names, 0, false);
         appendPresetCue(int(names.indexOf(selected)), undo);
     });
@@ -1782,9 +1784,9 @@ class Score final : public QWidget {
         seconds->setValue(initial.seconds);
         form->addRow(tr("Fade duration"), seconds);
         auto *preset = new QComboBox;
-        preset->addItem(tr("Choose a preset…"));
-        for (const auto &item : show.presets()) preset->addItem(item.name);
-        preset->setCurrentIndex(show.hasPreset(initial.snapshot) ? int(initial.snapshot) : 0);
+        preset->addItem(tr("Choose a preset…"), quint64(0));
+        for (const auto &item : show.presets()) preset->addItem(item.name, item.id);
+        preset->setCurrentIndex(qMax(0, preset->findData(quint64(initial.snapshot))));
         form->addRow(tr("Release preset"), preset);
         const auto fields = [=] {
             form->setRowVisible(seconds, mode->currentIndex() == int(Release::Mode::Fade));
@@ -1813,7 +1815,7 @@ class Score final : public QWidget {
         const auto gate = hold->currentData().toULongLong();
         const auto mod = weight->currentData().toULongLong();
         const auto old = step.control;
-        const Release release{Release::Mode(mode->currentIndex()), seconds->value(), std::uint64_t(qMax(0, preset->currentIndex()))};
+        const Release release{Release::Mode(mode->currentIndex()), seconds->value(), preset->currentData().toULongLong()};
         for (int i = row; i < last->value(); ++i) {
             auto &cue = sequence.steps[std::size_t(i)];
             if (section->isModified()) cue.section = section->text().trimmed().toStdString();
