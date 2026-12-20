@@ -1392,8 +1392,11 @@ bool Scenario::fromJson(const QJsonObject &object, const std::function<bool()> &
     // A missing preset must never become a different one after a later insertion.
     for (const auto &list : sequence->sequences) {
         const auto reserved = [&](const auto &step) { return step.snapshot < nextPreset && step.preset < nextPreset; };
-        for (const auto &step : list.steps)
+        for (const auto &step : list.steps) {
             if (!reserved(step) || !std::ranges::all_of(step.actions, reserved)) return false;
+            const auto &release = step.control.release;
+            if (release.mode == core::sequence::CueRelease::Mode::Preset && release.snapshot >= nextPreset) return false;
+        }
     }
     QList<Variable> variables;
     for (const auto &entry : object["variables"].toArray()) {
