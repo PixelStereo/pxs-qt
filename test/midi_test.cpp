@@ -192,10 +192,10 @@ int main(int argc, char **argv)
             CHECK(!isOwnPort(outName));
         }
         {
-            bool listed = false;
+            bool inputsEnumerated = false;
             std::shared_ptr<Output> outer;
-            duringNextOpen([&] { openVirtualInputs(); listed = true; }, [&] { outer = virtualOutput(outName, &err); });
-            CHECK(listed && outer);
+            duringNextOpen([&] { openVirtualInputs(); inputsEnumerated = true; }, [&] { outer = virtualOutput(outName, &err); });
+            CHECK(inputsEnumerated && outer);
         }
 #endif
     }

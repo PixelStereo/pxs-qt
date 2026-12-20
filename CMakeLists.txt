@@ -3,6 +3,15 @@ project(pxs VERSION 0.1.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20) # pxs-core is C++20 (its headers use operator<=>): say so here instead of relying on its targets' requirement
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# Apple ld resolves archive references regardless of order. Let CMake emit
+# each archive once and preserve the first occurrence when supported.
+if(APPLE AND POLICY CMP0156)
+    cmake_policy(SET CMP0156 NEW)
+    if(POLICY CMP0179)
+        cmake_policy(SET CMP0179 NEW)
+    endif()
+endif()
+
 option(PXS_BUILD_TESTS "Build the pxs tests" ${PROJECT_IS_TOP_LEVEL})
 option(PXS_WARNINGS "Compile this repository's own targets with -Wall -Wextra and the checks of -Woverloaded-virtual" ${PROJECT_IS_TOP_LEVEL})
 option(PXS_WERROR "Make those warnings errors" OFF)

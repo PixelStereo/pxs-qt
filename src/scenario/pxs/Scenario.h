@@ -54,6 +54,7 @@ struct Trigger {
     Edge edge = Edge::Rising;
     quint64 completed = 0;
     std::optional<QPointF> graphPosition;
+    QString scene;
 };
 
 struct Preset {
@@ -142,7 +143,16 @@ public:
     QWidget *sequenceEditor(QUndoStack *undo, QWidget *parent = nullptr);
     QWidget *interactionEditor(QWidget *parent = nullptr);
     QWidget *presetEditor(QWidget *parent = nullptr);
-    QWidget *activityView(QWidget *parent = nullptr);
+    QWidget *scoreView(bool live, QWidget *parent = nullptr);
+    struct Cause {
+        QString input, decision, output;
+        bool waiting = false;
+    };
+    QList<Cause> causes(const Sequencer::Step &step, bool currentCue) const;
+    core::sequence::CueControl::Assessment assess(const core::sequence::CueControl &) const;
+    bool permits(const core::sequence::CueControl &) const override;
+    void cueTimeline(const Sequencer::Step &) override;
+    QWidget *activityView(QWidget *parent = nullptr, bool showStopAll = true);
     QWidget *eventView(QWidget *parent = nullptr);
     QWidget *traceView(QWidget *parent = nullptr);
 
@@ -165,6 +175,7 @@ public:
 signals:
     void changed();
     void selectionChanged();
+    void timelineEditorRequested();
     void frame();
     void eventAdded();
     void simulationChanged(bool on);
@@ -172,6 +183,15 @@ signals:
     void graphLayoutChanged();
 
 private:
+    std::map<quint64, core::sequence::CueControl> m_controls;
+    std::map<quint64, qint64> m_received;
+    using OutputKey = std::pair<quint64, QString>;
+    using Fade = core::sequence::ReleaseFade<OutputKey>;
+    std::map<OutputKey, quint64> m_owners;
+    std::map<quint64, Fade> m_fades;
+    void advanceFades();
+    void checkHolds();
+    bool armed(const Trigger &) const;
     void syncGraph();
     void input(Address source, double value, core::scenario::Time logicalTime = -1);
     core::scenario::State state(core::scenario::Id id) const;

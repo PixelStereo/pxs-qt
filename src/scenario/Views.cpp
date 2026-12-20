@@ -6,6 +6,7 @@
 #include <pxs/TimelineEditor.h>
 
 #include <QtWidgets>
+#include <set>
 
 namespace pxs::scenario {
 namespace tl = core::timeline;
@@ -224,7 +225,8 @@ QTableWidget *table(QWidget *parent, const QStringList &headings)
     view->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     view->horizontalHeader()->setStretchLastSection(true);
     view->verticalHeader()->hide();
-    view->verticalHeader()->setDefaultSectionSize(24);
+    view->verticalHeader()->setDefaultSectionSize(30);
+    view->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     view->setAlternatingRowColors(true);
     view->setShowGrid(false);
     view->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -241,7 +243,10 @@ void rowValues(QTableWidget *table, int row, const QStringList &values)
             item = new QTableWidgetItem;
             table->setItem(row, col, item);
         }
-        if (item->text() != values[col]) item->setText(values[col]);
+        if (item->text() != values[col]) {
+            item->setText(values[col]);
+            item->setToolTip(values[col]);
+        }
     }
 }
 
@@ -258,13 +263,24 @@ void editTrigger(Scenario &show, QWidget *parent, int index)
     auto rules = show.triggers();
     Trigger rule = index < 0 ? Trigger{} : rules.value(index);
     QDialog dialog(parent);
-    dialog.setWindowTitle(tr("Interaction"));
+    dialog.setWindowTitle(tr("Rule"));
     auto *form = new QFormLayout(&dialog);
     auto *name = new QLineEdit(rule.name, &dialog);
     auto *trigger = timelineChoice(show, &dialog, rule.timeline, tr("Relay the value"));
     auto *target = addressPicker(show, rule.target, false, &dialog, [&rule](Address a) { rule.target = a; });
     auto *completed = timelineChoice(show, &dialog, rule.completed, tr("Device input"));
     auto *other = timelineChoice(show, &dialog, rule.other, tr("Choose a timeline…"));
+    auto *scene = new QComboBox(&dialog);
+    scene->setEditable(true);
+    scene->addItem("");
+    for (const auto &list : show.sequencer().document().sequences)
+        for (const auto &step : list.steps) {
+            const auto key = QString::fromStdString(step.scene);
+            if (scene->findText(key) < 0) scene->addItem(key);
+        }
+    scene->setCurrentText(rule.scene);
+    scene->lineEdit()->setPlaceholderText(tr("All cues"));
+    form->addRow(tr("Cue scene"), scene);
     auto *onlyWhile = timelineChoice(show, &dialog, rule.onlyWhile, tr("Always"));
     auto *edge = new QComboBox(&dialog);
     edge->addItems({tr("Crosses upward"), tr("Crosses downward")});
@@ -323,6 +339,7 @@ void editTrigger(Scenario &show, QWidget *parent, int index)
         rule.mode = Trigger::Mode(mode->currentIndex());
         rule.retrigger = Trigger::Retrigger(retrigger->currentIndex());
         rule.threshold = threshold->value();
+        rule.scene = scene->currentText().trimmed();
         rule.onlyWhile = onlyWhile->currentData().toULongLong();
         rule.edge = Trigger::Edge(edge->currentIndex());
         rule.debounce = debounce->value();
@@ -641,25 +658,47 @@ QWidget *Scenario::timelineList(QUndoStack *undo, QWidget *parent)
 {
     auto *panel = new QWidget(parent);
     auto *layout = column(panel);
+    auto *filter = new QLineEdit(panel);
+    filter->setPlaceholderText(tr("Find a timeline"));
+    filter->setClearButtonEnabled(true);
+    layout->addWidget(filter);
     auto *list = new QListWidget(panel);
+    list->setObjectName("timelineBrowser");
+    list->setTextElideMode(Qt::ElideRight);
     layout->addWidget(list, 1);
     auto *remove = new QPushButton(tr("Delete timeline"), panel);
     layout->addWidget(remove);
+    const auto select = [=, this] {
+        const QSignalBlocker blocker(list);
+        int current = -1;
+        for (int i = 0; i < list->count(); ++i) {
+            auto *item = list->item(i);
+            item->setHidden(!item->text().contains(filter->text().trimmed(), Qt::CaseInsensitive));
+            if (!item->isHidden() && item->data(Qt::UserRole).toULongLong() == currentTimeline()) current = i;
+        }
+        list->setCurrentRow(current);
+        remove->setEnabled(current >= 0);
+    };
     const auto refresh = [=, this] {
         const QSignalBlocker blocker(list);
-        list->clear();
+        int row = 0;
         for (const auto &[id, name] : timelines()) {
-            auto *item = new QListWidgetItem(name, list);
+            auto *item = list->item(row++);
+            if (!item) item = new QListWidgetItem(list);
+            item->setText(name);
+            item->setToolTip(name);
             item->setData(Qt::UserRole, QVariant::fromValue<qulonglong>(id));
-            if (id == currentTimeline()) list->setCurrentItem(item);
         }
-        remove->setEnabled(list->currentItem() != nullptr);
+        while (list->count() > row) delete list->takeItem(row);
+        select();
     };
     connect(this, &Scenario::changed, panel, refresh);
-    connect(this, &Scenario::selectionChanged, panel, refresh);
+    connect(this, &Scenario::selectionChanged, panel, select);
+    connect(filter, &QLineEdit::textChanged, panel, select);
     connect(list, &QListWidget::currentRowChanged, panel, [this, list] {
         if (const auto *item = list->currentItem()) setCurrentTimeline(item->data(Qt::UserRole).toULongLong());
     });
+    connect(list, &QListWidget::itemActivated, panel, [this] { emit timelineEditorRequested(); });
     connect(remove, &QPushButton::clicked, panel, [=, this] { confirmRemoveTimeline(panel, currentTimeline(), undo); });
     refresh();
     return panel;
@@ -707,7 +746,7 @@ QWidget *Scenario::variablesView(QWidget *parent)
     connect(remove, &QPushButton::clicked, panel, [=, this] {
         const auto variable = m_variables.value(view->currentRow());
         if (variable.id && QMessageBox::question(panel, tr("Delete variable"),
-                tr("Delete “%1” and clear its references in rules, presets, tracks and clocks?").arg(variable.name),
+                tr("Delete “%1” and clear its references in rules, presets, tracks and clocks? Cues requiring this variable will stay blocked until reassigned.").arg(variable.name),
                 QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) == QMessageBox::Yes)
             removeVariable(variable.id);
     });
@@ -909,25 +948,39 @@ QWidget *Scenario::interactionEditor(QWidget *parent)
     auto *panel = new QWidget(parent);
     auto *layout = column(panel);
     auto *actions = new QHBoxLayout;
-    auto *add = new QPushButton(tr("+ Interaction"), panel);
+    auto *add = new QPushButton(tr("+ Rule"), panel);
     auto *edit = new QPushButton(tr("Edit"), panel);
     auto *remove = new QPushButton(tr("Delete"), panel);
     auto *simulate = new QPushButton(tr("Simulate input"), panel);
     for (auto *action : {add, edit, remove, simulate}) actions->addWidget(action);
     actions->addStretch();
     layout->addLayout(actions);
-    auto *rules = table(panel, {tr("Interaction"), tr("Source"), tr("Destination"), tr("Execution")});
+    auto *rules = table(panel, {tr("Rule"), tr("Source"), tr("Destination"), tr("Execution")});
     layout->addWidget(rules);
-    const auto refresh = [this, rules] {
+    const auto selection = [this, rules, simulate, edit, remove] {
+        const int row = rules->currentRow();
+        const bool valid = row >= 0 && row < m_triggers.size();
+        edit->setEnabled(valid);
+        remove->setEnabled(valid);
+        simulate->setEnabled(valid && m_simulation && !m_triggers[row].completed);
+    };
+    connect(rules, &QTableWidget::currentCellChanged, panel, selection);
+    connect(this, &Scenario::simulationChanged, panel, selection);
+    const auto refresh = [this, rules, selection] {
         rules->setRowCount(int(m_triggers.size()));
         for (int i = 0; i < m_triggers.size(); ++i) {
             const auto &t = m_triggers[i];
             const auto *a = animation(t.timeline);
             const QString mode[] = {tr("In parallel"), tr("Replace"), tr("After completion")};
-            rowValues(rules, i, {t.name, label(*this, t.source),
+            const auto *completed = animation(t.completed);
+            const auto source = t.completed
+                ? (completed ? tr("End of %1").arg(QString::fromStdString(completed->name)) : tr("Missing timeline"))
+                : label(*this, t.source);
+            rowValues(rules, i, {t.name, source,
                 t.timeline ? (a ? QString::fromStdString(a->name) : tr("Missing timeline")) : label(*this, t.target),
                 t.timeline ? mode[int(t.mode)] : tr("Relay value")});
         }
+        selection();
     };
     connect(this, &Scenario::changed, panel, refresh);
     connect(&m_context.devices, &devices::Devices::changed, panel, refresh);
@@ -941,8 +994,7 @@ QWidget *Scenario::interactionEditor(QWidget *parent)
         updated.removeAt(rules->currentRow());
         setTriggers(std::move(updated));
     });
-    simulate->setEnabled(m_simulation);
-    connect(this, &Scenario::simulationChanged, simulate, &QWidget::setEnabled);
+
     connect(simulate, &QPushButton::clicked, panel, [this, panel, rules] {
         const int row = rules->currentRow();
         if (row < 0) return;
@@ -984,6 +1036,12 @@ QWidget *Scenario::presetEditor(QWidget *parent)
     connect(edit, &QPushButton::clicked, panel, [this, panel, presets] {
         if (presets->currentRow() >= 0) editPreset(*this, panel, presets->currentRow());
     });
+    const auto selection = [edit, recall, presets] {
+        edit->setEnabled(presets->currentRow() >= 0);
+        recall->setEnabled(presets->currentRow() >= 0);
+    };
+    connect(presets, &QTableWidget::currentCellChanged, panel, selection);
+    selection();
     const auto fire = [this, presets] { this->recall(presets->currentRow()); };
     connect(recall, &QPushButton::clicked, panel, fire);
     connect(presets, &QTableWidget::cellDoubleClicked, panel, fire);
@@ -991,35 +1049,587 @@ QWidget *Scenario::presetEditor(QWidget *parent)
     return panel;
 }
 
-QWidget *Scenario::activityView(QWidget *parent)
+namespace {
+class CueStrip final : public QWidget {
+public:
+    using QWidget::QWidget;
+    QVector<QColor> colors;
+    QList<int> breaks;
+    std::function<void(int)> select;
+    int position = -1;
+    void paintEvent(QPaintEvent *) override {
+        if (colors.isEmpty()) return;
+        QPainter painter(this);
+        const double unit = double(width()) / double(colors.size());
+        for (int i = 0; i < colors.size(); ++i)
+            painter.fillRect(QRectF(i * unit, 5, qMax(1., unit - 2), 10), colors[i]);
+        for (int i : breaks) painter.fillRect(QRectF(i * unit - 2, 1, 2, 18), palette().text());
+        if (position >= 0) painter.fillRect(QRectF(position * unit, 17, qMax(2., unit - 2), 3), palette().text());
+    }
+    void mousePressEvent(QMouseEvent *event) override {
+        if (!colors.empty() && width()) select(qBound(0, int(event->position().x() * double(colors.size()) / width()), int(colors.size()) - 1));
+    }
+};
+
+class Score final : public QWidget {
+    Scenario &show;
+    Sequencer &seq;
+    QTreeWidget *tree = new QTreeWidget;
+    QLineEdit *search = new QLineEdit;
+    QComboBox *filter = new QComboBox;
+    QPushButton *simulate = new QPushButton(tr("Simulate input…"));
+    QLabel *detail = new QLabel;
+    QLabel *status = new QLabel;
+    CueStrip *strip = new CueStrip;
+    QStackedWidget *pages = new QStackedWidget;
+    QComboBox *target = new QComboBox;
+    QTableWidget *flow = nullptr;
+    QLabel *heading = new QLabel;
+    int inspected() const {
+        if (!pages->currentIndex() || target->currentIndex() == 2) return selected();
+        return target->currentIndex() == 1 || seq.position() < 0 ? seq.next() : seq.position();
+    }
+    void updateFlow() {
+        const int row = inspected();
+        if (row < 0 || row >= rows.size()) {
+            flow->setRowCount(0);
+            heading->setText(tr("No cue"));
+            return;
+        }
+        const auto &step = steps()[std::size_t(row)];
+        heading->setText(QString::fromStdString(step.section + "   /   " + step.group) + "     " + rows[row]->text(0));
+        const auto causes = show.causes(step, row == seq.position());
+        flow->setRowCount(int(causes.size()));
+        for (int i = 0; i < causes.size(); ++i) {
+            const auto &cause = causes[i];
+            rowValues(flow, i, {cause.input, cause.decision, cause.output});
+            flow->item(i, 1)->setForeground(cause.waiting ? current().warn : current().live);
+        }
+    }
+    QCheckBox *follow = new QCheckBox(tr("Follow"));
+    QList<QTreeWidgetItem *> rows;
+    int list = -2, previous = -2;
+    const std::vector<Sequencer::Step> &steps() const { return seq.sequence(seq.current()).steps; }
+    int selected() const {
+        const auto item = tree->currentItem();
+        return item ? item->data(0, Qt::UserRole).toInt() : -1;
+    }
+    QString variable(quint64 id) const {
+        for (const auto &v : show.variables()) if (v.id == id) return v.name;
+        return tr("Missing #%1").arg(id);
+    }
+    void focus(int row) {
+        if (row < 0 || row >= rows.size()) return;
+        auto item = rows[row];
+        for (auto parent = item->parent(); parent; parent = parent->parent()) parent->setExpanded(true);
+        tree->setCurrentItem(item);
+        tree->scrollToItem(item, QAbstractItemView::PositionAtCenter);
+    }
+    void rebuild() {
+        const int keep = list == seq.current() ? selected() : -1;
+        QSet<int> open;
+        if (keep >= 0)
+            for (int i = 0; i < rows.size(); ++i)
+                if (rows[i]->parent()->isExpanded() && (!rows[i]->parent()->parent() || rows[i]->parent()->parent()->isExpanded()))
+                    open.insert(i);
+        list = seq.current();
+        tree->clear();
+        rows.clear();
+        strip->breaks.clear();
+        QTreeWidgetItem *section = nullptr, *group = nullptr;
+        for (const auto &step : steps()) {
+            const int i = int(rows.size());
+            const auto create = [&](QTreeWidgetItem *parent, QString title, bool isHeading) {
+                auto item = new QTreeWidgetItem(parent);
+                item->setText(0, title);
+                item->setData(0, Qt::UserRole, i);
+                if (isHeading) {
+                    auto font = tree->font();
+                    font.setBold(true);
+                    item->setFont(0, font);
+                    item->setExpanded(keep < 0 ? i < 5 : open.contains(i));
+                }
+                return item;
+            };
+            if (!i || steps()[std::size_t(i-1)].section != step.section) {
+                if (i) strip->breaks.append(i);
+                section = create(tree->invisibleRootItem(), step.section.empty() ? tr("Cues") : QString::fromStdString(step.section), true);
+                group = nullptr;
+            }
+            if (!group || steps()[std::size_t(i-1)].group != step.group)
+                group = step.group.empty() ? section : create(section, QString::fromStdString(step.group), true);
+            auto text = QString::fromStdString(step.description);
+            if (text.isEmpty()) {
+                if (auto a = show.animation(step.timeline)) text = QString::fromStdString(a->name);
+                else if (step.snapshot) text = show.snapshotName(step.snapshot);
+                else text = tr("%1 actions").arg(step.actions.size());
+            }
+            auto item = create(group, QString("%1    %2").arg(i+1, 3, 10, QChar('0')).arg(text), false);
+            item->setText(3, QString::fromStdString(step.scene));
+            rows.append(item);
+        }
+        previous = -2;
+        refresh();
+        if (!follow->isChecked()) focus(keep >= 0 ? keep : qMax(0, seq.next()));
+    }
+    void refresh() {
+        if (list != seq.current() || rows.size() != qsizetype(steps().size())) return rebuild();
+        const auto theme = current();
+        const int next = seq.next(), pos = seq.position();
+        strip->position = pos;
+        strip->colors.resize(rows.size());
+        simulate->setVisible(show.simulation());
+        const int chosen = inspected();
+        if (pages->currentIndex()) updateFlow();
+        int blocked = 0;
+        QStringList why;
+        for (int i = 0; i < rows.size(); ++i) {
+            const auto &step = steps()[std::size_t(i)];
+            const auto &control = step.control;
+            auto item = rows[i];
+            QStringList holds;
+            for (auto id : control.holds)
+                if (id && !holds.contains(variable(id))) holds.append(variable(id));
+            const bool ready = show.permits(control);
+            if (!ready) ++blocked;
+            QString weight;
+            if (control.weight) {
+                auto v = show.value({VariableHolder, QString::number(control.weight)});
+                weight = variable(control.weight) + (v ? QString(" × %1").arg(control.factor(*v), 0, 'f', 2) : " · —");
+            }
+            item->setText(1, holds.join(" + "));
+            item->setText(2, weight);
+            const auto state = i == pos ? tr("CURRENT") : i == next ? tr("NEXT") : QString();
+            item->setText(4, ready ? state : (state + tr("  HOLD")).trimmed());
+            item->setForeground(4, ready ? theme.live : theme.warn);
+            strip->colors[i] = !ready ? theme.warn : i == pos || i == next ? theme.live :
+                control.weight ? palette().highlight().color() : palette().mid().color();
+            const auto term = search->text().trimmed();
+            const auto text = item->text(0) + " " + item->text(1) + " " + weight + " " + item->text(3)
+                + " " + QString::fromStdString(step.section + " " + step.group);
+            const int mode = filter->currentIndex();
+            const bool match = !mode || (mode == 1 && !ready) || (mode == 2 && !holds.empty()) ||
+                (mode == 3 && control.weight) || (mode == 4 && !step.scene.empty());
+            item->setHidden(!match || !text.contains(term, Qt::CaseInsensitive));
+            if (i == chosen) {
+                for (int level = 0; level < 3; ++level) {
+                    auto id = control.holds[std::size_t(level)];
+                    if (!id) continue;
+                    core::sequence::CueControl single;
+                    single.holds[std::size_t(level)] = id;
+                    why << QStringList{tr("Section"), tr("Group"), tr("Cue")}[level] + " · " + variable(id)
+                        + (show.permits(single) ? tr(" held") : (show.simulation() ? tr(" needs ≥ 0.5") : tr(" needs ≥ 0.5 + heartbeat")));
+                }
+                if (control.weight) why << weight + tr("  (%1% depth)").arg(qRound(control.depth*100));
+                for (const auto &rule : show.triggers())
+                    if (!rule.scene.isEmpty() && rule.scene.toStdString() == step.scene)
+                        why << QString("%1 %2 %3 → %4").arg(show.addressName(rule.source),
+                            rule.edge == Trigger::Edge::Rising ? "↑" : "↓").arg(rule.threshold).arg(rule.name);
+            }
+        }
+        std::function<void(QTreeWidgetItem *)> summarize = [&](QTreeWidgetItem *node) {
+            const int start = node->data(0, Qt::UserRole).toInt();
+            int end = start, count = 0;
+            bool visible = false;
+            for (int i = 0; i < node->childCount(); ++i) {
+                auto child = node->child(i);
+                if (child->childCount()) summarize(child);
+                visible |= !child->isHidden();
+                end = child->data(0, Qt::UserRole + 1).isValid() ? child->data(0, Qt::UserRole + 1).toInt() : child->data(0, Qt::UserRole).toInt();
+            }
+            for (int i = start; i <= end; ++i) count += !show.permits(steps()[std::size_t(i)].control);
+            node->setData(0, Qt::UserRole + 1, end);
+            node->setText(1, QString("%1 – %2").arg(start+1).arg(end+1));
+            node->setText(2, count ? tr("%1 on hold").arg(count) : QString());
+            node->setText(4, pos >= start && pos <= end ? tr("CURRENT") : next >= start && next <= end ? tr("NEXT") : QString());
+            node->setForeground(4, theme.live);
+            node->setHidden(!visible);
+        };
+        for (int i = 0; i < tree->topLevelItemCount(); ++i) summarize(tree->topLevelItem(i));
+        status->setText(tr("%1 cues   ·   %2 on hold").arg(rows.size()).arg(blocked));
+        detail->setText(rows.empty() ? tr("Add cues in Edit sequence to begin.") :
+            why.empty() ? tr("No local conditions") : why.join("     /     "));
+        strip->update();
+        if (previous != next && follow->isChecked() && !(pages->currentIndex() && target->currentIndex() == 2)) {
+            const int focusRow = next >= 0 ? next : pos;
+            if (focusRow >= 0 && focusRow < rows.size()) {
+                auto group = rows[focusRow]->parent();
+                auto section = group->parent() ? group->parent() : group;
+                if (search->text().isEmpty() && !filter->currentIndex()) {
+                    for (int i = 0; i < tree->topLevelItemCount(); ++i)
+                        tree->topLevelItem(i)->setExpanded(tree->topLevelItem(i) == section);
+                    for (int i = 0; i < section->childCount(); ++i)
+                        section->child(i)->setExpanded(section->child(i) == group);
+                }
+                focus(focusRow);
+            }
+        }
+        previous = next;
+    }
+    void check() {
+        QStringList messages;
+        QSet<QString> scenes;
+        QSet<quint64> variables;
+        for (const auto &v : show.variables()) variables.insert(v.id);
+        for (const auto &sequence : seq.document().sequences) {
+            int row = 0;
+            for (const auto &step : sequence.steps) {
+                const auto where = QString::fromStdString(sequence.name) + " · " + QString::number(++row) + "   ";
+                if (!step.scene.empty()) scenes.insert(QString::fromStdString(step.scene));
+                auto verify = [&](quint64 id) {
+                    if (id && !variables.contains(id)) messages << where + tr("Missing variable #%1").arg(id);
+                };
+                for (auto id : step.control.holds) verify(id);
+                verify(step.control.weight);
+                if (step.control.release.mode == core::sequence::CueRelease::Mode::Preset && !show.hasSnapshot(step.control.release.snapshot))
+                    messages << where + tr("Missing release preset");
+                std::set<std::pair<quint64, std::string>> writes;
+                bool plays = false;
+                auto inspect = [&](const Sequencer::Step &action) {
+                    if (action.timeline) {
+                        auto a = show.animation(action.timeline);
+                        if (!a) messages << where + tr("Missing timeline");
+                        else if (action.action == tl::Action::Play) {
+                            plays = true;
+                            for (const auto &track : a->tracks)
+                                if (track.holder && !writes.emplace(track.holder, track.path).second)
+                                    messages << where + tr("Shared target · %1").arg(QString::fromStdString(track.path));
+                        }
+                    } else if (action.snapshot && !show.hasSnapshot(action.snapshot)) messages << where + tr("Missing preset");
+                    else if (!action.snapshot && !action.sequence && !action.preset) messages << where + tr("No action");
+                };
+                if (step.actions.empty()) inspect(step);
+                else for (const auto &action : step.actions) inspect(action);
+                if (!plays && step.control.weight) messages << where + tr("Weight requires a timeline Play action");
+            }
+        }
+        QMultiMap<quint64, quint64> edges;
+        for (const auto &rule : show.triggers()) {
+            if (!rule.scene.isEmpty() && !scenes.contains(rule.scene)) messages << rule.name + tr(" · Unused scene ") + rule.scene;
+            for (auto id : {rule.timeline, rule.other, rule.onlyWhile, rule.completed})
+                if (id && !show.animation(id)) messages << rule.name + tr(" · Missing timeline");
+            if (rule.completed && rule.timeline) edges.insert(rule.completed, rule.timeline);
+        }
+        for (auto start : edges.uniqueKeys()) {
+            auto pending = edges.values(start);
+            QSet<quint64> seen;
+            while (!pending.empty()) {
+                auto id = pending.takeLast();
+                if (id == start) {
+                    if (auto a = show.animation(start)) messages << tr("Completion cycle · ") + QString::fromStdString(a->name);
+                    break;
+                }
+                if (seen.contains(id)) continue;
+                seen.insert(id);
+                pending.append(edges.values(id));
+            }
+        }
+        QMessageBox report(this);
+        report.setWindowTitle(tr("Check show"));
+        report.setText(messages.empty() ? tr("No issues found in the checked cues and rules.") :
+            tr("%1 items to review").arg(messages.size()));
+        report.setInformativeText(tr("Checks cue references, parallel targets, weights, rule scenes and completion cycles."));
+        if (!messages.empty()) report.setDetailedText(messages.join("\n"));
+        report.exec();
+    }
+    void edit() {
+        const int row = inspected();
+        const int originalList = list;
+        if (row < 0 || row >= int(steps().size())) return;
+        auto sequence = seq.sequence(list);
+        const auto &step = sequence.steps[std::size_t(row)];
+        QDialog dialog(this);
+        dialog.setWindowTitle(tr("Cue properties"));
+        auto *form = new QFormLayout(&dialog);
+        auto *last = new QSpinBox;
+        last->setRange(row+1, int(steps().size()));
+        last->setValue(!pages->currentIndex() && tree->currentItem()->childCount() ? tree->currentItem()->data(0, Qt::UserRole+1).toInt()+1 : row+1);
+        form->addRow(tr("From %1 through").arg(row+1), last);
+        auto field = [&](QString title, std::string text) {
+            auto line = new QLineEdit(QString::fromStdString(text));
+            form->addRow(title, line);
+            return line;
+        };
+        auto section = field(tr("Section"), step.section);
+        auto group = field(tr("Group"), step.group);
+        auto scene = field(tr("Rule scene"), step.scene);
+        const auto choice = [&](QString title, quint64 id) {
+            auto box = new QComboBox;
+            box->addItem(tr("None"), quint64(0));
+            for (const auto &v : show.variables()) box->addItem(v.name, v.id);
+            if (box->findData(id) < 0) box->addItem(variable(id), id);
+            box->setCurrentIndex(box->findData(id));
+            form->addRow(title, box);
+            return box;
+        };
+        auto scope = new QComboBox;
+        scope->addItems({tr("Whole section"), tr("Whole group"), tr("Cue range")});
+        scope->setCurrentIndex(2);
+        form->addRow(tr("Hold applies to"), scope);
+        auto hold = choice(tr("Hold ≥ 0.5"), step.control.holds[2]);
+        connect(scope, &QComboBox::currentIndexChanged, &dialog, [&](int level) {
+            hold->setCurrentIndex(hold->findData(quint64(step.control.holds[std::size_t(level)])));
+        });
+        using Release = core::sequence::CueRelease;
+        const auto initial = step.control.release;
+        auto *mode = new QComboBox;
+        mode->addItems({tr("Stop"), tr("Pause"), tr("Fade to zero"), tr("Stop + recall preset")});
+        mode->setCurrentIndex(int(initial.mode));
+        form->addRow(tr("On hold loss · cue range"), mode);
+        auto *seconds = new QDoubleSpinBox;
+        seconds->setRange(.05, 120);
+        seconds->setSuffix(" s");
+        seconds->setValue(initial.seconds);
+        form->addRow(tr("Fade duration"), seconds);
+        auto *preset = new QComboBox;
+        preset->addItem(tr("Choose a preset…"));
+        for (const auto &item : show.presets()) preset->addItem(item.name);
+        preset->setCurrentIndex(show.hasSnapshot(initial.snapshot) ? int(initial.snapshot) : 0);
+        form->addRow(tr("Release preset"), preset);
+        const auto fields = [=] {
+            form->setRowVisible(seconds, mode->currentIndex() == int(Release::Mode::Fade));
+            form->setRowVisible(preset, mode->currentIndex() == int(Release::Mode::Preset));
+        };
+        connect(mode, &QComboBox::currentIndexChanged, &dialog, fields);
+        fields();
+        auto weight = choice(tr("Timeline weight"), step.control.weight);
+        auto depth = new QSpinBox;
+        depth->setRange(0,100);
+        depth->setSuffix("%");
+        depth->setValue(qRound(step.control.depth * 100));
+        form->addRow(tr("Depth"), depth);
+        form->addRow(new QLabel(tr("Only changed fields apply to the range.")));
+        auto buttons = dialogButtons(dialog, *form);
+        connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
+            if (mode->currentIndex() == int(Release::Mode::Preset) && preset->currentIndex() <= 0) {
+                preset->showPopup();
+                return;
+            }
+            dialog.accept();
+        });
+        connect(&seq, &Sequencer::changed, &dialog, &QDialog::reject);
+        if (!dialog.exec() || seq.current() != originalList || list != originalList || seq.sequence(list).id != sequence.id) return;
+        const int level = scope->currentIndex();
+        const auto gate = hold->currentData().toULongLong();
+        const auto mod = weight->currentData().toULongLong();
+        const auto old = step.control;
+        const Release release{Release::Mode(mode->currentIndex()), seconds->value(), std::uint64_t(qMax(0, preset->currentIndex()))};
+        for (int i = row; i < last->value(); ++i) {
+            auto &cue = sequence.steps[std::size_t(i)];
+            if (section->isModified()) cue.section = section->text().trimmed().toStdString();
+            if (group->isModified()) cue.group = group->text().trimmed().toStdString();
+            if (scene->isModified()) cue.scene = scene->text().trimmed().toStdString();
+            if (release != initial) cue.control.release = release;
+            if (mod != old.weight) cue.control.weight = mod;
+            if (depth->value() != qRound(old.depth * 100)) cue.control.depth = depth->value()/100.;
+        }
+        if (gate != old.holds[std::size_t(level)]) sequence.assignHold(std::size_t(row), std::size_t(last->value()), std::size_t(level), gate);
+        show.context().history.stack().push(new sequenceview::SetSequence(seq, list, seq.sequence(list), sequence, tr("Edit cue properties")));
+    }
+public:
+    Score(Scenario &scenario, bool live, QWidget *parent) : QWidget(parent), show(scenario), seq(show.sequencer()) {
+        auto layout = column(this);
+        auto bar = new QHBoxLayout;
+        layout->addLayout(bar);
+        search->setPlaceholderText(tr("Find cue, section, variable or scene…"));
+        filter->addItems({tr("All cues"), tr("On hold"), tr("Holds"), tr("Weighted"), tr("Scenes")});
+        bar->addWidget(search, 1);
+        bar->addWidget(filter);
+        auto button = [&](QString title, auto fn) {
+            auto *b = new QPushButton(title);
+            bar->addWidget(b);
+            connect(b, &QPushButton::clicked, this, fn);
+        };
+        auto *causal = new QPushButton(tr("Cause && effect"));
+        causal->setObjectName("causalToggle");
+        causal->setCheckable(true);
+        bar->insertWidget(0, causal);
+        auto *navigator = new QWidget;
+        auto *nav = new QHBoxLayout(navigator);
+        nav->setContentsMargins(0,0,0,0);
+        bar->addWidget(navigator);
+        auto *outer = bar;
+        bar = nav;
+        button(tr("Overview"), [this] { tree->collapseAll(); });
+        button(tr("Groups"), [this] { tree->collapseAll(); tree->expandToDepth(0); });
+        button(tr("All"), [this] { tree->expandAll(); });
+        bar = outer;
+        target->addItems({tr("Current cue"), tr("Next cue"), tr("Selected cue")});
+        target->setCurrentIndex(live ? 0 : 2);
+        target->hide();
+        bar->addWidget(target);
+        heading->setTextFormat(Qt::PlainText);
+        heading->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        heading->hide();
+        bar->addWidget(heading, 2);
+        if (!live) button(tr("Properties…"), [this] { edit(); });
+        button(tr("Load next"), [this] { if (inspected() >= 0) seq.loadAsNext(list, inspected()); });
+        follow->setChecked(live);
+        bar->addWidget(follow);
+        bar->addWidget(status);
+        layout->addWidget(strip);
+        strip->setFixedHeight(22);
+        strip->setCursor(Qt::PointingHandCursor);
+        strip->setToolTip(tr("Jump to a cue without playing it · amber = on hold"));
+        strip->select = [this](int i) {
+            search->clear();
+            filter->setCurrentIndex(0);
+            follow->setChecked(false);
+            focus(i);
+            target->setCurrentIndex(2);
+            refresh();
+        };
+        tree->setHeaderLabels({tr("Cue  /  action"), tr("Hold"), tr("Weight"), tr("Scene"), tr("State")});
+        tree->setUniformRowHeights(true);
+        tree->setIndentation(16);
+        tree->header()->setStretchLastSection(false);
+        tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+        tree->setColumnWidth(1, 150);
+        tree->setColumnWidth(2, 135);
+        tree->setColumnWidth(3, 80);
+        tree->setColumnWidth(4, 140);
+        tree->setStyleSheet("QTreeView::item { height: 29px; }");
+        pages->addWidget(tree);
+        flow = table(this, {tr("Input   →"), tr("Condition / action   →"), tr("Output")});
+        flow->setObjectName("causalFlow");
+        flow->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+        flow->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+        flow->verticalHeader()->setDefaultSectionSize(34);
+        pages->addWidget(flow);
+        layout->addWidget(pages, 1);
+        connect(causal, &QPushButton::toggled, this, [this, navigator](bool on) {
+            pages->setCurrentIndex(on ? 1 : 0);
+            navigator->setVisible(!on);
+            search->setVisible(!on);
+            filter->setVisible(!on);
+            follow->setVisible(!on);
+            heading->setVisible(on);
+            target->setVisible(on);
+            refresh();
+        });
+        connect(target, &QComboBox::currentIndexChanged, this, [this](int index) {
+            if (index == 2 && pages->currentIndex()) follow->setChecked(false);
+            refresh();
+        });
+        detail->setTextFormat(Qt::PlainText);
+        detail->setWordWrap(true);
+        detail->setMinimumHeight(36);
+        auto foot = new QHBoxLayout;
+        foot->addWidget(detail, 1);
+        foot->addWidget(simulate);
+        if (!live) {
+            auto *validate = new QPushButton(tr("Check show"));
+            foot->addWidget(validate);
+            connect(validate, &QPushButton::clicked, this, &Score::check);
+        }
+        layout->addLayout(foot);
+        connect(simulate, &QPushButton::clicked, this, [this] {
+            QMenu menu(this);
+            for (const auto &v : show.variables()) {
+                auto source = v.source;
+                if (!source.device) continue;
+                auto sub = menu.addMenu(v.name + "   ·   " + source.path);
+                for (double fraction : {0., .25, .5, .75, 1.}) {
+                    const double raw = v.mapping ? std::lerp(v.inputLow, v.inputHigh, fraction) : fraction;
+                    sub->addAction(QString::number(raw), this, [this, source, raw] {
+                        if (show.simulation()) show.simulate(source, raw);
+                    });
+                }
+            }
+            menu.exec(simulate->mapToGlobal(QPoint(0,0)));
+        });
+        auto *shortcut = new QShortcut(QKeySequence("Ctrl+K"), this);
+        shortcut->setContext(Qt::WindowShortcut);
+        connect(shortcut, &QShortcut::activated, search, [this] { search->setFocus(); search->selectAll(); });
+        connect(search, &QLineEdit::textChanged, this, [this] { refresh(); tree->expandAll(); });
+        connect(filter, &QComboBox::currentIndexChanged, this, [this] { refresh(); tree->expandAll(); });
+        connect(follow, &QCheckBox::toggled, this, [this] { previous = -2; refresh(); });
+        connect(&seq, &Sequencer::changed, this, &Score::rebuild);
+        connect(&seq, &Sequencer::positionChanged, this, [this] { if (list != seq.current()) rebuild(); });
+        auto timer = new QTimer(this);
+        connect(timer, &QTimer::timeout, this, [this] { if (isVisible()) refresh(); });
+        timer->start(200);
+        rebuild();
+    }
+};
+}
+
+QWidget *Scenario::scoreView(bool live, QWidget *parent)
+{
+    return new Score(*this, live, parent);
+}
+
+QWidget *Scenario::activityView(QWidget *parent, bool showStopAll)
 {
     auto *panel = new QWidget(parent);
     auto *layout = column(panel);
     auto *actions = new QHBoxLayout;
     auto *play = new QPushButton(tr("Play selected"), panel);
     auto *stop = new QPushButton(tr("Stop selected"), panel);
+    auto *running = new QCheckBox(tr("Active only"), panel);
+    running->setChecked(!showStopAll);
+    actions->addWidget(running);
     auto *all = new QPushButton(tr("Stop all"), panel);
     for (auto *action : {play, stop, all}) actions->addWidget(action);
+    all->setVisible(showStopAll);
     actions->addStretch();
     layout->addLayout(actions);
     auto *view = table(panel, {tr("Timeline"), tr("State"), tr("Pass"), tr("Position"), tr("Progress")});
-    layout->addWidget(view);
-    auto *waiting = table(panel, {tr("Rule"), tr("Waiting for"), tr("Action")});
-    layout->addWidget(waiting);
+    auto *split = new QSplitter(Qt::Vertical, panel);
+    split->setObjectName("activitySplit");
+    split->setHandleWidth(7);
+    split->setChildrenCollapsible(false);
+    layout->addWidget(split, 1);
+    split->addWidget(view);
+    auto *waiting = table(panel, {tr("Rule"), tr("Waiting for"), tr("Current value"), tr("Action")});
+    split->addWidget(waiting);
     auto *cues = table(panel, {tr("Cue list"), tr("State"), tr("Next cue")});
-    layout->addWidget(cues);
+    split->addWidget(cues);
+    split->setSizes({360, 240, 150});
+    view->setObjectName("playback");
+    for (auto *grid : {view, waiting, cues}) {
+        if (grid != view) grid->setObjectName("monitor");
+        grid->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+        grid->verticalHeader()->setDefaultSectionSize(38);
+        grid->horizontalHeader()->setMinimumSectionSize(110);
+        grid->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+    }
+    view->horizontalHeader()->setStretchLastSection(false);
+    view->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Stretch);
+    for (auto *grid : {waiting, cues}) {
+        grid->horizontalHeader()->setStretchLastSection(false);
+        grid->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+        grid->horizontalHeader()->setSectionResizeMode(grid->columnCount() - 1, QHeaderView::Stretch);
+    }
     auto *lastPreset = new QLabel(panel);
     lastPreset->setWordWrap(true);
     layout->addWidget(lastPreset);
-    const auto update = [this, view, waiting, cues, lastPreset] {
+    const auto update = [this, view, waiting, cues, lastPreset, split, running] {
         if (!view->isVisible()) return;
+        const int rowHeight = split->height() < 450 ? 28 : 38;
+        for (auto *grid : {view, waiting, cues}) {
+            if (grid->verticalHeader()->defaultSectionSize() != rowHeight)
+                grid->verticalHeader()->setDefaultSectionSize(rowHeight);
+        }
         const auto timelineName = [this](quint64 id) {
             const auto *a = animation(id);
             return a ? QString::fromStdString(a->name) : tr("Missing timeline");
         };
-        waiting->setRowCount(int(m_triggers.size()));
-        for (int i = 0; i < m_triggers.size(); ++i) {
+        QList<int> active;
+        for (int i = 0; i < m_triggers.size(); ++i)
+            if (armed(m_triggers[i])) active.append(i);
+        waiting->setRowCount(int(active.size()));
+        for (int row = 0; row < active.size(); ++row) {
+            const int i = active[row];
             const auto &rule = m_triggers[i];
+            QString readingText = QStringLiteral("—");
+            bool rearm = false;
+            if (!rule.completed) {
+                if (const auto reading = value(rule.source)) {
+                    readingText = QString::number(*reading, 'g', 5);
+                    rearm = (*reading >= rule.threshold) == (rule.edge == Trigger::Edge::Rising);
+                }
+            }
             QString condition;
             if (m_waiting.contains(std::size_t(i))) {
                 const auto dependency = rule.mode == Trigger::Mode::After &&
@@ -1030,20 +1640,26 @@ QWidget *Scenario::activityView(QWidget *parent)
             } else if (rule.completed) {
                 condition = tr("%1 to finish").arg(timelineName(rule.completed));
             } else if (rule.timeline) {
-                condition = tr("%1 crosses %2 %3").arg(addressName(rule.source))
-                    .arg(rule.threshold).arg(rule.edge == Trigger::Edge::Rising ? "↑" : "↓");
+                const bool rising = rule.edge == Trigger::Edge::Rising;
+                if (rearm)
+                    condition = tr("Rearm · %1 %2 %3").arg(addressName(rule.source), rising ? "<" : "≥").arg(rule.threshold);
+                else
+                    condition = tr("%1 crosses %2 %3").arg(addressName(rule.source))
+                        .arg(rule.threshold).arg(rising ? "↑" : "↓");
             } else {
                 condition = tr("Value from %1").arg(addressName(rule.source));
             }
-            rowValues(waiting, i, {rule.name, condition, rule.timeline
+            rowValues(waiting, row, {rule.name, condition, readingText, rule.timeline
                 ? tr("Play %1").arg(timelineName(rule.timeline)) : addressName(rule.target)});
+            waiting->item(row, 1)->setForeground(current().warn);
         }
+        waiting->setVisible(!active.isEmpty());
         cues->setRowCount(m_seq.count());
         for (int i = 0; i < m_seq.count(); ++i) {
             const auto &sequence = m_seq.sequence(i);
             const int position = m_seq.positionOf(i);
-            int next = position + 1;
-            if (next >= int(sequence.steps.size())) next = sequence.loop ? 0 : -1;
+            int next = i == m_seq.current() ? m_seq.next() : position + 1;
+            if (next >= int(sequence.steps.size())) next = sequence.loop && !sequence.steps.empty() ? 0 : -1;
             QString cue = tr("End of list");
             if (next >= 0 && next < int(sequence.steps.size())) {
                 const auto &step = sequence.steps[std::size_t(next)];
@@ -1051,7 +1667,8 @@ QWidget *Scenario::activityView(QWidget *parent)
                 if (cue.isEmpty()) cue = step.timeline ? timelineName(step.timeline)
                     : step.snapshot ? snapshotName(step.snapshot) : tr("Cue %1").arg(next + 1);
             }
-            const auto status = m_seq.active(i) ? tr("Cue in progress")
+            const auto status = next >= 0 && next < int(sequence.steps.size()) && !permits(sequence.steps[std::size_t(next)].control)
+                ? tr("Waiting for input") : m_seq.active(i) ? tr("Cue in progress")
                 : next < 0 || sequence.steps.empty() ? tr("Idle")
                 : !sequence.clockParam.empty() && sequence.steps[std::size_t(next)].at >= 0
                     ? tr("Waiting for GO or timecode %1 s").arg(sequence.steps[std::size_t(next)].at) : tr("Waiting for GO");
@@ -1063,7 +1680,8 @@ QWidget *Scenario::activityView(QWidget *parent)
         view->setRowCount(int(m_animations.size()));
         int row = 0;
         for (const auto &[id, a] : m_animations) {
-            const QString state[] = {tr("Stopped"), tr("Playing"), tr("Paused")};
+            view->setRowHidden(row, running->isChecked() && a.state == tl::State::Stopped);
+            const QString state[] = {tr("Stopped"), tr("Playing"), m_fades.contains(id) ? tr("Fading") : tr("Paused")};
             const auto &history = runs();
             const auto last = std::find_if(history.crbegin(), history.crend(), [id](const RunSpan &run) { return run.timeline == id; });
             const bool completed = a.state == tl::State::Stopped && last != history.crend() && last->completed;
@@ -1087,10 +1705,20 @@ QWidget *Scenario::activityView(QWidget *parent)
     refresh->setInterval(100);
     connect(refresh, &QTimer::timeout, panel, update);
     refresh->start();
+    connect(this, &Scenario::changed, panel, [view, update] {
+        view->setCurrentCell(-1, -1);
+        update();
+    });
     const auto selected = [view] {
         auto *item = view->item(view->currentRow(), 0);
         return item ? item->data(Qt::UserRole).toULongLong() : 0;
     };
+    const auto enableTransport = [=] {
+        play->setEnabled(selected() != 0);
+        stop->setEnabled(selected() != 0);
+    };
+    connect(view, &QTableWidget::currentCellChanged, panel, enableTransport);
+    enableTransport();
     connect(play, &QPushButton::clicked, panel, [this, selected] { transport(selected(), tl::Action::Play); });
     connect(stop, &QPushButton::clicked, panel, [this, selected] { transport(selected(), tl::Action::Stop); });
     connect(all, &QPushButton::clicked, panel, [this] { stopAll(m_seq); });
@@ -1117,15 +1745,21 @@ QWidget *Scenario::eventView(QWidget *parent)
     actions->addStretch();
     layout->addLayout(actions);
     auto *log = table(panel, {tr("Time"), tr("Source"), tr("Result")});
+    log->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
+    log->verticalHeader()->setDefaultSectionSize(24);
+    log->setColumnWidth(0, 110);
+    log->setColumnWidth(1, 245);
     layout->addWidget(log);
     const auto update = [this, log, replay] {
+        auto *scroll = log->verticalScrollBar();
+        const bool follow = scroll->value() == scroll->maximum();
         log->setRowCount(int(m_events.size()));
         for (int i = 0; i < m_events.size(); ++i) {
             const auto &event = m_events[i];
             rowValues(log, i, {QString("%1 s").arg(event.time, 0, 'f', 3), event.source, event.result});
         }
         replay->setEnabled(m_simulation && !recording() && !replaying() && m_lastTest.has_value());
-        log->scrollToBottom();
+        if (follow) log->scrollToBottom();
     };
     const auto session = [this, record, playSession, count, replay] {
         record->setText(recording() ? tr("Stop capture") : tr("Record session"));
@@ -1141,7 +1775,13 @@ QWidget *Scenario::eventView(QWidget *parent)
         if (replaying()) stopAll(m_seq);
         else replaySession();
     });
-    connect(this, &Scenario::eventAdded, panel, update);
+    auto *flush = new QTimer(panel);
+    flush->setSingleShot(true);
+    flush->setInterval(100);
+    connect(flush, &QTimer::timeout, panel, update);
+    connect(this, &Scenario::eventAdded, panel, [flush] {
+        if (!flush->isActive()) flush->start();
+    });
     connect(this, &Scenario::simulationChanged, panel, update);
     connect(mode, &QCheckBox::toggled, this, &Scenario::setSimulation);
     connect(this, &Scenario::simulationChanged, mode, &QCheckBox::setChecked);

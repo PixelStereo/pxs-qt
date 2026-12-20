@@ -29,7 +29,8 @@ struct Node : QGraphicsRectItem {
         heading->setText(QFontMetrics(font).elidedText(title, Qt::ElideRight, 186));
         heading->setBrush(palette.text);
         heading->setPos(10, 7);
-        auto *caption = new QGraphicsSimpleTextItem(this);
+        caption = new QGraphicsSimpleTextItem(this);
+        idleCaption = detail;
         caption->setText(QFontMetrics(caption->font()).elidedText(detail, Qt::ElideRight, 186));
         caption->setBrush(palette.muted);
         caption->setPos(10, 32);
@@ -42,6 +43,8 @@ struct Node : QGraphicsRectItem {
 
     QPointF input() const { return pos() + QPointF(0, 29); }
     QPointF output() const { return pos() + QPointF(208, 29); }
+    QGraphicsSimpleTextItem *caption;
+    QString idleCaption;
     Kind kind;
     quint64 index;
 };
@@ -66,13 +69,34 @@ public:
         setTransformationAnchor(AnchorUnderMouse);
         connect(&scenario, &Scenario::changed, this, &GraphView::rebuild, Qt::QueuedConnection);
         connect(&scenario, &Scenario::graphLayoutChanged, this, &GraphView::rebuild, Qt::QueuedConnection);
+        auto *timer = new QTimer(this);
+        connect(timer, &QTimer::timeout, this, [this] {
+            if (!isVisible()) return;
+            for (auto *node : m_timelines) {
+                const auto *a = m_scenario.animation(node->index);
+                if (!a) continue;
+                const bool playing = a->state == core::timeline::State::Playing;
+                const bool paused = a->state == core::timeline::State::Paused;
+                const auto text = playing || paused
+                    ? tr("%1 · %2 s").arg(playing ? tr("Playing") : tr("Paused")).arg(a->position(), 0, 'f', 1)
+                    : node->idleCaption;
+                if (text == node->caption->text()) continue;
+                node->caption->setText(text);
+                node->caption->setBrush(playing ? current().live : paused ? current().warn : current().muted);
+                node->setPen(QPen(playing ? current().live : current().secondaryAccent, playing ? 2 : 1));
+            }
+        });
+        timer->start(100);
         rebuild();
     }
 
     void fit()
     {
-        fitInView(scene()->itemsBoundingRect().adjusted(-32, -25, 32, 25), Qt::KeepAspectRatio);
+        m_autoFit = true;
+        if (scene()->items().isEmpty()) return;
+        fitInView(sceneRect(), Qt::KeepAspectRatio);
         if (transform().m11() > 1.1) resetTransform();
+        centerOn(sceneRect().center());
     }
     void edit()
     {
@@ -94,7 +118,10 @@ protected:
     {
         auto *node = at(event->position().toPoint());
         if (node && node->kind == Kind::Rule) m_scenario.editRule(this, int(node->index));
-        else if (node && node->kind == Kind::Timeline) m_scenario.setCurrentTimeline(node->index);
+        else if (node && node->kind == Kind::Timeline) {
+            m_scenario.setCurrentTimeline(node->index);
+            emit m_scenario.timelineEditorRequested();
+        }
         else QGraphicsView::mouseDoubleClickEvent(event);
     }
 
@@ -153,8 +180,25 @@ protected:
         if (node->kind == Kind::Timeline) m_scenario.setTimelinePosition(node->index, node->pos());
     }
 
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QGraphicsView::resizeEvent(event);
+        if (m_autoFit) QTimer::singleShot(0, this, [this] { if (m_autoFit) fit(); });
+    }
+
+public:
+    void actualSize()
+    {
+        m_autoFit = false;
+        resetTransform();
+        if (auto *node = selected()) centerOn(node);
+        else centerOn(sceneRect().center());
+    }
+
+protected:
     void wheelEvent(QWheelEvent *event) override
     {
+        m_autoFit = false;
         const double factor = event->angleDelta().y() > 0 ? 1.15 : 1 / 1.15;
         if (transform().m11() * factor >= 0.3 && transform().m11() * factor <= 2.4) scale(factor, factor);
         event->accept();
@@ -193,12 +237,14 @@ private:
     void rebuild()
     {
         if (m_origin || m_moved) return;
+        m_timelines.clear();
         scene()->clear();
         m_edges.clear();
         std::map<quint64, Node *> timelines;
         const auto append = [this](Kind kind, quint64 id, const QString &title, const QString &detail, QPointF pos) {
             auto *item = new Node(kind, id, title, detail, pos);
             scene()->addItem(item);
+            if (kind == Kind::Timeline) m_timelines.append(item);
             return item;
         };
         const auto connectNodes = [this](Node *from, Node *to, const QColor &color) {
@@ -245,10 +291,13 @@ private:
             }
         }
         scene()->setSceneRect(scene()->itemsBoundingRect().adjusted(-36, -34, 36, 34));
+        if (m_autoFit && isVisible()) fit();
     }
 
     Scenario &m_scenario;
     QUndoStack *m_undo;
+    bool m_autoFit = true;
+    QList<Node *> m_timelines;
     QList<Connection> m_edges;
     Node *m_origin = nullptr, *m_moved = nullptr;
     QPointF m_start;
@@ -268,14 +317,28 @@ QWidget *Scenario::graphView(QUndoStack *undo, QWidget *parent)
     auto *edit = new QPushButton(tr("Edit rule"), panel);
     auto *remove = new QPushButton(tr("Remove rule"), panel);
     auto *fit = new QPushButton(tr("Fit"), panel);
-    for (auto *button : {add, addTimeline, edit, remove, fit}) toolbar->addWidget(button);
+    auto *actual = new QPushButton(tr("100%"), panel);
+    actual->setToolTip(tr("Show actual size around the selected node"));
+    for (auto *button : {add, addTimeline, edit, remove, fit, actual}) toolbar->addWidget(button);
     toolbar->addStretch();
     auto *hint = new QLabel(tr("Drag an output port to connect nodes"), panel);
     hint->setObjectName("caption");
-    toolbar->addWidget(hint);
+    hint->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    hint->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    hint->setToolTip(hint->text());
+    toolbar->addWidget(hint, 1);
     root->addLayout(toolbar);
     auto *graph = new GraphView(*this, undo, panel);
     root->addWidget(graph, 1);
+    const auto selection = [graph, edit, remove] {
+        const auto items = graph->scene()->selectedItems();
+        const auto *node = items.size() == 1 ? dynamic_cast<Node *>(items.first()) : nullptr;
+        const bool rule = node && node->kind == Kind::Rule;
+        edit->setEnabled(rule);
+        remove->setEnabled(rule);
+    };
+    connect(graph->scene(), &QGraphicsScene::selectionChanged, panel, selection);
+    selection();
     connect(add, &QPushButton::clicked, panel, [this, panel] { editRule(panel, -1); });
     connect(addTimeline, &QPushButton::clicked, panel, [this, panel] {
         const auto name = QInputDialog::getText(panel, tr("New timeline"), tr("Name")).trimmed();
@@ -284,6 +347,7 @@ QWidget *Scenario::graphView(QUndoStack *undo, QWidget *parent)
     connect(edit, &QPushButton::clicked, graph, &GraphView::edit);
     connect(remove, &QPushButton::clicked, graph, &GraphView::remove);
     connect(fit, &QPushButton::clicked, graph, &GraphView::fit);
+    connect(actual, &QPushButton::clicked, graph, &GraphView::actualSize);
     QTimer::singleShot(0, graph, &GraphView::fit);
     return panel;
 }

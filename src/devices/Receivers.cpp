@@ -77,11 +77,11 @@ void Receivers::sync()
         if (m_midiReceivers.count(id)) continue;
         auto receiver = std::make_unique<MidiReceiver>();
         receiver->key = key;
-        const auto callback = [this, id = id, lifetime = std::weak_ptr<int>(receiver->lifetime)](const uint8_t *data, size_t size) {
+        const auto callback = [this, endpointId = id, lifetime = std::weak_ptr<int>(receiver->lifetime)](const uint8_t *data, size_t size) {
             pxs::core::midi::Message message;
             if (!pxs::core::midi::parse(data, size, message)) return;
-            QMetaObject::invokeMethod(this, [this, id, message, lifetime] {
-                if (!lifetime.expired()) receiveMidi(id, message);
+            QMetaObject::invokeMethod(this, [this, endpointId, message, lifetime] {
+                if (!lifetime.expired()) receiveMidi(endpointId, message);
             }, Qt::QueuedConnection);
         };
         const Endpoint *e = m_host.endpoint(id);
@@ -136,8 +136,8 @@ void Receivers::syncDmx()
             monitor->setOwnSource([this](const pxs::dmx::Frame &frame, const QHostAddress &from, quint16 sourcePort) {
                 return m_host.ownsDmxFrame(frame, from, sourcePort);
             });
-            connect(monitor.get(), &pxs::dmx::Monitor::frameReceived, this, [this, key = key](bool, int universe) {
-                receiveDmx(key, universe);
+            connect(monitor.get(), &pxs::dmx::Monitor::frameReceived, this, [this, receiverKey = key](bool, int universe) {
+                receiveDmx(receiverKey, universe);
             }, Qt::QueuedConnection);
             m_dmxReceivers.emplace(key, std::move(monitor));
         }
