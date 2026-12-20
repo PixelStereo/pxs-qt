@@ -7,6 +7,7 @@
 
 #include <QKeyEvent>
 #include <QLineEdit>
+#include <QLocale>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
@@ -64,6 +65,9 @@ SurfaceWidget::SurfaceWidget(QWidget *parent) : QWidget(parent)
         if (!m_surface.animating()) m_timer.stop();
     });
     m_surface.onType = [this](ui::Control &c) { type(c); };
+    // once: an application may then choose its own with ui::setDecimalSeparator
+    static const bool localised = (ui::setDecimalSeparator(QLocale().decimalPoint() == QStringLiteral(",") ? ',' : '.'), true);
+    Q_UNUSED(localised)
 }
 
 SurfaceWidget::~SurfaceWidget() = default;
@@ -184,7 +188,13 @@ void SurfaceWidget::paintEvent(QPaintEvent *)
 {
     const ui::Theme theme = m_theme ? *m_theme : themeFrom(pxs::current());
     ui::DrawList list;
-    for (const auto &c : m_controls) c->paint(theme, list);
+    for (const auto &c : m_controls) {
+        // a disabled widget shows its controls disabled, and leaves what the caller said of each
+        const bool own = c->enabled;
+        c->enabled = own && isEnabled();
+        c->paint(theme, list);
+        c->enabled = own;
+    }
     QPainter painter(this);
     coreui::paint(painter, list);
 }
