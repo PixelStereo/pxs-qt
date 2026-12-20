@@ -1413,7 +1413,7 @@ class Score final : public QWidget {
         const auto gate = hold->currentData().toULongLong();
         const auto mod = weight->currentData().toULongLong();
         const auto old = step.control;
-        const Release release{Release::Mode(mode->currentIndex()), seconds->value(), quint64(preset->currentIndex())};
+        const Release release{Release::Mode(mode->currentIndex()), seconds->value(), std::uint64_t(qMax(0, preset->currentIndex()))};
         for (int i = row; i < last->value(); ++i) {
             auto &cue = sequence.steps[std::size_t(i)];
             if (section->isModified()) cue.section = section->text().trimmed().toStdString();
@@ -1622,7 +1622,14 @@ QWidget *Scenario::activityView(QWidget *parent, bool showStopAll)
         for (int row = 0; row < active.size(); ++row) {
             const int i = active[row];
             const auto &rule = m_triggers[i];
-            const auto reading = rule.completed ? std::optional<double>{} : value(rule.source);
+            QString readingText = QStringLiteral("—");
+            bool rearm = false;
+            if (!rule.completed) {
+                if (const auto reading = value(rule.source)) {
+                    readingText = QString::number(*reading, 'g', 5);
+                    rearm = (*reading >= rule.threshold) == (rule.edge == Trigger::Edge::Rising);
+                }
+            }
             QString condition;
             if (m_waiting.contains(std::size_t(i))) {
                 const auto dependency = rule.mode == Trigger::Mode::After &&
@@ -1634,7 +1641,6 @@ QWidget *Scenario::activityView(QWidget *parent, bool showStopAll)
                 condition = tr("%1 to finish").arg(timelineName(rule.completed));
             } else if (rule.timeline) {
                 const bool rising = rule.edge == Trigger::Edge::Rising;
-                const bool rearm = reading && ((*reading >= rule.threshold) == rising);
                 if (rearm)
                     condition = tr("Rearm · %1 %2 %3").arg(addressName(rule.source), rising ? "<" : "≥").arg(rule.threshold);
                 else
@@ -1643,7 +1649,7 @@ QWidget *Scenario::activityView(QWidget *parent, bool showStopAll)
             } else {
                 condition = tr("Value from %1").arg(addressName(rule.source));
             }
-            rowValues(waiting, row, {rule.name, condition, reading ? QString::number(*reading, 'g', 5) : "—", rule.timeline
+            rowValues(waiting, row, {rule.name, condition, readingText, rule.timeline
                 ? tr("Play %1").arg(timelineName(rule.timeline)) : addressName(rule.target)});
             waiting->item(row, 1)->setForeground(current().warn);
         }
