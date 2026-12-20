@@ -200,8 +200,9 @@ SequenceView::SequenceView(Sequencer &sequencer, SequenceViewHost *host, QUndoSt
     outer->addLayout(top);
 
     m_table = new QTableWidget(0, ColumnCount);
+    m_table->setObjectName(QStringLiteral("sequenceSteps"));
     m_table->setItemDelegate(new StepDelegate(m_table));
-    m_table->setHorizontalHeaderLabels({QStringLiteral("Step"), QStringLiteral("Pre-wait"), QStringLiteral("Does"), QStringLiteral("Timeline"),
+    m_table->setHorizontalHeaderLabels({QStringLiteral("Step"), QStringLiteral("Pre-wait"), QStringLiteral("Does"), QStringLiteral("Target"),
                                         QStringLiteral("Value"), QStringLiteral("Post-wait"), QStringLiteral("Then")});
     m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
     m_table->horizontalHeader()->setStretchLastSection(false);
@@ -328,6 +329,12 @@ SequenceView::SequenceView(Sequencer &sequencer, SequenceViewHost *host, QUndoSt
     editCues->setPopupMode(QToolButton::InstantPopup);
     editCues->setMenu(editMenu);
     top->insertWidget(2, editCues);
+    auto *inspect = new QPushButton(QCoreApplication::translate("pxs", "Inspect step…"));
+    inspect->setObjectName(QStringLiteral("inspectStep"));
+    inspect->setEnabled(false);
+    connect(m_table, &QTableWidget::currentCellChanged, inspect, [inspect](int row) { inspect->setEnabled(row >= 0); });
+    connect(inspect, &QPushButton::clicked, this, [this] { inspectStep(m_table->currentRow()); });
+    top->insertWidget(3, inspect);
     for (const auto &[title, operation] : {std::pair{"Copy", "copy"}, {"Cut", "cut"}, {"Paste", "paste"},
                                           {"Duplicate", "duplicate"}, {"Group together", "group"},
                                           {"Group one GO each", "one-go-each"}, {"Ungroup", "ungroup"}}) {
@@ -457,9 +464,10 @@ void SequenceView::rebuild()
         auto *action = new QComboBox;
         auto *timeline = new QComboBox;
         if (st.preset && !group) {
-            action->addItem(QStringLiteral("Recall"));
-            action->setEnabled(false);
             const auto *preset = m_host ? m_host->preset(st.preset) : nullptr;
+            const double seconds = preset ? preset->resolved(st.presetOverrides, st.fade.seconds, st.fade.curve).duration() : 0;
+            action->addItem(seconds > 0 ? QStringLiteral("Fade %1 s").arg(seconds) : QStringLiteral("Recall"));
+            action->setEnabled(false);
             timeline->addItem(preset ? QString::fromStdString(preset->name) : QStringLiteral("Missing preset"));
             timeline->setEnabled(false);
         } else if (st.snapshot && !group) {
@@ -494,8 +502,13 @@ void SequenceView::refresh()
     const auto &steps = m_seq.sequence(std::max(0, m_seq.current())).steps;
     const auto count = steps.size();
     const int next = m_seq.next(), played = m_seq.position();
+    const auto title = [this](const Sequencer::Step &cue) {
+        if (cue.description.empty() && cue.preset && m_host)
+            if (const auto *item = m_host->preset(cue.preset)) return QString::fromStdString(item->name);
+        return QString::fromStdString(cue.description);
+    };
     const QString nextText = next >= 0 && next < int(count)
-        ? QStringLiteral("%1   %2").arg(next + 1).arg(QString::fromStdString(steps[size_t(next)].description))
+        ? QStringLiteral("%1   %2").arg(next + 1).arg(title(steps[size_t(next)]))
         : QStringLiteral("— end of the sequence —");
     const auto runs = m_seq.runs();
     if (runs.empty() || !isVisible()) m_poll->stop();
@@ -655,7 +668,7 @@ void SequenceView::inspectStep(int row)
     dialog.setWindowTitle(QCoreApplication::translate("pxs", "Inspect Step"));
     auto *layout = new QVBoxLayout(&dialog);
     layout->addWidget(stepInspector(row, &dialog));
-    dialog.resize(680, 440);
+    dialog.resize(780, 600);
     dialog.exec();
 }
 
@@ -778,44 +791,68 @@ QWidget *SequenceView::stepInspector(int row, QWidget *parent)
     if (source) {
         const auto preset = *source;
         form->addRow(QCoreApplication::translate("pxs", "Preset"), new QLabel(QString::fromStdString(preset.name)));
-        auto *fade = new QLineEdit(step->fade.seconds < 0 ? QString() : QString::number(step->fade.seconds));
-        fade->setPlaceholderText(QCoreApplication::translate("pxs", "%1 · inherited").arg(preset.fade));
+        auto *fade = new QDoubleSpinBox;
+        fade->setObjectName(QStringLiteral("stepFade"));
+        fade->setDecimals(3);
+        fade->setRange(-0.001, 3600);
+        fade->setSingleStep(0.1);
+        fade->setSpecialValueText(QCoreApplication::translate("pxs", "Inherit (%1 s)").arg(preset.fade));
+        fade->setValue(step->fade.seconds);
+        auto *curve = new QComboBox;
+        curve->setObjectName(QStringLiteral("stepCurve"));
+        curve->addItem(QCoreApplication::translate("pxs", "Inherit parameter curves"));
+        curve->addItems(presetview::curveNames());
+        curve->setCurrentIndex(step->fade.curve + 1);
+        form->addRow(QCoreApplication::translate("pxs", "Transition curve"), curve);
         form->addRow(QCoreApplication::translate("pxs", "Default fade (s)"), fade);
         auto *tree = new QTreeWidget;
+        tree->setObjectName(QStringLiteral("stepParameters"));
         tree->setHeaderLabels({QStringLiteral("Parameter"), QStringLiteral("Value"), QStringLiteral("Time (s)"), QStringLiteral("Delay (s)"), QStringLiteral("Curve")});
         tree->header()->setSectionResizeMode(QHeaderView::Interactive);
         tree->header()->setStretchLastSection(false);
         tree->header()->setCascadingSectionResizes(false);
         tree->header()->resizeSection(0, 140);
         for (int i = 1; i <= 4; ++i) tree->header()->resizeSection(i, 72);
+        tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+        tree->header()->resizeSection(2, 125);
+        tree->header()->resizeSection(3, 125);
+        tree->header()->resizeSection(4, 180);
         auto *duration = new QLabel;
-        const auto update = [step, preset, fade, duration] {
-            bool ok = false;
-            const auto seconds = fade->text().toDouble(&ok);
-            step->fade.seconds = ok && seconds >= 0 && seconds <= 3600 ? seconds : -1;
-            duration->setText(QCoreApplication::translate("pxs", "Effective duration: %1 s").arg(preset.resolved(step->presetOverrides, step->fade.seconds).duration()));
+        const auto update = [step, preset, fade, duration, curve] {
+            step->fade.seconds = fade->value() < 0 ? -1 : fade->value();
+            step->fade.curve = curve->currentIndex() - 1;
+            duration->setText(QCoreApplication::translate("pxs", "Effective duration: %1 s").arg(preset.resolved(step->presetOverrides, step->fade.seconds, step->fade.curve).duration()));
         };
-        const auto populate = [step, preset, tree, update] {
+        const auto populate = [step, preset, tree, update, host = m_host] {
+            auto effectivePreset = preset;
+            if (step->fade.curve >= 0) {
+                effectivePreset.curves.clear();
+                effectivePreset.curves["/"] = step->fade.curve;
+            }
             tree->clear();
             const auto overrides = [step] { return &step->presetOverrides; };
             std::map<std::string, QTreeWidgetItem *> groups;
-            for (const auto &[path, value] : preset.values) {
+            for (const auto &[path, value] : effectivePreset.values) {
                 const auto group = path.substr(0, path.find('/', 1));
                 QTreeWidgetItem *item;
                 if (group != path) {
                     auto &holder = groups[group];
                     if (!holder) {
-                        holder = new QTreeWidgetItem(tree, {QString::fromStdString(group)});
+                        holder = new QTreeWidgetItem(tree, {host->presetTargetName(group)});
                         holder->setExpanded(true);
-                        pxs::presetview::addParameterEditors(*tree, *holder, group, preset, overrides, step->fade.seconds, true, update);
+                        pxs::presetview::addParameterEditors(*tree, *holder, group, effectivePreset, overrides, step->fade.seconds, true, update);
                     }
-                    item = new QTreeWidgetItem(holder, {QString::fromStdString(path.substr(group.size() + 1))});
+                    const auto label = host->presetTargetName(path);
+                    item = new QTreeWidgetItem(holder, {label == QString::fromStdString(path)
+                        ? QString::fromStdString(path.substr(group.size() + 1)) : label});
                 } else item = new QTreeWidgetItem(tree, {QString::fromStdString(path)});
-                pxs::presetview::addParameterEditors(*tree, *item, path, preset, overrides, step->fade.seconds, true, update);
+                pxs::presetview::addParameterEditors(*tree, *item, path, effectivePreset, overrides, step->fade.seconds, true, update);
             }
         };
         populate();
-        connect(fade, &QLineEdit::editingFinished, panel, [update, populate] { update(); populate(); });
+        connect(fade, &QDoubleSpinBox::valueChanged, panel, update);
+        connect(fade, &QDoubleSpinBox::editingFinished, panel, [populate] { populate(); });
+        connect(curve, &QComboBox::currentIndexChanged, panel, [update, populate] { update(); populate(); });
         layout->addWidget(tree, 1);
         layout->addWidget(duration);
         update();
@@ -823,6 +860,7 @@ QWidget *SequenceView::stepInspector(int row, QWidget *parent)
         layout->addStretch(1);
     }
     auto *save = new QPushButton(QCoreApplication::translate("pxs", "Apply to Step"));
+    save->setObjectName(QStringLiteral("applyStep"));
     layout->addWidget(save);
     const int sequenceIndex = m_seq.current();
     connect(save, &QPushButton::clicked, panel, [this, step, description, timecode, pre, post, follow, sequenceIndex] {
@@ -844,7 +882,7 @@ QWidget *SequenceView::stepInspector(int row, QWidget *parent)
             found->repeat = step->repeat;
         }
         if (found->actions.size() == step->actions.size()) found->actions = step->actions;
-        if (found->preset == step->preset) {
+        if (found->preset == step->preset && found->snapshot == step->snapshot) {
             found->fade = step->fade;
             found->presetOverrides = step->presetOverrides;
         }
