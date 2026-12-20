@@ -8,6 +8,7 @@
 #include <QApplication>
 #include <QImage>
 #include <QLineEdit>
+#include <QLocale>
 #include <QPointingDevice>
 #include <QPainter>
 #include <QTest>
@@ -115,7 +116,7 @@ static void knob()
     auto *edit = w.findChild<QLineEdit *>();
     CHECK(edit != nullptr);
     if (edit) {
-        CHECK(edit->text() == QStringLiteral("0.50"));
+        CHECK(edit->text() == QStringLiteral("0,50"));
         edit->setText(QStringLiteral("0.25"));
         QTest::keyClick(edit, Qt::Key_Return);
         CHECK(w.control().value.value() == 0.25);
@@ -172,6 +173,27 @@ static void touching()
     CHECK(toggle.control().on());
 }
 
+static void disabled()
+{
+    ControlWidget<ui::Toggle> toggle;
+    toggle.resize(120, 48);
+    const QImage enabled = toggle.grab().toImage();
+    toggle.setEnabled(false);
+    CHECK(toggle.grab().toImage() != enabled);
+    CHECK(toggle.control().enabled); // the caller's own word is left
+    toggle.setEnabled(true);
+    CHECK(toggle.grab().toImage() == enabled);
+}
+
+// The first widget takes the user's decimal mark
+static void comma()
+{
+    QLocale::setDefault(QLocale(QLocale::French, QLocale::France));
+    KnobWidget knob(QStringLiteral("Gain"));
+    knob.setValue(0.5);
+    CHECK(knob.control().value.text().find(',') != std::string::npos);
+}
+
 static void gallery(const QString &directory)
 {
     SurfaceWidget page;
@@ -226,11 +248,13 @@ static void gallery(const QString &directory)
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
+    comma();
     pxs::apply(app, pxs::graphite());
     painting();
     knob();
     others();
     touching();
+    disabled();
     if (argc > 1) gallery(QString::fromLocal8Bit(argv[1]));
     return failures == 0 ? 0 : 1;
 }
