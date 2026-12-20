@@ -823,16 +823,16 @@ QWidget *SequenceView::stepInspector(int row, QWidget *parent)
             step->fade.curve = curve->currentIndex() - 1;
             duration->setText(QCoreApplication::translate("pxs", "Effective duration: %1 s").arg(preset.resolved(step->presetOverrides, step->fade.seconds, step->fade.curve).duration()));
         };
-        const auto populate = [step, sourcePreset = preset, tree, update, host = m_host] {
-            auto preset = sourcePreset;
+        const auto populate = [step, preset, tree, update, host = m_host] {
+            auto effectivePreset = preset;
             if (step->fade.curve >= 0) {
-                preset.curves.clear();
-                preset.curves["/"] = step->fade.curve;
+                effectivePreset.curves.clear();
+                effectivePreset.curves["/"] = step->fade.curve;
             }
             tree->clear();
             const auto overrides = [step] { return &step->presetOverrides; };
             std::map<std::string, QTreeWidgetItem *> groups;
-            for (const auto &[path, value] : preset.values) {
+            for (const auto &[path, value] : effectivePreset.values) {
                 const auto group = path.substr(0, path.find('/', 1));
                 QTreeWidgetItem *item;
                 if (group != path) {
@@ -840,13 +840,13 @@ QWidget *SequenceView::stepInspector(int row, QWidget *parent)
                     if (!holder) {
                         holder = new QTreeWidgetItem(tree, {host->presetTargetName(group)});
                         holder->setExpanded(true);
-                        pxs::presetview::addParameterEditors(*tree, *holder, group, preset, overrides, step->fade.seconds, true, update);
+                        pxs::presetview::addParameterEditors(*tree, *holder, group, effectivePreset, overrides, step->fade.seconds, true, update);
                     }
                     const auto label = host->presetTargetName(path);
                     item = new QTreeWidgetItem(holder, {label == QString::fromStdString(path)
                         ? QString::fromStdString(path.substr(group.size() + 1)) : label});
                 } else item = new QTreeWidgetItem(tree, {QString::fromStdString(path)});
-                pxs::presetview::addParameterEditors(*tree, *item, path, preset, overrides, step->fade.seconds, true, update);
+                pxs::presetview::addParameterEditors(*tree, *item, path, effectivePreset, overrides, step->fade.seconds, true, update);
             }
         };
         populate();
