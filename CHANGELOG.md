@@ -7,6 +7,7 @@ application must write to build against it is listed under **Breaking**, with wh
 
 ### Added
 - `pxs::coreui` (`pxs/SurfaceWidget.h`, `pxs/UiPainter.h`): the Qt host of pxs-core's shared widgets (`pxs::ui`). `SurfaceWidget`, `ControlWidget<T>` and `KnobWidget` give them mouse, touch, wheel and keyboard, text entry, menus and the color picker.
+- `pxs::coreui` draws a disabled widget's controls disabled, and writes numbers with the user's decimal mark.
 
 ### Changed
 - The Log page is a table with filters (protocol, in and out, each device), `EventLog`, `LogModel` and `LogPage`, taken from the
