@@ -336,6 +336,9 @@ QString Scenario::waitingFor(const core::sequence::CueControl &control) const
         const auto label = tr("%1 (%2)").arg(name, reason);
         if (!blockers.contains(label)) blockers.append(label);
     }
+    // A cue can be blocked by its weight alone: say which input is missing.
+    if (control.weight && !assessment.multiplier)
+        blockers.append(tr("%1 (%2)").arg(addressName({VariableHolder, QString::number(control.weight)}), tr("no input")));
     return blockers.isEmpty() ? QString{} : tr("Waiting for %1").arg(blockers.join(", "));
 }
 
@@ -598,7 +601,7 @@ void Preset::syncValues()
 
 bool Scenario::recall(int index)
 {
-    return index >= 0 && recallPreset(quint64(index) + 1, {}, {});
+    return index >= 0 && recallPreset(std::uint64_t(index) + 1, {}, {});
 }
 
 QString Scenario::presetTargetName(const std::string &path) const
@@ -636,11 +639,24 @@ const core::tree::Preset *Scenario::preset(quint64 id) const
     return hasPreset(id) ? &m_presets.at(int(id - 1)).timing : nullptr;
 }
 
+// Timeline transport commands are events: they keep their delay but never fade.
+static bool isCommand(const Address &target)
+{
+    return target.device == TimelineHolder && !target.path.endsWith("/seek") && !target.path.endsWith("/speed");
+}
+
 double Scenario::presetDuration(std::uint64_t id, const Sequencer::StepFade &fade,
                                 const core::tree::Preset &overrides) const
 {
-    const auto *base = preset(id);
-    return base ? base->resolved(overrides, fade.seconds, fade.curve).duration() : 0;
+    if (!hasPreset(id)) return 0;
+    const auto &item = m_presets.at(int(id - 1));
+    const auto plan = item.timing.resolved(overrides, fade.seconds, fade.curve);
+    double result = 0;
+    for (const auto &entry : item.entries) {
+        const auto key = Preset::key(entry.target);
+        result = std::max(result, plan.delayAt(key) + (isCommand(entry.target) ? 0 : plan.timeAt(key)));
+    }
+    return result;
 }
 
 bool Scenario::recallPreset(std::uint64_t id, const Sequencer::StepFade &fade, const core::tree::Preset &overrides)
@@ -659,10 +675,8 @@ bool Scenario::recallPreset(std::uint64_t id, const Sequencer::StepFade &fade, c
             if (!goal) continue;
             ramp.target = *goal;
         }
-        const bool command = entry.target.device == TimelineHolder && !entry.target.path.endsWith("/seek")
-            && !entry.target.path.endsWith("/speed");
         ramp.delay = plan.delayAt(key);
-        ramp.duration = command ? 0 : plan.timeAt(key);
+        ramp.duration = isCommand(entry.target) ? 0 : plan.timeAt(key);
         ramp.curve = plan.curveAt(key);
         if (m_ramps.schedule(recall, {entry.target.device, entry.target.path}, ramp,
                 [this](const OutputKey &k) { return value({k.first, k.second}); },

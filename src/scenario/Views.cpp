@@ -480,10 +480,15 @@ void editPreset(Scenario &show, QWidget *parent, int index)
     const auto refresh = [&] {
         entries->clear();
         preset.syncValues();
+        // What a cleared field falls back to: the preset without its per-row timing.
+        auto inherited = preset.timing;
+        inherited.times.clear();
+        inherited.delays.clear();
+        inherited.curves.clear();
         for (const auto &entry : std::as_const(preset.entries)) {
             const auto key = Preset::key(entry.target);
             auto *item = new QTreeWidgetItem(entries, {label(show, entry.target), QString::number(entry.value, 'g', 8)});
-            presetview::addParameterEditors(*entries, *item, key, preset.timing, [&preset] { return &preset.timing; },
+            presetview::addParameterEditors(*entries, *item, key, inherited, [&preset] { return &preset.timing; },
                 -1, false, [] {}, nullptr, false);
         }
         const bool custom = preset.scope == Preset::Scope::Custom;
@@ -882,7 +887,7 @@ void Scenario::appendPresetCue(int preset, QUndoStack *undo)
     const auto before = m_seq.sequence(index);
     auto after = before;
     auto &step = after.steps.emplace_back();
-    step.preset = quint64(preset + 1);
+    step.preset = std::uint64_t(preset + 1);
     if (undo) undo->push(new sequenceview::SetSequence(m_seq, index, before, after, tr("Add preset cue")));
     else m_seq.setSequence(index, after);
 }
