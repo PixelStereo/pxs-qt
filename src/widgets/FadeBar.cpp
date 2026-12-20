@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #ifdef PXS_WIDGETS_CORE_UI
+#include <pxs/UiPainter.h>
 #include <pxs/ui/values.h>
 #include <QPainter>
 #endif
@@ -36,14 +37,7 @@ void FadeBar::paintEvent(QPaintEvent *event)
     ui::DrawList commands;
     state.paint(ui::graphite(), commands);
     QPainter painter(this);
-    painter.setRenderHint(QPainter::Antialiasing);
-    painter.setPen(Qt::NoPen);
-    for (const auto &cmd : commands.commands()) {
-        if (cmd.kind != ui::Command::Kind::FillRect) continue;
-        const auto color = cmd.paint.from;
-        painter.setBrush(QColor(color.r, color.g, color.b, color.a));
-        painter.drawRoundedRect(QRectF(cmd.rect.x, cmd.rect.y, cmd.rect.w, cmd.rect.h), cmd.radius, cmd.radius);
-    }
+    coreui::paint(painter, commands);
 #else
     QProgressBar::paintEvent(event);
 #endif
