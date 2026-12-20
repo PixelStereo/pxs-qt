@@ -14,6 +14,7 @@
 #include <pxs/core/frame_clock.h>
 #include <QObject>
 #include <QTimer>
+#include <QUuid>
 
 #include <functional>
 
@@ -34,7 +35,9 @@ public:
     explicit Sequencer(Host &host, QObject *parent = nullptr);
     ~Sequencer() override;
 
-    // The pace of the show's time (1: real time; 0: paused): the waits move at it
+    QString documentToken() const { return m_instance + QString::number(documentRevision()); }
+
+    // Time scale for waits (1 is real time, 0 is paused).
     void setTimeScale(double scale);
     double timeScale() const { return m_scale; }
     bool clockRunning() const { return m_timer.isActive(); }
@@ -51,6 +54,7 @@ private:
     void tick();
     void schedule();
 
+    const QString m_instance = QUuid::createUuid().toString();
     QTimer m_timer;
     pxs::core::FrameClock m_clock;
     double m_scale = 1;
