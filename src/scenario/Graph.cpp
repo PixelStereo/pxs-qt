@@ -67,7 +67,10 @@ public:
         setRenderHint(QPainter::Antialiasing);
         setDragMode(ScrollHandDrag);
         setTransformationAnchor(AnchorUnderMouse);
-        connect(&scenario, &Scenario::changed, this, &GraphView::rebuild, Qt::QueuedConnection);
+        connect(&scenario, &Scenario::changed, this, [this] {
+            m_dirty = true;
+            QMetaObject::invokeMethod(this, &GraphView::rebuild, Qt::QueuedConnection);
+        });
         connect(&scenario, &Scenario::graphLayoutChanged, this, &GraphView::rebuild, Qt::QueuedConnection);
         auto *timer = new QTimer(this);
         connect(timer, &QTimer::timeout, this, [this] {
@@ -100,12 +103,14 @@ public:
     }
     void edit()
     {
+        if (m_dirty) return;
         if (auto *node = selected(); node && node->kind == Kind::Rule)
             m_scenario.editRule(this, int(node->index));
     }
 
     void remove()
     {
+        if (m_dirty) return;
         auto *node = selected();
         if (!node || node->kind != Kind::Rule) return;
         auto rules = m_scenario.triggers();
@@ -116,6 +121,7 @@ public:
 protected:
     void mouseDoubleClickEvent(QMouseEvent *event) override
     {
+        if (m_dirty) return;
         auto *node = at(event->position().toPoint());
         if (node && node->kind == Kind::Rule) m_scenario.editRule(this, int(node->index));
         else if (node && node->kind == Kind::Timeline) {
@@ -127,6 +133,7 @@ protected:
 
     void mousePressEvent(QMouseEvent *event) override
     {
+        if (m_dirty) return;
         auto *node = at(event->position().toPoint());
         if (node && node->kind != Kind::Target
             && QLineF(mapToScene(event->position().toPoint()), node->output()).length() <= 12) {
@@ -152,6 +159,13 @@ protected:
 
     void mouseReleaseEvent(QMouseEvent *event) override
     {
+        if (m_dirty) {
+            if (!m_origin) QGraphicsView::mouseReleaseEvent(event);
+            m_origin = m_moved = nullptr;
+            m_preview = nullptr;
+            rebuild();
+            return;
+        }
         if (auto *origin = std::exchange(m_origin, nullptr)) {
             delete std::exchange(m_preview, nullptr);
             auto *destination = at(event->position().toPoint());
@@ -224,11 +238,12 @@ private:
         class Edit final : public QUndoCommand {
         public:
             Edit(Scenario &scenario, QList<Trigger> replacement, const QString &text)
-                : QUndoCommand(text), model(scenario), before(scenario.triggers()), after(std::move(replacement)) {}
-            void undo() override { model.setTriggers(before); }
-            void redo() override { model.setTriggers(after); }
+                : QUndoCommand(text), model(&scenario), revision(scenario.sequencer().documentRevision()), before(scenario.triggers()), after(std::move(replacement)) {}
+            void undo() override { if (model && model->sequencer().documentRevision() == revision) model->setTriggers(before); }
+            void redo() override { if (model && model->sequencer().documentRevision() == revision) model->setTriggers(after); }
         private:
-            Scenario &model;
+            QPointer<Scenario> model;
+            quint64 revision;
             QList<Trigger> before, after;
         };
         m_undo->push(new Edit(m_scenario, std::move(rules), text));
@@ -236,7 +251,11 @@ private:
 
     void rebuild()
     {
-        if (m_origin || m_moved) return;
+        if (m_origin || m_moved) {
+            m_dirty = true;
+            return;
+        }
+        m_dirty = false;
         m_timelines.clear();
         scene()->clear();
         m_edges.clear();
@@ -299,6 +318,7 @@ private:
     bool m_autoFit = true;
     QList<Node *> m_timelines;
     QList<Connection> m_edges;
+    bool m_dirty = false;
     Node *m_origin = nullptr, *m_moved = nullptr;
     QPointF m_start;
     QGraphicsPathItem *m_preview = nullptr;

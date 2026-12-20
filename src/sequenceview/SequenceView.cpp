@@ -1,3 +1,4 @@
+#include <QMessageBox>
 #include <pxs/core/sequence/simplify.h>
 #include <pxs/LibraryRail.h>
 #include <pxs/StepClipboard.h>
@@ -276,7 +277,12 @@ SequenceView::SequenceView(Sequencer &sequencer, SequenceViewHost *host, QUndoSt
         const auto rows = selectedRows();
         const int position = rows.isEmpty() ? int(after.steps.size()) : rows.back() + 1;
         if (operation == "paste") {
-            auto steps = readSteps();
+            bool foreign = false;
+            auto steps = readSteps(m_seq.documentToken(), &foreign);
+            if (foreign) {
+                QMessageBox::information(this, tr("Paste cues"), tr("Copy cues from this document to preserve asset references."));
+                return;
+            }
             if (steps.empty()) return;
             for (auto &step : steps) step.folder = 0;
             after.steps.insert(after.steps.begin() + position, steps.begin(), steps.end());
@@ -310,9 +316,9 @@ SequenceView::SequenceView(Sequencer &sequencer, SequenceViewHost *host, QUndoSt
             } else {
                 std::vector<Sequencer::Step> selected;
                 for (int row : rows) selected.push_back(after.steps[size_t(row)]);
-                if (operation == "copy") { copySteps(selected); return; }
+                if (operation == "copy") { copySteps(selected, m_seq.documentToken()); return; }
                 if (operation == "cut") {
-                    if (!copySteps(selected)) return;
+                    if (!copySteps(selected, m_seq.documentToken())) return;
                     for (auto row = rows.crbegin(); row != rows.crend(); ++row)
                         after.steps.erase(after.steps.begin() + *row);
                 } else {
@@ -599,24 +605,37 @@ void SequenceView::apply(const Sequencer::Sequence &after, const QString &text)
 
 SetSequence::SetSequence(Sequencer &seq, int index, const Sequencer::Sequence &before,
                          const Sequencer::Sequence &after, const QString &text, bool applied)
-    : QUndoCommand(text), m_seq(seq), m_id(seq.sequenceId(index)), m_applied(applied), m_before(before), m_after(after)
+    : QUndoCommand(text), m_seq(&seq), m_revision(seq.documentRevision()), m_id(seq.sequenceId(index)), m_applied(applied), m_before(before), m_after(after)
 {
 }
 
 void SetSequence::redo()
 {
-    if (!std::exchange(m_applied, false)) m_seq.setSequence(m_seq.indexOfSequence(m_id), m_after);
+    if (std::exchange(m_applied, false) || !m_seq || m_seq->documentRevision() != m_revision) return;
+    const int index = m_seq->indexOfSequence(m_id);
+    if (index >= 0) m_seq->setSequence(index, m_after);
 }
 
-void SetSequence::undo() { m_seq.setSequence(m_seq.indexOfSequence(m_id), m_before); }
+void SetSequence::undo()
+{
+    if (!m_seq || m_seq->documentRevision() != m_revision) return;
+    const int index = m_seq->indexOfSequence(m_id);
+    if (index >= 0) m_seq->setSequence(index, m_before);
+}
 
 SetProfiles::SetProfiles(Sequencer &seq, std::vector<Sequencer::TimingProfile> before,
                          std::vector<Sequencer::TimingProfile> after, const QString &text, bool applied)
-    : QUndoCommand(text), m_seq(seq), m_before(std::move(before)), m_after(std::move(after)), m_applied(applied)
+    : QUndoCommand(text), m_seq(&seq), m_revision(seq.documentRevision()), m_before(std::move(before)), m_after(std::move(after)), m_applied(applied)
 {
 }
-void SetProfiles::redo() { if (!std::exchange(m_applied, false)) m_seq.setProfiles(m_after); }
-void SetProfiles::undo() { m_seq.setProfiles(m_before); }
+void SetProfiles::redo()
+{
+    if (!std::exchange(m_applied, false) && m_seq && m_seq->documentRevision() == m_revision) m_seq->setProfiles(m_after);
+}
+void SetProfiles::undo()
+{
+    if (m_seq && m_seq->documentRevision() == m_revision) m_seq->setProfiles(m_before);
+}
 
 void addSimplifyCueAction(QMenu &menu, const Sequencer::Sequence &sequence, int step, QObject *context,
                           std::function<void()> simplify)
