@@ -1,3 +1,4 @@
+#include <pxs/devicemanager/OscQueryView.h>
 #include <pxs/Scenario.h>
 #include <pxs/PresetView.h>
 #include <pxs/FadeBar.h>
@@ -1202,12 +1203,21 @@ QWidget *Scenario::setupView(QUndoStack *undo, QWidget *parent)
     panel->setSizes({235, 620, 340});
     panel->setStretchFactor(1, 1);
 
+    struct RemoteScope {
+        devicemanager::OscQueryView *view = nullptr;
+        quint64 device = 0;
+        std::weak_ptr<oscquery::Client> client;
+        std::shared_ptr<const std::vector<core::tree::ParamInfo>> snapshot;
+        QSet<QString> paths;
+    };
+    auto remote = std::make_shared<RemoteScope>();
     const auto updateScope = [=] {
         scope->mode = Preset::Scope(mode->currentIndex());
         const bool custom = scope->mode == Preset::Scope::Custom;
         const bool empty = scope->mode == Preset::Scope::Empty;
         count->setText(custom ? tr("%1 selected").arg(scope->size()) : empty ? tr("No values") : tr("All devices + show"));
-        select->setEnabled(custom && proxy->rowCount());
+        if (remote->view) remote->view->refreshChecks();
+        select->setEnabled(custom && (remote->view ? !remote->paths.isEmpty() : proxy->rowCount() > 0));
         clear->setEnabled(custom && scope->size());
         save->setText(empty ? tr("Create empty preset") : tr("Capture preset"));
         save->setEnabled(!name->text().trimmed().isEmpty() && (!custom || scope->size()));
@@ -1219,6 +1229,14 @@ QWidget *Scenario::setupView(QUndoStack *undo, QWidget *parent)
     connect(rows, &QAbstractItemModel::dataChanged, panel, updateScope);
     connect(clear, &QPushButton::clicked, panel, [=] { scope->clear(); updateScope(); });
     connect(select, &QPushButton::clicked, panel, [=] {
+        if (remote->view) {
+            const auto term = remote->view->searchText();
+            for (const auto &path : remote->paths)
+                if (path.contains(term, Qt::CaseInsensitive))
+                    scope->select({remote->device, path.toStdString()}, true);
+            updateScope();
+            return;
+        }
         const QSignalBlocker block(rows);
         for (int i = 0; i < proxy->rowCount(); ++i)
             rows->setData(proxy->mapToSource(proxy->index(i, 0)), Qt::Checked, Qt::CheckStateRole);
@@ -1230,9 +1248,51 @@ QWidget *Scenario::setupView(QUndoStack *undo, QWidget *parent)
     };
     const auto browse = [=, this] {
         const auto id = currentId();
+        const auto *device = m_context.devices.find(id);
+        const auto *endpoint = device && device->kind == devices::Kind::OscQuery && !device->patches.empty()
+            ? m_context.devices.endpoint(device->patches.front().endpoint) : nullptr;
+        const auto client = endpoint ? m_context.devices.queryClient(endpoint->id) : nullptr;
+        if (remote->view && (!client || remote->device != id || remote->client.lock() != client)) {
+            stack->removeWidget(remote->view);
+            delete remote->view;
+            *remote = {};
+        }
+        filter->setVisible(!client);
+        refresh->setEnabled(id != 0);
+        if (client) {
+            if (!remote->view) {
+                remote->device = id;
+                remote->client = client;
+                auto *view = new devicemanager::OscQueryView(m_context, QString::fromStdString(endpoint->host),
+                                                            endpoint->port, stack, client);
+                remote->view = view;
+                view->setObjectName("scopeOscQuery");
+                view->setReadOnly(simulation());
+                connect(this, &Scenario::simulationChanged, view, &devicemanager::OscQueryView::setReadOnly);
+                stack->addWidget(view);
+                view->setCheckStateProvider([remote, scope, id](const QString &path) -> std::optional<bool> {
+                    if (scope->mode != Preset::Scope::Custom || !remote->paths.contains(path)) return {};
+                    return scope->contains({id, path.toStdString()});
+                });
+                connect(view, &devicemanager::OscQueryView::pathChecked, panel, [=](const QString &path, bool checked) {
+                    scope->select({id, path.toStdString()}, checked);
+                    updateScope();
+                });
+            }
+            const auto snapshot = m_context.devices.parameterSnapshot(id);
+            if (remote->snapshot != snapshot) {
+                remote->snapshot = snapshot;
+                remote->paths.clear();
+                for (const auto &param : *snapshot)
+                    if (capturable(param)) remote->paths.insert(QString::fromStdString(param.path));
+                remote->view->refreshChecks();
+            }
+            stack->setCurrentWidget(remote->view);
+            select->setEnabled(scope->mode == Preset::Scope::Custom && !remote->paths.isEmpty());
+            return;
+        }
         rows->select(id);
         filter->setEnabled(rows->rowCount() > 0 || !filter->text().isEmpty());
-        refresh->setEnabled(id != 0);
         stack->setCurrentIndex(proxy->rowCount() ? 0 : 1);
         title->setVisible(!id);
         connectServer->setVisible(!id);
