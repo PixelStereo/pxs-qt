@@ -33,6 +33,8 @@ class QUndoStack;
 
 namespace pxs::presetview {
 
+QStringList curveNames();
+
 using CustomScope = pxs::core::tree::CustomScope;
 
 class PresetHost

@@ -169,6 +169,12 @@ ColorChip *colorChip(const std::array<Channel, 4> &channels, const std::function
 
 } // namespace
 
+QStringList curveNames()
+{
+    return {QStringLiteral("Linear"), QStringLiteral("Ease in"), QStringLiteral("Ease out"),
+            QStringLiteral("Ease in/out"), QStringLiteral("Cubic in"), QStringLiteral("Cubic out")};
+}
+
 void addParameterEditors(QTreeWidget &tree, QTreeWidgetItem &item, const std::string &path, const pxs::core::tree::Preset &base,
                          const std::function<pxs::core::tree::Preset *()> &edits, double fadeOverride, bool step,
                          const std::function<void()> &changed, const pxs::core::tree::Tree *coreTree, bool editValue, bool compact)
@@ -253,8 +259,7 @@ void addParameterEditors(QTreeWidget &tree, QTreeWidgetItem &item, const std::st
         });
     }
     auto *curve = new QComboBox;
-    const QStringList curves{QStringLiteral("Linear"), QStringLiteral("Ease in"), QStringLiteral("Ease out"),
-                             QStringLiteral("Ease in/out"), QStringLiteral("Cubic in"), QStringLiteral("Cubic out")};
+    const auto curves = curveNames();
     curve->addItem(QStringLiteral("Inherited · %1").arg(curves.value(base.curveAt(path))));
     curve->addItems(curves);
     if (const auto found = shown->curves.find(path); found != shown->curves.end()) curve->setCurrentIndex(found->second + 1);

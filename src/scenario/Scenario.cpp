@@ -102,8 +102,9 @@ void Scenario::removeTimeline(quint64 id)
         return r.timeline == id || r.other == id || r.onlyWhile == id || r.completed == id
             || belongs(r.source) || belongs(r.target);
     });
-    for (auto &preset : m_presets)
-        preset.entries.removeIf([&](const auto &entry) { return belongs(entry.target); });
+    for (auto &item : m_presets)
+        if (item.entries.removeIf([&](const auto &entry) { return belongs(entry.target); })) item.syncValues();
+    m_ramps.cancelIf([&](const OutputKey &key) { return belongs({key.first, key.second}); });
     std::erase_if(m_values, [&](const auto &entry) { return belongs({entry.first.first, entry.first.second}); });
     for (auto &[other, animation] : m_animations) {
         for (auto &track : animation.tracks) {
@@ -170,8 +171,9 @@ void Scenario::removeVariable(quint64 id)
     const Address address{VariableHolder, QString::number(id)};
     if (!m_variables.removeIf([id](const Variable &v) { return v.id == id; })) return;
     m_triggers.removeIf([&](const Trigger &r) { return r.source == address || r.target == address; });
-    for (auto &preset : m_presets)
-        preset.entries.removeIf([&](const auto &entry) { return entry.target == address; });
+    for (auto &item : m_presets)
+        if (item.entries.removeIf([&](const auto &entry) { return entry.target == address; })) item.syncValues();
+    m_ramps.cancel({address.device, address.path});
     m_values.erase({address.device, address.path});
     m_received.erase(id);
     m_variableTargets.erase(id);
@@ -292,6 +294,7 @@ quint64 Scenario::timelineFromPreset(int index, const QString &name)
 
 void Scenario::setPresets(QList<Preset> presets)
 {
+    for (auto &item : presets) item.syncValues();
     m_presets = std::move(presets);
     emit changed();
 }
@@ -365,7 +368,7 @@ QList<Scenario::Cause> Scenario::causes(const Sequencer::Step &step, bool curren
     QString response = tr("Stop");
     if (release.mode == Mode::Pause) response = tr("Pause · manual resume");
     if (release.mode == Mode::Fade) response = tr("Fade to zero · %1 s").arg(release.seconds);
-    if (release.mode == Mode::Preset) response = tr("Stop + recall %1").arg(snapshotName(release.snapshot));
+    if (release.mode == Mode::Preset) response = tr("Stop + recall %1").arg(presetName(release.snapshot));
     const QStringList levels{tr("Section"), tr("Group"), tr("Cue")};
     for (int i = 0; i < 3; ++i) {
         const auto gate = assessment.gates[std::size_t(i)];
@@ -382,10 +385,10 @@ QList<Scenario::Cause> Scenario::causes(const Sequencer::Step &step, bool curren
                                   : tr("Waiting for first value"), !assessment.multiplier});
     }
     const auto describe = [&](const Sequencer::Step &action, QString source, QString condition, bool waiting) {
-        if (action.snapshot) {
-            if (!hasSnapshot(action.snapshot)) rows.append({source, tr("Missing preset"), {}, true});
+        if (action.preset) {
+            if (!hasPreset(action.preset)) rows.append({source, tr("Missing preset"), {}, true});
             else {
-                const auto &preset = m_presets.at(int(action.snapshot - 1));
+                const auto &preset = m_presets.at(int(action.preset - 1));
                 if (preset.entries.empty()) rows.append({source, preset.name, tr("Empty preset")});
                 for (const auto &entry : preset.entries)
                     rows.append({source, preset.name, addressName(entry.target) + " ← " + QString::number(entry.value), waiting});
@@ -495,7 +498,7 @@ void Scenario::checkHolds()
     }
     // Stop all affected voices before recalling a shared preset once.
     for (auto snapshot : presets)
-        if (!recallSnapshot(snapshot, {})) note(tr("Hold released"), tr("Preset missing or incomplete"));
+        if (!recallPreset(snapshot, {}, {})) note(tr("Hold released"), tr("Preset missing or incomplete"));
 }
 
 void Scenario::advanceFades()
@@ -569,6 +572,7 @@ void Scenario::stopAll(Sequencer &sequencer)
 {
     sequencer.stopAll();
     m_fades.clear();
+    m_ramps.clear();
     m_owners.clear();
     m_graph.cancelWaiting();
     m_waiting.clear();
@@ -578,32 +582,113 @@ void Scenario::stopAll(Sequencer &sequencer)
     m_deferredWrites.clear();
 }
 
+std::string Preset::key(const Address &target)
+{
+    const auto path = target.path.toStdString();
+    return "/" + std::to_string(target.device) + (path.starts_with('/') ? "" : "/") + path;
+}
+
+void Preset::syncValues()
+{
+    timing.name = name.toStdString();
+    timing.values.clear();
+    for (const auto &entry : entries)
+        timing.values[key(entry.target)] = QJsonDocument(QJsonArray{entry.value}).toJson(QJsonDocument::Compact).toStdString();
+}
+
 bool Scenario::recall(int index)
 {
-    if (index < 0 || index >= m_presets.size()) return false;
-    const auto preset = m_presets[index];
-    int sent = 0;
-    for (const auto &entry : preset.entries)
-        if (output(entry.target, entry.value, true)) ++sent;
-    const auto count = preset.entries.size();
-    const auto result = sent == count ? tr("Preset recalled · %1 values").arg(sent)
-                                       : tr("Preset recalled · %1 / %2 values sent").arg(sent).arg(count);
-    m_lastPreset = tr("%1 · %2").arg(preset.name, result);
-    note(preset.name, result);
-    return sent == count;
+    return index >= 0 && recallPreset(quint64(index) + 1, {}, {});
 }
 
-QString Scenario::snapshotName(quint64 id) const
+QString Scenario::presetTargetName(const std::string &path) const
 {
-    return hasSnapshot(id) ? m_presets[int(id - 1)].name : tr("Missing preset");
+    const auto text = QString::fromStdString(path);
+    const auto id = text.section('/', 1, 1).toULongLong();
+    const auto suffix = text.section('/', 2);
+    if (id == TimelineHolder || id == VariableHolder) {
+        if (!suffix.isEmpty()) return addressName({id, suffix});
+        return id == VariableHolder ? tr("Variables") : tr("Timelines");
+    }
+    if (!suffix.isEmpty()) return "/" + suffix;
+    const auto name = m_context.devices.nameOf(id);
+    return name.isEmpty() ? tr("Device %1").arg(id) : name;
 }
 
-bool Scenario::hasSnapshot(std::uint64_t id) const { return id > 0 && id <= std::uint64_t(m_presets.size()); }
-
-bool Scenario::recallSnapshot(std::uint64_t id, const Sequencer::StepFade &)
+QString Scenario::cueName(const Sequencer::Step &step, int index) const
 {
-    return hasSnapshot(id) && recall(int(id - 1));
+    if (!step.description.empty()) return QString::fromStdString(step.description);
+    if (const auto *a = animation(step.timeline)) return QString::fromStdString(a->name);
+    if (step.preset) return presetName(step.preset);
+    if (!step.actions.empty()) return tr("%1 actions").arg(step.actions.size());
+    return tr("Cue %1").arg(index + 1);
 }
+
+QString Scenario::presetName(quint64 id) const
+{
+    return hasPreset(id) ? m_presets[int(id - 1)].name : tr("Missing preset");
+}
+
+bool Scenario::hasPreset(std::uint64_t id) const { return id > 0 && id <= std::uint64_t(m_presets.size()); }
+
+const core::tree::Preset *Scenario::preset(quint64 id) const
+{
+    return hasPreset(id) ? &m_presets.at(int(id - 1)).timing : nullptr;
+}
+
+double Scenario::presetDuration(std::uint64_t id, const Sequencer::StepFade &fade,
+                                const core::tree::Preset &overrides) const
+{
+    const auto *base = preset(id);
+    return base ? base->resolved(overrides, fade.seconds, fade.curve).duration() : 0;
+}
+
+bool Scenario::recallPreset(std::uint64_t id, const Sequencer::StepFade &fade, const core::tree::Preset &overrides)
+{
+    if (!hasPreset(id)) return false;
+    const auto item = m_presets.at(int(id - 1));
+    const auto plan = item.timing.resolved(overrides, fade.seconds, fade.curve);
+    const auto recall = m_ramps.begin(plan.name, elapsed());
+    int accepted = 0;
+    for (const auto &entry : item.entries) {
+        const auto key = Preset::key(entry.target);
+        core::tree::PresetRamp ramp;
+        ramp.target = entry.value;
+        if (overrides.values.contains(key)) {
+            const auto goal = overrides.scalar(key);
+            if (!goal) continue;
+            ramp.target = *goal;
+        }
+        const bool command = entry.target.device == TimelineHolder && !entry.target.path.endsWith("/seek")
+            && !entry.target.path.endsWith("/speed");
+        ramp.delay = plan.delayAt(key);
+        ramp.duration = command ? 0 : plan.timeAt(key);
+        ramp.curve = plan.curveAt(key);
+        if (m_ramps.schedule(recall, {entry.target.device, entry.target.path}, ramp,
+                [this](const OutputKey &k) { return value({k.first, k.second}); },
+                [this](const OutputKey &k, double v, bool done) { return output({k.first, k.second}, v, done); }))
+            ++accepted;
+    }
+    const auto result = tr("Preset · %1 / %2 values").arg(accepted).arg(item.entries.size());
+    m_lastPreset = item.name + " · " + result;
+    note(item.name, result);
+    return accepted == item.entries.size();
+}
+
+void Scenario::advancePresets(bool finish)
+{
+    m_ramps.advance(elapsed(), finish,
+        [this](const OutputKey &key) { return value({key.first, key.second}); },
+        [this](const OutputKey &key, double v, bool done) {
+            const Address target{key.first, key.second};
+            if (!output(target, v, done) && done) {
+                m_lastPreset = tr("Preset output failed · %1").arg(addressName(target));
+                note(addressName(target), tr("Preset output failed"));
+            }
+        });
+}
+
+void Scenario::finishRecalls() { advancePresets(true); }
 
 void Scenario::simulate(const Address &source, double value)
 {
@@ -814,6 +899,7 @@ void Scenario::tick()
     const QScopedValueRollback ticking(m_ticking, true);
     checkHolds();
     advanceFades();
+    advancePresets();
     const double dt = double(m_clock.nsecsElapsed()) / 1e9;
     m_clock.restart();
     bool active = false;
@@ -1086,7 +1172,10 @@ QJsonObject Scenario::toJson() const
         QJsonArray entries;
         for (const auto &entry : p.entries)
             entries.append(QJsonObject{{"target", saveAddress(entry.target)}, {"value", entry.value}});
-        presets.append(QJsonObject{{"name", p.name}, {"scope", int(p.scope)}, {"entries", entries}});
+        auto timing = p.timing;
+        timing.values.clear();
+        presets.append(QJsonObject{{"name", p.name}, {"scope", int(p.scope)}, {"entries", entries},
+            {"timing", QJsonDocument::fromJson(QByteArray::fromStdString(timing.toJson())).object()}});
     }
     for (const auto &v : m_variables)
         variables.append(QJsonObject{{"id", idText(v.id)}, {"name", v.name}, {"source", saveAddress(v.source)},
@@ -1134,6 +1223,7 @@ bool Scenario::fromJson(const QJsonObject &object, const std::function<bool()> &
         const int scope = p["scope"].toInt(-1);
         if (scope < 0 || scope > 2 || !p["entries"].isArray()) return false;
         Preset preset{p["name"].toString(), Preset::Scope(scope), {}};
+        preset.timing = core::tree::Preset::fromJson(QJsonDocument(p["timing"].toObject()).toJson(QJsonDocument::Compact).toStdString());
         for (const auto &item : p["entries"].toArray()) {
             const auto presetEntry = item.toObject();
             preset.entries.append({readAddress(presetEntry["target"]), presetEntry["value"].toDouble()});
@@ -1187,6 +1277,7 @@ bool Scenario::fromJson(const QJsonObject &object, const std::function<bool()> &
     m_current = readId(object["current"]);
     if (!animation(m_current)) m_current = m_animations.empty() ? 0 : m_animations.begin()->first;
     m_triggers = std::move(triggers);
+    for (auto &item : presets) item.syncValues();
     m_presets = std::move(presets);
     m_lastPreset.clear();
     m_variableTargets.clear();

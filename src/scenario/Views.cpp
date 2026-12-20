@@ -1,4 +1,6 @@
 #include <pxs/Scenario.h>
+#include <pxs/PresetView.h>
+#include <pxs/FadeBar.h>
 
 #include <pxs/DeviceTargetMenu.h>
 #include <pxs/FlowLayout.h>
@@ -442,7 +444,7 @@ void editPreset(Scenario &show, QWidget *parent, int index)
     Preset preset = index < 0 ? Preset{} : presets.value(index);
     QDialog dialog(parent);
     dialog.setWindowTitle(tr("Preset"));
-    dialog.resize(600, 410);
+    dialog.resize(860, 540);
     auto *form = new QFormLayout(&dialog);
     auto *name = new QLineEdit(preset.name, &dialog);
     auto *scope = new QComboBox(&dialog);
@@ -450,7 +452,23 @@ void editPreset(Scenario &show, QWidget *parent, int index)
     scope->setCurrentIndex(int(preset.scope));
     form->addRow(tr("Name"), name);
     form->addRow(tr("Scope"), scope);
-    auto *entries = table(&dialog, {tr("Target"), tr("Value")});
+    auto *fade = new QDoubleSpinBox;
+    fade->setRange(0, 3600);
+    fade->setDecimals(3);
+    fade->setSingleStep(.1);
+    fade->setValue(preset.timing.fade);
+    fade->setObjectName("presetFade");
+    form->addRow(tr("Default fade (s)"), fade);
+    auto *entries = new QTreeWidget;
+    entries->setObjectName("presetParameters");
+    entries->setRootIsDecorated(false);
+    entries->setHeaderLabels({tr("Target"), tr("Value"), tr("Time (s)"), tr("Delay (s)"), tr("Curve")});
+    entries->header()->setStretchLastSection(false);
+    entries->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+    entries->setColumnWidth(2, 130);
+    entries->setColumnWidth(3, 130);
+    entries->setColumnWidth(4, 180);
+    const auto selectedRow = [entries] { return entries->indexOfTopLevelItem(entries->currentItem()); };
     form->addRow(entries);
     auto *controls = new QHBoxLayout;
     auto *add = new QPushButton(tr("Add target"), &dialog);
@@ -460,10 +478,13 @@ void editPreset(Scenario &show, QWidget *parent, int index)
     for (auto *button : {add, edit, remove, capture}) controls->addWidget(button);
     form->addRow(controls);
     const auto refresh = [&] {
-        entries->setRowCount(int(preset.entries.size()));
-        for (int i = 0; i < preset.entries.size(); ++i) {
-            const auto &entry = preset.entries[i];
-            rowValues(entries, i, {label(show, entry.target), QString::number(entry.value, 'g', 8)});
+        entries->clear();
+        preset.syncValues();
+        for (const auto &entry : std::as_const(preset.entries)) {
+            const auto key = Preset::key(entry.target);
+            auto *item = new QTreeWidgetItem(entries, {label(show, entry.target), QString::number(entry.value, 'g', 8)});
+            presetview::addParameterEditors(*entries, *item, key, preset.timing, [&preset] { return &preset.timing; },
+                -1, false, [] {}, nullptr, false);
         }
         const bool custom = preset.scope == Preset::Scope::Custom;
         add->setEnabled(custom);
@@ -471,6 +492,8 @@ void editPreset(Scenario &show, QWidget *parent, int index)
         edit->setEnabled(preset.scope != Preset::Scope::Empty);
         capture->setEnabled(preset.scope != Preset::Scope::Empty);
     };
+    QObject::connect(fade, &QDoubleSpinBox::valueChanged, &dialog, [&](double seconds) { preset.timing.fade = seconds; });
+    QObject::connect(fade, &QDoubleSpinBox::editingFinished, &dialog, refresh);
     auto *status = new QLabel(&dialog);
     status->setWordWrap(true);
     form->addRow(status);
@@ -522,7 +545,7 @@ void editPreset(Scenario &show, QWidget *parent, int index)
         refresh();
     });
     const auto editValue = [&] {
-        const int row = entries->currentRow();
+        const int row = selectedRow();
         if (row < 0) return;
         bool accepted;
         const double value = QInputDialog::getDouble(&dialog, tr("Preset value"), tr("Value"),
@@ -530,11 +553,12 @@ void editPreset(Scenario &show, QWidget *parent, int index)
         if (accepted) preset.entries[row].value = value;
         refresh();
     };
-    QObject::connect(entries, &QTableWidget::cellDoubleClicked, &dialog, editValue);
+    QObject::connect(entries, &QTreeWidget::itemDoubleClicked, &dialog, editValue);
     QObject::connect(edit, &QPushButton::clicked, &dialog, editValue);
     QObject::connect(remove, &QPushButton::clicked, &dialog, [&] {
-        if (entries->currentRow() < 0) return;
-        preset.entries.removeAt(entries->currentRow());
+        if (selectedRow() < 0) return;
+        preset.timing.removeParameter(Preset::key(preset.entries.at(selectedRow()).target));
+        preset.entries.removeAt(selectedRow());
         refresh();
     });
     QObject::connect(dialogButtons(dialog, *form), &QDialogButtonBox::accepted, &dialog, [&] {
@@ -858,7 +882,7 @@ void Scenario::appendPresetCue(int preset, QUndoStack *undo)
     const auto before = m_seq.sequence(index);
     auto after = before;
     auto &step = after.steps.emplace_back();
-    step.snapshot = quint64(preset + 1);
+    step.preset = quint64(preset + 1);
     if (undo) undo->push(new sequenceview::SetSequence(m_seq, index, before, after, tr("Add preset cue")));
     else m_seq.setSequence(index, after);
 }
@@ -1327,11 +1351,13 @@ QWidget *Scenario::presetEditor(QWidget *parent, bool allowAdd)
     auto *add = new QPushButton(tr("+ Preset"), panel);
     add->setVisible(allowAdd);
     auto *edit = new QPushButton(tr("Edit"), panel);
+    edit->setObjectName("editPreset");
     auto *recall = new QPushButton(tr("Recall"), panel);
     for (auto *action : {add, edit, recall}) actions->addWidget(action);
     actions->addStretch();
     layout->addLayout(actions);
     auto *presets = table(panel, {tr("Preset"), tr("Scope"), tr("Values")});
+    presets->setObjectName("savedPresets");
     presets->horizontalHeader()->setStretchLastSection(false);
     presets->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
     for (int col : {1, 2}) presets->horizontalHeader()->setSectionResizeMode(col, QHeaderView::ResizeToContents);
@@ -1472,12 +1498,7 @@ class Score final : public QWidget {
             }
             if (!group || steps()[std::size_t(i-1)].group != step.group)
                 group = step.group.empty() ? section : create(section, QString::fromStdString(step.group), true);
-            auto text = QString::fromStdString(step.description);
-            if (text.isEmpty()) {
-                if (auto a = show.animation(step.timeline)) text = QString::fromStdString(a->name);
-                else if (step.snapshot) text = show.snapshotName(step.snapshot);
-                else text = tr("%1 actions").arg(step.actions.size());
-            }
+            const auto text = show.cueName(step, i);
             auto item = create(group, QString("%1    %2").arg(i+1, 3, 10, QChar('0')).arg(text), false);
             item->setText(3, QString::fromStdString(step.scene));
             rows.append(item);
@@ -1595,7 +1616,7 @@ class Score final : public QWidget {
                 };
                 for (auto id : step.control.holds) verify(id);
                 verify(step.control.weight);
-                if (step.control.release.mode == core::sequence::CueRelease::Mode::Preset && !show.hasSnapshot(step.control.release.snapshot))
+                if (step.control.release.mode == core::sequence::CueRelease::Mode::Preset && !show.hasPreset(step.control.release.snapshot))
                     messages << where + tr("Missing release preset");
                 std::set<std::pair<quint64, std::string>> writes;
                 bool plays = false;
@@ -1609,8 +1630,8 @@ class Score final : public QWidget {
                                 if (track.holder && !writes.emplace(track.holder, track.path).second)
                                     messages << where + tr("Shared target · %1").arg(QString::fromStdString(track.path));
                         }
-                    } else if (action.snapshot && !show.hasSnapshot(action.snapshot)) messages << where + tr("Missing preset");
-                    else if (!action.snapshot && !action.sequence && !action.preset) messages << where + tr("No action");
+                    } else if (action.preset && !show.hasPreset(action.preset)) messages << where + tr("Missing preset");
+                    else if (!action.preset && !action.sequence) messages << where + tr("No action");
                 };
                 if (step.actions.empty()) inspect(step);
                 else for (const auto &action : step.actions) inspect(action);
@@ -1698,7 +1719,7 @@ class Score final : public QWidget {
         auto *preset = new QComboBox;
         preset->addItem(tr("Choose a preset…"));
         for (const auto &item : show.presets()) preset->addItem(item.name);
-        preset->setCurrentIndex(show.hasSnapshot(initial.snapshot) ? int(initial.snapshot) : 0);
+        preset->setCurrentIndex(show.hasPreset(initial.snapshot) ? int(initial.snapshot) : 0);
         form->addRow(tr("Release preset"), preset);
         const auto fields = [=] {
             form->setRowVisible(seconds, mode->currentIndex() == int(Release::Mode::Fade));
@@ -1915,11 +1936,22 @@ QWidget *Scenario::activityView(QWidget *parent, bool showStopAll)
         grid->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
         grid->horizontalHeader()->setSectionResizeMode(grid->columnCount() - 1, QHeaderView::Stretch);
     }
+    auto *progress = new QTableWidget(0, 3, panel);
+    progress->setObjectName("presetTransitions");
+    progress->setHorizontalHeaderLabels({tr("Preset"), tr("Fade progress"), tr("Remaining")});
+    progress->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    progress->setColumnWidth(0, 230);
+    progress->setColumnWidth(2, 170);
+    progress->verticalHeader()->hide();
+    progress->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    progress->setMaximumHeight(155);
+    progress->hide();
+    layout->insertWidget(0, progress);
     auto *lastPreset = new QLabel(panel);
-    lastPreset->setWordWrap(true);
     lastPreset->setTextFormat(Qt::PlainText);
+    lastPreset->setWordWrap(true);
     layout->insertWidget(0, lastPreset);
-    const auto update = [this, view, waiting, cues, lastPreset, split, running, play, stop] {
+    const auto update = [this, view, waiting, cues, lastPreset, split, running, play, stop, progress] {
         if (!split->isVisible()) return;
         const bool timelines = !m_animations.empty();
         view->setVisible(timelines);
@@ -1983,9 +2015,7 @@ QWidget *Scenario::activityView(QWidget *parent, bool showStopAll)
             QString cue = tr("End of list");
             if (next >= 0 && next < int(sequence.steps.size())) {
                 const auto &step = sequence.steps[std::size_t(next)];
-                cue = QString::fromStdString(step.description);
-                if (cue.isEmpty()) cue = step.timeline ? timelineName(step.timeline)
-                    : step.snapshot ? snapshotName(step.snapshot) : tr("Cue %1").arg(next + 1);
+                cue = cueName(step, next);
             }
             const auto status = next >= 0 && next < int(sequence.steps.size()) && !permits(sequence.steps[std::size_t(next)].control)
                 ? waitingFor(sequence.steps[std::size_t(next)].control) : m_seq.active(i) ? tr("Cue in progress")
@@ -1995,6 +2025,24 @@ QWidget *Scenario::activityView(QWidget *parent, bool showStopAll)
             rowValues(cues, i, {QString::fromStdString(sequence.name), status, cue});
         }
         cues->setVisible(m_seq.count() > 0);
+        const auto activePresets = m_ramps.progress();
+        progress->setVisible(!activePresets.empty());
+        progress->setRowCount(int(activePresets.size()));
+        progress->setFixedHeight(progress->horizontalHeader()->height() + 2
+            + std::min(4, int(activePresets.size())) * progress->verticalHeader()->defaultSectionSize());
+        int line = 0;
+        for (const auto &[id, summary] : activePresets) {
+            const double age = elapsed() - summary.start;
+            rowValues(progress, line, {QString::fromStdString(summary.name), {}, tr("%1 s · %2 active")
+                .arg(std::max(0., summary.end - age), 0, 'f', 1).arg(summary.count)});
+            auto *bar = static_cast<FadeBar *>(progress->cellWidget(line, 1));
+            if (!bar) {
+                bar = new FadeBar;
+                progress->setCellWidget(line, 1, bar);
+            }
+            bar->setProgress(age, summary.delay, summary.end - summary.delay);
+            ++line;
+        }
         lastPreset->setText(m_lastPreset);
         lastPreset->setVisible(!m_lastPreset.isEmpty());
         view->setRowCount(int(m_animations.size()));
