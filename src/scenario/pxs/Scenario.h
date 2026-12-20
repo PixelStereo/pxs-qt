@@ -58,11 +58,14 @@ struct Trigger {
 };
 
 struct Preset {
-    enum class Scope { Empty, Full, Custom };
+    using Scope = core::scenario::CaptureScope::Mode;
     struct Entry { Address target; double value = 0; };
     QString name;
     Scope scope = Scope::Empty;
     QList<Entry> entries;
+    core::tree::Preset timing{};
+    static std::string key(const Address &target);
+    void syncValues();
 };
 
 struct Event {
@@ -105,7 +108,13 @@ public:
     void removeVariable(quint64 id);
     QString addressName(const Address &address) const;
     std::optional<double> value(const Address &address) const;
+    static bool capturable(const core::tree::ParamInfo &param);
     QList<Address> presetScope() const;
+    core::scenario::CaptureScope::Result capture(const core::scenario::CaptureScope &scope) const;
+    std::optional<double> captureValue(const Address &target) const;
+    quint64 timelineFromPreset(int index, const QString &name);
+    QWidget *setupView(QUndoStack *undo, QWidget *parent = nullptr);
+    void appendPresetCue(int preset, QUndoStack *undo);
     void confirmRemoveTimeline(QWidget *parent, quint64 id, QUndoStack *undo);
     void setPresets(QList<Preset> presets);
     const QList<Trigger> &triggers() const { return m_triggers; }
@@ -142,7 +151,7 @@ public:
     QWidget *timelineEditor(QUndoStack *undo, QWidget *parent = nullptr);
     QWidget *sequenceEditor(QUndoStack *undo, QWidget *parent = nullptr);
     QWidget *interactionEditor(QWidget *parent = nullptr);
-    QWidget *presetEditor(QWidget *parent = nullptr);
+    QWidget *presetEditor(QWidget *parent = nullptr, bool allowAdd = true);
     QWidget *scoreView(bool live, QWidget *parent = nullptr);
     struct Cause {
         QString input, decision, output;
@@ -150,6 +159,7 @@ public:
     };
     QList<Cause> causes(const Sequencer::Step &step, bool currentCue) const;
     core::sequence::CueControl::Assessment assess(const core::sequence::CueControl &) const;
+    QString waitingFor(const core::sequence::CueControl &control) const;
     bool permits(const core::sequence::CueControl &) const override;
     void cueTimeline(const Sequencer::Step &) override;
     QWidget *activityView(QWidget *parent = nullptr, bool showStopAll = true);
@@ -164,9 +174,15 @@ public:
     double timelineRemaining(std::uint64_t id) const override;
     const pxs::BeatClock &beatClock() const override { return m_beat; }
     void stopAll(Sequencer &sequencer) override;
-    QString snapshotName(quint64 id) const override;
-    bool hasSnapshot(std::uint64_t id) const override;
-    bool recallSnapshot(std::uint64_t id, const Sequencer::StepFade &) override;
+    QString presetTargetName(const std::string &path) const override;
+    QString cueName(const Sequencer::Step &step, int index) const;
+    QString presetName(quint64 id) const;
+    const core::tree::Preset *preset(quint64 id) const override;
+    bool hasPreset(std::uint64_t id) const override;
+    bool recallPreset(std::uint64_t id, const Sequencer::StepFade &, const core::tree::Preset &) override;
+    double presetDuration(std::uint64_t id, const Sequencer::StepFade &, const core::tree::Preset &) const override;
+    void finishRecalls() override;
+    bool fadingPresets() const { return m_ramps.active(); }
     std::vector<core::tree::ParamInfo> animatableParams(std::uint64_t holder) const override;
     bool animParamValue(std::uint64_t holder, const std::string &path, double *value) const override;
     bool animationFilterSignal(const core::animation::Player::Key &key, double *input,
@@ -176,6 +192,9 @@ signals:
     void changed();
     void selectionChanged();
     void timelineEditorRequested();
+    void sequenceEditorRequested();
+    void projectLoaded();
+    void deviceManagerRequested();
     void frame();
     void eventAdded();
     void simulationChanged(bool on);
@@ -227,6 +246,8 @@ private:
     std::map<std::pair<quint64, QString>, double> m_sessionInitialValues;
     QList<Preset> m_presets;
     QString m_lastPreset;
+    core::tree::NumericPresetPlayback<OutputKey> m_ramps;
+    void advancePresets(bool finish = false);
     QList<Variable> m_variables;
     std::map<quint64, double> m_variableTargets;
     struct DeferredWrite { Address address; double value; bool event; };

@@ -33,6 +33,7 @@ public:
     virtual std::vector<std::pair<quint64, QString>> timelines() const = 0;
     // The timeline a new step drives (the one the application shows)
     virtual quint64 currentTimeline() const { return 0; }
+    virtual QString presetTargetName(const std::string &path) const { return QString::fromStdString(path); }
     virtual QString snapshotName(quint64) const { return {}; }
     virtual const pxs::core::tree::Preset *preset(quint64) const { return nullptr; }
     // Stop all: every wait and follow, and what the application stops with them (its timelines)
