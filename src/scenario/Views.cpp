@@ -479,12 +479,12 @@ void editPreset(Scenario &show, QWidget *parent, int index)
         int unavailable = 0;
         if (preset.scope == Preset::Scope::Full) {
             for (const auto &target : show.presetScope()) {
-                if (const auto current = show.value(target)) preset.entries.append({target, *current});
+                if (const auto current = show.captureValue(target)) preset.entries.append({target, *current});
                 else ++unavailable;
             }
         } else {
             for (auto &entry : preset.entries) {
-                if (const auto current = show.value(entry.target)) entry.value = *current;
+                if (const auto current = show.captureValue(entry.target)) entry.value = *current;
                 else ++unavailable;
             }
         }
@@ -556,6 +556,22 @@ void Scenario::editRule(QWidget *parent, int rule) { editTrigger(*this, parent, 
 namespace {
 class ParameterRows final : public QAbstractTableModel {
 public:
+    std::shared_ptr<core::scenario::CaptureScope> scope;
+    Qt::ItemFlags flags(const QModelIndex &index) const override
+    {
+        auto result = QAbstractTableModel::flags(index);
+        if (scope && scope->mode == Preset::Scope::Custom && index.isValid() && !index.column()
+            && Scenario::capturable(m_params->at(std::size_t(index.row()))))
+            result |= Qt::ItemIsUserCheckable;
+        return result;
+    }
+    bool setData(const QModelIndex &index, const QVariant &value, int role) override
+    {
+        if (role != Qt::CheckStateRole || !(flags(index) & Qt::ItemIsUserCheckable)) return false;
+        scope->select({m_id, m_params->at(std::size_t(index.row())).path}, value.toInt() == Qt::Checked);
+        emit dataChanged(index, index, {role});
+        return true;
+    }
     explicit ParameterRows(Scenario &scenario, QObject *parent) : QAbstractTableModel(parent), m_show(scenario) {}
     void select(quint64 id)
     {
@@ -575,8 +591,16 @@ public:
     }
     QVariant data(const QModelIndex &index, int role) const override
     {
-        if (!index.isValid() || (role != Qt::DisplayRole && role != Qt::ToolTipRole)) return {};
-        const auto &path = m_params->at(std::size_t(index.row())).path;
+        if (!index.isValid()) return {};
+        const auto &param = m_params->at(std::size_t(index.row()));
+        const auto &path = param.path;
+        if (scope && !index.column() && role == Qt::CheckStateRole && Scenario::capturable(param))
+            return scope->contains({m_id, path}) ? Qt::Checked : Qt::Unchecked;
+        if (role != Qt::DisplayRole && role != Qt::ToolTipRole) return {};
+        if (scope && index.column() && role == Qt::DisplayRole) {
+            const auto v = m_show.captureValue({m_id, QString::fromStdString(path)});
+            return v ? QString::number(*v, 'g', 6) : QStringLiteral("—");
+        }
         if (!index.column() || role == Qt::ToolTipRole) return QString::fromStdString(path);
         double value = 0;
         const bool known = m_show.animParamValue(m_id, path, &value)
@@ -588,6 +612,27 @@ private:
     quint64 m_id = 0;
     std::shared_ptr<const std::vector<ParamInfo>> m_params;
 };
+
+QSortFilterProxyModel *parameterBrowser(QTreeView *tree, ParameterRows *rows)
+{
+    auto *proxy = new QSortFilterProxyModel(tree);
+    proxy->setSourceModel(rows);
+    proxy->setFilterCaseSensitivity(Qt::CaseInsensitive);
+    tree->setModel(proxy);
+    tree->setRootIsDecorated(false);
+    tree->setUniformRowHeights(true);
+    tree->setAlternatingRowColors(true);
+    tree->header()->setStretchLastSection(false);
+    tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+    tree->header()->setSectionResizeMode(1, QHeaderView::Fixed);
+    // Only visible cells need live values, even in a very large namespace.
+    auto *timer = new QTimer(tree);
+    QObject::connect(timer, &QTimer::timeout, tree, [tree] {
+        if (tree->isVisible()) tree->viewport()->update();
+    });
+    timer->start(160);
+    return proxy;
+}
 }
 
 QWidget *Scenario::parameterView(QWidget *parent)
@@ -601,16 +646,7 @@ QWidget *Scenario::parameterView(QWidget *parent)
     filter->setClearButtonEnabled(true);
     auto *tree = new QTreeView(panel);
     auto *rows = new ParameterRows(*this, tree);
-    auto *proxy = new QSortFilterProxyModel(tree);
-    proxy->setSourceModel(rows);
-    proxy->setFilterCaseSensitivity(Qt::CaseInsensitive);
-    tree->setModel(proxy);
-    tree->setRootIsDecorated(false);
-    tree->setUniformRowHeights(true);
-    tree->setAlternatingRowColors(true);
-    tree->header()->setStretchLastSection(false);
-    tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
-    tree->header()->setSectionResizeMode(1, QHeaderView::Fixed);
+    auto *proxy = parameterBrowser(tree, rows);
     layout->addWidget(device);
     layout->addWidget(filter);
     layout->addWidget(tree, 1);
@@ -633,12 +669,6 @@ QWidget *Scenario::parameterView(QWidget *parent)
         select();
     });
     refresh->start(0);
-    // Qt asks the model for visible cells only. Never resize a column by probing the entire namespace.
-    auto *timer = new QTimer(tree);
-    connect(timer, &QTimer::timeout, tree, [tree] {
-        if (tree->isVisible()) tree->viewport()->update();
-    });
-    timer->start(160);
     return panel;
 }
 
@@ -815,6 +845,24 @@ QWidget *Scenario::timelineEditor(QUndoStack *undo, QWidget *parent)
     return panel;
 }
 
+void Scenario::appendPresetCue(int preset, QUndoStack *undo)
+{
+    if (preset < 0 || preset >= m_presets.size()) return;
+    if (m_seq.current() < 0) {
+        Sequencer::Sequence sequence;
+        sequence.name = tr("Preset sequence").toStdString();
+        m_seq.setCurrent(m_seq.add(std::move(sequence)));
+    }
+    const int index = m_seq.current();
+    if (index < 0) return;
+    const auto before = m_seq.sequence(index);
+    auto after = before;
+    auto &step = after.steps.emplace_back();
+    step.snapshot = quint64(preset + 1);
+    if (undo) undo->push(new sequenceview::SetSequence(m_seq, index, before, after, tr("Add preset cue")));
+    else m_seq.setSequence(index, after);
+}
+
 QWidget *Scenario::sequenceEditor(QUndoStack *undo, QWidget *parent)
 {
     auto *panel = new QWidget(parent);
@@ -845,7 +893,7 @@ QWidget *Scenario::sequenceEditor(QUndoStack *undo, QWidget *parent)
         selector->setCurrentIndex(index);
         loop->setChecked(index >= 0 && m_seq.sequence(index).loop);
         loop->setEnabled(index >= 0);
-        preset->setEnabled(index >= 0 && !m_presets.isEmpty());
+        preset->setEnabled(!m_presets.isEmpty());
         group->setEnabled(index >= 0 && m_animations.size() > 1);
         clock->setEnabled(index >= 0);
         const auto &sequence = m_seq.sequence(index);
@@ -898,16 +946,11 @@ QWidget *Scenario::sequenceEditor(QUndoStack *undo, QWidget *parent)
     connect(loop, &QCheckBox::toggled, panel, [edit](bool on) {
         edit(tr("Change sequence loop"), [on](auto &seq) { seq.loop = on; });
     });
-    connect(preset, &QPushButton::clicked, panel, [this, panel, edit] {
+    connect(preset, &QPushButton::clicked, panel, [this, panel, undo] {
         QStringList names;
         for (int i = 0; i < m_presets.size(); ++i) names << QString("%1 · %2").arg(i + 1).arg(m_presets[i].name);
         const auto selected = QInputDialog::getItem(panel, tr("Preset cue"), tr("Preset"), names, 0, false);
-        const auto index = names.indexOf(selected);
-        if (index < 0) return;
-        Sequencer::Step step;
-        step.snapshot = quint64(index + 1);
-        step.description = m_presets[index].name.toStdString();
-        edit(tr("Add preset cue"), [step](auto &seq) { seq.steps.push_back(step); });
+        appendPresetCue(int(names.indexOf(selected)), undo);
     });
     connect(group, &QPushButton::clicked, panel, [this, panel, edit] {
         QDialog dialog(panel);
@@ -1009,18 +1052,289 @@ QWidget *Scenario::interactionEditor(QWidget *parent)
     return panel;
 }
 
-QWidget *Scenario::presetEditor(QWidget *parent)
+QWidget *Scenario::setupView(QUndoStack *undo, QWidget *parent)
+{
+    auto *panel = new QSplitter(Qt::Horizontal, parent);
+    panel->setChildrenCollapsible(false);
+    const auto pane = [panel](const QString &title) {
+        auto *widget = new QWidget;
+        panel->addWidget(widget);
+        auto *layout = column(widget);
+        auto *heading = new QLabel(title);
+        auto font = heading->font();
+        font.setBold(true);
+        heading->setFont(font);
+        layout->addWidget(heading);
+        return layout;
+    };
+    auto *left = pane(tr("01   Devices"));
+    auto *add = new QPushButton(tr("+ OSCQuery server…"));
+    left->addWidget(add);
+    auto *emptyList = new QLabel(tr("Discovered OSCQuery servers will appear here."));
+    emptyList->setWordWrap(true);
+    emptyList->setAlignment(Qt::AlignTop);
+    left->addWidget(emptyList, 1);
+    auto *devicesList = new QListWidget;
+    devicesList->setObjectName("setupDevices");
+    left->addWidget(devicesList, 1);
+    auto *refresh = new QPushButton(tr("Refresh parameters"));
+    auto *manage = new QPushButton(tr("Device manager…"));
+    left->addWidget(refresh);
+    left->addWidget(manage);
+    connect(manage, &QPushButton::clicked, this, &Scenario::deviceManagerRequested);
+
+    auto *center = pane(tr("02   Preset scope"));
+    auto *tools = new QHBoxLayout;
+    center->addLayout(tools);
+    auto *mode = new QComboBox;
+    mode->setObjectName("scopeMode");
+    mode->addItems({tr("Empty"), tr("Full project"), tr("Custom")});
+    mode->setCurrentIndex(int(Preset::Scope::Custom));
+    auto *filter = new QLineEdit;
+    filter->setObjectName("scopeFilter");
+    filter->setPlaceholderText(tr("Filter paths on this device"));
+    filter->setClearButtonEnabled(true);
+    tools->addWidget(mode);
+    tools->addWidget(filter, 1);
+    auto *tree = new QTreeView;
+    tree->setObjectName("scopeParameters");
+    auto *rows = new ParameterRows(*this, tree);
+    auto scope = std::make_shared<core::scenario::CaptureScope>();
+    rows->scope = scope;
+    auto *proxy = parameterBrowser(tree, rows);
+    auto *stack = new QStackedWidget;
+    stack->addWidget(tree);
+    auto *hint = new QLabel;
+    hint->setWordWrap(true);
+    hint->setAlignment(Qt::AlignCenter);
+    auto *welcome = new QWidget;
+    auto *guide = column(welcome);
+    guide->addStretch();
+    auto *title = new QLabel(tr("Connect your first device"));
+    title->setObjectName("startTitle");
+    guide->addWidget(title, 0, Qt::AlignCenter);
+    guide->addWidget(hint);
+    auto *connectServer = new QPushButton(tr("Add OSCQuery server…"));
+    connectServer->setObjectName("startAction");
+    guide->addWidget(connectServer, 0, Qt::AlignCenter);
+    connect(connectServer, &QPushButton::clicked, add, &QPushButton::click);
+    guide->addStretch();
+    stack->addWidget(welcome);
+    center->addWidget(stack, 1);
+    auto *selection = new QHBoxLayout;
+    auto *count = new QLabel;
+    auto *select = new QPushButton(tr("Select filtered"));
+    select->setObjectName("selectFiltered");
+    auto *clear = new QPushButton(tr("Clear scope"));
+    selection->addWidget(count, 1);
+    selection->addWidget(select);
+    selection->addWidget(clear);
+    center->addLayout(selection);
+
+    auto *right = pane(tr("03   Presets"));
+    auto *name = new QLineEdit;
+    name->setObjectName("captureName");
+    name->setPlaceholderText(tr("Name your preset"));
+    right->addWidget(name);
+    auto *save = new QPushButton;
+    save->setObjectName("capturePreset");
+    right->addWidget(save);
+    auto *feedback = new QLabel;
+    feedback->setWordWrap(true);
+    right->addWidget(feedback);
+    auto *bank = presetEditor(right->parentWidget(), false);
+    auto *saved = bank->findChild<QTableWidget *>();
+    right->addWidget(bank, 1);
+    auto *reuse = new QPushButton(tr("Use selected preset’s scope"));
+    auto *create = new QPushButton(tr("Create timeline from preset →"));
+    create->setObjectName("fromPreset");
+    right->addWidget(reuse);
+    auto *append = new QPushButton(tr("+ Add preset cue"));
+    append->setObjectName("appendPresetCue");
+    auto *openSequence = new QPushButton(tr("Open sequence →"));
+    auto *cueActions = new QHBoxLayout;
+    cueActions->addWidget(append);
+    cueActions->addWidget(openSequence);
+    right->addLayout(cueActions);
+    right->addWidget(create);
+    connect(append, &QPushButton::clicked, panel, [=, this] {
+        const int row = saved->currentRow();
+        if (row < 0) return;
+        appendPresetCue(row, undo);
+        const auto &sequence = m_seq.sequence(m_seq.current());
+        feedback->setText(tr("%1 · Cue %2 · %3").arg(QString::fromStdString(sequence.name))
+            .arg(sequence.steps.size()).arg(m_presets.at(row).name));
+    });
+    connect(openSequence, &QPushButton::clicked, this, &Scenario::sequenceEditorRequested);
+    auto *emptyBank = new QLabel(tr("Check the parameters you want, then name and capture your preset. You can reuse its scope for the next look."));
+    emptyBank->setWordWrap(true);
+    emptyBank->setAlignment(Qt::AlignTop);
+    right->addWidget(emptyBank, 1);
+    panel->setSizes({235, 620, 340});
+    panel->setStretchFactor(1, 1);
+
+    const auto updateScope = [=] {
+        scope->mode = Preset::Scope(mode->currentIndex());
+        const bool custom = scope->mode == Preset::Scope::Custom;
+        const bool empty = scope->mode == Preset::Scope::Empty;
+        count->setText(custom ? tr("%1 selected").arg(scope->size()) : empty ? tr("No values") : tr("All devices + show"));
+        select->setEnabled(custom && proxy->rowCount());
+        clear->setEnabled(custom && scope->size());
+        save->setText(empty ? tr("Create empty preset") : tr("Capture preset"));
+        save->setEnabled(!name->text().trimmed().isEmpty() && (!custom || scope->size()));
+        feedback->clear();
+        tree->viewport()->update();
+    };
+    connect(mode, &QComboBox::currentIndexChanged, panel, updateScope);
+    connect(name, &QLineEdit::textChanged, panel, updateScope);
+    connect(rows, &QAbstractItemModel::dataChanged, panel, updateScope);
+    connect(clear, &QPushButton::clicked, panel, [=] { scope->clear(); updateScope(); });
+    connect(select, &QPushButton::clicked, panel, [=] {
+        const QSignalBlocker block(rows);
+        for (int i = 0; i < proxy->rowCount(); ++i)
+            rows->setData(proxy->mapToSource(proxy->index(i, 0)), Qt::Checked, Qt::CheckStateRole);
+        updateScope();
+    });
+    const auto currentId = [devicesList] {
+        auto *item = devicesList->currentItem();
+        return item ? item->data(Qt::UserRole).toULongLong() : 0ULL;
+    };
+    const auto browse = [=, this] {
+        const auto id = currentId();
+        rows->select(id);
+        filter->setEnabled(rows->rowCount() > 0 || !filter->text().isEmpty());
+        refresh->setEnabled(id != 0);
+        stack->setCurrentIndex(proxy->rowCount() ? 0 : 1);
+        title->setVisible(!id);
+        connectServer->setVisible(!id);
+        hint->setText(!id ? tr("Select a server on the left or enter its host and HTTP port.")
+            : rows->rowCount() ? tr("No matching paths. Try a different filter.") : m_context.devices.status(id));
+        select->setEnabled(scope->mode == Preset::Scope::Custom && proxy->rowCount());
+    };
+    const auto reload = [=, this](quint64 preferred) {
+        const QSignalBlocker block(devicesList);
+        devicesList->clear();
+        int chosen = -1;
+        for (const auto *d : m_context.devices.all()) {
+            auto *item = new QListWidgetItem(QString::fromStdString(d->name) + "\n" + m_context.devices.status(d->id));
+            item->setData(Qt::UserRole, QVariant::fromValue<qulonglong>(d->id));
+            devicesList->addItem(item);
+            if (d->id == preferred || (chosen < 0 && d->kind == devices::Kind::OscQuery))
+                chosen = devicesList->row(item);
+        }
+        add->setVisible(devicesList->count() > 0);
+        devicesList->setVisible(devicesList->count() > 0);
+        emptyList->setVisible(!devicesList->count());
+        refresh->setVisible(devicesList->count() > 0);
+        devicesList->setCurrentRow(qMax(0, chosen));
+        browse();
+    };
+    connect(devicesList, &QListWidget::currentRowChanged, panel, [=] { filter->clear(); browse(); });
+    connect(filter, &QLineEdit::textChanged, panel, [=](const QString &text) {
+        proxy->setFilterFixedString(text);
+        browse();
+    });
+    connect(refresh, &QPushButton::clicked, panel, [=, this] { m_context.devices.refresh(currentId()); });
+    connect(add, &QPushButton::clicked, panel, [=, this] {
+        const auto text = QInputDialog::getText(panel, tr("Add OSCQuery server"), tr("Host and HTTP port (e.g. 127.0.0.1:5678)")).trimmed();
+        if (text.isEmpty()) return;
+        const QUrl url(text.contains("://") ? text : "http://" + text, QUrl::StrictMode);
+        if (!url.isValid() || url.scheme() != "http" || url.host().isEmpty() || url.port() <= 0 ||
+            !url.userInfo().isEmpty() || url.path().size() > 1 || url.hasQuery() || url.hasFragment()) {
+            QMessageBox::warning(panel, tr("OSCQuery"), tr("Enter a host and HTTP port."));
+            return;
+        }
+        quint64 id = 0;
+        m_context.history.edit(tr("Add OSCQuery server"), [&] { id = m_context.devices.addOscQuery(url.host(), quint16(url.port())); });
+        filter->clear();
+        reload(id);
+    });
+    auto *delay = new QTimer(panel);
+    delay->setSingleShot(true);
+    connect(&m_context.devices, &devices::Devices::changed, delay, [delay] { if (!delay->isActive()) delay->start(60); });
+    connect(delay, &QTimer::timeout, panel, [=] { reload(currentId()); });
+
+    connect(save, &QPushButton::clicked, panel, [=, this] {
+        const auto result = capture(*scope);
+        if (scope->mode != Preset::Scope::Empty && result.entries.empty()) {
+            feedback->setText(tr("No values received. Check the connection and refresh parameters."));
+            return;
+        }
+        Preset preset;
+        preset.name = name->text().trimmed();
+        preset.scope = scope->mode;
+        for (const auto &entry : result.entries)
+            preset.entries.append({{entry.target.device, QString::fromStdString(entry.target.path)}, entry.value});
+        if (!result.missing.empty() && QMessageBox::question(panel, tr("Incomplete capture"),
+            tr("%1 unavailable. Save only the %2 received values?").arg(result.missing.size()).arg(result.entries.size())) != QMessageBox::Yes) return;
+        auto list = presets();
+        list.append(preset);
+        setPresets(list);
+        saved->selectRow(int(list.size()) - 1);
+        name->clear();
+        feedback->setText(tr("Saved %1 values").arg(result.entries.size()));
+    });
+    const auto selected = [=, this] {
+        const int row = saved->currentRow();
+        const bool valid = row >= 0 && row < m_presets.size();
+        emptyBank->setVisible(m_presets.isEmpty());
+        bank->setVisible(!m_presets.isEmpty());
+        reuse->setVisible(!m_presets.isEmpty());
+        create->setVisible(!m_presets.isEmpty());
+        append->setVisible(!m_presets.isEmpty());
+        append->setEnabled(valid);
+        openSequence->setVisible(!m_presets.isEmpty());
+        append->setToolTip(m_seq.current() < 0 ? tr("Start a new sequence with this preset")
+            : tr("Append to %1").arg(QString::fromStdString(m_seq.sequence(m_seq.current()).name)));
+        reuse->setEnabled(valid);
+        create->setEnabled(valid && std::ranges::any_of(m_presets.at(row).entries,
+            [](const Preset::Entry &entry) { return entry.target.device != TimelineHolder; }));
+    };
+    connect(saved, &QTableWidget::currentCellChanged, panel, selected);
+    connect(this, &Scenario::changed, panel, selected);
+    connect(reuse, &QPushButton::clicked, panel, [=, this] {
+        const auto preset = m_presets.at(saved->currentRow());
+        scope->clear();
+        for (const auto &entry : preset.entries) scope->select({entry.target.device, entry.target.path.toStdString()}, true);
+        mode->setCurrentIndex(int(preset.scope));
+        updateScope();
+        name->setFocus();
+    });
+    connect(create, &QPushButton::clicked, panel, [=, this] {
+        const int row = saved->currentRow();
+        if (timelineFromPreset(row, m_presets.at(row).name)) emit timelineEditorRequested();
+    });
+    connect(this, &Scenario::projectLoaded, panel, [=] {
+        name->clear();
+        filter->clear();
+        scope->clear();
+        mode->setCurrentIndex(int(Preset::Scope::Custom));
+        saved->setCurrentCell(-1, -1);
+        updateScope();
+        reload(0);
+    });
+    selected();
+    updateScope();
+    reload(0);
+    return panel;
+}
+
+QWidget *Scenario::presetEditor(QWidget *parent, bool allowAdd)
 {
     auto *panel = new QWidget(parent);
     auto *layout = column(panel);
     auto *actions = new QHBoxLayout;
     auto *add = new QPushButton(tr("+ Preset"), panel);
+    add->setVisible(allowAdd);
     auto *edit = new QPushButton(tr("Edit"), panel);
     auto *recall = new QPushButton(tr("Recall"), panel);
     for (auto *action : {add, edit, recall}) actions->addWidget(action);
     actions->addStretch();
     layout->addLayout(actions);
     auto *presets = table(panel, {tr("Preset"), tr("Scope"), tr("Values")});
+    presets->horizontalHeader()->setStretchLastSection(false);
+    presets->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+    for (int col : {1, 2}) presets->horizontalHeader()->setSectionResizeMode(col, QHeaderView::ResizeToContents);
     layout->addWidget(presets);
     const auto refresh = [this, presets] {
         presets->setRowCount(int(m_presets.size()));
@@ -1603,9 +1917,15 @@ QWidget *Scenario::activityView(QWidget *parent, bool showStopAll)
     }
     auto *lastPreset = new QLabel(panel);
     lastPreset->setWordWrap(true);
-    layout->addWidget(lastPreset);
-    const auto update = [this, view, waiting, cues, lastPreset, split, running] {
-        if (!view->isVisible()) return;
+    lastPreset->setTextFormat(Qt::PlainText);
+    layout->insertWidget(0, lastPreset);
+    const auto update = [this, view, waiting, cues, lastPreset, split, running, play, stop] {
+        if (!split->isVisible()) return;
+        const bool timelines = !m_animations.empty();
+        view->setVisible(timelines);
+        running->setVisible(timelines);
+        play->setVisible(timelines);
+        stop->setVisible(timelines);
         const int rowHeight = split->height() < 450 ? 28 : 38;
         for (auto *grid : {view, waiting, cues}) {
             if (grid->verticalHeader()->defaultSectionSize() != rowHeight)
@@ -1668,7 +1988,7 @@ QWidget *Scenario::activityView(QWidget *parent, bool showStopAll)
                     : step.snapshot ? snapshotName(step.snapshot) : tr("Cue %1").arg(next + 1);
             }
             const auto status = next >= 0 && next < int(sequence.steps.size()) && !permits(sequence.steps[std::size_t(next)].control)
-                ? tr("Waiting for input") : m_seq.active(i) ? tr("Cue in progress")
+                ? waitingFor(sequence.steps[std::size_t(next)].control) : m_seq.active(i) ? tr("Cue in progress")
                 : next < 0 || sequence.steps.empty() ? tr("Idle")
                 : !sequence.clockParam.empty() && sequence.steps[std::size_t(next)].at >= 0
                     ? tr("Waiting for GO or timecode %1 s").arg(sequence.steps[std::size_t(next)].at) : tr("Waiting for GO");

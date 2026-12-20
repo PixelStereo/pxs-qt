@@ -58,7 +58,7 @@ struct Trigger {
 };
 
 struct Preset {
-    enum class Scope { Empty, Full, Custom };
+    using Scope = core::scenario::CaptureScope::Mode;
     struct Entry { Address target; double value = 0; };
     QString name;
     Scope scope = Scope::Empty;
@@ -105,7 +105,13 @@ public:
     void removeVariable(quint64 id);
     QString addressName(const Address &address) const;
     std::optional<double> value(const Address &address) const;
+    static bool capturable(const core::tree::ParamInfo &param);
     QList<Address> presetScope() const;
+    core::scenario::CaptureScope::Result capture(const core::scenario::CaptureScope &scope) const;
+    std::optional<double> captureValue(const Address &target) const;
+    quint64 timelineFromPreset(int index, const QString &name);
+    QWidget *setupView(QUndoStack *undo, QWidget *parent = nullptr);
+    void appendPresetCue(int preset, QUndoStack *undo);
     void confirmRemoveTimeline(QWidget *parent, quint64 id, QUndoStack *undo);
     void setPresets(QList<Preset> presets);
     const QList<Trigger> &triggers() const { return m_triggers; }
@@ -142,7 +148,7 @@ public:
     QWidget *timelineEditor(QUndoStack *undo, QWidget *parent = nullptr);
     QWidget *sequenceEditor(QUndoStack *undo, QWidget *parent = nullptr);
     QWidget *interactionEditor(QWidget *parent = nullptr);
-    QWidget *presetEditor(QWidget *parent = nullptr);
+    QWidget *presetEditor(QWidget *parent = nullptr, bool allowAdd = true);
     QWidget *scoreView(bool live, QWidget *parent = nullptr);
     struct Cause {
         QString input, decision, output;
@@ -150,6 +156,7 @@ public:
     };
     QList<Cause> causes(const Sequencer::Step &step, bool currentCue) const;
     core::sequence::CueControl::Assessment assess(const core::sequence::CueControl &) const;
+    QString waitingFor(const core::sequence::CueControl &control) const;
     bool permits(const core::sequence::CueControl &) const override;
     void cueTimeline(const Sequencer::Step &) override;
     QWidget *activityView(QWidget *parent = nullptr, bool showStopAll = true);
@@ -176,6 +183,9 @@ signals:
     void changed();
     void selectionChanged();
     void timelineEditorRequested();
+    void sequenceEditorRequested();
+    void projectLoaded();
+    void deviceManagerRequested();
     void frame();
     void eventAdded();
     void simulationChanged(bool on);

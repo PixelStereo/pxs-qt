@@ -215,14 +215,19 @@ std::optional<double> Scenario::value(const Address &address) const
     return {};
 }
 
+bool Scenario::capturable(const core::tree::ParamInfo &param)
+{
+    using Param = core::tree::ParamInfo;
+    return (param.access & Param::Write) && !param.components() &&
+        param.type != Param::Type::Text && param.type != Param::Type::Trigger;
+}
+
 QList<Address> Scenario::presetScope() const
 {
     QList<Address> result;
     for (const auto *device : m_context.devices.all()) {
         for (const auto &param : m_context.devices.params(device->id)) {
-            using Param = core::tree::ParamInfo;
-            if ((param.access & Param::Write) && !param.components() &&
-                param.type != Param::Type::Text && param.type != Param::Type::Trigger)
+            if (capturable(param))
                 result.append({device->id, QString::fromStdString(param.path)});
         }
     }
@@ -232,6 +237,57 @@ QList<Address> Scenario::presetScope() const
         result.append({TimelineHolder, QString::number(id) + "/speed"});
     }
     return result;
+}
+
+std::optional<double> Scenario::captureValue(const Address &target) const
+{
+    if (target.device < TimelineHolder) {
+        const auto *device = m_context.devices.find(target.device);
+        if (!device) return {};
+        // OSCQuery capture samples the remote device even when rehearsing locally.
+        if (device->kind == devices::Kind::OscQuery) {
+            double number = 0;
+            if (!m_context.devices.online(target.device) || !m_context.devices.value(target.device, target.path, &number)) return {};
+            return number;
+        }
+    }
+    return value(target);
+}
+
+logic::CaptureScope::Result Scenario::capture(const logic::CaptureScope &scope) const
+{
+    std::vector<logic::Address> all;
+    if (scope.mode == Preset::Scope::Full)
+        for (const auto &target : presetScope()) all.push_back(coreAddress(target));
+    return scope.capture(all, [this](const logic::Address &a) {
+        return captureValue({a.device, QString::fromStdString(a.path)});
+    });
+}
+
+quint64 Scenario::timelineFromPreset(int index, const QString &name)
+{
+    if (index < 0 || index >= m_presets.size() || name.trimmed().isEmpty()) return 0;
+    const auto preset = m_presets.at(index);
+    Animation definition;
+    definition.name = name.trimmed().toStdString();
+    definition.loop = tl::Loop::Once;
+    for (const auto &entry : preset.entries) {
+        if (entry.target.device == TimelineHolder) continue;
+        auto &track = definition.tracks.emplace_back();
+        track.name = addressName(entry.target).toStdString();
+        track.holder = entry.target.device;
+        track.path = entry.target.path.toStdString();
+        auto &key = track.keys.emplace_back();
+        key.t = 0;
+        key.v = entry.value;
+    }
+    if (definition.tracks.empty()) return 0;
+    const auto id = m_next++;
+    definition.id = id;
+    m_animations.emplace(id, std::move(definition));
+    setCurrentTimeline(id);
+    emit changed();
+    return id;
 }
 
 void Scenario::setPresets(QList<Preset> presets)
@@ -261,6 +317,23 @@ core::sequence::CueControl::Assessment Scenario::assess(const core::sequence::Cu
             auto seen = m_received.find(id);
             return seen != m_received.end() && (m_simulation || m_uptime.elapsed() - seen->second <= 750);
         });
+}
+
+QString Scenario::waitingFor(const core::sequence::CueControl &control) const
+{
+    using Gate = core::sequence::CueControl::Condition;
+    const auto assessment = assess(control);
+    QStringList blockers;
+    for (std::size_t i = 0; i < assessment.gates.size(); ++i) {
+        const auto gate = assessment.gates[i];
+        if (gate == Gate::Unused || gate == Gate::Held) continue;
+        const auto name = addressName({VariableHolder, QString::number(control.holds[i])});
+        const QString reason = gate == Gate::Missing ? tr("no input") :
+            gate == Gate::Expired ? tr("heartbeat lost") : tr("below 0.5");
+        const auto label = tr("%1 (%2)").arg(name, reason);
+        if (!blockers.contains(label)) blockers.append(label);
+    }
+    return blockers.isEmpty() ? QString{} : tr("Waiting for %1").arg(blockers.join(", "));
 }
 
 bool Scenario::permits(const core::sequence::CueControl &control) const
@@ -1131,6 +1204,7 @@ bool Scenario::fromJson(const QJsonObject &object, const std::function<bool()> &
     m_lastTest.reset();
     m_sequenceClock.reset();
     m_seq.setDocument(*sequence);
+    emit projectLoaded();
     emit sessionChanged();
     emit selectionChanged();
     emit eventAdded();
