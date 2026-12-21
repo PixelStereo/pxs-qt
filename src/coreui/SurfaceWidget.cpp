@@ -226,6 +226,12 @@ void SurfaceWidget::changeEvent(QEvent *e)
 
 void SurfaceWidget::mousePressEvent(QMouseEvent *e)
 {
+    if (e->button() == Qt::RightButton) {
+        finishTyping(true);
+        if (!m_surface.secondary(at(e->position()))) return e->ignore();
+        changed();
+        return;
+    }
     if (e->button() != Qt::LeftButton) return e->ignore();
     finishTyping(true);
     if (!m_surface.down(at(e->position()), now(), ui::Surface::Device::Mouse, modifiers(e->modifiers()))) e->ignore();

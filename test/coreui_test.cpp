@@ -176,6 +176,7 @@ static void touching()
 static void disabled()
 {
     ControlWidget<ui::Toggle> toggle;
+    toggle.control().label = "Continuous";
     toggle.resize(120, 48);
     const QImage enabled = toggle.grab().toImage();
     toggle.setEnabled(false);
