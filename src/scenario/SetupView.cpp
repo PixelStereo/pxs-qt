@@ -55,8 +55,7 @@ public:
         }
         if (!index.column() || role == Qt::ToolTipRole) return QString::fromStdString(path);
         double value = 0;
-        const bool known = m_show.animParamValue(m_id, path, &value)
-            || m_show.context().devices.value(m_id, QString::fromStdString(path), &value);
+        const bool known = m_show.animParamValue(m_id, path, &value);
         return known ? QString::number(value, 'g', 4) : QStringLiteral("—");
     }
 private:

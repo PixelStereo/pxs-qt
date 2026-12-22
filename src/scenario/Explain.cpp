@@ -125,7 +125,7 @@ QList<Scenario::Cause> Scenario::causes(const Sequencer::Step &step, bool curren
         const auto last = value(rule.source);
         const bool rearm = rule.timeline && !rule.completed && last
             && ((*last >= rule.threshold) == (rule.edge == Trigger::Edge::Rising));
-        const bool queued = m_waiting.contains(size_t(index));
+        const bool queued = m_graph.waiting(size_t(index));
         if (queued) condition += tr(" · queued");
         else if (!active) condition += tr(" · inactive");
         else if (rearm) condition += rule.edge == Trigger::Edge::Rising ? tr(" · reset below threshold") : tr(" · reset above threshold");

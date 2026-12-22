@@ -95,7 +95,7 @@ QWidget *Scenario::activityView(QWidget *parent, bool showStopAll)
                 }
             }
             QString condition;
-            if (m_waiting.contains(std::size_t(i))) {
+            if (m_graph.waiting(std::size_t(i))) {
                 const auto dependency = rule.mode == Trigger::Mode::After &&
                     state(rule.other) != core::scenario::State::Stopped ? rule.other : rule.timeline;
                 condition = tr("Queued · %1 to finish").arg(timelineName(dependency));

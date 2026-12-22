@@ -26,6 +26,10 @@ application must write to build against it is listed under **Breaking**, with wh
 - The controls web page names no application ("Remote control").
 
 ### Fixed
+- Scenario: renaming a variable, or changing its smoothing, no longer releases the cues it holds; an edit no longer drops a launch that waits for its turn, nor the minimum interval of the rules left as they were.
+- Scenario: a session replayed late keeps the recorded intervals through relays and variables; "Replay last input" starts from the values before that input, so a falling edge fires again; a recording no longer stops at an input that waited in the queue.
+- Scenario: a playhead or a speed driven by a track no longer fills the journal and the trace (a rewind still starts a new span); an animation that starts from the current value reads the device's while outputs are simulated.
+- Scenario: which timeline wins a shared target is known once for all the values of a tick (150 timelines of 20 tracks: 26 ms a tick before, 2.4 ms now).
 - Cancelling the download of an update, or refusing to close a window for it, is no longer told as a failure: no warning, and the browser is not opened. `UpdateInstaller::cancelled()` says it. On macOS, a download that cannot be unpacked is told and its folder removed.
 - A destination that comes back (an endpoint connected again, refreshed, or resolved after a lookup) is told the current values again by every device patched on it, whatever the other destinations of the device were told.
 - A value is sent again to a destination that has not been told it: when an endpoint moves (host, port, MIDI port) or an OSCQuery server comes back, every device patched on it forgets what it sent (OSC values and MIDI messages), and so does a device whose patches change, on undo and redo too. It forgot an id of the wrong kind (an endpoint's, for a cache kept by device), so the same value was not sent to the new destination.

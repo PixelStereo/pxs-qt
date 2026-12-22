@@ -256,32 +256,16 @@ class Score final : public QWidget {
                 if (!plays && step.control.weight) messages << where + tr("Weight requires a timeline Play action");
             }
         }
-        QMultiMap<quint64, quint64> edges;
         for (const auto &rule : show.triggers()) {
             if (!rule.scene.isEmpty() && !scenes.contains(rule.scene)) messages << rule.name + tr(" · Unused scene ") + rule.scene;
             for (auto id : {rule.timeline, rule.other, rule.onlyWhile, rule.completed})
                 if (id && !show.animation(id)) messages << rule.name + tr(" · Missing timeline");
-            if (rule.completed && rule.timeline) edges.insert(rule.completed, rule.timeline);
-        }
-        for (auto start : edges.uniqueKeys()) {
-            auto pending = edges.values(start);
-            QSet<quint64> seen;
-            while (!pending.empty()) {
-                auto id = pending.takeLast();
-                if (id == start) {
-                    if (auto a = show.animation(start)) messages << tr("Completion cycle · ") + QString::fromStdString(a->name);
-                    break;
-                }
-                if (seen.contains(id)) continue;
-                seen.insert(id);
-                pending.append(edges.values(id));
-            }
         }
         QMessageBox report(this);
         report.setWindowTitle(tr("Check show"));
         report.setText(messages.empty() ? tr("No issues found in the checked cues and rules.") :
             tr("%1 items to review").arg(messages.size()));
-        report.setInformativeText(tr("Checks cue references, parallel targets, weights, rule scenes and completion cycles."));
+        report.setInformativeText(tr("Checks cue references, parallel targets, weights and rule scenes."));
         if (!messages.empty()) report.setDetailedText(messages.join("\n"));
         report.exec();
     }
