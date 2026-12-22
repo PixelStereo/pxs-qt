@@ -36,6 +36,12 @@ struct Variable {
     bool clamp = true;
     double inputLow = 0, inputHigh = 1, outputLow = 0, outputHigh = 1;
     int smoothing = 0; // response time in milliseconds
+    // The same input read the same way: what is known of one holds for the other, whatever their names and their smoothing
+    bool sameSignal(const Variable &o) const
+    {
+        return source == o.source && mapping == o.mapping && clamp == o.clamp && inputLow == o.inputLow && inputHigh == o.inputHigh
+            && outputLow == o.outputLow && outputHigh == o.outputHigh;
+    }
 };
 
 struct Trigger {
@@ -212,12 +218,19 @@ private:
     void advanceFades();
     void checkHolds();
     bool armed(const Trigger &) const;
+    using Values = std::map<OutputKey, double>;
+    void dropReferences(const std::function<bool(const Address &)> &gone, quint64 timeline = 0);
     void syncGraph();
-    void input(Address source, double value, core::scenario::Time logicalTime = -1);
+    void seedGraph();
+    void restart(Values values);
+    // The time of the input or of the step being played (a replay's is the recorded one), else the clock's
+    core::scenario::Time now() const { return m_passTime.value_or(m_uptime.elapsed()); }
+    void input(const Address &source, double value, core::scenario::Time time);
+    quint64 driver(const OutputKey &key);
     core::scenario::State state(core::scenario::Id id) const;
     void dispatch(const core::scenario::Decision &decision);
     void tick();
-    void advanceTimelines(double dt, core::scenario::Time now);
+    void advanceTimelines(double dt, core::scenario::Time time);
     void receive(Address source, double value);
     void drainInputs();
     void note(const QString &source, const QString &result);
@@ -228,8 +241,8 @@ private:
     bool setPoint(std::uint64_t holder, const std::string &path, double x, double y) override;
     bool setEvent(std::uint64_t holder, const std::string &path, const core::timeline::Key &key) override;
     bool currentNumber(std::uint64_t holder, const std::string &path, double *value) const override;
-    void evaluate(const Address &source, double value, core::scenario::Time time);
-    void publishTimelineSignals(core::scenario::Time now);
+    void evaluate(const Address &source, double value);
+    void publishTimelineSignals();
 
     devicemanager::Context &m_context;
     pxs::BeatClock m_beat;
@@ -252,7 +265,7 @@ private:
     QTimer m_sessionUiTimer;
     std::map<quint64, QPointF> m_positions;
     std::map<quint64, double> m_sessionBaseline;
-    std::map<std::pair<quint64, QString>, double> m_sessionInitialValues;
+    Values m_sessionInitialValues;
     int presetIndex(quint64 id) const;
     quint64 m_nextPreset = 1;
     QList<Preset> m_presets;
@@ -263,19 +276,22 @@ private:
     std::map<quint64, double> m_variableTargets;
     struct DeferredWrite { Address address; double value; bool event; };
     QList<DeferredWrite> m_deferredWrites;
-    std::set<std::pair<quint64, QString>> m_evaluating;
-    std::set<std::size_t> m_waiting;
+    std::set<OutputKey> m_evaluating;
     QList<Event> m_events;
     QList<RunSpan> m_runs;
     QList<Sample> m_samples;
     QList<quint64> m_testBaseline;
     quint64 m_cause = 0, m_nextCause = 1;
-    std::optional<std::pair<Address, double>> m_lastTest;
+    struct Test { Address source; double value; Values before; };
+    std::optional<Test> m_lastTest;
+    std::optional<core::scenario::Time> m_passTime;
+    std::map<OutputKey, quint64> m_drivers; // see driver()
+    bool m_driversStale = true;
     QTimer m_timer;
     QElapsedTimer m_clock, m_uptime;
     bool m_simulation = true;
     bool m_ticking = false;
-    std::map<std::pair<quint64, QString>, double> m_values;
+    Values m_values;
     std::set<std::tuple<quint64, QString, quint64>> m_conflicts;
 };
 

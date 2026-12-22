@@ -122,7 +122,11 @@ endif()
 
 if(TARGET pxs-core::scenario)
     # Device-backed show composition and its embeddable editors.
-    add_library(pxs_scenario STATIC src/scenario/Scenario.cpp src/scenario/Views.cpp src/scenario/Trace.cpp src/scenario/Graph.cpp src/scenario/pxs/Scenario.h)
+    add_library(pxs_scenario STATIC 
+        src/scenario/Scenario.cpp src/scenario/Document.cpp src/scenario/Explain.cpp src/scenario/Rules.h src/scenario/pxs/Scenario.h
+        src/scenario/ViewKit.cpp src/scenario/ViewKit.h src/scenario/Dialogs.cpp src/scenario/SetupView.cpp src/scenario/TimelineViews.cpp
+        src/scenario/SequenceEditor.cpp src/scenario/RuleViews.cpp src/scenario/ScoreView.cpp src/scenario/MonitorViews.cpp
+        src/scenario/Graph.cpp src/scenario/Trace.cpp)
     add_library(pxs::scenario ALIAS pxs_scenario)
     set_target_properties(pxs_scenario PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
     target_include_directories(pxs_scenario PUBLIC src/scenario)
@@ -371,6 +375,7 @@ if(PXS_BUILD_TESTS)
     endif()
     pxs_test(devices pxs::devicesview pxs::oscclient pxs::midi pxs::app pxs-core::mdns)
     if(TARGET pxs_scenario)
+        pxs_test(scenario pxs::scenario pxs::app Qt6::Test)
         pxs_test(oscquery_load pxs::scenario pxs::app pxs::oscclient)
         set_tests_properties(oscquery_load PROPERTIES TIMEOUT 35)
     endif()

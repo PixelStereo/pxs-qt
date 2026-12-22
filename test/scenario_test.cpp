@@ -1,0 +1,451 @@
+// The logic of a show, without its views: rules, variables, holds, presets, recording and replay, the document. The scenario runs on its own
+// 20 ms clock, so a test waits for a condition. Outputs are simulated: a value written is read back with value().
+#include <pxs/Scenario.h>
+#include <pxs/LoopPump.h>
+
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QtTest>
+
+using namespace pxs;
+using scenario::Address;
+using scenario::Scenario;
+using scenario::TimelineHolder;
+using scenario::Trigger;
+using scenario::Variable;
+using scenario::VariableHolder;
+using Action = core::timeline::Action;
+using State = core::timeline::State;
+
+namespace {
+
+const Address kSensor{1, "/sensor"};
+
+struct Show {
+    core::net::Loop loop;
+    LoopPump pump{loop};
+    devices::Devices devices{loop, "Scenario"};
+    devicemanager::Context context{devices, "Scenario"};
+    Scenario scenario{context};
+
+    quint64 timeline(const QString &name, double seconds, const std::vector<core::animation::Track> &tracks = {})
+    {
+        const auto id = scenario.addTimeline(name);
+        auto edited = *scenario.animation(id);
+        edited.duration = seconds;
+        edited.tracks = tracks;
+        scenario.setAnimation(id, edited);
+        return id;
+    }
+    quint64 variable(const QString &name, Address source = {}, int smoothing = 0)
+    {
+        Variable v;
+        v.name = name;
+        v.source = std::move(source);
+        v.smoothing = smoothing;
+        scenario.saveVariable(v);
+        return scenario.variables().last().id;
+    }
+    State state(quint64 id) const { return scenario.animation(id)->state; }
+    double value(const Address &address) const { return scenario.value(address).value_or(-1); }
+    int events(const QString &result) const
+    {
+        return int(std::ranges::count_if(scenario.events(), [&](const auto &e) { return e.result.contains(result); }));
+    }
+};
+
+Address variableAddress(quint64 id) { return {VariableHolder, QString::number(id)}; }
+Address timelineAddress(quint64 id, const QString &field) { return {TimelineHolder, QString::number(id) + '/' + field}; }
+
+core::animation::Track ramp(const Address &target, double from, double to, double seconds)
+{
+    core::animation::Track track;
+    track.holder = target.device;
+    track.path = target.path.toStdString();
+    track.keys = {{0, from}, {seconds, to}};
+    return track;
+}
+
+Trigger launch(quint64 timeline, Address source = kSensor)
+{
+    Trigger rule;
+    rule.name = "rule";
+    rule.source = std::move(source);
+    rule.timeline = timeline;
+    rule.debounce = 0;
+    return rule;
+}
+
+} // namespace
+
+class ScenarioTest : public QObject
+{
+    Q_OBJECT
+private slots:
+    void aCrossingLaunchesOnce();
+    void aRelayFeedsAVariableThenADevice();
+    void aFeedbackLoopIsRefused();
+    void anEditKeepsAQueuedLaunch();
+    void replayFiresAFallingEdgeAgain();
+    void aLateReplayKeepsTheRecordedIntervals();
+    void aDrivenSeekDoesNotFloodTheJournal();
+    void theLaterTimelineOwnsASharedTarget();
+    void losingAHoldFadesToZero();
+    void renamingAHoldKeepsItsCue();
+    void anInputQueuedDuringAWriteDoesNotEndTheRecording();
+    void aCurrentValueKeyStartsFromTheDevice();
+    void aCueWaitsForItsHold();
+    void aPresetFadesAndReportsWhatItWrote();
+    void removingATimelineClearsItsReferences();
+    void aShowSurvivesARoundTrip();
+    void aBadDocumentChangesNothing();
+};
+
+void ScenarioTest::aCrossingLaunchesOnce()
+{
+    Show s;
+    const auto id = s.timeline("A", 10);
+    s.scenario.setTriggers({launch(id)});
+    s.scenario.simulate(kSensor, 0.6);
+    QCOMPARE(s.state(id), State::Stopped);
+    s.scenario.simulate(kSensor, 0.7);
+    QCOMPARE(s.state(id), State::Playing);
+    s.scenario.simulate(kSensor, 0.9); // still above: no second crossing
+    QCOMPARE(s.events("Threshold crossed"), 1);
+    s.scenario.stopAll(s.scenario.sequencer());
+    QCOMPARE(s.state(id), State::Stopped);
+}
+
+void ScenarioTest::aRelayFeedsAVariableThenADevice()
+{
+    Show s;
+    Variable v;
+    v.name = "level";
+    v.source = kSensor;
+    v.mapping = true;
+    v.inputHigh = 127;
+    v.outputHigh = 10;
+    s.scenario.saveVariable(v);
+    const auto id = s.scenario.variables().last().id;
+    Trigger relay;
+    relay.name = "relay";
+    relay.source = variableAddress(id);
+    relay.target = {2, "/out"};
+    s.scenario.setTriggers({relay});
+    s.scenario.simulate(kSensor, 63.5);
+    QCOMPARE(s.value(variableAddress(id)), 5.);
+    QCOMPARE(s.value(relay.target), 5.);
+    s.scenario.simulate(kSensor, 500); // clamped
+    QCOMPARE(s.value(relay.target), 10.);
+}
+
+void ScenarioTest::aFeedbackLoopIsRefused()
+{
+    Show s;
+    const auto a = s.timeline("A", 1), b = s.timeline("B", 1);
+    auto first = launch(b), second = launch(a);
+    first.completed = a;
+    second.completed = b;
+    s.scenario.setTriggers({first});
+    s.scenario.setTriggers({first, second});
+    QCOMPARE(s.scenario.triggers().size(), 1);
+    QCOMPARE(s.events("feedback"), 1);
+}
+
+// A launch waiting for the end of another timeline is live state: an edit elsewhere in the show must not drop it
+void ScenarioTest::anEditKeepsAQueuedLaunch()
+{
+    Show s;
+    const auto first = s.timeline("First", 0.4), second = s.timeline("Second", 10);
+    auto rule = launch(second);
+    rule.mode = Trigger::Mode::After;
+    rule.other = first;
+    s.scenario.setTriggers({rule});
+    s.scenario.transport(first, Action::Play);
+    s.scenario.simulate(kSensor, 1);
+    QCOMPARE(s.events("Waiting for completion"), 1);
+    s.variable("unrelated");
+    QTRY_COMPARE(s.state(second), State::Playing);
+}
+
+void ScenarioTest::replayFiresAFallingEdgeAgain()
+{
+    Show s;
+    const auto id = s.timeline("A", 10);
+    auto rule = launch(id);
+    rule.edge = Trigger::Edge::Falling;
+    s.scenario.setTriggers({rule});
+    s.scenario.simulate(kSensor, 1);
+    s.scenario.simulate(kSensor, 0);
+    QCOMPARE(s.state(id), State::Playing);
+    s.scenario.transport(id, Action::Stop);
+    s.scenario.replay();
+    QCOMPARE(s.state(id), State::Playing);
+}
+
+// Three presses 200 ms apart, on a rule that ignores what comes within 100 ms, through a variable that a relay writes. Replayed by a thread
+// that was busy for the whole session, they are still 200 ms apart
+void ScenarioTest::aLateReplayKeepsTheRecordedIntervals()
+{
+    Show s;
+    const auto id = s.timeline("A", 0.05);
+    const auto v = s.variable("button");
+    Trigger relay;
+    relay.name = "relay";
+    relay.source = kSensor;
+    relay.target = variableAddress(v);
+    auto rule = launch(id, variableAddress(v));
+    rule.debounce = 100;
+    rule.retrigger = Trigger::Retrigger::Restart;
+    s.scenario.setTriggers({relay, rule});
+    s.scenario.startRecording();
+    for (int i = 0; i < 3; ++i) {
+        s.scenario.simulate(kSensor, 1);
+        s.scenario.simulate(kSensor, 0);
+        QTest::qWait(200);
+    }
+    s.scenario.stopRecording();
+    QCOMPARE(s.events("Threshold crossed"), 3);
+    QCOMPARE(s.events("debounce"), 0);
+    s.scenario.replaySession();
+    QTest::qSleep(700);
+    QTRY_VERIFY(!s.scenario.replaying());
+    QCOMPARE(s.events("Threshold crossed"), 6);
+    QCOMPARE(s.events("debounce"), 0);
+}
+
+// A track that moves another timeline's playhead writes 50 times a second: the journal is for what an operator reads
+void ScenarioTest::aDrivenSeekDoesNotFloodTheJournal()
+{
+    Show s;
+    const auto driven = s.timeline("Driven", 10);
+    const auto driver = s.timeline("Driver", 0.5, {ramp(timelineAddress(driven, "seek"), 1, 5, 0.5)});
+    s.scenario.transport(driven, Action::Play);
+    s.scenario.transport(driver, Action::Play);
+    QTRY_COMPARE(s.state(driver), State::Stopped);
+    QVERIFY(s.scenario.animation(driven)->position() >= 4.5);
+    QVERIFY2(s.scenario.events().size() <= 5, qPrintable(QString::number(s.scenario.events().size())));
+    QVERIFY2(s.scenario.runs().size() <= 3, qPrintable(QString::number(s.scenario.runs().size())));
+}
+
+void ScenarioTest::theLaterTimelineOwnsASharedTarget()
+{
+    Show s;
+    const Address out{2, "/out"};
+    const auto a = s.timeline("A", 10, {ramp(out, 1, 1, 10)}), b = s.timeline("B", 10, {ramp(out, 2, 2, 10)});
+    s.scenario.transport(b, Action::Play);
+    s.scenario.transport(a, Action::Play);
+    QCOMPARE(s.value(out), 2.);
+    QCOMPARE(s.events("Shared target"), 1);
+    s.scenario.transport(b, Action::Stop);
+    QTRY_COMPARE(s.value(out), 1.);
+}
+
+void ScenarioTest::losingAHoldFadesToZero()
+{
+    Show s;
+    const Address out{2, "/out"};
+    const auto id = s.timeline("A", 10, {ramp(out, 8, 8, 10)});
+    const auto hold = s.variable("hold", kSensor);
+    s.scenario.simulate(kSensor, 1);
+    core::sequence::Step step;
+    step.timeline = id;
+    step.control.holds[2] = hold;
+    step.control.release = {core::sequence::CueRelease::Mode::Fade, 0.2, 0};
+    s.scenario.cueTimeline(step);
+    QCOMPARE(s.state(id), State::Playing);
+    QTRY_COMPARE(s.value(out), 8.);
+    s.scenario.simulate(kSensor, 0);
+    QTRY_VERIFY(s.value(out) > 0 && s.value(out) < 8);
+    QTRY_COMPARE(s.value(out), 0.);
+    QTRY_COMPARE(s.state(id), State::Stopped);
+}
+
+void ScenarioTest::renamingAHoldKeepsItsCue()
+{
+    Show s;
+    const auto id = s.timeline("A", 10);
+    const auto hold = s.variable("hold", kSensor);
+    s.scenario.simulate(kSensor, 1);
+    core::sequence::Step step;
+    step.timeline = id;
+    step.control.holds[2] = hold;
+    s.scenario.cueTimeline(step);
+    auto edited = s.scenario.variables().first();
+    edited.name = "presence";
+    s.scenario.saveVariable(edited);
+    QCOMPARE(s.state(id), State::Playing);
+    QCOMPARE(s.value(variableAddress(hold)), 1.);
+    edited.source = {1, "/other"}; // another input: nothing is known of it yet
+    s.scenario.saveVariable(edited);
+    QCOMPARE(s.state(id), State::Stopped);
+}
+
+// What a device sends while a value is being written waits for the next tick: a later simulated input is then recorded before it
+void ScenarioTest::anInputQueuedDuringAWriteDoesNotEndTheRecording()
+{
+    Show s;
+    const auto id = s.timeline("A", 10);
+    s.scenario.startRecording();
+    const auto once = connect(&s.scenario, &Scenario::eventAdded, this, [&] {
+        if (s.state(id) == State::Playing && s.scenario.recordedSamples() == 0) emit s.devices.received(1, "/queued", 1);
+    });
+    s.scenario.transport(id, Action::Play);
+    disconnect(once);
+    QTest::qSleep(5);
+    s.scenario.simulate(kSensor, 1);
+    QTRY_COMPARE(s.value({1, "/queued"}), 1.);
+    QVERIFY(s.scenario.recording());
+    QCOMPARE(s.scenario.recordedSamples(), 2);
+}
+
+void ScenarioTest::aCurrentValueKeyStartsFromTheDevice()
+{
+    Show s;
+    core::device::Device fixture;
+    fixture.kind = devices::Kind::Dmx;
+    fixture.name = "Fixture";
+    auto &address = fixture.addresses.emplace_back();
+    address.path = "/level";
+    const auto device = s.devices.add(fixture);
+    QVERIFY(device);
+    s.devices.send(device, "/level", 0.5);
+    double known = -1;
+    QVERIFY(s.devices.value(device, "/level", &known));
+    QCOMPARE(s.value({device, "/level"}), known);
+    double seen = -1;
+    QVERIFY(s.scenario.animParamValue(device, "/level", &seen));
+    QCOMPARE(seen, known);
+}
+
+void ScenarioTest::aCueWaitsForItsHold()
+{
+    Show s;
+    const auto id = s.timeline("A", 10);
+    const auto hold = s.variable("hold", kSensor);
+    Sequencer::Sequence sequence;
+    auto &step = sequence.steps.emplace_back();
+    step.timeline = id;
+    step.control.holds[2] = hold;
+    auto &seq = s.scenario.sequencer();
+    seq.setCurrent(seq.add(sequence));
+    seq.go();
+    QCOMPARE(s.state(id), State::Stopped);
+    QVERIFY(s.scenario.waitingFor(step.control).contains("hold"));
+    s.scenario.simulate(kSensor, 1);
+    seq.goTo(0);
+    QCOMPARE(s.state(id), State::Playing);
+    s.scenario.simulate(kSensor, 0);
+    QCOMPARE(s.state(id), State::Stopped); // the release: Stop
+}
+
+void ScenarioTest::aPresetFadesAndReportsWhatItWrote()
+{
+    Show s;
+    const Address out{2, "/out"};
+    s.scenario.simulate(out, 0);
+    scenario::Preset preset;
+    preset.name = "Look";
+    preset.scope = scenario::Preset::Scope::Custom;
+    preset.entries = {{out, 10}, {variableAddress(999), 1}}; // the variable does not exist
+    preset.timing.fade = 0;
+    s.scenario.setPresets({preset});
+    QVERIFY(!s.scenario.recall(0));
+    QCOMPARE(s.value(out), 10.);
+    QCOMPARE(s.events("1 / 2 values"), 1);
+    preset = s.scenario.presets().first();
+    preset.entries = {{out, 0}};
+    preset.timing.fade = 0.2;
+    s.scenario.setPresets({preset});
+    QVERIFY(s.scenario.recall(0));
+    QVERIFY(s.scenario.fadingPresets());
+    QTRY_VERIFY(s.value(out) > 0 && s.value(out) < 10);
+    QTRY_COMPARE(s.value(out), 0.);
+    QVERIFY(!s.scenario.fadingPresets());
+}
+
+void ScenarioTest::removingATimelineClearsItsReferences()
+{
+    Show s;
+    const auto gone = s.timeline("Gone", 1), kept = s.timeline("Kept", 1);
+    auto edited = *s.scenario.animation(kept);
+    edited.tracks = {ramp(timelineAddress(gone, "seek"), 0, 1, 1), ramp({2, "/out"}, 0, 1, 1)};
+    s.scenario.setAnimation(kept, edited);
+    s.scenario.setTriggers({launch(gone), launch(kept)});
+    scenario::Preset preset;
+    preset.name = "P";
+    preset.entries = {{timelineAddress(gone, "speed"), 1}, {{2, "/out"}, 1}};
+    s.scenario.setPresets({preset});
+    Sequencer::Sequence sequence;
+    sequence.steps.emplace_back().timeline = gone;
+    s.scenario.sequencer().add(sequence);
+    s.scenario.removeTimeline(gone);
+    QVERIFY(!s.scenario.animation(gone));
+    QCOMPARE(s.scenario.triggers().size(), 1);
+    QCOMPARE(s.scenario.presets().first().entries.size(), 1);
+    QCOMPARE(s.scenario.animation(kept)->tracks[0].holder, 0u);
+    QCOMPARE(s.scenario.animation(kept)->tracks[1].holder, 2u);
+    QCOMPARE(s.scenario.sequencer().sequence(0).steps[0].timeline, 0u);
+}
+
+void ScenarioTest::aShowSurvivesARoundTrip()
+{
+    Show s;
+    const auto a = s.timeline("A", 2, {ramp({2, "/out"}, 0, 1, 2)}), b = s.timeline("B", 3);
+    const auto v = s.variable("v", kSensor, 50);
+    auto rule = launch(b, variableAddress(v));
+    rule.mode = Trigger::Mode::After;
+    rule.other = a;
+    rule.scene = "scene";
+    rule.graphPosition = QPointF(3, 4);
+    s.scenario.setTriggers({rule});
+    s.scenario.setTimelinePosition(a, {1, 2});
+    scenario::Preset preset;
+    preset.name = "P";
+    preset.entries = {{{2, "/out"}, 0.5}};
+    preset.timing.fade = 1.5;
+    s.scenario.setPresets({preset});
+    s.scenario.startRecording();
+    s.scenario.simulate(kSensor, 1);
+    s.scenario.stopRecording();
+    const auto saved = s.scenario.toJson();
+    Show other;
+    QVERIFY(other.scenario.fromJson(saved));
+    QCOMPARE(QJsonDocument(other.scenario.toJson()).toJson(), QJsonDocument(saved).toJson());
+    QCOMPARE(other.scenario.recordedSamples(), 1);
+}
+
+void ScenarioTest::aBadDocumentChangesNothing()
+{
+    Show s;
+    const auto a = s.timeline("A", 2);
+    s.scenario.setTriggers({launch(a)});
+    s.variable("v", kSensor);
+    const auto saved = s.scenario.toJson();
+    const auto refused = [&](const std::function<void(QJsonObject &)> &damage) {
+        auto broken = saved;
+        damage(broken);
+        return !s.scenario.fromJson(broken) && s.scenario.toJson() == saved;
+    };
+    QVERIFY(refused([](auto &o) { o["version"] = 1; }));
+    QVERIFY(refused([](auto &o) { o["session"] = {}; }));
+    QVERIFY(refused([](auto &o) { o["nextPresetId"] = "0"; }));
+    for (const auto *list : {"timelines", "variables"})
+        QVERIFY2(refused([&](auto &o) { // the same id twice
+            auto rows = o[list].toArray();
+            rows.append(rows.first());
+            o[list] = rows;
+        }), list);
+    QVERIFY(refused([](auto &o) {
+        auto rules = o["triggers"].toArray();
+        auto rule = rules[0].toObject();
+        rule["timeline"] = "77";
+        rules[0] = rule;
+        o["triggers"] = rules;
+    }));
+    QVERIFY(!s.scenario.fromJson(saved, [] { return false; })); // the host may refuse too
+    QCOMPARE(s.scenario.toJson(), saved);
+}
+
+QTEST_MAIN(ScenarioTest)
+#include "scenario_test.moc"
