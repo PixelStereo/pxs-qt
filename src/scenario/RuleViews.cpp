@@ -72,10 +72,9 @@ QWidget *Scenario::interactionEditor(QWidget *parent)
         const bool valid = row >= 0 && row < m_triggers.size();
         edit->setEnabled(valid);
         remove->setEnabled(valid);
-        simulate->setEnabled(valid && m_simulation && !m_triggers[row].completed);
+        simulate->setEnabled(valid && !m_triggers[row].completed);
     };
     connect(rules, &QTableWidget::currentCellChanged, panel, selection);
-    connect(this, &Scenario::simulationChanged, panel, selection);
     const auto refresh = [this, rules, selection] {
         rules->setRowCount(int(m_triggers.size()));
         for (int i = 0; i < m_triggers.size(); ++i) {

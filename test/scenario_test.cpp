@@ -1,11 +1,13 @@
 // The logic of a show, without its views: rules, variables, holds, presets, recording and replay, the document. The scenario runs on its own
-// 20 ms clock, so a test waits for a condition. Outputs are simulated: a value written is read back with value().
+// 20 ms clock, so a test waits for a condition. Its outputs are off unless a
+// test turns them on: a value written is read back with value().
 #include <pxs/Scenario.h>
 #include <pxs/LoopPump.h>
 
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QtTest>
+#include <QtWidgets>
 
 using namespace pxs;
 using scenario::Address;
@@ -36,6 +38,20 @@ struct Show {
         edited.tracks = tracks;
         scenario.setAnimation(id, edited);
         return id;
+    }
+    quint64 fixture() // a DMX fixture with one circuit, /level: what is sent to it is read back from the devices
+    {
+        core::device::Device made;
+        made.kind = devices::Kind::Dmx;
+        made.name = "Fixture";
+        made.addresses.emplace_back().path = "/level";
+        made.patches = {core::device::Patch{devices::Devices::dmxEndpointOf(1), core::device::Direction::Out, 1, 10, 1}};
+        return devices.add(made);
+    }
+    double sent(quint64 device) const
+    {
+        double level = -1;
+        return devices.value(device, "/level", &level) ? level : -1;
     }
     quint64 variable(const QString &name, Address source = {}, int smoothing = 0)
     {
@@ -95,6 +111,11 @@ private slots:
     void anInputQueuedDuringAWriteDoesNotEndTheRecording();
     void aCurrentValueKeyStartsFromTheDevice();
     void aCueWaitsForItsHold();
+    void realInputsPlayWithTheOutputsOff();
+    void switchingTheOutputsStopsNothing();
+    void aHeartbeatIsLostWithTheOutputsOffToo();
+    void aReplayNeverReachesTheDevices();
+    void turningTheOutputsOnAsksWhilePlaying();
     void aPresetFadesAndReportsWhatItWrote();
     void removingATimelineClearsItsReferences();
     void aShowSurvivesARoundTrip();
@@ -302,14 +323,9 @@ void ScenarioTest::anInputQueuedDuringAWriteDoesNotEndTheRecording()
 void ScenarioTest::aCurrentValueKeyStartsFromTheDevice()
 {
     Show s;
-    core::device::Device fixture;
-    fixture.kind = devices::Kind::Dmx;
-    fixture.name = "Fixture";
-    auto &address = fixture.addresses.emplace_back();
-    address.path = "/level";
-    const auto device = s.devices.add(fixture);
+    const auto device = s.fixture();
     QVERIFY(device);
-    s.devices.send(device, "/level", 0.5);
+    QVERIFY(s.devices.send(device, "/level", 0.5));
     double known = -1;
     QVERIFY(s.devices.value(device, "/level", &known));
     QCOMPARE(s.value({device, "/level"}), known);
@@ -337,6 +353,118 @@ void ScenarioTest::aCueWaitsForItsHold()
     QCOMPARE(s.state(id), State::Playing);
     s.scenario.simulate(kSensor, 0);
     QCOMPARE(s.state(id), State::Stopped); // the release: Stop
+}
+
+void ScenarioTest::realInputsPlayWithTheOutputsOff()
+{
+    Show s;
+    const auto device = s.fixture();
+    const auto before = s.sent(device);
+    const auto id = s.timeline("A", 10, {ramp({device, "/level"}, 100, 100, 10)});
+    s.scenario.setTriggers({launch(id)});
+    QVERIFY(!s.scenario.outputsEnabled());
+    emit s.devices.received(kSensor.device, kSensor.path, 1);
+    QCOMPARE(s.state(id), State::Playing);
+    QTRY_COMPARE(s.value({device, "/level"}), 100.);
+    QCOMPARE(s.sent(device), before);
+}
+
+void ScenarioTest::switchingTheOutputsStopsNothing()
+{
+    Show s;
+    const auto device = s.fixture();
+    auto held = ramp({device, "/level"}, 100, 100, 10);
+    const auto id = s.timeline("A", 10, {held});
+    s.scenario.simulate(kSensor, 0.3);
+    s.scenario.transport(id, Action::Play);
+    s.scenario.setOutputsEnabled(true);
+    QTRY_COMPARE(s.sent(device), 100.);
+    s.scenario.setOutputsEnabled(false);
+    QCOMPARE(s.state(id), State::Playing);
+    QCOMPARE(s.value(kSensor), 0.3);
+    held.keys = {{0, 200}, {10, 200}};
+    auto edited = *s.scenario.animation(id);
+    edited.tracks = {held};
+    s.scenario.setAnimation(id, edited);
+    QTRY_COMPARE(s.value({device, "/level"}), 200.);
+    QCOMPARE(s.sent(device), 100.); // the device keeps the last value sent
+}
+
+// A real source must repeat itself, whether the outputs are on or not; a value put in by hand holds
+void ScenarioTest::aHeartbeatIsLostWithTheOutputsOffToo()
+{
+    Show s;
+    const auto id = s.timeline("A", 10);
+    core::sequence::Step step;
+    step.timeline = id;
+    step.control.holds[2] = s.variable("hold", kSensor);
+    s.scenario.simulate(kSensor, 1);
+    s.scenario.cueTimeline(step);
+    QTest::qWait(900);
+    QCOMPARE(s.state(id), State::Playing);
+    emit s.devices.received(kSensor.device, kSensor.path, 1); // the source is back
+    QTest::qWait(300);
+    QCOMPARE(s.state(id), State::Playing);
+    QTRY_COMPARE_WITH_TIMEOUT(s.state(id), State::Stopped, 1500);
+}
+
+void ScenarioTest::aReplayNeverReachesTheDevices()
+{
+    Show s;
+    const auto device = s.fixture();
+    Trigger relay;
+    relay.name = "relay";
+    relay.source = kSensor;
+    relay.target = {device, "/level"};
+    s.scenario.setTriggers({relay});
+    s.scenario.setOutputsEnabled(true);
+    s.scenario.startRecording();
+    s.scenario.simulate(kSensor, 1);
+    QCOMPARE(s.sent(device), 1.);
+    QTest::qWait(100);
+    s.scenario.simulate(kSensor, 0);
+    s.scenario.stopRecording();
+    QCOMPARE(s.sent(device), 0.);
+    s.scenario.replaySession();
+    QVERIFY(!s.scenario.outputsEnabled());
+    QTRY_COMPARE(s.value(relay.target), 1.);
+    QCOMPARE(s.sent(device), 0.);
+    s.scenario.setOutputsEnabled(true);
+    QVERIFY(!s.scenario.replaying());
+    QVERIFY(!s.scenario.fromJson({}));
+    QVERIFY(s.scenario.outputsEnabled());
+    QVERIFY(s.scenario.fromJson(s.scenario.toJson()));
+    QVERIFY(!s.scenario.outputsEnabled()); // a show opens with its outputs off
+}
+
+void ScenarioTest::turningTheOutputsOnAsksWhilePlaying()
+{
+    Show s;
+    const std::unique_ptr<QWidget> view(s.scenario.eventView());
+    auto *outputs = view->findChild<QCheckBox *>("outputs");
+    QVERIFY(outputs && !outputs->isChecked());
+    int asked = 0;
+    const auto answer = [&](QMessageBox::StandardButton button) {
+        QTimer::singleShot(0, this, [&asked, button] {
+            if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
+                ++asked;
+                box->button(button)->click();
+            }
+        });
+        outputs->click();
+        QCoreApplication::processEvents();
+    };
+    answer(QMessageBox::Yes); // nothing plays: no question
+    QCOMPARE(asked, 0);
+    QVERIFY(s.scenario.outputsEnabled() && outputs->isChecked());
+    s.scenario.setOutputsEnabled(false);
+    s.scenario.transport(s.timeline("A", 10), Action::Play);
+    answer(QMessageBox::Cancel);
+    QCOMPARE(asked, 1);
+    QVERIFY(!s.scenario.outputsEnabled() && !outputs->isChecked());
+    answer(QMessageBox::Yes);
+    QCOMPARE(asked, 2);
+    QVERIFY(s.scenario.outputsEnabled() && outputs->isChecked());
 }
 
 void ScenarioTest::aPresetFadesAndReportsWhatItWrote()
