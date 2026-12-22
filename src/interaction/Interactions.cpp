@@ -7,8 +7,6 @@
 #include "Anim.h"
 
 #include <QJsonArray>
-#include <algorithm>
-#include <cmath>
 
 namespace pxs::interaction {
 
@@ -63,39 +61,6 @@ QString interactionLabel(const Interaction &it)
 // ---------------------------------------------------------------------------
 // The filters
 // ---------------------------------------------------------------------------
-static QJsonArray curveToJson(const std::vector<pxs::core::timeline::Key> &curve)
-{
-    QJsonArray keys;
-    for (const pxs::core::timeline::Key &k : curve) {
-        QJsonObject kj{{"t", k.t}, {"v", k.v}, {"curve", k.curve}};
-        if (k.hasIn()) kj["in"] = QJsonArray{k.inDt, k.inDv};
-        if (k.hasOut()) kj["out"] = QJsonArray{k.outDt, k.outDv};
-        keys.append(kj);
-    }
-    return keys;
-}
-
-static std::vector<pxs::core::timeline::Key> curveFromJson(const QJsonArray &a)
-{
-    std::vector<pxs::core::timeline::Key> curve;
-    for (const QJsonValue &v : a) {
-        const QJsonObject kj = v.toObject();
-        pxs::core::timeline::Key k;
-        k.t = std::clamp(kj.value("t").toDouble(), 0.0, 1.0);
-        k.v = kj.value("v").toDouble();
-        k.curve = kj.value("curve").toInt(0);
-        const QJsonArray in = kj.value("in").toArray(), out = kj.value("out").toArray();
-        k.inDt = in.at(0).toDouble(0);
-        k.inDv = in.at(1).toDouble(0);
-        k.outDt = out.at(0).toDouble(0);
-        k.outDv = out.at(1).toDouble(0);
-        curve.push_back(k);
-    }
-    std::sort(curve.begin(), curve.end(), [](const pxs::core::timeline::Key &x, const pxs::core::timeline::Key &y) { return x.t < y.t; });
-    if (curve.empty()) curve = straightCurve();
-    return curve;
-}
-
 std::pair<double, double> interactionStageSpan(const pxs::core::interaction::Stage &stage, std::pair<double, double> input)
 {
     return pxs::core::interaction::stageSpan(stage, input);
@@ -106,32 +71,16 @@ QString interactionStageName(const pxs::core::interaction::Stage &stage)
     return QString::fromStdString(pxs::core::interaction::stageName(stage));
 }
 
+// pxs-core's format, in Qt's JSON types: a filter saved here reads the same everywhere
 QJsonObject interactionStageToJson(const pxs::core::interaction::Stage &stage)
 {
-    QJsonObject o{{"type", interactionFilterKey(stage.kind)}};
-    if (!stage.name.empty()) o["name"] = QString::fromStdString(stage.name);
-    if (!stage.enabled) o["enabled"] = false;
-    for (int w = 0; w < kFilterSettingCount; ++w)
-        if (!interactionFilterSetting(stage.kind, w).name.isEmpty()) o[QString(QChar('a' + w))] = stage.value(w);
-    if (stage.kind == InteractionFilter::Math) o["op"] = QString::fromLatin1(pxs::core::filter::key(stage.op));
-    if (stage.kind == InteractionFilter::Curve) o["curve"] = curveToJson(stage.curve);
-    if (stage.kind == InteractionFilter::Envelope && !stage.adsrControl.empty()) o["adsr_control"] = QString::fromStdString(stage.adsrControl);
-    return o;
+    return pxs::convert::jsonObjectFromText(pxs::core::interaction::toJson(stage));
 }
 
 pxs::core::interaction::Stage interactionStageFromJson(const QJsonObject &o)
 {
-    pxs::core::interaction::Stage s = pxs::core::interaction::Stage::made(interactionFilterFromKey(o.value("type").toString()));
-    s.name = o.value("name").toString().trimmed().toStdString();
-    s.enabled = o.value("enabled").toBool(true);
-    for (int w = 0; w < kFilterSettingCount; ++w) {
-        const double v = o.value(QString(QChar('a' + w))).toDouble(s.value(w));
-        if (std::isfinite(v)) s.value(w) = v;
-    }
-    s.op = pxs::core::filter::mathOpFromKey(o.value("op").toString().toStdString()).value_or(MathOp::Multiply);
-    if (s.kind == InteractionFilter::Curve) s.curve = curveFromJson(o.value("curve").toArray());
-    if (s.kind == InteractionFilter::Envelope) s.adsrControl = o.value("adsr_control").toString().toStdString();
-    return s;
+    return pxs::core::interaction::stageFromJson(pxs::convert::toJsonText(o))
+        .value_or(pxs::core::interaction::Stage::made(InteractionFilter::Average));
 }
 
 QJsonArray interactionFiltersToJson(const std::vector<pxs::core::interaction::Stage> &filters)
@@ -151,12 +100,7 @@ std::vector<pxs::core::interaction::Stage> interactionFiltersFromJson(const QJso
 
 std::vector<pxs::core::timeline::Key> straightCurve()
 {
-    pxs::core::timeline::Key a, b;
-    a.t = 0;
-    a.v = 0;
-    b.t = 1;
-    b.v = 1;
-    return {a, b};
+    return pxs::core::filter::straightCurve();
 }
 
 QJsonObject interactionToJson(const Interaction &it)

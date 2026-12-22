@@ -76,18 +76,18 @@ private:
     Context &m_context;
     pxs::dmx::Sender *m_sender = nullptr; // none: the host sends its own DMX
     pxs::dmx::Monitor m_monitor[2]; // Art-Net, sACN: one per input, each on its own network card
-    DmxOutputs *m_panel;
-    DmxInputs *m_in;
-    QStackedWidget *m_forms;
+    DmxOutputs *m_panel = nullptr;
+    DmxInputs *m_in = nullptr;
+    QStackedWidget *m_forms = nullptr;
     QList<DmxInput> m_inputList;
-    pxs::dmx::ChannelGrid *m_grid;
+    pxs::dmx::ChannelGrid *m_grid = nullptr;
     QList<pxs::dmx::Output> m_outputs;
     std::map<int, Layer> m_hand, m_played;
     bool m_touched = false, m_setting = false;
-    QSpinBox *m_universe;
-    QCheckBox *m_activeOnly;
-    QLabel *m_signal, *m_diag;
-    QListWidget *m_sources;
+    QSpinBox *m_universe = nullptr;
+    QCheckBox *m_activeOnly = nullptr;
+    QLabel *m_signal = nullptr, *m_diag = nullptr;
+    QListWidget *m_sources = nullptr;
     QString m_error[2];
     int m_listening[2] = {-1, -1}; // the network card each input hears on (its index); -1: none
     int m_viewProtocol = 0, m_shownProtocol = -1;

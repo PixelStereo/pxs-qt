@@ -284,9 +284,10 @@ int main(int argc, char **argv)
             fake.list.push_back(note);
             ++fake.rev;
             steady.pump(300);
-            for (int round = 0; round < 12 && slow.socket.state() == QAbstractSocket::ConnectedState; ++round) {
+            for (int round = 0; round < 12 && server.clientCount() == 2; ++round) {
                 fake.find(3)->text = std::string(8u << 20, char('a' + round % 20)); // 8 MB a time, which the slow client never reads
-                for (int k = 0; k < 6; ++k) QCoreApplication::processEvents(QEventLoop::AllEvents, 30), steady.in.clear(), steady.pump(30);
+                steady.in.clear();
+                steady.pumpUntil([&] { return steady.in.size() >= 8 << 20; }, 10000); // it has read the whole of it: it is never behind
             }
             require(server.clientCount() == 1, "the client that does not read is dropped, the other one stays");
             steady.in.clear();

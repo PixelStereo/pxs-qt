@@ -142,6 +142,7 @@ void UpdateChecker::check(QWidget *window, bool userAsked)
                 QMessageBox::warning(where, tr("Update"), tr("The update could not be installed: %1").arg(reason));
                 QDesktopServices::openUrl(page);
             });
+            connect(installer, &UpdateInstaller::cancelled, installer, &QObject::deleteLater); // the user's own choice: nothing to say
             installer->install(asset, where);
         } else if (box.clickedButton() == download) {
             QDesktopServices::openUrl(page);
