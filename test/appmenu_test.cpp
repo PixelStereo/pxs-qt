@@ -9,12 +9,15 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QProcess>
+#include <QProgressDialog>
+#include <QPushButton>
 #include <QTemporaryDir>
 #include <QMainWindow>
 #include <QMenu>
 #include <QMenuBar>
 #include <QSettings>
 #include <QSignalSpy>
+#include <QTcpServer>
 #include <cstdio>
 
 static int failures = 0;
@@ -62,6 +65,24 @@ int main(int argc, char **argv)
     CHECK(UpdateInstaller::pick(assets, "macos", "arm64", false).sha256 == QString(64, 'a'));
     QJsonArray noDigest{QJsonObject{{"name", "Krumb-macos-arm64-v1.0.0.zip"}, {"browser_download_url", "https://example.org/x"}}};
     CHECK(!UpdateInstaller::pick(noDigest, "macos", "arm64", false).valid()); // nothing to check it against: not installed
+
+    {                       // A download the user cancels is not a failure (no warning, no browser), and leaves nothing behind
+        QTcpServer stalled; // accepts and never answers
+        CHECK(stalled.listen(QHostAddress::LocalHost));
+        const auto folders = [] { return QDir(QDir::tempPath()).entryList({"pxs-update-*"}, QDir::Dirs); };
+        const QStringList before = folders();
+        QWidget owner;
+        UpdateInstaller installer;
+        QSignalSpy failed(&installer, &UpdateInstaller::failed), cancelled(&installer, &UpdateInstaller::cancelled);
+        installer.install({"Demo.zip", QUrl(QStringLiteral("http://127.0.0.1:%1/x").arg(stalled.serverPort())), QString(64, 'a')}, &owner);
+        CHECK(folders().size() == before.size() + 1);
+        auto *progress = owner.findChild<QProgressDialog *>();
+        auto *cancel = progress ? progress->findChild<QPushButton *>() : nullptr;
+        CHECK(cancel);
+        if (cancel) cancel->click();
+        CHECK(cancelled.count() == 1 || cancelled.wait(3000));
+        CHECK(failed.isEmpty() && folders() == before);
+    }
 
 #ifndef Q_OS_WIN
     {   // The script swaps the folders when the process has ended, brings the old one back when it cannot, and starts the new one

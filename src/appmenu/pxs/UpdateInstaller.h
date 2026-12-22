@@ -35,7 +35,8 @@ public:
     // The same for the machine this runs on, empty when it cannot replace itself where it is.
     static ReleaseAsset pickForThisMachine(const QJsonArray &assets);
 
-    // Download, check, and arrange the replacement for when the application has quit; then close its windows. On failure, tells why.
+    // Download, check, and arrange the replacement for when the application has quit; then close its windows. On failure, tells why; what the
+    // user stopped (the download's Cancel, a window that stays open) is `cancelled`, not a failure.
     void install(const ReleaseAsset &asset, QWidget *window);
 
     // The script that waits for the process `$1` to end (it gives up after two minutes), swaps `$2` for `$3` (the old one comes back if
@@ -44,6 +45,7 @@ public:
 
 signals:
     void failed(const QString &reason);
+    void cancelled();
 
 private:
     void finish(const QString &file);

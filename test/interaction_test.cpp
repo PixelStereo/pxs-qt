@@ -100,6 +100,18 @@ int main()
         CHECK(interactionFilterFromKey(interactionFilterKey(kind), &ok) == kind && ok);
         CHECK(interactionStageFromJson(interactionStageToJson(pxs::core::interaction::Stage::made(kind))).kind == kind);
     }
+    { // a filter with all it can hold: written, read and written again, nothing is lost
+        auto stage = pxs::core::interaction::Stage::made(InteractionFilter::Curve);
+        stage.name = "Pièce";
+        stage.enabled = false;
+        stage.curve = straightCurve();
+        stage.curve[0].outDt = 0.25;
+        stage.curve[0].outDv = 0.5;
+        const QJsonObject saved = interactionStageToJson(stage);
+        CHECK(saved["type"] == "curve" && saved["enabled"] == false && saved["name"] == QString::fromUtf8("Pièce") &&
+              saved["curve"].toArray().size() == 2);
+        CHECK(interactionStageToJson(interactionStageFromJson(saved)) == saved);
+    }
 
     // Action mode: conditions on the value
     Interaction action = Interaction::made(InteractionSource::Osc);

@@ -11,6 +11,7 @@ application must write to build against it is listed under **Breaking**, with wh
 - `pxs::coreui` draws a disabled widget's controls disabled, and writes numbers with the user's decimal mark.
 
 ### Changed
+- The JSON of an interaction's filter (`interactionStageToJson`, `interactionStageFromJson`) is pxs-core's own, no longer written a second time here.
 - The Log page is a table with filters (protocol, in and out, each device), `EventLog`, `LogModel` and `LogPage`, taken from the
   applications' own logs. It shows what the devices receive too.
 - `examples/lights.cpp` is a short tour of the toolkit: look, fields, reset labels, presets with a fade, an oscillator.
@@ -25,6 +26,7 @@ application must write to build against it is listed under **Breaking**, with wh
 - The controls web page names no application ("Remote control").
 
 ### Fixed
+- Cancelling the download of an update, or refusing to close a window for it, is no longer told as a failure: no warning, and the browser is not opened. `UpdateInstaller::cancelled()` says it. On macOS, a download that cannot be unpacked is told and its folder removed.
 - A destination that comes back (an endpoint connected again, refreshed, or resolved after a lookup) is told the current values again by every device patched on it, whatever the other destinations of the device were told.
 - A value is sent again to a destination that has not been told it: when an endpoint moves (host, port, MIDI port) or an OSCQuery server comes back, every device patched on it forgets what it sent (OSC values and MIDI messages), and so does a device whose patches change, on undo and redo too. It forgot an id of the wrong kind (an endpoint's, for a cache kept by device), so the same value was not sent to the new destination.
 - `Devices::send` looks at the route and the destinations before it skips a value that has not changed: a muted or offline device says so (false).

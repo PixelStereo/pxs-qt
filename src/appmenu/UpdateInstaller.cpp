@@ -179,7 +179,12 @@ void UpdateInstaller::install(const ReleaseAsset &asset, QWidget *window)
             emit failed(why);
         };
         if (!written) return fail(tr("the download could not be saved"));
-        if (error == QNetworkReply::OperationCanceledError) return fail(tr("cancelled"));
+        if (error == QNetworkReply::OperationCanceledError) {
+            QDir(folder).removeRecursively();
+            file->deleteLater();
+            emit cancelled();
+            return;
+        }
         if (error != QNetworkReply::NoError) return fail(text);
 
         QFile check(file->fileName());
@@ -204,6 +209,10 @@ void UpdateInstaller::finish(const QString &path)
         QDir(folder).removeRecursively();
         if (owner) emit owner->failed(why);
     };
+    [[maybe_unused]] auto stopped = [owner, folder] {
+        QDir(folder).removeRecursively();
+        if (owner) emit owner->cancelled();
+    };
     const QString pid = QString::number(QCoreApplication::applicationPid());
     const QString scriptPath = folder + "/swap.sh";
     // On macOS, ditto finishes after finish() returns. Keep the path alive.
@@ -219,17 +228,24 @@ void UpdateInstaller::finish(const QString &path)
     // Unpack, then swap the bundle when this application has quit.
     auto *unzip = new QProcess(this);
     const QString out = folder + "/unpacked";
-    unzip->start("/usr/bin/ditto", {"-x", "-k", path, out});
+    connect(unzip, &QProcess::errorOccurred, this, [=](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart) return; // any other is followed by finished()
+        unzip->deleteLater();
+        const auto failHere = fail;
+        failHere(tr("the download cannot be unpacked"));
+    });
     connect(unzip, &QProcess::finished, this, [=](int code) {
         unzip->deleteLater();
         const auto failHere = fail;
+        const auto stoppedHere = stopped;
         const QStringList apps = QDir(out).entryList({"*.app"}, QDir::Dirs);
         if (code != 0 || apps.size() != 1) return failHere(tr("the download holds no application"));
         if (!writeScript()) return failHere(tr("the update cannot be prepared"));
-        if (!closeForUpdate()) return failHere(tr("update cancelled"));
+        if (!closeForUpdate()) return stoppedHere();
         if (!QProcess::startDetached("/bin/sh", {scriptPath, pid, runningBundle(), out + "/" + apps.first(), folder, "/usr/bin/open"}))
             return failHere(tr("the update cannot be started"));
     });
+    unzip->start("/usr/bin/ditto", {"-x", "-k", path, out});
 #elif defined(Q_OS_LINUX)
     const QString target = qEnvironmentVariable("APPIMAGE");
     const QString staged = target + ".new";
@@ -242,7 +258,7 @@ void UpdateInstaller::finish(const QString &path)
     }
     if (!closeForUpdate()) {
         QFile::remove(staged);
-        return fail(tr("update cancelled"));
+        return stopped();
     }
     // `$5 $2`: the new AppImage is started with its own path as its first argument, so go through env
     if (!QProcess::startDetached("/bin/sh", {scriptPath, pid, target, staged, folder, "/usr/bin/env"})) {
@@ -251,7 +267,7 @@ void UpdateInstaller::finish(const QString &path)
     }
 #elif defined(Q_OS_WIN)
     Q_UNUSED(pid) Q_UNUSED(writeScript)
-    if (!closeForUpdate()) return fail(tr("update cancelled"));
+    if (!closeForUpdate()) return stopped();
     if (!QProcess::startDetached(path, {"/S"})) return fail(tr("the installer cannot be started"));
 #else
     Q_UNUSED(writeScript) Q_UNUSED(pid)

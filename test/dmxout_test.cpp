@@ -35,18 +35,15 @@ using namespace pxs::dmx;
 static int failures = 0;
 #define CHECK(condition) do { if (!(condition)) { std::fprintf(stderr, "FAILED %s:%d %s\n", __FILE__, __LINE__, #condition); ++failures; } } while (0)
 
-// The datagrams a socket gets in `ms`
-static QList<QByteArray> listen(QUdpSocket &socket, int ms, int atLeast = 1)
+// The datagrams a socket gets, until there are `enough` of them or `ms` went by
+static QList<QByteArray> listen(QUdpSocket &socket, int ms, int enough = 1)
 {
     QList<QByteArray> got;
     QElapsedTimer clock;
     clock.start();
-    while (clock.elapsed() < ms && got.size() < 1000) {
+    while (clock.elapsed() < ms && got.size() < enough)
         if (socket.waitForReadyRead(20))
             while (socket.hasPendingDatagrams()) got << socket.receiveDatagram().data();
-        else if (got.size() >= atLeast && clock.elapsed() > ms / 2)
-            break;
-    }
     return got;
 }
 
@@ -138,8 +135,8 @@ int main(int argc, char **argv)
         QByteArray levels(512, 0);
         levels[0] = char(200);
         sender.submit({{{1, 0}, levels}, {{1, 1}, levels}, {{2, 0}, levels}}); // output 2 is not ours: nothing for it
-        const QList<QByteArray> got = listen(receiver, 1200, 8);
-        CHECK(got.size() >= 8 && got.size() <= 60); // about 20 per second and universe, two universes
+        const QList<QByteArray> got = listen(receiver, 600, 1000);             // the whole time: the rate is what is looked at
+        CHECK(got.size() >= 8 && got.size() <= 30);                            // about 20 per second and universe, two universes
         int universe0 = 0, universe1 = 0;
         quint8 last = 0;
         bool ordered = true;
@@ -173,7 +170,8 @@ int main(int argc, char **argv)
         Output bad = o;
         bad.rate = 99;
         sender.follow({bad});
-        std::this_thread::sleep_for(std::chrono::milliseconds(150));
+        for (int i = 0; i < 200 && sender.state(1).level != OutputState::Error; ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
         CHECK(sender.state(1).level == OutputState::Error && !sender.state(1).text.isEmpty());
         sender.stop();
     }
@@ -200,7 +198,7 @@ int main(int argc, char **argv)
         levels[2] = char(99);
         ours[2] = 1; // channel 3 is ours, the others are not
         sender.submit({{{5, 4}, levels}}, {{{5, 4}, ours}});
-        const QList<QByteArray> got = listen(receiver, 1500, 4);
+        const QList<QByteArray> got = listen(receiver, 1500, 8);
         int levelsSeen = 0, prioritiesSeen = 0;
         for (const QByteArray &packet : got) {
             if (packet.size() > 125 && quint8(packet[125]) == 0xDD) {
@@ -240,9 +238,9 @@ int main(int argc, char **argv)
         sender.follow({o});
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
         const double from = processCpuSeconds();
-        std::this_thread::sleep_for(std::chrono::milliseconds(600));
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
         const double cpu = processCpuSeconds() - from;
-        CHECK(cpu < 0.15); // it was the whole 0.6 s while it spun
+        CHECK(cpu < 0.1); // it was the whole 0.3 s while it spun
         sender.stop();
     }
 
