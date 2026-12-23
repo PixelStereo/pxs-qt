@@ -625,7 +625,6 @@ void Scenario::setOutputsEnabled(bool on)
     m_outputs = on;
     note(tr("Outputs"), on ? tr("On") : tr("Off"));
     emit outputsChanged(on);
-    emit simulationChanged(!on);
 }
 
 bool Scenario::playing() const
