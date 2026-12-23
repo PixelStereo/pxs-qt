@@ -107,6 +107,7 @@ void TrackRow::build()
         changed();
     });
     connect(m_trackName, &QLineEdit::editingFinished, this, [this] {
+        if (m_filling) return;
         const auto name = m_trackName->text().simplified().toStdString();
         if (!name.empty() && track().name != name) {
             track().name = name;
