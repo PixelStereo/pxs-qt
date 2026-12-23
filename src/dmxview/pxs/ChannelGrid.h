@@ -64,6 +64,7 @@ protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
+    void choose(int level); // the selected channels held at a level
     void openEditor();
     void placeEditor();
     void refreshEditor();

@@ -156,6 +156,14 @@ static void channelGrid()
     view.setState(state);
     CHECK(encoder->value() == 200 && encoder->others() == 60);
 
+    // A preset is sent whatever the field already says: a channel that shows 0 can be held at 0
+    clickCell(1, 1);
+    CHECK(view.editorOpen() && chosen.size() == 1);
+    view.findChild<QPushButton *>("levelPreset0")->click();
+    CHECK(chosen.size() == 2 && chosen[1].first == QVector<int>{34} && chosen[1].second == 0);
+    CHECK(!view.findChild<QSpinBox *>("outputValue")->keyboardTracking()); // 1, 10, then 100 are not sent while 100 is typed
+    clickCell(2, 6);
+
     // Release is the application's to do
     release->click();
     CHECK(released.size() == 1 && released[0] == QVector<int>{71});

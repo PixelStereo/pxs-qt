@@ -464,8 +464,6 @@ int main(int argc, char **argv)
     curveSelection();
     menuSearch();
     selectCopyPaste();
-    if (failures) return 1;
-    std::printf("filterview passed\n");
     // The envelope without a mouse: Space picks a point, an arrow moves it
     {
         pxs::curveview::AdsrCurve curve;
@@ -479,5 +477,7 @@ int main(int argc, char **argv)
         CHECK(curve.focusPolicy() & Qt::TabFocus);
         CHECK(edits == 1 && curve.values().attack > attack);
     }
+    if (failures) return 1;
+    std::printf("filterview passed\n");
     return 0;
 }
