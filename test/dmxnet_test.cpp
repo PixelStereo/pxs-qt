@@ -190,6 +190,13 @@ int main(int argc, char **argv)
             // The sequence is the Transmitter's, from 1
             CHECK(t.lastSequence() == 1);
             CHECK(t.send(f, QHostAddress::LocalHost, &error) && t.lastPort() == 46454 && t.lastSequence() == 2);
+            // Each universe counts its own: a receiver takes a jump back as a late packet, and drops it
+            Frame other = f;
+            other.universe = 4;
+            CHECK(t.send(other, QHostAddress::LocalHost, &error) && t.lastSequence() == 1);
+            CHECK(t.send(f, QHostAddress::LocalHost, &error) && t.lastSequence() == 3);
+            for (int i = 0; i < 253; ++i) t.send(f, QHostAddress::LocalHost, &error);
+            CHECK(t.lastSequence() == 1); // Art-Net: 255, then 1
             Frame outOfRange;
             outOfRange.universe = -4;
             CHECK(!t.send(outOfRange, QHostAddress::LocalHost, &error) && !error.isEmpty());

@@ -17,6 +17,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <utility>
 
 namespace pxs::dmx {
 
@@ -38,7 +39,7 @@ public:
     void stop();
     bool active() const { return m_socket.state() == QAbstractSocket::BoundState; }
     // Art-Net: to `destination` (unicast or broadcast). sACN: to the universe's multicast group. The sequence number is
-    // the Transmitter's; the CID is set here. A terminated sACN frame ends the stream (sent three times by `end`).
+    // the Transmitter's, one count for each universe; the CID is set here. A terminated sACN frame ends the stream (sent three times by `end`).
     bool send(Frame frame, const QHostAddress &destination, QString *error);
     bool end(Frame frame, QString *error); // sACN: the stream of that universe stops
     quint8 lastSequence() const { return m_sequence; } // the number of the last frame sent
@@ -51,7 +52,8 @@ private:
     QUdpSocket m_socket;
     QNetworkInterface m_network;
     QByteArray m_cid;
-    quint8 m_sequence = 0;
+    std::map<std::pair<bool, int>, quint8> m_sequences; // by protocol (sACN) and universe
+    quint8 m_sequence = 0;                              // the last one sent
     quint16 m_artPort = artNetPort, m_sacnPort = sacnPort;
     QHostAddress m_lastTarget;
     quint16 m_lastPort = 0;

@@ -49,13 +49,15 @@ bool Transmitter::send(Frame frame, const QHostAddress &destination, QString *er
     }
     frame.cid.assign(m_cid.cbegin(), m_cid.cend());
     // Art-Net's sequence runs 1..255 (0 means "not used"); sACN's wraps
-    m_sequence = frame.sacn ? quint8(m_sequence + 1) : (m_sequence == 255 ? 1 : quint8(m_sequence + 1));
-    frame.sequence = m_sequence;
+    const auto before = m_sequences.find({frame.sacn, frame.universe});
+    const quint8 last = before == m_sequences.end() ? 0 : before->second;
+    frame.sequence = frame.sacn ? quint8(last + 1) : quint8(last % 255 + 1);
     const auto packet = encode(frame);
     if (packet.empty()) {
         if (error) *error = QStringLiteral("Universe or priority out of range");
         return false;
     }
+    m_sequences[{frame.sacn, frame.universe}] = m_sequence = frame.sequence;
     const QHostAddress target = frame.sacn ? QHostAddress(sacnGroup(frame.universe)) : destination;
     const quint16 port = frame.sacn ? m_sacnPort : m_artPort;
     if (m_socket.writeDatagram(reinterpret_cast<const char *>(packet.data()), qint64(packet.size()), target, port) < 0) {
