@@ -97,6 +97,7 @@ private:
     void scheduleInspectorUpdate();
     void store();        // the rows, as edited, to the sequence (an undo step)
     void apply(const Sequencer::Sequence &after, const QString &text);
+    bool editingCell() const; // a cell's editor has the keyboard: the rows are not made again under it
     bool typing() const; // a step being edited: Space and Escape are not GO and Stop all
 
 protected:
@@ -117,6 +118,8 @@ private:
     QLabel *m_next, *m_state;
     std::function<void(QWidget *)> m_inspectorSink;
     quint64 m_renderedSequence = 0;
+    Sequencer::Sequence m_shown; // what the rows show: only what differs from it was edited in them
+    bool m_stale = false;        // the sequence changed while a cell was being edited
     bool m_filling = false;
     bool m_inspectorUpdatePending = false;
 };

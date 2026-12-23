@@ -98,6 +98,8 @@ class ScenarioTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void aCancelledPresetCueAddsNothing();
+    void aTimelineRenamedKeepsWhatChangedMeanwhile();
     void aCrossingLaunchesOnce();
     void aRelayFeedsAVariableThenADevice();
     void aFeedbackLoopIsRefused();
@@ -120,6 +122,7 @@ private slots:
     void removingATimelineClearsItsReferences();
     void aShowSurvivesARoundTrip();
     void aBadDocumentChangesNothing();
+    void removingAHeldVariableRecallsItsPresetThroughTheRulesLeft();
 };
 
 void ScenarioTest::aCrossingLaunchesOnce()
@@ -573,6 +576,86 @@ void ScenarioTest::aBadDocumentChangesNothing()
     }));
     QVERIFY(!s.scenario.fromJson(saved, [] { return false; })); // the host may refuse too
     QCOMPARE(s.scenario.toJson(), saved);
+}
+
+// The release writes while the rules of the removed variable are already gone: the graph must not still number them
+void ScenarioTest::removingAHeldVariableRecallsItsPresetThroughTheRulesLeft()
+{
+    Show s;
+    const Address out{2, "/out"};
+    const auto id = s.timeline("A", 10);
+    const auto hold = s.variable("hold", kSensor), level = s.variable("level");
+    s.scenario.simulate(kSensor, 1);
+    Trigger first, second;
+    first.source = variableAddress(hold);
+    first.target = {2, "/first"};
+    second.source = variableAddress(level);
+    second.target = out;
+    s.scenario.setTriggers({first, second});
+    scenario::Preset preset;
+    preset.name = "Release";
+    preset.entries = {{variableAddress(level), 0.25}};
+    preset.timing.fade = 0;
+    s.scenario.setPresets({preset});
+    core::sequence::Step step;
+    step.timeline = id;
+    step.control.holds[2] = hold;
+    step.control.release = {core::sequence::CueRelease::Mode::Preset, 1, s.scenario.presets().first().id};
+    s.scenario.cueTimeline(step);
+    QCOMPARE(s.state(id), State::Playing);
+    s.scenario.removeVariable(hold);
+    QCOMPARE(s.state(id), State::Stopped);
+    QCOMPARE(s.value(out), 0.25);
+}
+
+void ScenarioTest::aCancelledPresetCueAddsNothing()
+{
+    Show s;
+    scenario::Preset one, two;
+    one.name = "One";
+    two.name = "Two";
+    s.scenario.setPresets({one, two});
+    const std::unique_ptr<QWidget> editor(s.scenario.sequenceEditor(nullptr));
+    QPushButton *add = nullptr;
+    for (auto *button : editor->findChildren<QPushButton *>())
+        if (button->text() == "+ Preset cue") add = button;
+    QVERIFY(add);
+    const auto answer = [&](bool accept) {
+        QTimer::singleShot(0, this, [accept] {
+            if (auto *dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget())) accept ? dialog->accept() : dialog->reject();
+        });
+        add->click();
+    };
+    const auto cues = [&] { return s.scenario.sequencer().current() < 0 ? size_t(0) : s.scenario.sequencer().sequence(s.scenario.sequencer().current()).steps.size(); };
+    const auto before = cues();
+    answer(false);
+    QCOMPARE(cues(), before);
+    answer(true);
+    QCOMPARE(cues(), before + 1);
+}
+
+void ScenarioTest::aTimelineRenamedKeepsWhatChangedMeanwhile()
+{
+    Show s;
+    const auto id = s.timeline("A", 1);
+    s.scenario.setCurrentTimeline(id);
+    const std::unique_ptr<QWidget> view(s.scenario.timelineEditor(nullptr));
+    QPushButton *rename = nullptr;
+    for (auto *button : view->findChildren<QPushButton *>())
+        if (button->text().startsWith("Rename")) rename = button;
+    QVERIFY(rename);
+    QTimer::singleShot(0, this, [&] {
+        auto edited = *s.scenario.animation(id);
+        edited.duration = 7;
+        s.scenario.setAnimation(id, edited);
+        if (auto *dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget())) {
+            dialog->setTextValue("B");
+            dialog->accept();
+        }
+    });
+    rename->click();
+    QCOMPARE(QString::fromStdString(s.scenario.animation(id)->name), QString("B"));
+    QCOMPARE(s.scenario.animation(id)->duration, 7.);
 }
 
 QTEST_MAIN(ScenarioTest)

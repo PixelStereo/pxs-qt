@@ -64,6 +64,7 @@ protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
+    void choose(int level); // the selected channels held at a level
     void openEditor();
     void placeEditor();
     void refreshEditor();
@@ -82,6 +83,7 @@ private:
     int m_columns = 32;
     QWidget *m_tools;
     bool m_activeOnly = false, m_updating = false, m_pressedOnlyOpen = false, m_editable = true;
+    QVector<int> m_levelOf; // the channels the level field was last shown for
     int m_active = 0;
     std::array<int, 512> m_paintedInput{}, m_paintedOutput{};
 };
