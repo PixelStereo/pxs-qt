@@ -2,6 +2,7 @@
 #include "ViewKit.h"
 #include <pxs/DeviceTargetMenu.h>
 #include <pxs/Theme.h>
+#include <pxs/Popup.h>
 
 namespace pxs::scenario {
 
@@ -60,7 +61,8 @@ QPushButton *addressPicker(Scenario &show, const Address &address, bool source, 
     QObject::connect(&show.context().devices, &devices::Devices::changed, button,
                      [&show, button, value] { button->setText(label(show, *value)); });
     QObject::connect(button, &QPushButton::clicked, button, [&show, button, value, source, select, devicesOnly, actions] {
-        QMenu menu(button);
+        const Popup<QMenu> popup(button);
+        QMenu &menu = *popup;
         auto &devices = show.context().devices;
         const auto choose = [&show, button, value, select](quint64 id, const ParamInfo &param) {
             *value = {id, QString::fromStdString(param.path)};

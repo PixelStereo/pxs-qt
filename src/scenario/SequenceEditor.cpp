@@ -1,5 +1,6 @@
 // The cue lists: their editor, their clock source, the preset cues.
 #include "ViewKit.h"
+#include <pxs/Popup.h>
 #include <pxs/DeviceTargetMenu.h>
 
 namespace pxs::scenario {
@@ -86,7 +87,8 @@ QWidget *Scenario::sequenceEditor(QUndoStack *undo, QWidget *parent)
         else m_seq.setSequence(index, after);
     };
     connect(clock, &QPushButton::clicked, panel, [this, clock, edit] {
-        QMenu menu(clock);
+        const Popup<QMenu> popup(clock);
+        QMenu &menu = *popup;
         const auto &sequence = m_seq.sequence(m_seq.current());
         const auto configure = [edit](quint64 id, const QString &path) {
             edit(tr("Change clock source"), [=](auto &seq) {
@@ -117,7 +119,8 @@ QWidget *Scenario::sequenceEditor(QUndoStack *undo, QWidget *parent)
             if (m_presets[i].id == choices[at].id) return appendPresetCue(i, undo);
     });
     connect(group, &QPushButton::clicked, panel, [this, panel, edit] {
-        QDialog dialog(panel);
+        const Popup<QDialog> popup(panel);
+        QDialog &dialog = *popup;
         dialog.setWindowTitle(tr("Parallel cue"));
         auto *dialogLayout = column(&dialog);
         auto *list = new QListWidget(&dialog);

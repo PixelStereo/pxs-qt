@@ -1,5 +1,6 @@
 // The dialogs that edit a rule, a variable and a preset.
 #include "ViewKit.h"
+#include <pxs/Popup.h>
 #include <pxs/PresetView.h>
 
 namespace pxs::scenario {
@@ -21,7 +22,8 @@ void editTrigger(Scenario &show, QWidget *parent, int index)
 {
     auto rules = show.triggers();
     Trigger rule = index < 0 ? Trigger{} : rules.value(index);
-    QDialog dialog(parent);
+    const Popup<QDialog> popup(parent);
+    QDialog &dialog = *popup;
     dialog.setWindowTitle(tr("Rule"));
     auto *form = new QFormLayout(&dialog);
     auto *name = new QLineEdit(rule.name, &dialog);
@@ -121,7 +123,8 @@ void editTrigger(Scenario &show, QWidget *parent, int index)
 
 void editVariable(Scenario &show, QWidget *parent, Variable variable)
 {
-    QDialog dialog(parent);
+    const Popup<QDialog> popup(parent);
+    QDialog &dialog = *popup;
     dialog.setWindowTitle(tr("Variable"));
     auto *form = new QFormLayout(&dialog);
     auto *name = new QLineEdit(variable.name, &dialog);
@@ -190,7 +193,8 @@ void editPreset(Scenario &show, QWidget *parent, int index)
 {
     auto presets = show.presets();
     Preset preset = index < 0 ? Preset{} : presets.value(index);
-    QDialog dialog(parent);
+    const Popup<QDialog> popup(parent);
+    QDialog &dialog = *popup;
     dialog.setWindowTitle(tr("Preset"));
     dialog.resize(860, 540);
     auto *form = new QFormLayout(&dialog);
@@ -276,7 +280,8 @@ void editPreset(Scenario &show, QWidget *parent, int index)
     });
     QObject::connect(capture, &QPushButton::clicked, &dialog, captureValues);
     QObject::connect(add, &QPushButton::clicked, &dialog, [&] {
-        QDialog targetDialog(&dialog);
+        const Popup<QDialog> targetDialogPopup(&dialog);
+        QDialog &targetDialog = *targetDialogPopup;
         targetDialog.setWindowTitle(tr("Preset target"));
         auto *targetForm = new QFormLayout(&targetDialog);
         Address address;
@@ -303,7 +308,8 @@ void editPreset(Scenario &show, QWidget *parent, int index)
         bool accepted;
         const double value = QInputDialog::getDouble(&dialog, tr("Preset value"), tr("Value"),
             preset.entries[row].value, -1e9, 1e9, 6, &accepted);
-        if (accepted) preset.entries[row].value = value;
+        if (!accepted) return;
+        preset.entries[row].value = value;
         refresh();
     };
     QObject::connect(entries, &QTreeWidget::itemDoubleClicked, &dialog, editValue);

@@ -100,6 +100,7 @@ class ScenarioTest : public QObject
 private slots:
     void aCancelledPresetCueAddsNothing();
     void aTimelineRenamedKeepsWhatChangedMeanwhile();
+    void aPanelGoneUnderItsDialogCancelsIt();
     void aCrossingLaunchesOnce();
     void aRelayFeedsAVariableThenADevice();
     void aFeedbackLoopIsRefused();
@@ -656,6 +657,16 @@ void ScenarioTest::aTimelineRenamedKeepsWhatChangedMeanwhile()
     rename->click();
     QCOMPARE(QString::fromStdString(s.scenario.animation(id)->name), QString("B"));
     QCOMPARE(s.scenario.animation(id)->duration, 7.);
+}
+
+void ScenarioTest::aPanelGoneUnderItsDialogCancelsIt()
+{
+    Show s;
+    QPointer<QWidget> panel = new QWidget;
+    QTimer::singleShot(0, this, [&] { delete panel; });
+    s.scenario.editRule(panel, -1);
+    QVERIFY(!panel);
+    QVERIFY(s.scenario.triggers().isEmpty());
 }
 
 QTEST_MAIN(ScenarioTest)
