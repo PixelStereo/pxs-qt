@@ -1,6 +1,7 @@
 #include <pxs/Theme.h>
 #include <pxs/devicemanager/Fixtures.h>
 
+#include <pxs/devicemanager/Absent.h>
 #include <pxs/devicemanager/Addresses.h>
 #include <pxs/devicemanager/Ports.h>
 
@@ -125,8 +126,13 @@ public:
         direction->setCurrentIndex(patch.direction == Direction::Out ? 0 : 1);
         auto *output = new QComboBox;
         for (const Endpoint *e : dmxOutputs(m_context.devices)) output->addItem(qs(e->name), qulonglong(e->id));
-        const int at = output->findData(qulonglong(patch.endpoint));
+        int at = output->findData(qulonglong(patch.endpoint));
+        if (at < 0 && patch.endpoint) { // removed: said so, and kept until another one is chosen
+            output->addItem(tr("Removed output"), qulonglong(patch.endpoint));
+            absent::mark(output, at = output->count() - 1);
+        }
         if (at >= 0) output->setCurrentIndex(at);
+        absent::follow(output);
         auto *universe = new QSpinBox;
         universe->setRange(1, pxs::core::device::kMaxUniverse);
         universe->setValue(patch.universe);

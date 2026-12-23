@@ -299,6 +299,27 @@ static void fixtures()
     context.history.stack().undo();
     CHECK(devices.find(id)->addresses[0].path == "/white" && devices.find(id)->patches[0].start == 101);
 
+    // Its output was removed: Apply keeps the patch as it was, and does not take the fixture to another output
+    pxs::dmx::Output other;
+    other.name = QStringLiteral("Art-Net 2");
+    const auto outputs = devices.dmxOutputs();
+    const auto patches = devices.find(id)->patches;
+    devices.setDmxOutputs({other});
+    page.refresh();
+    settle();
+    table("addresses")->item(0, 0)->setText(QStringLiteral("/blue"));
+    press("applyAddresses");
+    CHECK(devices.find(id)->addresses[0].path == "/blue" && devices.find(id)->patches == patches);
+    devices.setDmxOutputs({});
+    page.refresh();
+    settle();
+    table("addresses")->item(0, 0)->setText(QStringLiteral("/white"));
+    press("applyAddresses");
+    CHECK(devices.find(id)->addresses[0].path == "/white" && devices.find(id)->patches == patches);
+    devices.setDmxOutputs(outputs);
+    page.refresh();
+    settle();
+
     // A second fixture on the same channels is a clash the map shows; an undo takes the first one back
     page.add();
     CHECK(countOf(devices, Kind::Dmx) == 2);

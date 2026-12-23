@@ -48,6 +48,7 @@ static const char *kTree = R"({"FULL_PATH": "/", "CONTENTS": {
  "name":   {"FULL_PATH": "/name",   "TYPE": "s", "ACCESS": 3, "VALUE": ["a"]},
  "go":     {"FULL_PATH": "/go",     "TYPE": "N", "ACCESS": 2},
  "mode":   {"FULL_PATH": "/mode",   "TYPE": "i", "ACCESS": 3, "VALUE": [2], "RANGE": [{"VALS": [1, 2, 5]}]},
+ "gain":   {"FULL_PATH": "/gain",   "TYPE": "f", "ACCESS": 3, "VALUE": [0.1], "RANGE": [{"VALS": [0.1, 0.25, 0.7]}]},
  "tint":   {"FULL_PATH": "/tint",   "TYPE": "r", "ACCESS": 3, "VALUE": ["#FF000080"]},
  "rgb":    {"FULL_PATH": "/rgb",    "TYPE": "fff", "ACCESS": 3, "VALUE": [0, 1, 0], "EXTENDED_TYPE": ["color.rgb.r", "color.rgb.g", "color.rgb.b"]},
  "point":  {"FULL_PATH": "/point",  "TYPE": "ff", "ACCESS": 3, "VALUE": [0, 0], "RANGE": [{"MIN": -1, "MAX": 1}, {"MIN": -1, "MAX": 1}]},
@@ -218,6 +219,16 @@ int main(int argc, char **argv)
         if (combo) emit combo->activated(2);
         const auto m = received();
         CHECK(m.types == "i" && m.args.value(0).toInt() == 5);
+    }
+    { // the device says a choice back in single precision: 0.7 is still 0.7
+        auto e = editorOf("/gain");
+        auto *combo = e->findChild<QComboBox *>();
+        CHECK(combo && combo->count() == 3 && combo->currentIndex() == 0);
+        if (combo) emit combo->activated(2);
+        CHECK(received().types == "f");
+        echo("/gain");
+        e->refresh();
+        CHECK(combo && combo->currentIndex() == 2);
     }
     {
         auto e = editorOf("/tint");

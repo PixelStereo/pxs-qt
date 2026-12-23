@@ -30,6 +30,8 @@ application must write to build against it is listed under **Breaking**, with wh
 - The controls web page names no application ("Remote control").
 
 ### Fixed
+- DMX fixtures: one whose output was removed keeps its patch, shown as "Removed output": Apply took it to the first output there was, or dropped the patch
+- OSCQuery: a choice among numbers with decimals stays shown once the device has sent it back
 - Filters: the filters may change while the name of one is typed (an undo, another target): no crash, and the name is not given to the one that took its place. A card dragged while its list was made again is no longer looked for in the list it left
 - Timeline: Fit and All keep the axis shown of an XY track, and its path; Fit frames the axis shown. A key put before the one that starts from the current value leaves it an ordinary key
 - Devices: a MIDI device called as its port no longer has the port's id: the show saved with them was refused when it was opened, and removing the device left it there. An OSCQuery server added by its address goes for good when it is removed, its connection with it. The same for every server found on the network and its device; a remembered device follows its server when that one's id changed
