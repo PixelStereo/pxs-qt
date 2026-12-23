@@ -118,6 +118,7 @@ private slots:
     void aHeartbeatIsLostWithTheOutputsOffToo();
     void aVariableWithoutASourceHoldsItsCue();
     void aReplayNeverReachesTheDevices();
+    void onlyTheLeftButtonActsInTheViews();
     void turningTheOutputsOnAsksWhilePlaying();
     void aPresetFadesAndReportsWhatItWrote();
     void removingATimelineClearsItsReferences();
@@ -487,6 +488,85 @@ void ScenarioTest::aReplayNeverReachesTheDevices()
     QVERIFY(s.scenario.outputsEnabled());
     QVERIFY(s.scenario.fromJson(s.scenario.toJson()));
     QVERIFY(!s.scenario.outputsEnabled()); // a show opens with its outputs off
+}
+
+void ScenarioTest::onlyTheLeftButtonActsInTheViews()
+{
+    Show s;
+    const auto first = s.timeline("A", 10), second = s.timeline("B", 10);
+    s.scenario.setTriggers({launch(first)});
+    const auto reset = [&] { s.scenario.setCurrentTimeline(first); };
+
+    // The graph: a double click opens a timeline, a drag from an output connects it
+    std::unique_ptr<QWidget> graph(s.scenario.graphView(nullptr));
+    graph->resize(1200, 500);
+    graph->show();
+    auto *view = qobject_cast<QGraphicsView *>(graph.get());
+    if (!view) view = graph->findChild<QGraphicsView *>();
+    QVERIFY(view);
+    QCoreApplication::processEvents();
+    const auto box = [&](const QString &title) { // of the node of this name, in the scene
+        for (auto *item : view->scene()->items())
+            if (auto *text = dynamic_cast<QGraphicsSimpleTextItem *>(item); text && text->text() == title && text->parentItem())
+                return QRectF(text->parentItem()->pos(), QSizeF(208, 58));
+        return QRectF();
+    };
+    const auto at = [&](QPointF point) { return view->mapFromScene(point); };
+    const auto target = [&] { return s.scenario.triggers().first().timeline; };
+    const auto drag = [&](Qt::MouseButton button) {
+        const auto from = at(box("rule").topRight() + QPointF(0, 29)), to = at(box("B").center());
+        QTest::mousePress(view->viewport(), button, {}, from);
+        QTest::mouseMove(view->viewport(), to);
+        QTest::mouseRelease(view->viewport(), button, {}, to);
+    };
+    QVERIFY(!box("B").isNull() && !box("rule").isNull());
+    reset();
+    QTest::mouseDClick(view->viewport(), Qt::RightButton, {}, at(box("B").center()));
+    QCOMPARE(s.scenario.currentTimeline(), first);
+    QTest::mouseDClick(view->viewport(), Qt::LeftButton, {}, at(box("B").center()));
+    QCOMPARE(s.scenario.currentTimeline(), second);
+    QTest::mouseRelease(view->viewport(), Qt::LeftButton, {}, at(box("B").center()));
+    drag(Qt::RightButton);
+    QCOMPARE(target(), first);
+    drag(Qt::LeftButton);
+    QCOMPARE(target(), second);
+
+    // The trace: a click on the name of a track selects its timeline
+    std::unique_ptr<QWidget> trace(s.scenario.traceView());
+    trace->resize(800, 300);
+    trace->show();
+    QWidget *lanes = nullptr;
+    for (auto *w : trace->findChildren<QWidget *>())
+        if (w->accessibleName() == "Timeline execution trace") lanes = w;
+    QVERIFY(lanes);
+    const auto pick = [&](Qt::MouseButton button) { // down the names, until one other than the first is selected
+        reset();
+        for (int y = 0; y < lanes->height() && s.scenario.currentTimeline() == first; y += 4) QTest::mouseClick(lanes, button, {}, {10, y});
+        return s.scenario.currentTimeline();
+    };
+    QCOMPARE(pick(Qt::RightButton), first);
+    QCOMPARE(pick(Qt::LeftButton), second);
+
+    // The strip of the score: a click goes to a cue
+    Sequencer::Sequence sequence;
+    sequence.steps.resize(2);
+    sequence.steps[0].timeline = first;
+    sequence.steps[1].timeline = second;
+    auto &seq = s.scenario.sequencer();
+    seq.setCurrent(seq.add(sequence));
+    std::unique_ptr<QWidget> score(s.scenario.scoreView(false));
+    score->resize(1000, 600);
+    score->show();
+    QCoreApplication::processEvents();
+    QWidget *strip = nullptr;
+    for (auto *w : score->findChildren<QWidget *>())
+        if (w->toolTip().startsWith("Jump to a cue")) strip = w;
+    auto *tree = score->findChild<QTreeWidget *>();
+    QVERIFY(strip && tree);
+    const auto click = [&](Qt::MouseButton button, double along) { QTest::mouseClick(strip, button, {}, {int(strip->width() * along), 8}); return tree->currentItem(); };
+    const auto *here = click(Qt::LeftButton, .25);
+    QVERIFY(click(Qt::RightButton, .75) == here);
+    QVERIFY(click(Qt::LeftButton, .75) != here);
 }
 
 void ScenarioTest::turningTheOutputsOnAsksWhilePlaying()
