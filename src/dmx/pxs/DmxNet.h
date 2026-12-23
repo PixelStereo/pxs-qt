@@ -126,6 +126,7 @@ private:
     void drain(QUdpSocket *socket, bool sacn);
     bool followGroups(QString *error); // the groups joined are those asked for and those of the Sync packets
     bool synchronize(const pxs::core::dmx::Sync &sync, const QHostAddress &from);
+    template <class Line> void say(const Line &line);
     QUdpSocket m_art, m_artUnicast, m_sacn;
     QNetworkInterface m_network;
     pxs::core::dmx::Sources m_sources;

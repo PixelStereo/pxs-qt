@@ -1,6 +1,7 @@
 #include "pxs/DmxNet.h"
 
 #include <QNetworkDatagram>
+#include <QMetaMethod>
 #include <algorithm>
 #include <QTimer>
 #include <QVariant>
@@ -159,6 +160,17 @@ bool Monitor::followGroups(QString *error)
     return ok;
 }
 
+// A line of the log, made only when somebody reads it: an input of the show has no log, and hears thousands of frames a second
+template <class Line> void Monitor::say(const Line &line)
+{
+    if (isSignalConnected(QMetaMethod::fromSignal(&Monitor::logged))) emit logged(line());
+}
+
+template <class Cid> static QString cidText(const Cid &cid)
+{
+    return QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(cid.data()), qsizetype(cid.size())).toHex());
+}
+
 void Monitor::prune()
 {
     m_sources.prune(elapsed());
@@ -168,14 +180,15 @@ void Monitor::prune()
 bool Monitor::synchronize(const pxs::core::dmx::Sync &sync, const QHostAddress &from)
 {
     const auto universes = m_sources.synchronize(sync, elapsed());
-    QStringList taken;
-    for (int universe : universes) taken << QStringLiteral("U%1").arg(universe);
-    const QString cid = QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(sync.cid.data()), qsizetype(sync.cid.size())).toHex());
-    emit logged(QStringLiteral("RX · sACN · sync U%1 · %2 · seq %3 · CID %4 · %5")
-                    .arg(sync.universe)
-                    .arg(from.toString())
-                    .arg(sync.sequence)
-                    .arg(cid, taken.isEmpty() ? QStringLiteral("nothing waited") : taken.join(QStringLiteral(", "))));
+    say([&] {
+        QStringList taken;
+        for (int universe : universes) taken << QStringLiteral("U%1").arg(universe);
+        return QStringLiteral("RX · sACN · sync U%1 · %2 · seq %3 · CID %4 · %5")
+            .arg(sync.universe)
+            .arg(from.toString())
+            .arg(sync.sequence)
+            .arg(cidText(sync.cid), taken.isEmpty() ? QStringLiteral("nothing waited") : taken.join(QStringLiteral(", ")));
+    });
     ++m_stats.received;
     for (int universe : universes) emit frameReceived(true, universe);
     return true;
@@ -229,10 +242,9 @@ bool Monitor::ingest(const QByteArray &data, const QHostAddress &from, quint16 p
     Frame f;
     if (!decode(reinterpret_cast<const std::uint8_t *>(data.constData()), size_t(data.size()), isSacn, f)) {
         ++m_stats.invalid;
-        emit logged(QStringLiteral("RX unsupported · %1:%2 · %3 bytes").arg(from.toString()).arg(port).arg(data.size()));
+        say([&] { return QStringLiteral("RX unsupported · %1:%2 · %3 bytes").arg(from.toString()).arg(port).arg(data.size()); });
         return false;
     }
-    const QString cid = QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(f.cid.data()), qsizetype(f.cid.size())).toHex());
     const auto isOwn = [&](const Frame &frame) {
         const auto sameCid = [&frame](const QByteArray &mine) {
             return frame.cid.size() == size_t(mine.size()) &&
@@ -249,7 +261,7 @@ bool Monitor::ingest(const QByteArray &data, const QHostAddress &from, quint16 p
     const auto result = m_sources.ingest(f, from.toString().toStdString(), port, elapsed(), isOwn, m_ownLabel.toStdString());
     using Outcome = pxs::core::dmx::Sources::Outcome;
     if (result.outcome == Outcome::Terminated) {
-        emit logged(QStringLiteral("RX · sACN · U%1 · %2 · CID %3 · stream terminated").arg(f.universe).arg(from.toString(), cid));
+        say([&] { return QStringLiteral("RX · sACN · U%1 · %2 · CID %3 · stream terminated").arg(f.universe).arg(from.toString(), cidText(f.cid)); });
         return false;
     }
     if (f.sync && (result.outcome == Outcome::Taken || result.outcome == Outcome::Held) && !m_syncGroups.count(f.sync)) {
@@ -257,30 +269,34 @@ bool Monitor::ingest(const QByteArray &data, const QHostAddress &from, quint16 p
         if (!followGroups(&error)) emit problem(error);
     }
     if (result.outcome == Outcome::Held) {
-        emit logged(QStringLiteral("RX · sACN · U%1 · %2 · seq %3 · priority %4 · CID %5 · waits for sync U%6")
-                        .arg(f.universe)
-                        .arg(from.toString())
-                        .arg(f.sequence)
-                        .arg(f.priority)
-                        .arg(cid)
-                        .arg(f.sync));
+        say([&] {
+            return QStringLiteral("RX · sACN · U%1 · %2 · seq %3 · priority %4 · CID %5 · waits for sync U%6")
+                .arg(f.universe)
+                .arg(from.toString())
+                .arg(f.sequence)
+                .arg(f.priority)
+                .arg(cidText(f.cid))
+                .arg(f.sync);
+        });
         ++m_stats.received;
         return true;
     }
     if (result.outcome != Outcome::Taken) return false;
     const auto &s = *result.stream;
-    QStringList changes;
-    for (int ch : result.firstChanged) changes << QStringLiteral("%1=%2").arg(ch + 1).arg(f.values[size_t(ch)]);
-    const QString name = QString::fromStdString(s.frame.name);
-    emit logged(QStringLiteral("RX · %1 · U%2 · %3%4 · seq %5%6 · %7")
-                    .arg(isSacn ? "sACN" : "Art-Net")
-                    .arg(f.universe)
-                    .arg(QString::fromStdString(s.ip), name.isEmpty() ? QString() : QStringLiteral(" · ") + name)
-                    .arg(f.sequence)
-                    .arg(isSacn ? QStringLiteral(" · priority %1 · CID %2").arg(f.priority).arg(cid) : QString())
-                    .arg(changes.isEmpty() ? QStringLiteral("unchanged")
-                                           : changes.join(QStringLiteral(", ")) +
-                                                 (result.changed > 8 ? QStringLiteral(" … (%1 changed)").arg(result.changed) : QString())));
+    say([&] {
+        QStringList changes;
+        for (int ch : result.firstChanged) changes << QStringLiteral("%1=%2").arg(ch + 1).arg(f.values[size_t(ch)]);
+        const QString name = QString::fromStdString(s.frame.name);
+        return QStringLiteral("RX · %1 · U%2 · %3%4 · seq %5%6 · %7")
+            .arg(isSacn ? "sACN" : "Art-Net")
+            .arg(f.universe)
+            .arg(QString::fromStdString(s.ip), name.isEmpty() ? QString() : QStringLiteral(" · ") + name)
+            .arg(f.sequence)
+            .arg(isSacn ? QStringLiteral(" · priority %1 · CID %2").arg(f.priority).arg(cidText(f.cid)) : QString())
+            .arg(changes.isEmpty() ? QStringLiteral("unchanged")
+                                   : changes.join(QStringLiteral(", ")) +
+                                         (result.changed > 8 ? QStringLiteral(" … (%1 changed)").arg(result.changed) : QString()));
+    });
     ++m_stats.received;
     if (!s.own) emit frameReceived(isSacn, f.universe);
     return true;
