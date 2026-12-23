@@ -27,6 +27,40 @@
 
 namespace pxs::devices {
 
+QString hostPort(const QString &host, int port)
+{
+    return (host.contains(QLatin1Char(':')) ? QStringLiteral("[%1]:%2") : QStringLiteral("%1:%2")).arg(host).arg(port);
+}
+
+std::optional<HostPort> parseHostPort(const QString &typed)
+{
+    const QString s = typed.trimmed();
+    HostPort out;
+    QString port;
+    if (s.startsWith(QLatin1Char('['))) {
+        const auto end = s.indexOf(QLatin1Char(']'));
+        const QString rest = s.mid(end + 1);
+        if (end < 0 || (!rest.isEmpty() && !rest.startsWith(QLatin1Char(':')))) return std::nullopt;
+        out.host = s.mid(1, end - 1).trimmed();
+        if (rest.isEmpty()) return out;
+        port = rest.mid(1);
+    } else if (s.count(QLatin1Char(':')) > 1) { // an IPv6 address without brackets has no port: which colon would it be?
+        out.host = s;
+        return out;
+    } else if (const auto colon = s.indexOf(QLatin1Char(':')); colon >= 0) {
+        out.host = s.left(colon).trimmed();
+        port = s.mid(colon + 1);
+    } else if (bool number = false; s.toInt(&number), number) {
+        port = s;
+    } else {
+        out.host = s;
+        return out;
+    }
+    out.port = port.trimmed().toInt();
+    if (out.port < 1 || out.port > 65535) return std::nullopt;
+    return out;
+}
+
 const Endpoint *Devices::endpointAt(quint64 id) const
 {
     if (id >= kDmxEndpointBase) {

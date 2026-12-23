@@ -340,20 +340,10 @@ void Connections::buildLine(const Patch &patch)
         connect(address, &QLineEdit::editingFinished, this, [this, address, patch, host, port, shown] {
             const QString typed = address->text().trimmed();
             if (typed == shown) return;
-            QString newHost = host;
-            int newPort = port;
-            const int colon = int(typed.lastIndexOf(QLatin1Char(':')));
-            bool number = false;
-            if (colon >= 0) {
-                newHost = typed.left(colon);
-                newPort = typed.mid(colon + 1).toInt(&number);
-            } else if (const int alone = typed.toInt(&number); number) {
-                newPort = alone;
-            } else {
-                newHost = typed;
-                number = true;
-            }
-            if (!number || newHost.isEmpty() || newPort < 1 || newPort > 65535) return address->setText(shown);
+            const auto to = dev::parseHostPort(typed);
+            if (!to || (to->host.isEmpty() && !to->port)) return address->setText(shown);
+            const QString newHost = to->host.isEmpty() ? host : to->host;
+            const int newPort = to->port ? to->port : port;
             defer([this, patch, newHost, newPort] { reconnect(patch, ports::osc(newHost, newPort)); });
         });
         // The addresses the other devices use, to pick one of them

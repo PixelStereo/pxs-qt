@@ -21,7 +21,7 @@ QString label(const Endpoint &e)
     case Kind::Osc:
         if (e.host == "0.0.0.0") return QObject::tr("UDP port %1").arg(e.port);
         [[fallthrough]];
-    case Kind::OscQuery: return QStringLiteral("%1:%2").arg(qs(e.host)).arg(e.port);
+    case Kind::OscQuery: return dev::hostPort(qs(e.host), e.port);
     case Kind::Midi:
         if (e.isVirtual()) return QObject::tr("%1 (virtual port)").arg(qs(e.name));
         return e.midiPort.empty() ? QObject::tr("First MIDI port of the machine") : qs(e.midiPort);

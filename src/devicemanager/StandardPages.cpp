@@ -113,7 +113,7 @@ Manager::Page log(Context &context)
     context.router.sentOsc = [events, &context](const Endpoint &to, const QString &path, double v) {
         if (!events->wants(EventLog::OscOut)) return;
         const auto who = devicesOn(context, Kind::Osc, Direction::Out, [&](const auto &e) { return e.host == to.host && e.port == to.port; });
-        events->append(EventLog::OscOut, QStringLiteral("%1:%2 %3 = %4").arg(qs(to.host)).arg(to.port).arg(path).arg(v), who);
+        events->append(EventLog::OscOut, QStringLiteral("%1 %2 = %3").arg(ports::label(to), path).arg(v), who);
     };
     context.router.sentMidi = [events, &context](const QString &port, const std::vector<uint8_t> &m) {
         if (!events->wants(EventLog::MidiOut)) return;
