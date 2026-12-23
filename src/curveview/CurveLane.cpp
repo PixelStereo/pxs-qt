@@ -760,6 +760,7 @@ void CurveLane::contextMenuEvent(QContextMenuEvent *e)
         };
         if (isSelected(0)) {
             QAction *cur = menu->addAction(QCoreApplication::translate("pxs", "Start from the current value"), this, [this](bool on) {
+                if (m_track.keys.empty()) return; // reloaded meanwhile
                 m_track.keys[0].isCurrentValue = on;
                 if (on && m_current) m_track.keys[0].v = m_current(); // the placeholder, should it be turned off
                 update();
@@ -824,6 +825,7 @@ void CurveLane::contextMenuEvent(QContextMenuEvent *e)
     } else {
         const double t = tOf(e->pos().x());
         QAction *cur = menu->addAction(QCoreApplication::translate("pxs", "Key here with the current value"), this, [this, t] {
+            m_selection.clear(); // the keys after the new one move by one
             m_track.keys.push_back(pxs::core::timeline::Key{t, m_current(), 3});
             sortKeys(m_track.keys);
             for (size_t n = 1; n < m_track.keys.size(); ++n) m_track.keys[n].isCurrentValue = false;
@@ -847,6 +849,7 @@ void CurveLane::contextMenuEvent(QContextMenuEvent *e)
         clear->setEnabled(!m_track.keys.empty());
         menu->addAction(QCoreApplication::translate("pxs", "Select all"), this, [this] { selectAll(); })->setEnabled(!m_track.keys.empty());
     }
+    menu->popup(e->globalPos());
 }
 
 } // namespace pxs::curveview
