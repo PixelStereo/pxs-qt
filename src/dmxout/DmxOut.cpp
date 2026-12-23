@@ -12,6 +12,7 @@
 namespace pxs::dmx {
 
 namespace {
+constexpr auto kOpenAgain = std::chrono::seconds(2);
 bool ipv4(const QString &text) { return QHostAddress(text).protocol() == QAbstractSocket::IPv4Protocol; }
 const char *protocolKey(Protocol p) { return p == Protocol::ArtNet ? "artnet" : "sacn"; }
 } // namespace
@@ -104,6 +105,8 @@ struct Sender::Link {
     std::chrono::steady_clock::time_point next{};
     std::chrono::steady_clock::time_point nextPriority{}; // sACN: the per-channel priorities sent again
     std::shared_ptr<const Universes> ownedSent;           // those last sent
+    std::chrono::steady_clock::time_point checked{};      // whether it works, every kOpenAgain, from what it did since:
+    bool tried = false, left = false;                     // a datagram was written, and one at least left
     QString error;
     quint64 packets = 0;
 };
@@ -221,8 +224,11 @@ void Sender::run()
         std::vector<QHostAddress> to = l.destinations;
         if (sacn && to.empty()) to.emplace_back(sacnGroup(universe));
         QString error;
-        for (const QHostAddress &a : to)
-            if (l.socket->writeDatagram(packet, a, quint16(o.effectivePort())) != packet.size()) error = l.socket->errorString();
+        for (const QHostAddress &a : to) {
+            l.tried = true;
+            if (l.socket->writeDatagram(packet, a, quint16(o.effectivePort())) == packet.size()) l.left = true;
+            else error = l.socket->errorString();
+        }
         return error;
     };
     // The sACN streams on their way that `kept` does not want any more are ended: left to time out, they hold their last levels 2.5 s
@@ -241,6 +247,7 @@ void Sender::run()
     auto open = [&](const Output &o) {
         Link l;
         l.settings = o;
+        l.checked = clock::now();
         const QString invalid = o.validate();
         if (!invalid.isEmpty()) {
             l.error = invalid;
@@ -273,6 +280,26 @@ void Sender::run()
         return l;
     };
 
+    // Its network card is not there yet, or went (what is sent by the socket it had then fails, even once it is back): opened again
+    auto openAgain = [&](Link &l, clock::time_point now) {
+        if (now - l.checked < kOpenAgain) return;
+        const bool works = l.socket ? l.left || !l.tried : !l.settings.validate().isEmpty();
+        l.checked = now;
+        l.tried = l.left = false;
+        if (works) return;
+        Link fresh = open(l.settings);
+        fresh.sequence = std::move(l.sequence);
+        fresh.packets = l.packets;
+        l = std::move(fresh);
+    };
+    auto tell = [](const Link &l, OutputState &s) {
+        s.packets = l.packets;
+        s.level = l.error.isEmpty() ? OutputState::Ok : OutputState::Error;
+        s.text = l.error;
+        s.sourceAddress = l.socket ? l.socket->localAddress() : QHostAddress();
+        s.sourcePort = l.socket ? l.socket->localPort() : quint16(0);
+    };
+
     std::unique_lock<std::mutex> lk(m_mutex);
     while (!m_quit) {
         if (m_changed) {
@@ -294,14 +321,7 @@ void Sender::run()
             m_states.clear();
             for (const Output &o : outputs) {
                 OutputState &s = m_states[o.id];
-                const auto l = links.find(o.id);
-                if (l == links.end()) continue; // off
-                s.level = l->second.error.isEmpty() ? OutputState::Ok : OutputState::Error;
-                s.text = l->second.error;
-                if (l->second.socket) {
-                    s.sourceAddress = l->second.socket->localAddress();
-                    s.sourcePort = l->second.socket->localPort();
-                }
+                if (const auto l = links.find(o.id); l != links.end()) tell(l->second, s); // none: off
             }
             continue;
         }
@@ -312,6 +332,7 @@ void Sender::run()
         const auto now = clock::now();
         auto wake = now + std::chrono::milliseconds(100);
         for (auto &[id, l] : links) {
+            openAgain(l, now);
             if (!l.socket) continue;
             if (now >= l.next) {
                 l.next = now + std::chrono::microseconds(qint64(1e6 / l.settings.rate));
@@ -341,12 +362,7 @@ void Sender::run()
             wake = std::min(wake, std::min(l.next, l.settings.protocol == Protocol::Sacn && owned ? l.nextPriority : l.next)); // no priorities to send before something is owned
         }
         lk.lock();
-        for (auto &[id, l] : links) {
-            OutputState &s = m_states[id];
-            s.packets = l.packets;
-            s.level = l.error.isEmpty() ? OutputState::Ok : OutputState::Error;
-            s.text = l.error;
-        }
+        for (auto &[id, l] : links) tell(l, m_states[id]);
         if (!m_quit && !m_changed) m_cv.wait_until(lk, wake);
     }
     lk.unlock();

@@ -9,6 +9,8 @@
 // (`dmxUniverses`). MIDI, OSC and DMX inputs are opened when a device is patched on them.
 // A virtual MIDI endpoint (pxs-core's kVirtualMidiPort) is the application's own pair of ports, made here for others to see: its input
 // and its output are shared with whatever else uses ports of those names (the timecode's MTC), so that each exists once.
+// What is missing (a server that restarts, a controller that is unplugged, a network card, a host that is not up yet) is looked for again
+// every two seconds, and taken back when it is there: changed() says so, and says nothing while nothing changes.
 #include <pxs/DmxOut.h>
 #include <pxs/Parameter.h>
 #include <pxs/core/value.h>
@@ -27,6 +29,7 @@
 #include <QUdpSocket>
 
 #include <QStringList>
+#include <QTimer>
 
 #include <functional>
 #include <map>
@@ -222,8 +225,11 @@ signals:
     void timecodeReceived(quint64 endpoint, const pxs::core::timecode::Timecode &timecode); // Art-Net's, on a DMX output's port and card
 
 private:
-    void openClient(quint64 endpoint);
-    void resolve(quint64 endpoint);
+    // `again`: it failed before, and why stays said until it is known better
+    void openClient(quint64 endpoint, bool again = false);
+    void resolve(quint64 endpoint, bool again = false);
+    bool openMidi(quint64 endpoint); // the output of a port of the machine
+    void lookAgain();
     void connectEndpoint(quint64 endpoint); // its transport, as it is now
     void found(const pxs::core::mdns::Device &device);
     bool announced(const QString &name) const;
@@ -257,6 +263,7 @@ private:
     std::unique_ptr<pxs::core::net::Discovery> m_discovery; // from startDiscovery()
     AudioLister m_audioLister;
     DmxStateSource m_dmxState;
+    QTimer m_lookAgain; // one shot, started again once it has looked: opening a MIDI port turns the run loop on macOS
     int m_sent = 0;
 };
 

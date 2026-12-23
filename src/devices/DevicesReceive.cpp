@@ -65,6 +65,10 @@ Devices::Devices(pxs::core::net::Loop &loop, const QString &selfName, quint16 se
     connect(m_receivers.get(), &Receivers::timecodeReceived, this, &Devices::timecodeReceived, Qt::DirectConnection);
     connect(this, &Devices::changed, m_receivers.get(), &Receivers::sync, Qt::DirectConnection);
     m_memory = std::make_unique<SendState>();
+    m_lookAgain.setSingleShot(true);
+    m_lookAgain.setInterval(2000);
+    connect(&m_lookAgain, &QTimer::timeout, this, &Devices::lookAgain);
+    m_lookAgain.start();
 }
 
 Devices::~Devices() { m_receivers.reset(); } // before what it reads

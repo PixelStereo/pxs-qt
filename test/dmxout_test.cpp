@@ -17,6 +17,8 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#else
+#include <sys/resource.h>
 #endif
 
 // The CPU time this process has used (std::clock() is the wall time on Windows)
@@ -326,6 +328,34 @@ int main(int argc, char **argv)
         CHECK(changed && seen >= 3);
         sender.stop();
     }
+
+#ifndef _WIN32
+    // An output that cannot be opened (no descriptor is left here; in a show, its network card is not there yet) starts once it can be
+    {
+        QUdpSocket receiver;
+        CHECK(receiver.bind(QHostAddress::LocalHost, 0));
+        Output o = Output::defaults(Protocol::ArtNet);
+        o.id = 8;
+        o.delivery = Delivery::Unicast;
+        o.destinations = {"127.0.0.1"};
+        o.interfaceAddress = "127.0.0.1";
+        o.port = receiver.localPort();
+        rlimit usual{};
+        CHECK(getrlimit(RLIMIT_NOFILE, &usual) == 0);
+        rlimit none = usual;
+        none.rlim_cur = 0;
+        CHECK(setrlimit(RLIMIT_NOFILE, &none) == 0);
+        Sender sender;
+        sender.follow({o});
+        sender.submit({{{8, 0}, QByteArray(512, 1)}}, {});
+        for (int k = 0; k < 100 && sender.state(8).level != OutputState::Error; ++k) QThread::msleep(10);
+        CHECK(sender.state(8).level == OutputState::Error && !sender.state(8).text.isEmpty());
+        CHECK(setrlimit(RLIMIT_NOFILE, &usual) == 0);
+        CHECK(!listen(receiver, 5000).isEmpty());
+        for (int k = 0; k < 100 && sender.state(8).level != OutputState::Ok; ++k) QThread::msleep(10);
+        CHECK(sender.state(8).level == OutputState::Ok && sender.state(8).sourcePort != 0);
+    }
+#endif
 
     if (failures) return 1;
     std::printf("dmxout passed\n");
