@@ -25,16 +25,20 @@
 #include <pxs/core/oscquery/description.h>
 
 #include <pxs/devicemanager/LogPage.h>
+#include <pxs/Midi.h>
 
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QNetworkDatagram>
 #include <QPushButton>
 #include <QToolButton>
 #include <QCheckBox>
 #include <QListWidget>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QUdpSocket>
 #include <QUndoStack>
 #include <QLabel>
@@ -42,6 +46,7 @@
 #include <QSpinBox>
 #include <QtTest/QSignalSpy>
 #include <QtTest/QTest>
+#include <QTableView>
 #include <QTableWidget>
 #include <cstdio>
 #include "TestLoop.h"
@@ -204,6 +209,17 @@ static void addresses()
     table.removeSelected();
     CHECK(table.table()->rowCount() == 1);
     CHECK(table.apply() && devices.find(id)->addresses.size() == 1);
+    context.history.stack().undo();
+    CHECK(devices.find(id)->addresses.size() == 2);
+
+    // A row added after another was removed takes a name of its own
+    Addresses again(context, id);
+    again.addRow();
+    CHECK(again.table()->item(2, 0)->text() == QStringLiteral("/value/3"));
+    again.table()->setCurrentCell(1, 0);
+    again.removeSelected();
+    again.addRow();
+    CHECK(again.table()->rowCount() == 3 && again.table()->item(2, 0)->text() == QStringLiteral("/value/4") && again.apply());
     context.history.stack().undo();
     CHECK(devices.find(id)->addresses.size() == 2);
 
@@ -954,6 +970,64 @@ static void oscQuery()
     CHECK(!page.findChild<OscQueryView *>());
 }
 
+// What the rest of the application writes to a server shows on its page, though a server that is polled tells nothing of it
+static void writtenElsewhere()
+{
+    double level = 0;
+    int asked = 0; // how many times the value alone was
+    QTcpServer server;
+    CHECK(server.listen(QHostAddress::LocalHost));
+    QObject::connect(&server, &QTcpServer::newConnection, &server, [&] {
+        auto *socket = server.nextPendingConnection();
+        QObject::connect(socket, &QTcpSocket::readyRead, socket, [socket, &level, &asked] {
+            if (!socket->peek(8192).contains("\r\n\r\n")) return;
+            const auto request = socket->readAll();
+            const QByteArray value = "[" + QByteArray::number(level) + "]";
+            asked += request.contains("?VALUE");
+            const QByteArray body = request.contains("HOST_INFO") ? QByteArray(R"({"NAME":"Polled","OSC_PORT":9,"EXTENSIONS":{}})")
+                : request.contains("VALUE") ? "{\"VALUE\":" + value + "}"
+                : R"({"FULL_PATH":"/","CONTENTS":{"level":{"FULL_PATH":"/level","ACCESS":3,"TYPE":"f","RANGE":[{"MIN":0,"MAX":1}],"VALUE":)" + value + "}}}";
+            socket->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+            socket->disconnectFromHost();
+        });
+    });
+    dev::Devices devices(pxs::testing::testLoop(), QStringLiteral("DeviceManagerTest"));
+    Context context(devices, QStringLiteral("DeviceManagerTest"));
+    OscQueryPage page(context);
+    page.resize(900, 600);
+    page.show();
+    const quint64 id = page.addServer(QStringLiteral("127.0.0.1:%1").arg(server.serverPort()));
+    page.refresh();
+    page.select(id);
+    settle();
+    auto *view = page.findChild<OscQueryView *>();
+    CHECK(view);
+    if (!view) return;
+    pump([&] { return view->editorAt(QStringLiteral("/level")) != nullptr; });
+    auto *row = view->editorAt(QStringLiteral("/level"));
+    auto *slider = row ? row->findChild<SliderField *>() : nullptr;
+    CHECK(slider);
+    if (!slider) return;
+    const auto client = devices.queryClient(devices.find(id)->patches.front().endpoint);
+    const auto write = [&](double value) { // between two polls: none under way tells it
+        const int before = asked;
+        pump([&] { return asked >= before + 2; });
+        pump([] { return false; }, 100); // its answer has come, the next is not asked yet
+        level = value; // what the server has once it is written
+        CHECK(client && client->write(QStringLiteral("/level"), {pxs::core::Value(value)}));
+    };
+    write(0.75);
+    pump([&] { return slider->value() > 0.7; }, 1500);
+    CHECK(slider->value() > 0.7);
+    // Nor while the page is hidden
+    client->listen(QStringLiteral("/level")); // a rule reads it too
+    view->hide();
+    write(0.25);
+    view->show();
+    pump([&] { return slider->value() < 0.3; }, 1500);
+    CHECK(slider->value() < 0.3);
+}
+
 // The rail: Alt-click mutes a kind and again unmutes it, and the page says so
 static void manager()
 {
@@ -1007,6 +1081,60 @@ static void logFilters()
     popup->close();
 }
 
+// Read further up while messages come: the line at the top stays there as the oldest ones leave, until it leaves too
+static void logReadWhileItRuns()
+{
+    pxs::devices::Devices devices(pxs::testing::testLoop(), QStringLiteral("DmTest"));
+    Context context(devices, QStringLiteral("DmTest"));
+    EventLog log(200);
+    LogPage page(context, log);
+    page.resize(700, 300);
+    page.show();
+    auto *view = page.findChild<QTableView *>();
+    CHECK(view);
+    if (!view) return;
+    int said = 0;
+    const auto say = [&](int lines) {
+        for (int i = 0; i < lines; ++i) log.append(EventLog::OscIn, QStringLiteral("line %1").arg(++said));
+        page.refresh();
+    };
+    const auto top = [&] { return view->model()->index(view->rowAt(0), view->model()->columnCount() - 1).data().toString(); };
+    const auto last = [&] { return view->verticalScrollBar()->value() == view->verticalScrollBar()->maximum(); };
+    say(200);
+    CHECK(last());
+    say(10); // the ring is full: the end is followed
+    CHECK(last());
+    view->verticalScrollBar()->setValue(view->verticalScrollBar()->maximum() / 2);
+    const QString read = top();
+    CHECK(!last() && read.startsWith(QLatin1String("line ")));
+    say(20);
+    CHECK(top() == read && !last());
+    say(190); // it has left: the oldest line there is
+    CHECK(top() == QStringLiteral("line %1").arg(said - 199) && !last());
+}
+
+// The page leaves the ports that work alone when another one appears: a note held on them is not cut
+static void aPortMoreClosesNoOther()
+{
+#ifdef Q_OS_LINUX
+    if (!QFile::exists(QStringLiteral("/dev/snd/seq"))) return;
+#endif
+    if (!pxs::midi::available() || !pxs::midi::virtualPorts()) return;
+    pxs::devices::Devices devices(pxs::testing::testLoop(), QStringLiteral("DmTest"));
+    Context context(devices, QStringLiteral("DmTest"));
+    auto endpoint = *pxs::core::device::defaultEndpoint(Kind::Midi);
+    endpoint.midiPort = "pxs-absent";
+    CHECK(devices.addEndpoint(endpoint));
+    Manager manager(context);
+    int changes = 0;
+    QObject::connect(&devices, &pxs::devices::Devices::changed, &manager, [&] { ++changes; });
+    pxs::midi::Output another;
+    std::string error;
+    CHECK(another.openVirtual("pxs-another " + std::to_string(QCoreApplication::applicationPid()), &error));
+    QTest::qWait(2600);
+    CHECK(changes == 0);
+}
+
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
@@ -1029,8 +1157,11 @@ int main(int argc, char **argv)
     applicationUndo();
     stackOutlivesTheHistory();
     oscQuery();
+    writtenElsewhere();
     manager();
     std::printf(failures ? "%d failure(s)\n" : "devicemanager: ok\n", failures);
     logFilters();
+    logReadWhileItRuns();
+    aPortMoreClosesNoOther();
     return failures ? 1 : 0;
 }

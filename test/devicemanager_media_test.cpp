@@ -2,6 +2,7 @@
 #include <pxs/devicemanager/StandardPages.h>
 #include <pxs/devicemanager/Connections.h>
 #include <pxs/devicemanager/MediaPages.h>
+#include <pxs/devicemanager/PeakHold.h>
 
 
 #include <QApplication>
@@ -360,10 +361,24 @@ static void soundCardReplugged()
     CHECK(plug.opened == 2);
 }
 
+// The mark of a clip goes a second after the last one, and the peak with it
+static void peakHeld()
+{
+    PeakHold peak;
+    peak.hear(0.5, 0);
+    peak.hear(1.0, 100);
+    CHECK(peak.clipped && peak.top == 1.0);
+    peak.hear(0.2, 900);
+    CHECK(peak.clipped && peak.top == 1.0);
+    for (int ms = 1000; ms <= 1200; ms += 10) peak.hear(0.2, ms); // a block every 10 ms, as a sound card gives them
+    CHECK(!peak.clipped && peak.top == 0.2);
+}
+
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("DmTest"));
+    peakHeld();
     timecodes();
     artNetTimecode();
     soundCardReplugged();

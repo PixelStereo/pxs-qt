@@ -336,7 +336,15 @@ void LogPage::refresh()
     m_seen = generation;
     QScrollBar *bar = m_view->verticalScrollBar();
     const bool atEnd = bar->value() >= bar->maximum() - 2; // following the end (or nothing to scroll yet)
-    if (m_model->update(m_log.entries()) && atEnd) m_view->scrollToBottom();
+    const QPersistentModelIndex top = m_model->index(m_view->rowAt(0), 0); // read further up: it stays where it is as the oldest lines leave
+    const bool added = m_model->update(m_log.entries());
+    if (atEnd) {
+        if (added) m_view->scrollToBottom();
+    } else if (top.isValid()) {
+        m_view->scrollTo(top, QAbstractItemView::PositionAtTop);
+    } else {
+        m_view->scrollToTop();
+    }
     const EventLog::Counters c = m_log.counters();
     QStringList info;
     if (c.discarded) info << tr("%1 over the rate, not kept").arg(c.discarded);

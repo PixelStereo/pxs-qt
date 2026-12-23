@@ -6,6 +6,7 @@
 #include <QJsonDocument>
 #include <QSettings>
 #include <pxs/devicemanager/MediaPages.h>
+#include <pxs/devicemanager/PeakHold.h>
 
 #include "../LogNames.h"
 #include <pxs/core/device/routing.h>
@@ -376,22 +377,19 @@ QWidget *AudioPage::inspect(quint64 eid)
         v->addWidget(reading);
         auto *tap = new AudioTap(chosen, page);
         if (!tap->ok()) reading->setText(tap->error());
-        struct Peak { double db = -120; QElapsedTimer since; bool clipped = false; };
-        auto peak = std::make_shared<Peak>();
-        peak->since.start();
-        tap->setCallback([level, reading, peak](const float *s, size_t n) {
+        QElapsedTimer clock;
+        clock.start();
+        tap->setCallback([level, reading, clock, peak = PeakHold()](const float *s, size_t n) mutable {
             double sum = 0, top = 0;
             for (size_t i = 0; i < n; ++i) { sum += double(s[i]) * s[i]; top = std::max(top, double(std::fabs(s[i]))); }
             const auto db = [](double x) { return x > 1e-6 ? 20 * std::log10(x) : -120.0; };
-            const double rms = db(n ? std::sqrt(sum / double(n)) : 0), pk = db(top);
-            if (pk >= peak->db || peak->since.elapsed() > 1000) { peak->db = pk; peak->since.restart(); }
-            if (top >= 0.999) peak->clipped = true;
+            const double rms = db(n ? std::sqrt(sum / double(n)) : 0);
+            peak.hear(top, clock.elapsed());
             level->setValue(int(std::clamp((rms + 60) / 60, 0.0, 1.0) * 1000));
-            reading->setText(tr("%1 dB   peak %2 dB%3").arg(rms, 0, 'f', 1).arg(peak->db, 0, 'f', 1).arg(peak->clipped ? tr("   ● clip") : QString()));
+            reading->setText(tr("%1 dB   peak %2 dB%3").arg(rms, 0, 'f', 1).arg(db(peak.top), 0, 'f', 1).arg(peak.clipped ? tr("   ● clip") : QString()));
             QPalette palette = reading->palette();
-            palette.setColor(QPalette::WindowText, peak->clipped ? pxs::current().bad : QPalette().color(QPalette::WindowText));
+            palette.setColor(QPalette::WindowText, peak.clipped ? pxs::current().bad : QPalette().color(QPalette::WindowText));
             reading->setPalette(palette);
-            if (peak->since.elapsed() > 1000) peak->clipped = false;
         });
     }
 

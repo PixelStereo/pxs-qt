@@ -45,6 +45,7 @@ signals:
     void ready();                                                  // the tree is here
     void treeChanged();                                            // and it changed
     void valueChanged(const QString &path, const pxs::core::ValueList &value);
+    void written(const QString &path);                             // write() sent: tree() has the value, the device may tell nothing of it
     void failed(const QString &reason);
 
 private:

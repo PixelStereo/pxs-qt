@@ -30,6 +30,11 @@ application must write to build against it is listed under **Breaking**, with wh
 - The controls web page names no application ("Remote control").
 
 ### Fixed
+- Device manager: a MIDI port that appears no longer closes and opens again all the others.
+- Device manager: a value of an OSCQuery device written from elsewhere in the application is shown (`oscquery::Client::written`).
+- Device manager: the log keeps the lines being read when new ones come; they slid away under the eyes.
+- Device manager: a new address takes a number that is free; after one was removed, it could take the name of another, and Apply refused the table.
+- Device manager: the clip mark of an audio meter stays its time.
 - A number is typed with a point or a comma everywhere (`convert::numberTyped`). In an event of a timeline, "0,5" was sent as 0; in a preset, it was refused without a word.
 - Timelines: a wheel turned mostly up or down over an event or a color lane scrolls the tracks, as over a curve; it moved the time.
 - `FlowLayout`: a hidden widget takes no room, and the height is no longer too large by the top margin.

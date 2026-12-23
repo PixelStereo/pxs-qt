@@ -2,8 +2,6 @@
 
 #include <pxs/devicemanager/ProtocolColor.h>
 
-#include <pxs/Midi.h>
-
 #include <QAction>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -13,7 +11,6 @@
 #include <QStackedWidget>
 #include <QTimer>
 #include <QVBoxLayout>
-#include <memory>
 
 namespace pxs::devicemanager {
 namespace {
@@ -80,21 +77,6 @@ Manager::Manager(Context &context, QWidget *parent) : QWidget(parent), m_context
     auto *beat = new QTimer(this);
     connect(beat, &QTimer::timeout, this, [this] { updateRail(); });
     beat->start(500);
-
-    // A MIDI port plugged in again: the endpoints that wait for one are opened again, without the user doing anything
-    auto *ports = new QTimer(this);
-    connect(ports, &QTimer::timeout, this,
-            [this, was = std::make_shared<QStringList>(pxs::midi::qtNames(pxs::midi::inputNames()) +
-                                                       pxs::midi::qtNames(pxs::midi::outputNames()))] {
-                const QStringList now = pxs::midi::qtNames(pxs::midi::inputNames()) + pxs::midi::qtNames(pxs::midi::outputNames());
-                if (now == *was) return;
-                *was = now;
-                std::vector<quint64> waiting;
-                for (const Endpoint *e : m_context.devices.endpoints())
-                    if (e->kind == Kind::Midi && !e->isVirtual()) waiting.push_back(e->id);
-                for (const quint64 id : waiting) m_context.devices.refreshEndpoint(id);
-            });
-    ports->start(2000);
 }
 
 void Manager::setCompact(bool compact)
