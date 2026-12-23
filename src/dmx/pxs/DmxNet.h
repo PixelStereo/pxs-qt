@@ -16,6 +16,7 @@
 #include <array>
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
 
 namespace pxs::dmx {
@@ -78,7 +79,8 @@ public:
     bool start(const QNetworkInterface &network, QString *error, bool artNet = true, bool sacn = true);
     void stop();
     bool listening() const { return m_sacn.state() == QAbstractSocket::BoundState || m_art.state() == QAbstractSocket::BoundState; }
-    // The sACN universe to receive (its multicast group is joined, the one before is left; 0: none)
+    // The sACN universe to receive (its multicast group is joined, the one before is left; 0: none). The groups the sources name for
+    // their Sync packets are joined by themselves
     bool listenTo(int sacnUniverse, QString *error);
     bool listenToUniverses(const QSet<int> &universes, QString *error);
     bool listensToUniverse(int universe) const { return m_groups.contains(universe); }
@@ -108,7 +110,7 @@ public:
     }
 
     // One datagram, as the sockets give it (public for tests and for an application that reads its own sockets). `interface`
-    // is the one it arrived on (0: unknown). True when it was taken in.
+    // is the one it arrived on (0: unknown). True when it was taken in: now, or once its Sync packet comes (sACN).
     bool ingest(const QByteArray &data, const QHostAddress &from, quint16 port, bool sacn, uint interfaceIndex = 0);
 
 signals:
@@ -118,11 +120,14 @@ signals:
 
 private:
     void drain(QUdpSocket *socket, bool sacn);
+    bool followGroups(QString *error); // the groups joined are those asked for and those of the Sync packets
+    bool synchronize(const pxs::core::dmx::Sync &sync, const QHostAddress &from);
     QUdpSocket m_art, m_artUnicast, m_sacn;
     QNetworkInterface m_network;
     pxs::core::dmx::Sources m_sources;
     QElapsedTimer m_clock;
-    QSet<int> m_groups;
+    QSet<int> m_universes, m_groups; // asked for, joined
+    std::set<int> m_syncGroups;      // named by the sources
     quint16 m_artPort = artNetPort, m_sacnPort = sacnPort;
     const Transmitter *m_transmitter = nullptr;
     QString m_ownLabel = QStringLiteral("output");
