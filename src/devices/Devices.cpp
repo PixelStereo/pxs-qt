@@ -216,8 +216,9 @@ void Devices::remove(quint64 id)
 
 void Devices::refresh(quint64 id)
 {
-    if (const Device *d = m_registry.findDevice(id))
-        for (const Patch &p : d->patches) refreshEndpoint(p.endpoint);
+    const Device *d = m_registry.findDevice(id);
+    const auto patches = d ? d->patches : std::vector<Patch>(); // each one tells changed(), and who hears it may edit the device
+    for (const Patch &p : patches) refreshEndpoint(p.endpoint);
     emit changed();
 }
 

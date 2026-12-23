@@ -14,6 +14,7 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QLabel>
+#include <QLineEdit>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QListWidget>
@@ -25,6 +26,7 @@
 #include <QTimer>
 #include <QUdpSocket>
 #include <QUndoStack>
+#include <QtTest/QTest>
 
 #include <cstdio>
 #include <functional>
@@ -439,6 +441,19 @@ static void discoveryLifecycle()
     CHECK(devices.all().size() == 1);
     discovery->lost(peer); // an announcement that expires says the same
     CHECK(devices.all().empty());
+
+    // The application itself is not a server to send to, whatever name it was left with; the same application on another machine is
+    Devices twin(pxs::testing::testLoop(), QStringLiteral("Show"));
+    twin.startDiscovery();
+    twin.discovery()->stop();
+    peer.name = "Show (backup)";
+    peer.own = true;
+    twin.discovery()->found(peer);
+    CHECK(twin.all().empty());
+    peer.name = "Show";
+    peer.own = false;
+    twin.discovery()->found(peer);
+    CHECK(twin.all().size() == 1);
 }
 
 // A device patched on an input and on an output: the values go out on the output, whatever the order of the patches; a patch that does
@@ -1012,6 +1027,118 @@ static void controllerComesBack()
     }
 }
 
+// Who hears that an endpoint was opened again edits the device meanwhile
+static void aDeviceEditedWhileItIsRefreshed()
+{
+    Devices devices(pxs::testing::testLoop());
+    Device d;
+    d.kind = Kind::Osc;
+    Address level;
+    level.path = "/level";
+    d.addresses = {level};
+    for (int i = 0; i < 3; ++i) {
+        auto out = *pxs::core::device::defaultEndpoint(Kind::Osc);
+        out.name = "Out " + std::to_string(i);
+        out.host = "127.0.0.1";
+        out.port = std::uint16_t(9000 + i);
+        d.patches.push_back({devices.addEndpoint(out), Direction::Out});
+    }
+    const quint64 id = devices.add(d);
+    CHECK(id);
+    int told = 0;
+    QObject::connect(&devices, &Devices::changed, &devices, [&] {
+        if (++told != 1) return;
+        auto edited = *devices.find(id);
+        edited.patches.resize(1);
+        CHECK(devices.set(edited));
+    });
+    devices.refresh(id);
+    CHECK(told >= 3 && devices.find(id)->patches.size() == 1);
+}
+
+// In a long device the parameter is searched: Return right after the last letter takes what is typed; a view gone meanwhile hears nothing
+static void aParameterSearched()
+{
+    auto &loop = pxs::testing::testLoop();
+    pxs::core::tree::Tree tree;
+    for (int i = 0; i < 200; ++i) {
+        auto &node = tree.add("/fader/" + std::to_string(i));
+        node.type = "f";
+        node.access = 3;
+        node.get = [] { return pxs::core::ValueList{pxs::core::Value(0.f)}; };
+        node.set = [](const pxs::core::ValueList &) { return true; };
+    }
+    pxs::core::net::OscService server(loop, tree, "Many");
+    pxs::core::net::ServiceOptions options;
+    options.localOnly = true;
+    CHECK(server.start(options));
+    Devices devices(loop);
+    const quint64 id = devices.addOscQuery("127.0.0.1", server.httpPort());
+    pump([&] { return devices.online(id) && devices.params(id).size() == 200; }, 6000);
+    CHECK(devices.params(id).size() == 200);
+    const auto choose = [&](QObject *context, const std::function<void(QLineEdit *)> &during) {
+        QString chosen;
+        QMenu menu;
+        addDeviceTargets(&menu, devices, context, [&](quint64, const ParamInfo &p) { chosen = QString::fromStdString(p.path); });
+        QAction *search = nullptr;
+        for (const QAction *device : menu.actions())
+            if (device->menu())
+                for (QAction *entry : device->menu()->actions())
+                    if (entry->text() == QStringLiteral("Search parameters…")) search = entry;
+        CHECK(search);
+        if (!search) return chosen;
+        QTimer::singleShot(30, &menu, [&] {
+            QWidget *dialog = QApplication::activeModalWidget();
+            CHECK(dialog);
+            if (dialog) during(dialog->findChild<QLineEdit *>());
+        });
+        search->trigger();
+        return chosen;
+    };
+    QObject here;
+    CHECK(choose(&here, [](QLineEdit *field) {
+        QTest::keyClicks(field, QStringLiteral("/fader/150"));
+        QTest::keyClick(field, Qt::Key_Return);
+    }) == QStringLiteral("/fader/150"));
+    auto *view = new QObject;
+    CHECK(choose(view, [view](QLineEdit *field) {
+        delete view;
+        QTest::keyClicks(field, QStringLiteral("/fader/7"));
+        QTest::qWait(200);
+        QTest::keyClick(field, Qt::Key_Return);
+    }).isEmpty());
+}
+
+// What is told of a message may take its device away, and with it the socket the message came on (a cue on OSC that opens another show)
+static void aMessageEndsItsDevice()
+{
+    Devices devices(pxs::testing::testLoop());
+    QUdpSocket probe, sender;
+    CHECK(probe.bind(QHostAddress::LocalHost, 0));
+    auto in = *pxs::core::device::defaultEndpoint(Kind::Osc);
+    in.port = probe.localPort();
+    probe.close();
+    Device d;
+    d.kind = Kind::Osc;
+    d.name = "Remote";
+    Address go;
+    go.path = "/go";
+    d.addresses = {go};
+    d.patches = {Patch{devices.addEndpoint(in), Direction::In, 1, 1, 1}};
+    const quint64 id = devices.add(d);
+    CHECK(id && devices.online(id));
+    int heard = 0;
+    QObject::connect(&devices, &Devices::received, &devices, [&](quint64, const QString &, double) {
+        ++heard;
+        devices.remove(id);
+        CHECK(probe.bind(QHostAddress::LocalHost, in.port)); // the port is free at once
+    });
+    const auto packet = encodeHeard(QStringLiteral("/go"), QStringLiteral("f"), {1.f});
+    for (int i = 0; i < 3; ++i) sender.writeDatagram(packet, QHostAddress::LocalHost, in.port);
+    pump([&] { return heard > 0; });
+    CHECK(heard == 1 && !devices.find(id));
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 3 && std::string(argv[1]) == "--midi") return midiApplication(argv[2]);
@@ -1033,6 +1160,9 @@ int main(int argc, char **argv)
     applicationMidi();
     undoAndRestore();
     directions();
+    aMessageEndsItsDevice();
+    aDeviceEditedWhileItIsRefreshed();
+    aParameterSearched();
     midiReceive();
     dmxReceive(pxs::dmx::Protocol::ArtNet);
     dmxReceive(pxs::dmx::Protocol::Sacn);

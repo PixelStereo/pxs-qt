@@ -30,6 +30,9 @@ application must write to build against it is listed under **Breaking**, with wh
 - The controls web page names no application ("Remote control").
 
 ### Fixed
+- Devices: the application no longer lists itself among the devices of the network when its name was taken and it announced itself under another one.
+- Devices: a message that removes the device or the endpoint it came by no longer deletes the socket it is being read from; a device edited while the devices are refreshed neither.
+- Devices: "New address…" and the search of a parameter do nothing when their panel went meanwhile; Enter takes the parameter that was typed, not the one shown before the search caught up.
 - What goes away and comes back is taken again, without anybody asking: an OSCQuery server that restarts (it stayed "failed" after a single error), a MIDI controller unplugged then plugged in, or plugged in after the show was opened, an OSC host that has no address yet, and a DMX output or input whose network card is not there yet. Looked for every two seconds; `Devices::changed` is emitted only when something came or went.
 - Timecode: a MIDI port or a sound card unplugged then plugged in again is sent to again. `TimecodeRouter::AudioDevice::connected()`: an application's own device may say when it is gone.
 - Scenario: a right click in the graph, the cue strip or the trace no longer acts as a left click (it could connect two nodes, open a timeline, or change the selection).

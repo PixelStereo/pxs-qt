@@ -85,7 +85,8 @@ class Devices : public QObject
     Q_OBJECT
 public:
     // `loop`: pxs-core's network loop, which the application runs (pxs::LoopPump, or pxs::App's own): what is found on the network arrives
-    // through it, and it outlives the Devices. `selfName`, `selfPort`: the application's own OSCQuery announcement, never offered as a server
+    // through it, and it outlives the Devices. `selfName`: what the application itself is called here (nameOf(0)). What it announces through
+    // pxs-core is never offered as a server; `selfPort`: the port of an announcement made by other means
     explicit Devices(pxs::core::net::Loop &loop, const QString &selfName = {}, quint16 selfPort = 0, QObject *parent = nullptr);
     ~Devices() override;
 

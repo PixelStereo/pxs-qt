@@ -104,9 +104,9 @@ void Devices::found(const pxs::core::mdns::Device &device)
 {
     const QString deviceName = text(device.name);
     const QHostAddress address = device.address ? QHostAddress(quint32(device.address)) : QHostAddress(); // host order; none: null
-    // Not the application itself: its own name, or its own port on one of this computer's addresses (a loopback, or one the
-    // interfaces hold). A host name that starts like this one's is not enough: "studio" also starts "studio-rehearsal".
-    if (deviceName == m_selfName ||
+    // Not the application itself: what pxs-core announces for it (under a name that may have become another), or its own port on one of this
+    // computer's addresses (a loopback, or one the interfaces hold). The name says nothing: another machine may run the same application
+    if (device.own ||
         (m_selfPort && device.port == m_selfPort && (address.isLoopback() || QNetworkInterface::allAddresses().contains(address))))
         return;
     const QString host = address.isNull() ? text(device.host) : address.toString();

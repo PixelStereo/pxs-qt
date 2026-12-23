@@ -77,7 +77,7 @@ void Receivers::sync()
         it = osc.count(it->first) ? std::next(it) : m_oscReceivers.erase(it);
     for (const auto port : osc) {
         if (m_oscReceivers.count(port)) continue;
-        auto socket = std::make_unique<QUdpSocket>();
+        OscSocket socket(new QUdpSocket(this)); // a child too, for one that is to be deleted later when this goes
         if (!socket->bind(QHostAddress::Any, port, QUdpSocket::DontShareAddress)) continue;
         connect(socket.get(), &QUdpSocket::readyRead, this, [this, port] {
             if (const auto it = m_oscReceivers.find(port); it != m_oscReceivers.end()) receiveOsc(*it->second);
