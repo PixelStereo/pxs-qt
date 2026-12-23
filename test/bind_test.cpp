@@ -88,6 +88,7 @@ int main(int argc, char **argv)
         auto gone = std::make_unique<pxs::core::tree::Tree>();
         pxs::bindToggle(*gone, "/later", &later);
         gone.reset();
+        later.toggle(); // and the widgets' own signals find no tree to tell
     }
     return failures ? 1 : 0;
 }
