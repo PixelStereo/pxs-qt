@@ -30,6 +30,9 @@ application must write to build against it is listed under **Breaking**, with wh
 - The controls web page names no application ("Remote control").
 
 ### Fixed
+- A number is typed with a point or a comma everywhere (`convert::numberTyped`). In an event of a timeline, "0,5" was sent as 0; in a preset, it was refused without a word.
+- Timelines: a wheel turned mostly up or down over an event or a color lane scrolls the tracks, as over a curve; it moved the time.
+- `FlowLayout`: a hidden widget takes no room, and the height is no longer too large by the top margin.
 - Devices: the application no longer lists itself among the devices of the network when its name was taken and it announced itself under another one.
 - Devices: a message that removes the device or the endpoint it came by no longer deletes the socket it is being read from; a device edited while the devices are refreshed neither.
 - Devices: "New address…" and the search of a parameter do nothing when their panel went meanwhile; Enter takes the parameter that was typed, not the one shown before the search caught up.

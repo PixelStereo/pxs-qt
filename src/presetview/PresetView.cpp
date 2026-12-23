@@ -1,4 +1,5 @@
 #include <QCoreApplication>
+#include <pxs/Convert.h>
 #include <pxs/Theme.h>
 #include <pxs/Popup.h>
 #include "pxs/PresetView.h"
@@ -238,10 +239,9 @@ void addParameterEditors(QTreeWidget &tree, QTreeWidgetItem &item, const std::st
                     QJsonArray args;
                     if (scalar.isString()) args.append(edit->text());
                     else if (scalar.isDouble()) {
-                        bool ok = false;
-                        const double parsed = text.toDouble(&ok);
-                        if (!ok || !std::isfinite(parsed)) return;
-                        args.append(parsed);
+                        const auto parsed = convert::numberTyped(text);
+                        if (!parsed) return;
+                        args.append(*parsed);
                     } else if (scalar.isBool()) {
                         if (text != QStringLiteral("true") && text != QStringLiteral("false")) return;
                         args.append(text == QStringLiteral("true"));
@@ -251,10 +251,9 @@ void addParameterEditors(QTreeWidget &tree, QTreeWidgetItem &item, const std::st
                 }
             } else if (text.isEmpty()) target.erase(path);
             else {
-                bool ok = false;
-                const double seconds = text.toDouble(&ok);
-                if (!ok || !(seconds >= 0 && seconds <= 3600)) return;
-                target[path] = seconds;
+                const auto seconds = convert::numberTyped(text);
+                if (!seconds || *seconds < 0 || *seconds > 3600) return;
+                target[path] = *seconds;
             }
             changed();
         });

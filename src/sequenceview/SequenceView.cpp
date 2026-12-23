@@ -1,4 +1,5 @@
 #include <QMessageBox>
+#include <pxs/Convert.h>
 #include <pxs/core/sequence/simplify.h>
 #include <pxs/LibraryRail.h>
 #include <pxs/StepClipboard.h>
@@ -703,10 +704,9 @@ double parseTimecode(const QString &text)
     if (text.trimmed().isEmpty() || parts.size() > 3) return -1;
     double elapsed = 0;
     for (const auto &part : parts) {
-        bool ok = false;
-        const double seconds = QString(part).replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&ok);
-        if (!ok || !std::isfinite(seconds) || seconds < 0) return -1;
-        elapsed = elapsed * 60 + seconds;
+        const auto seconds = convert::numberTyped(part);
+        if (!seconds || *seconds < 0) return -1;
+        elapsed = elapsed * 60 + *seconds;
     }
     return elapsed <= 1e9 ? elapsed : -1;
 }

@@ -209,9 +209,10 @@ void ColorLane::keyPressEvent(QKeyEvent *e)
 }
 void ColorLane::wheelEvent(QWheelEvent *e)
 {
-    const double steps = (e->angleDelta().y() ? e->angleDelta().y() : e->angleDelta().x()) / 120.0;
+    const QPoint a = e->angleDelta();
+    const double steps = (a.y() ? a.y() : a.x()) / 120.0;
     if (e->modifiers() & Qt::ControlModifier) emit zoomTime(std::pow(1.2, steps), tOf(e->position().x()));
-    else if ((e->modifiers() & Qt::ShiftModifier) || e->angleDelta().x()) emit panTime(-steps * .1 * (m_t1 - m_t0));
+    else if ((e->modifiers() & Qt::ShiftModifier) || std::abs(a.x()) > std::abs(a.y())) emit panTime(-steps * .1 * (m_t1 - m_t0));
     else { e->ignore(); return; }
     e->accept();
 }
