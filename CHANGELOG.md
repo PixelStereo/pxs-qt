@@ -30,6 +30,7 @@ application must write to build against it is listed under **Breaking**, with wh
 - The controls web page names no application ("Remote control").
 
 ### Fixed
+- Timecode: a MIDI port or a sound card unplugged then plugged in again is sent to again. `TimecodeRouter::AudioDevice::connected()`: an application's own device may say when it is gone.
 - Scenario: a right click in the graph, the cue strip or the trace no longer acts as a left click (it could connect two nodes, open a timeline, or change the selection).
 - `dmx::Sender`: an sACN universe that an output no longer sends has its stream ended, as when the output is switched off. The receivers held its last levels until they timed out.
 - Device manager: an IPv6 address is typed and shown with its port as `[::1]:9000` (`devices::hostPort`, `devices::parseHostPort`). Typed alone, its last group was taken for a port.

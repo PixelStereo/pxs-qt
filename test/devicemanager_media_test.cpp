@@ -13,6 +13,7 @@
 #include <QPushButton>
 #include <QSpinBox>
 #include <QLabel>
+#include <atomic>
 #include <cstdio>
 #include "TestLoop.h"
 
@@ -326,12 +327,46 @@ static void standardPages()
     }
 }
 
+// A sound card unplugged then plugged in again: the router hears it through the Qt device, lets it go and opens another
+static void soundCardReplugged()
+{
+    struct Plug { std::atomic<bool> in{true}; std::atomic<int> opened{0}; } plug;
+    struct Card : ::TimecodeRouter::AudioDevice {
+        explicit Card(Plug &p) : plug(p) {}
+        bool openPlayback(const QString &, Playback, QString *error) override
+        {
+            if (!plug.in) *error = QStringLiteral("no card");
+            else ++plug.opened;
+            return plug.in;
+        }
+        QString name() const override { return QStringLiteral("card"); }
+        int channels() const override { return 2; }
+        bool connected() override { return plug.in; }
+        Plug &plug;
+    };
+    ::TimecodeRouter router([&plug] { return std::make_unique<Card>(plug); }, 48000);
+    ::TimecodeRouter::Stream stream;
+    stream.output = 1;
+    stream.read = [] { return pxs::core::timecode::TcReading{}; };
+    stream.routes = {tcroute::audio(2)};
+    router.configure({stream}, {}, {AudioChannelOutput{2, QStringLiteral("Ltc"), QStringLiteral("card"), 0}});
+    pump([&] { return plug.opened == 1; });
+    CHECK(plug.opened == 1);
+    plug.in = false;
+    pump([&] { return router.audioStatus(2) == QStringLiteral("no card"); });
+    CHECK(router.audioStatus(2) == QStringLiteral("no card"));
+    plug.in = true;
+    pump([&] { return plug.opened == 2; });
+    CHECK(plug.opened == 2);
+}
+
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("DmTest"));
     timecodes();
     artNetTimecode();
+    soundCardReplugged();
     audio();
     standardPages();
     std::printf(failures ? "%d failure(s)\n" : "devicemanager: ok\n", failures);

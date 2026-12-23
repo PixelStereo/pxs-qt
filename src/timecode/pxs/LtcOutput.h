@@ -24,6 +24,7 @@ public:
     }
     QString name() const override { return m_stream ? QString::fromStdString(m_stream->deviceName()) : QString(); }
     int channels() const override { return m_stream ? m_stream->channels() : 0; }
+    bool connected() override { return !m_stream || m_stream->connected(); }
 
 private:
     std::unique_ptr<core::audio::Stream> m_stream;
