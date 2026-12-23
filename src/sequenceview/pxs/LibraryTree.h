@@ -311,10 +311,17 @@ public:
             n.name = QStringLiteral("Group %1").arg(groups.size() + 1);
             t.push_back(n);
         });
+        rename(g);
+    }
+
+    // The name of a group's row, to be typed
+    void rename(quint64 group)
+    {
         for (QTreeWidgetItemIterator it(m_list); *it; ++it)
-            if ((*it)->data(0, m_list->groupRole()).toULongLong() == g) {
+            if ((*it)->data(0, m_list->groupRole()).toULongLong() == group) {
                 m_list->setCurrentItem(*it);
                 m_list->editItem(*it, 0);
+                return;
             }
     }
 
@@ -350,7 +357,7 @@ public:
         add->setEnabled(nested || !groups.empty());
         if (const quint64 group = it->data(0, m_list->groupRole()).toULongLong()) {
             menu.addSeparator();
-            menu.addAction(QStringLiteral("Rename Group"), m_list, [this, it] { m_list->editItem(it, 0); });
+            menu.addAction(QStringLiteral("Rename Group"), m_list, [this, group] { rename(group); }); // the rows may be made again under the menu
             menu.addAction(QStringLiteral("Delete Group (keep its %1)").arg(m_members.toLower()), m_list, [this, group] { removeGroup(group); });
         }
     }

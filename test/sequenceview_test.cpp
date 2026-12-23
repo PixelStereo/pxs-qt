@@ -1,4 +1,5 @@
 // The cue list on screen (pxs/SequenceView.h): its rows from a sequence, an edit as an undo step, GO from the view, a step on its way
+#include <pxs/LibraryTree.h>
 #include <pxs/SequenceView.h>
 
 #include <QApplication>
@@ -185,6 +186,40 @@ void menuOfACueThatMoves()
     }
 }
 
+// The library is made again (somebody stores a snapshot) while a group's menu is open: Rename is for that group's row, not the one that was there
+void menuOfAGroupMadeAgain()
+{
+    using namespace pxs::sequenceview;
+    constexpr int memberRole = Qt::UserRole, groupRole = Qt::UserRole + 1;
+    LibraryGroups::Tree tree(2);
+    tree[0].group = 1;
+    tree[0].name = QStringLiteral("Act 1");
+    tree[1].group = 2;
+    tree[1].name = QStringLiteral("Act 2");
+    bool filling = false;
+    LibraryList list(memberRole, groupRole, "application/x-test-node");
+    list.setColumnCount(2);
+    const auto fill = [&] {
+        filling = true;
+        list.clear();
+        for (const auto &node : tree) LibraryGroups::styleGroup(new QTreeWidgetItem(&list), node, groupRole, QStringLiteral("Snapshots"));
+        filling = false;
+    };
+    LibraryGroups groups(&list, QStringLiteral("Snapshots"), {[&] { return tree; },
+        [&](const LibraryGroups::Tree &, const LibraryGroups::Tree &after, const QString &) { tree = after; }, [](const LibraryGroups::Tree &) {},
+        [&] { return filling; }, [] { return quint64(9); }});
+    fill();
+    list.resize(300, 200);
+    list.show();
+    QMenu menu;
+    groups.fillMenu(menu, list.topLevelItem(1));
+    std::swap(tree[0], tree[1]);
+    fill();
+    for (auto *action : menu.actions())
+        if (action->text() == QLatin1String("Rename Group")) action->trigger();
+    check(list.currentItem() == list.topLevelItem(0) && list.viewport()->findChild<QLineEdit *>(), "Rename opens the name of the group, on its new row");
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -309,6 +344,7 @@ int main(int argc, char **argv)
     editsAndChangesFromElsewhere();
     deleteKey();
     menuOfACueThatMoves();
+    menuOfAGroupMadeAgain();
 
     if (failures) std::fprintf(stderr, "sequenceview: %d failure(s)\n", failures);
     else std::puts("sequenceview: ok");
