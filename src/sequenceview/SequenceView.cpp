@@ -514,6 +514,9 @@ void SequenceView::rebuild()
             timeline->addItem(QStringLiteral("—"), QVariant::fromValue<qulonglong>(0));
             for (const auto &[id, name] : timelines) timeline->addItem(name, QVariant::fromValue<qulonglong>(id));
             timeline->setCurrentIndex(std::max(0, timeline->findData(QVariant::fromValue<qulonglong>(st.timeline))));
+            // What the row says, which may be less than the cue does (a timeline that is not there): not an edit
+            m_shown.steps[size_t(row)].action = core::timeline::Action(action->currentIndex());
+            m_shown.steps[size_t(row)].timeline = timeline->currentData().toULongLong();
             connect(action, &QComboBox::currentIndexChanged, this, [this] { QTimer::singleShot(0, this, [this] { store(); }); });
             connect(timeline, &QComboBox::currentIndexChanged, this, [this] { QTimer::singleShot(0, this, [this] { store(); }); });
         }

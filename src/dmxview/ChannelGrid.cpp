@@ -4,6 +4,7 @@
 
 #include <QtWidgets>
 #include <algorithm>
+#include <utility>
 
 namespace pxs::dmx {
 
@@ -151,8 +152,10 @@ ChannelGrid::ChannelGrid(QWidget *parent) : QWidget(parent)
         button->setToolTip(QString("Set output to %1").arg(preset.second));
         button->setStyleSheet("padding:4px 0;min-width:0");
         connect(button, &QPushButton::clicked, this, [this, level = preset.second] {
-            if (m_value->value() == level) choose(level); // held there, though it already shows it
-            else m_value->setValue(level);
+            QSignalBlocker blocker(m_value);
+            m_value->setValue(level); // in place of what is being typed, if anything
+            blocker.unblock();
+            choose(level); // held there, even when it already showed it
         });
         tools->addWidget(button);
     }
@@ -322,8 +325,11 @@ void ChannelGrid::refreshEditor()
     // the application it changed
     const int current = m_channel->value();
     const int out = m_state.output.size() == 512 ? quint8(m_state.output[current - 1]) : 0;
+    // A level being typed stays while the state of the same channels comes in; it is sent once finished
+    const QVector<int> channels = selectedChannels();
+    const bool typing = std::exchange(m_levelOf, channels) == channels && m_value->hasFocus() && m_value->cleanText() != QString::number(m_value->value());
     m_updating = true;
-    m_value->setValue(out);
+    if (!typing) m_value->setValue(out);
     m_encoder->setValue(out);
     m_updating = false;
     if (!m_editor->isVisible()) return;

@@ -161,7 +161,26 @@ static void channelGrid()
     CHECK(view.editorOpen() && chosen.size() == 1);
     view.findChild<QPushButton *>("levelPreset0")->click();
     CHECK(chosen.size() == 2 && chosen[1].first == QVector<int>{34} && chosen[1].second == 0);
-    CHECK(!view.findChild<QSpinBox *>("outputValue")->keyboardTracking()); // 1, 10, then 100 are not sent while 100 is typed
+    // A level typed is sent once, whole, though the application's state comes in between the keys
+    auto *typed = view.findChild<QSpinBox *>("outputValue");
+    view.activateWindow();
+    QCoreApplication::processEvents();
+    typed->setFocus();
+    typed->selectAll();
+    for (const char digit : {'1', '0', '0'}) {
+        QTest::keyClick(typed, digit);
+        view.setState(state);
+    }
+    CHECK(chosen.size() == 2);
+    QTest::keyClick(typed, Qt::Key_Return);
+    CHECK(chosen.size() == 3 && chosen[2].second == 100);
+    view.setState(state); // which has not taken it: the field says what the state does
+    CHECK(typed->value() == 0);
+    // What is typed is its own channel's: a preset, or another channel, replaces it
+    typed->selectAll();
+    QTest::keyClick(typed, '7');
+    view.findChild<QPushButton *>("levelPreset0")->click();
+    CHECK(chosen.size() == 4 && chosen[3].second == 0 && typed->cleanText() == "0");
     clickCell(2, 6);
 
     // Release is the application's to do

@@ -97,6 +97,15 @@ void editsAndChangesFromElsewhere()
         check(t.name(2) == "elsewhere", "a change made elsewhere while typing stays");
         check(t.table->item(2, 0)->text() == "elsewhere", "and it is shown once the typing is over");
     }
+    { // a cue drives a timeline that is not there: an edit of another cue leaves its target
+        Three t;
+        auto s = t.seq.sequence(0);
+        s.steps[1].timeline = 999;
+        t.seq.setSequence(0, s);
+        t.table->item(0, 0)->setText("renamed");
+        QApplication::processEvents();
+        check(t.name(0) == "renamed" && t.seq.sequence(0).steps[1].timeline == 999, "a target that is missing is not cleared by another edit");
+    }
     { // a choice in a cell keeps the focus: the row follows it all the same, and its undo
         Three t;
         auto *action = qobject_cast<QComboBox *>(t.table->cellWidget(0, 2));
