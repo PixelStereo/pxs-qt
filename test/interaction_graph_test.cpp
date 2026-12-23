@@ -52,7 +52,7 @@ int main(int argc, char **argv)
     for (int frame = 0; frame < 60; ++frame) {
         const double input = frame < 10 ? 0 : 1;
         processor.input(1, input);
-        reference.input(referenceSettings, input);
+        reference.input(input);
         auto expected = reference.step(referenceSettings, 1.0 / 60);
         processor.step(1.0 / 60);
         check(processor.value(3) == expected && processor.value(4) == expected, "shared filter advances exactly once");
