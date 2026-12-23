@@ -12,6 +12,7 @@
 #include <QMimeData>
 #include <QPushButton>
 #include <QTableWidget>
+#include <QTest>
 #include <QTimer>
 #include <QUndoStack>
 
@@ -44,6 +45,105 @@ public:
     std::vector<std::pair<quint64, QString>> timelines() const override { return {{5, QStringLiteral("Intro")}, {6, QStringLiteral("Song")}}; }
     quint64 currentTimeline() const override { return 6; }
 };
+
+// Three plain cues in a view of their own
+struct Three {
+    Host host;
+    Sequencer seq{host};
+    QUndoStack undo;
+    QWidget window;
+    pxs::sequenceview::SequenceView *view = nullptr;
+    QTableWidget *table = nullptr;
+    Three()
+    {
+        seq.setTimeScale(0);
+        Sequencer::Sequence s;
+        for (const char *name : {"one", "two", "three"}) {
+            Sequencer::Step step;
+            step.description = name;
+            step.timeline = 5;
+            s.steps.push_back(step);
+        }
+        seq.add(s);
+        seq.setCurrent(0);
+        view = new pxs::sequenceview::SequenceView(seq, &host, &undo, &window);
+        table = view->findChild<QTableWidget *>(QStringLiteral("sequenceSteps"));
+        window.resize(900, 400);
+        view->resize(900, 360);
+        window.show();
+        window.activateWindow();
+        QApplication::processEvents();
+    }
+    std::string name(int row) const { return seq.sequence(0).steps[size_t(row)].description; }
+};
+
+void editsAndChangesFromElsewhere()
+{
+    { // the text of a cue is being typed; meanwhile another cue changes: what was typed is taken, the other change stays
+        Three t;
+        t.table->editItem(t.table->item(0, 0));
+        auto *editor = t.table->viewport()->findChild<QLineEdit *>();
+        check(editor && editor->hasFocus(), "a cue's text is typed in its cell");
+        if (!editor) return;
+        auto s = t.seq.sequence(0);
+        s.steps[2].description = "elsewhere";
+        t.seq.setSequence(0, s);
+        editor->setText("typed");
+        QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+        QApplication::sendEvent(editor, &enter);
+        QApplication::processEvents();
+        QApplication::processEvents();
+        check(t.name(0) == "typed", "what was typed is taken");
+        check(t.name(2) == "elsewhere", "a change made elsewhere while typing stays");
+        check(t.table->item(2, 0)->text() == "elsewhere", "and it is shown once the typing is over");
+    }
+    { // a cue drives a timeline that is not there: an edit of another cue leaves its target
+        Three t;
+        auto s = t.seq.sequence(0);
+        s.steps[1].timeline = 999;
+        t.seq.setSequence(0, s);
+        t.table->item(0, 0)->setText("renamed");
+        QApplication::processEvents();
+        check(t.name(0) == "renamed" && t.seq.sequence(0).steps[1].timeline == 999, "a target that is missing is not cleared by another edit");
+    }
+    { // a choice in a cell keeps the focus: the row follows it all the same, and its undo
+        Three t;
+        auto *action = qobject_cast<QComboBox *>(t.table->cellWidget(0, 2));
+        action->setFocus();
+        action->setCurrentIndex(int(pxs::core::timeline::Action::Seek));
+        QApplication::processEvents();
+        check(t.seq.sequence(0).steps[0].action == pxs::core::timeline::Action::Seek, "the action chosen is taken");
+        check(t.table->item(0, 4)->flags() & Qt::ItemIsEditable, "the value of a seek can be edited at once");
+        t.undo.undo();
+        QApplication::processEvents();
+        action = qobject_cast<QComboBox *>(t.table->cellWidget(0, 2));
+        check(action->currentIndex() == int(pxs::core::timeline::Action::Play), "an undo is shown");
+    }
+}
+
+// Delete is for the cue list when it has the focus, and takes all the cues selected
+void deleteKey()
+{
+    Three t;
+    const auto press = [](QWidget *to) {
+        QKeyEvent shortcut(QEvent::ShortcutOverride, Qt::Key_Delete, Qt::NoModifier);
+        QApplication::sendEvent(to, &shortcut);
+        QTest::keyClick(to, Qt::Key_Delete);
+        QApplication::processEvents();
+    };
+    QPushButton other(&t.window);
+    other.setFocusPolicy(Qt::StrongFocus);
+    other.show();
+    t.table->selectRow(0);
+    other.setFocus();
+    press(&other);
+    check(t.seq.sequence(0).steps.size() == 3, "Delete elsewhere in the window leaves the cues");
+    t.table->setFocus();
+    t.table->selectRow(0);
+    t.table->selectionModel()->select(t.table->model()->index(2, 0), QItemSelectionModel::Select | QItemSelectionModel::Rows);
+    press(t.table);
+    check(t.seq.sequence(0).steps.size() == 1 && t.name(0) == "two", "Delete removes the cues selected");
+}
 
 } // namespace
 
@@ -164,6 +264,9 @@ int main(int argc, char **argv)
     check(seq.position() == 0 && seq.next() == 1, "next is 1 after playing 0");
     check(seq.loadAsNext(0, 0), "loadAsNext succeeds");
     check(seq.next() == 0, "loadAsNext sets next to 0");
+
+    editsAndChangesFromElsewhere();
+    deleteKey();
 
     if (failures) std::fprintf(stderr, "sequenceview: %d failure(s)\n", failures);
     else std::puts("sequenceview: ok");
