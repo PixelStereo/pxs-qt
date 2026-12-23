@@ -289,12 +289,15 @@ class Score final : public QWidget {
         auto section = field(tr("Section"), step.section);
         auto group = field(tr("Group"), step.group);
         auto scene = field(tr("Rule scene"), step.scene);
+        const auto select = [this](QComboBox *box, quint64 id) { // one that is no longer there stays what it is
+            if (box->findData(id) < 0) box->addItem(variable(id), id);
+            box->setCurrentIndex(box->findData(id));
+        };
         const auto choice = [&](QString title, quint64 id) {
             auto box = new QComboBox;
             box->addItem(tr("None"), quint64(0));
             for (const auto &v : show.variables()) box->addItem(v.name, v.id);
-            if (box->findData(id) < 0) box->addItem(variable(id), id);
-            box->setCurrentIndex(box->findData(id));
+            select(box, id);
             form->addRow(title, box);
             return box;
         };
@@ -304,7 +307,7 @@ class Score final : public QWidget {
         form->addRow(tr("Hold applies to"), scope);
         auto hold = choice(tr("Hold ≥ 0.5"), step.control.holds[2]);
         connect(scope, &QComboBox::currentIndexChanged, &dialog, [&](int level) {
-            hold->setCurrentIndex(hold->findData(quint64(step.control.holds[std::size_t(level)])));
+            select(hold, step.control.holds[std::size_t(level)]);
         });
         using Release = core::sequence::CueRelease;
         const auto initial = step.control.release;

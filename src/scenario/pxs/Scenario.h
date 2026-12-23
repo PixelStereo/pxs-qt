@@ -61,6 +61,8 @@ struct Trigger {
     quint64 completed = 0;
     std::optional<QPointF> graphPosition;
     QString scene;
+
+    bool operator==(const Trigger &) const = default;
 };
 
 struct Preset {
