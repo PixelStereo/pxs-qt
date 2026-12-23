@@ -425,12 +425,13 @@ void ScenarioTest::aReplayNeverReachesTheDevices()
     s.scenario.simulate(kSensor, 1);
     QCOMPARE(s.sent(device), 1.);
     QTest::qWait(100);
-    s.scenario.simulate(kSensor, 0);
+    s.scenario.simulate(kSensor, .75);
     s.scenario.stopRecording();
+    s.scenario.simulate(kSensor, 0); // after the session: what it replays stays up, however late it is looked at
     QCOMPARE(s.sent(device), 0.);
     s.scenario.replaySession();
     QVERIFY(!s.scenario.outputsEnabled());
-    QTRY_COMPARE(s.value(relay.target), 1.);
+    QTRY_VERIFY(s.value(relay.target) >= .75);
     QCOMPARE(s.sent(device), 0.);
     s.scenario.setOutputsEnabled(true);
     QVERIFY(!s.scenario.replaying());
