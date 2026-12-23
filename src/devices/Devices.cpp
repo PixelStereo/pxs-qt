@@ -207,9 +207,15 @@ void Devices::remove(quint64 id)
     const Device *d = m_registry.findDevice(id);
     if (!d || !d->manual) return;
     const bool dmx = d->kind == Kind::Dmx;
+    // An OSCQuery device is its server: the connection goes with it. A port stays, for the other devices
+    const auto servers = d->kind == Kind::OscQuery ? d->patches : std::vector<Patch>();
     m_receivers->forget(id);
     m_memory->forget(m_registry, id);
     m_registry.remove(id);
+    for (const Patch &p : servers) {
+        const auto left = m_registry.devices();
+        if (std::none_of(left.begin(), left.end(), [&p](const Device *other) { return patchedOn(*other, p.endpoint); })) removeEndpoint(p.endpoint);
+    }
     if (dmx) rebuildDmx();
     emit changed();
 }

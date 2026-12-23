@@ -421,6 +421,20 @@ static void aDeviceCalledAsItsPort()
     CHECK(!devices.find(id) && devices.endpoint(endpoint));
 }
 
+// A server added by its address: its device goes with its connection, which nothing else shows, and may be added again
+static void aServerAddedByHandIsRemoved()
+{
+    Devices devices(pxs::testing::testLoop());
+    const quint64 id = devices.addOscQuery("127.0.0.1", 9); // nobody answers there
+    CHECK(id && devices.find(id) && devices.endpoints().size() == 1);
+    Devices reopened(pxs::testing::testLoop());
+    CHECK(reopened.fromJson(devices.toJson()) && reopened.find(id) && reopened.endpoints().size() == 1);
+    CHECK(devices.addOscQuery("127.0.0.1", 9) == id);
+    devices.remove(id);
+    CHECK(!devices.find(id) && devices.endpoints().empty());
+    CHECK(devices.addOscQuery("127.0.0.1", 9) == id && devices.find(id) && devices.endpoints().size() == 1);
+}
+
 static void discoveryLifecycle()
 {
     Devices devices(pxs::testing::testLoop());
@@ -1207,6 +1221,7 @@ int main(int argc, char **argv)
     managerWindow();
     discoveryLifecycle();
     aDeviceCalledAsItsPort();
+    aServerAddedByHandIsRemoved();
     serverComesBack();
     controllerComesBack();
     if (failures) std::fprintf(stderr, "devices: %d check(s) failed\n", failures);
