@@ -973,6 +973,10 @@ static void manager()
     CHECK(muted && muted->isVisible());
     QApplication::sendEvent(&rail, &press);
     CHECK(!context.router.muted(Kind::Osc) && !rail.off(0) && muted && !muted->isVisible());
+    // A Command-click does it too: the key Qt calls Control on a Mac
+    QMouseEvent command(QEvent::MouseButtonPress, QPointF(at), rail.mapToGlobal(QPointF(at)), Qt::LeftButton, Qt::LeftButton, Qt::ControlModifier);
+    QApplication::sendEvent(&rail, &command);
+    CHECK(context.router.muted(Kind::Osc) && rail.off(0));
 }
 
 // The Log's filters: a protocol is hidden and shown by its button, as it was; its gear only opens the settings

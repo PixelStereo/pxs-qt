@@ -164,7 +164,7 @@ protected:
         if (e->button() == Qt::RightButton) {
             if (menuRequested) menuRequested(i, e->globalPosition().toPoint());
         } else if (e->button() == Qt::LeftButton) {
-            if (m_items[size_t(i)].switchable && (e->modifiers() & (Qt::AltModifier | Qt::MetaModifier))) {
+            if (m_items[size_t(i)].switchable && (e->modifiers() & (Qt::AltModifier | Qt::ControlModifier | Qt::MetaModifier))) {
                 if (switchRequested) switchRequested(i);
             } else {
                 setCurrent(i);
