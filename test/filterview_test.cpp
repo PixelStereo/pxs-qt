@@ -469,6 +469,19 @@ static void selectCopyPaste()
     CHECK((moved == std::vector<int>{1, 2}) && last.size() == 7);
 }
 
+// The editor goes while its menu is open (its panel is made again when a device changes)
+static void goneUnderItsMenu()
+{
+    auto *editor = new FilterEditor;
+    editor->setSignal(measure(), {pxs::core::interaction::Stage::made(InteractionFilter::Clamp)});
+    editor->selectAll();
+    setMenuWatcher([&](QMenu *menu) { QTimer::singleShot(0, menu, [&editor] { delete std::exchange(editor, nullptr); }); });
+    QContextMenuEvent event(QContextMenuEvent::Mouse, QPoint(10, 10), editor->mapToGlobal(QPoint(10, 10)));
+    QApplication::sendEvent(editor, &event);
+    setMenuWatcher({});
+    CHECK(!editor);
+}
+
 int main(int argc, char **argv)
 {
     qputenv("QT_QPA_PLATFORM", "offscreen");
@@ -484,6 +497,7 @@ int main(int argc, char **argv)
     curveSelection();
     menuSearch();
     selectCopyPaste();
+    goneUnderItsMenu();
     // The envelope without a mouse: Space picks a point, an arrow moves it
     {
         pxs::curveview::AdsrCurve curve;

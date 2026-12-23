@@ -5,6 +5,7 @@
 #include <pxs/core/sequence/edit.h>
 #include <QCoreApplication>
 #include <pxs/Theme.h>
+#include <pxs/Popup.h>
 #include "pxs/SequenceView.h"
 #include <pxs/PresetView.h>
 #include <QDialog>
@@ -235,7 +236,8 @@ SequenceView::SequenceView(Sequencer &sequencer, SequenceViewHost *host, QUndoSt
     connect(m_table, &QTableWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
         const int row = m_table->rowAt(pos.y());
         if (row < 0) return;
-        QMenu menu(this);
+        const Popup<QMenu> popup(this);
+        QMenu &menu = *popup;
         menu.addAction(QCoreApplication::translate("pxs", "Inspect Step…"), this, [this, row] { inspectStep(row); });
         auto *load = menu.addAction(QCoreApplication::translate("pxs", "Load as Next"), this, [this, row] {
             m_seq.loadAsNext(std::max(0, m_seq.current()), row);
@@ -721,7 +723,8 @@ void SequenceView::inspectStep(int row)
         m_inspectorSink(stepInspector(row, nullptr));
         return;
     }
-    QDialog dialog(this);
+    const Popup<QDialog> popup(this);
+    QDialog &dialog = *popup;
     dialog.setWindowTitle(QCoreApplication::translate("pxs", "Inspect Step"));
     auto *layout = new QVBoxLayout(&dialog);
     layout->addWidget(stepInspector(row, &dialog));

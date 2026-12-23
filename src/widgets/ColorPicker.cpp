@@ -1,4 +1,5 @@
 #include <pxs/Theme.h>
+#include <pxs/Popup.h>
 #include "ColorPicker.h"
 #include "Fields.h"
 
@@ -669,7 +670,8 @@ void ColorPicker::applyView(View view)
 QColor ColorPicker::getColor(const QColor &initial, QWidget *parent, const QString &title,
                             const QString &settingsKey, bool withAlpha)
 {
-    QDialog dialog(parent);
+    const Popup<QDialog> popup(parent);
+    QDialog &dialog = *popup;
     dialog.setWindowTitle(title);
     auto *layout = new QVBoxLayout(&dialog);
     auto *picker = new ColorPicker(withAlpha);
@@ -967,7 +969,8 @@ void ColorChip::mouseReleaseEvent(QMouseEvent *event)
 void ColorChip::contextMenuEvent(QContextMenuEvent *event)
 {
     setFocus(Qt::MouseFocusReason);
-    QMenu menu(this);
+    const Popup<QMenu> popup(this);
+    QMenu &menu = *popup;
     menu.addAction(tr("Copy color"), this, &ColorChip::copy);
     auto *pasting = menu.addAction(tr("Paste color"), this, [this] { paste(); });
     const QMimeData *mime = QGuiApplication::clipboard()->mimeData();

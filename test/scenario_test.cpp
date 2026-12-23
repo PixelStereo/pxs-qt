@@ -103,6 +103,7 @@ private slots:
     void aTimelineRenamedIsUndone();
     void aRuleOrAPresetEditedKeepsTheOthers();
     void aMissingHoldIsKept();
+    void aPanelGoneUnderItsDialogCancelsIt();
     void aCrossingLaunchesOnce();
     void aRelayFeedsAVariableThenADevice();
     void aFeedbackLoopIsRefused();
@@ -901,6 +902,16 @@ void ScenarioTest::aMissingHoldIsKept()
     (*properties)->click();
     QVERIFY(opened);
     QCOMPARE(s.scenario.sequencer().sequence(0).steps[0].control.holds[0], 99u);
+}
+
+void ScenarioTest::aPanelGoneUnderItsDialogCancelsIt()
+{
+    Show s;
+    QPointer<QWidget> panel = new QWidget;
+    QTimer::singleShot(0, this, [&] { delete panel; });
+    s.scenario.editRule(panel, -1);
+    QVERIFY(!panel);
+    QVERIFY(s.scenario.triggers().isEmpty());
 }
 
 QTEST_MAIN(ScenarioTest)

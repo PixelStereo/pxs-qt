@@ -1,5 +1,6 @@
 #include <QCoreApplication>
 #include <pxs/Theme.h>
+#include <pxs/Popup.h>
 #include "pxs/FilterEditor.h"
 
 #include "Fields.h"
@@ -828,7 +829,8 @@ void FilterEditor::contextMenuEvent(QContextMenuEvent *e)
         applySelection();
     }
     const bool any = !picked.empty();
-    QMenu menu(this);
+    const Popup<QMenu> popup(this);
+    QMenu &menu = *popup;
     const auto entry = [&](const QString &text, const QString &name, bool enabled, const std::function<void()> &run,
                            const QKeySequence &keys = {}) {
         QAction *action = menu.addAction(text, this, run);

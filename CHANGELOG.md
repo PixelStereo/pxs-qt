@@ -39,6 +39,7 @@ application must write to build against it is listed under **Breaking**, with wh
 - Scenario: OK in the dialog of a rule or a preset keeps what changed elsewhere meanwhile, and the properties of a cue keep a hold whose variable is gone.
 - Filter editor: dragging the envelope ends with a final `chainChanged`, as the other settings do; an application that saves only then missed it.
 - `dmx::Transmitter` counts the packets of each universe by itself, as Art-Net and sACN ask; with several universes, a receiver could drop some as late.
+- A menu or a dialog whose panel goes while it is open (a device changed on the network) no longer crashes the application: it is cancelled. `pxs/Popup.h`.
 - Scenario: renaming a variable, or changing its smoothing, no longer releases the cues it holds; an edit no longer drops a launch that waits for its turn, nor the minimum interval of the rules left as they were.
 - Scenario: a session replayed late keeps the recorded intervals through relays and variables; "Replay last input" starts from the values before that input, so a falling edge fires again; a recording no longer stops at an input that waited in the queue.
 - Scenario: a playhead or a speed driven by a track no longer fills the journal and the trace (a rewind still starts a new span); an animation that starts from the current value reads the device's while outputs are simulated.

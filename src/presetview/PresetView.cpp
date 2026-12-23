@@ -1,5 +1,6 @@
 #include <QCoreApplication>
 #include <pxs/Theme.h>
+#include <pxs/Popup.h>
 #include "pxs/PresetView.h"
 
 #include <pxs/ArgumentsEditor.h>
@@ -461,7 +462,8 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, pxs::core::tree::PresetLibra
     connect(m_presetList, &QListWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
         const int row = m_presetList->currentRow();
         if (row < 0 || size_t(row) >= m_library.size()) return;
-        QMenu menu(this);
+        const Popup<QMenu> popup(this);
+        QMenu &menu = *popup;
         menu.addAction(QCoreApplication::translate("pxs", "Recall"), this, [this, row] { recallPreset(row); });
         menu.addSeparator();
         menu.addAction(QCoreApplication::translate("pxs", "Duplicate"), this, [this, row] {
@@ -572,7 +574,8 @@ bool PresetView::confirmUnlink(const pxs::core::tree::Preset &preset)
 
 void PresetView::showScopeMenu(QWidget *anchor)
 {
-    QMenu menu(this);
+    const Popup<QMenu> popup(this);
+    QMenu &menu = *popup;
     menu.addAction(QCoreApplication::translate("pxs", "New custom scope…"), this, [this] { editScope(-1); });
     for (int i = 0; i < int(m_library.customScopes().size()); ++i) {
         auto *entry = menu.addMenu(QString::fromStdString(m_library.customScopes()[size_t(i)].name));
@@ -597,7 +600,8 @@ void PresetView::editScope(int index)
     const bool creating = index < 0;
     CustomScope scope = creating ? CustomScope{pxs::core::tree::PresetLibrary::newScopeId(), {}, {}}
                                  : m_library.customScopes()[size_t(index)];
-    QDialog dialog(this);
+    const Popup<QDialog> popup(this);
+    QDialog &dialog = *popup;
     dialog.setWindowTitle(creating ? QStringLiteral("New custom scope") : QStringLiteral("Edit custom scope"));
     auto *layout = new QVBoxLayout(&dialog);
     auto *name = new QLineEdit(QString::fromStdString(scope.name));
@@ -941,7 +945,8 @@ void PresetView::chooseParameter()
     const int row = currentPresetIndex();
     if (row < 0 || isLocked(row) || !m_library.at(size_t(row))) return;
     const auto &preset = *m_library.at(size_t(row));
-    QMenu menu(this);
+    const Popup<QMenu> popup(this);
+    QMenu &menu = *popup;
     std::map<std::string, QMenu *> groups;
     for (const auto &path : pxs::core::tree::presetParameters(m_tree, {})) {
         if (preset.values.count(path)) continue;

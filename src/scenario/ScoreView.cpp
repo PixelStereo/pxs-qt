@@ -1,6 +1,7 @@
 // The score: every cue with its holds, its weight and its state, and the causes of the one inspected.
 #include "ViewKit.h"
 #include <pxs/Theme.h>
+#include <pxs/Popup.h>
 #include <set>
 
 namespace pxs::scenario {
@@ -261,7 +262,8 @@ class Score final : public QWidget {
             for (auto id : {rule.timeline, rule.other, rule.onlyWhile, rule.completed})
                 if (id && !show.animation(id)) messages << rule.name + tr(" · Missing timeline");
         }
-        QMessageBox report(this);
+        const Popup<QMessageBox> popup(this);
+        QMessageBox &report = *popup;
         report.setWindowTitle(tr("Check show"));
         report.setText(messages.empty() ? tr("No issues found in the checked cues and rules.") :
             tr("%1 items to review").arg(messages.size()));
@@ -275,7 +277,8 @@ class Score final : public QWidget {
         if (row < 0 || row >= int(steps().size())) return;
         auto sequence = seq.sequence(list);
         const auto &step = sequence.steps[std::size_t(row)];
-        QDialog dialog(this);
+        const Popup<QDialog> popup(this);
+        QDialog &dialog = *popup;
         dialog.setWindowTitle(tr("Cue properties"));
         auto *form = new QFormLayout(&dialog);
         auto *last = new QSpinBox;
@@ -464,7 +467,8 @@ public:
         }
         layout->addLayout(foot);
         connect(simulate, &QPushButton::clicked, this, [this] {
-            QMenu menu(this);
+            const Popup<QMenu> popup(this);
+            QMenu &menu = *popup;
             for (const auto &v : show.variables()) {
                 const auto source = v.source.device ? v.source : Address{VariableHolder, QString::number(v.id)};
                 auto sub = menu.addMenu(v.source.device ? v.name + "   ·   " + source.path : v.name);

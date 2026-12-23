@@ -1,5 +1,6 @@
 #include <QCoreApplication>
 #include <pxs/Theme.h>
+#include <pxs/Popup.h>
 #include "TimelineInternal.h"
 
 namespace pxs::timelineview {
@@ -204,7 +205,8 @@ void EventLane::editArguments(int key)
     static const QStringList kTypes{QStringLiteral("Float"), QStringLiteral("Double"), QStringLiteral("Integer"),
                                     QStringLiteral("Integer 64"), QStringLiteral("Text"), QStringLiteral("Blob (base64)"),
                                     QStringLiteral("Bool")};
-    QDialog dialog(window());
+    const Popup<QDialog> popup(window());
+    QDialog &dialog = *popup;
     dialog.setWindowTitle(QCoreApplication::translate("pxs", "Event arguments"));
     auto *layout = new QVBoxLayout(&dialog);
     auto *hint = new QLabel(QCoreApplication::translate("pxs", "Sent once, each time the flag fires. With no argument, the flag sends its number."));

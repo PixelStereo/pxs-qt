@@ -2,6 +2,7 @@
 #include <pxs/ChainCards.h>
 #include <pxs/ResetLabel.h>
 #include <pxs/Theme.h>
+#include <pxs/Popup.h>
 #include <SliderField.h>
 
 #include <QCheckBox>
@@ -588,7 +589,8 @@ void EffectsView::contextMenuEvent(QContextMenuEvent *e)
         applySelection();
     }
     const bool any = !m_picked.empty(), several = m_picked.size() > 1, copyable = canCopy();
-    QMenu menu(this);
+    const Popup<QMenu> popup(this);
+    QMenu &menu = *popup;
     const auto entry = [&](const QString &text, const QString &name, bool enabled, const std::function<void()> &run,
                            const QKeySequence &keys = {}) {
         QAction *action = menu.addAction(text, this, run);
