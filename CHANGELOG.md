@@ -30,6 +30,7 @@ application must write to build against it is listed under **Breaking**, with wh
 - The controls web page names no application ("Remote control").
 
 ### Fixed
+- Devices: a MIDI device called as its port no longer has the port's id: the show saved with them was refused when it was opened, and removing the device left it there. The same for every server found on the network and its device; a remembered device follows its server when that one's id changed
 - Controls page: a hand that stops on a fader, a pad or a colour without letting go sends where it stopped (up to 33 ms of the movement were kept until it let go), and two fingers on a pad of several points both send theirs
 - `widgets`: Shift is ten times finer than the cursor however the drag goes; a range closed on one value opens again by both ends; the color wheel keeps its saturation in black.
 - Libraries: a group whose name was emptied shows the name it keeps.

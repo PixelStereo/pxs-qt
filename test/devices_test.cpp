@@ -400,6 +400,27 @@ static void saved()
     CHECK(reopened && reopened->addresses[0].midiChannel == 5 && reopened->patches == moved.patches);
 }
 
+// A MIDI device called as its port, as one does: a device and an endpoint, each with its id, and a show that opens again
+static void aDeviceCalledAsItsPort()
+{
+    Devices devices(pxs::testing::testLoop());
+    Endpoint port;
+    port.kind = Kind::Midi;
+    port.name = "Launchpad";
+    port.midiPort = "Launchpad"; // not plugged in here
+    const quint64 endpoint = devices.addEndpoint(port);
+    auto device = *pxs::core::device::defaultDevice(Kind::Midi);
+    device.name = "Launchpad";
+    device.patches = {Patch{endpoint, Direction::Out}};
+    const quint64 id = devices.add(device);
+    CHECK(id && id != endpoint);
+    Devices reopened(pxs::testing::testLoop());
+    CHECK(reopened.fromJson(devices.toJson()));
+    CHECK(reopened.find(id) && reopened.endpoint(endpoint));
+    devices.remove(id);
+    CHECK(!devices.find(id) && devices.endpoint(endpoint));
+}
+
 static void discoveryLifecycle()
 {
     Devices devices(pxs::testing::testLoop());
@@ -419,6 +440,7 @@ static void discoveryLifecycle()
     if (visible.empty()) return;
     const auto id = visible.front()->id;
     CHECK(devices.find(id)->manual == false);
+    CHECK(devices.endpoints().front()->id != id); // the server and its device have the same name: two things, two ids
     devices.remove(id); // found on the network: not removed by hand
     CHECK(devices.find(id));
 
@@ -434,6 +456,22 @@ static void discoveryLifecycle()
     CHECK(reopened.fromJson(devices.toJson()));
     reopened.setReferencedDevices({id});
     CHECK(reopened.all().size() == 1 && reopened.nameOf(id) == QStringLiteral("PXS discovery lifecycle") && !reopened.online(id));
+    // The server's id in the file is another thing's here: its device follows it
+    QJsonObject show = devices.toJson();
+    QJsonObject ids = show[QStringLiteral("ids")].toObject();
+    for (const QString &key : ids.keys())
+        if (ids[key].toInteger() != qint64(id)) ids.remove(key);
+    show[QStringLiteral("ids")] = ids;
+    Devices renumbered(pxs::testing::testLoop());
+    auto first = *pxs::core::device::defaultDevice(Kind::Osc);
+    QJsonArray others{QJsonDocument::fromJson(QByteArray::fromStdString(pxs::core::device::toJson(first))).object()};
+    QJsonObject other = others.first().toObject();
+    other[QStringLiteral("id")] = qint64(devices.endpoints().front()->id);
+    show[QStringLiteral("devices")] = QJsonArray{other};
+    CHECK(renumbered.fromJson(show));
+    renumbered.setReferencedDevices({id});
+    const auto *followed = renumbered.find(id);
+    CHECK(followed && followed->patches.size() == 1 && renumbered.endpoint(followed->patches.front().endpoint));
     devices.setReferencedDevices({});
     CHECK(devices.all().empty());
 
@@ -1168,6 +1206,7 @@ int main(int argc, char **argv)
     dmxReceive(pxs::dmx::Protocol::Sacn);
     managerWindow();
     discoveryLifecycle();
+    aDeviceCalledAsItsPort();
     serverComesBack();
     controllerComesBack();
     if (failures) std::fprintf(stderr, "devices: %d check(s) failed\n", failures);
