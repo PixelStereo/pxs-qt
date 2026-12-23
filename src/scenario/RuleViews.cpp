@@ -11,7 +11,10 @@ QWidget *Scenario::variablesView(QWidget *parent)
     auto *add = new QPushButton(tr("+ Variable"), panel);
     auto *edit = new QPushButton(tr("Edit"), panel);
     auto *remove = new QPushButton(tr("Delete"), panel);
-    for (auto *button : {add, edit, remove}) controls->addWidget(button);
+    auto *set = new QPushButton(tr("Set value"), panel);
+    set->setObjectName(QStringLiteral("setVariable"));
+    set->setToolTip(tr("Set by hand a variable that has no source. It keeps the value, and holds its cues from 0.5 up."));
+    for (auto *button : {add, edit, remove, set}) controls->addWidget(button);
     controls->addStretch();
     layout->addLayout(controls);
     auto *view = table(panel, {tr("Variable"), tr("Source"), tr("Input"), tr("Value")});
@@ -28,8 +31,10 @@ QWidget *Scenario::variablesView(QWidget *parent)
             rowValues(view, row, {variable.name, addressName(variable.source), text(variable.source),
                                   text({VariableHolder, QString::number(variable.id)})});
         }
-        edit->setEnabled(view->currentRow() >= 0);
-        remove->setEnabled(view->currentRow() >= 0);
+        const auto chosen = m_variables.value(view->currentRow());
+        edit->setEnabled(chosen.id);
+        remove->setEnabled(chosen.id);
+        set->setEnabled(chosen.id && !chosen.source.device);
     };
     auto *timer = new QTimer(panel);
     connect(timer, &QTimer::timeout, panel, [=] { if (view->isVisible()) refresh(); });
@@ -42,6 +47,15 @@ QWidget *Scenario::variablesView(QWidget *parent)
     };
     connect(edit, &QPushButton::clicked, panel, open);
     connect(view, &QTableWidget::cellDoubleClicked, panel, open);
+    connect(set, &QPushButton::clicked, panel, [=, this] {
+        const auto variable = m_variables.value(view->currentRow());
+        if (!variable.id || variable.source.device) return;
+        const Address address{VariableHolder, QString::number(variable.id)};
+        bool ok = false;
+        const double entered = QInputDialog::getDouble(panel, tr("Set value"), variable.name, value(address).value_or(0), -1e9, 1e9, 4, &ok);
+        if (ok) simulate(address, entered);
+        refresh();
+    });
     connect(remove, &QPushButton::clicked, panel, [=, this] {
         const auto variable = m_variables.value(view->currentRow());
         if (variable.id && QMessageBox::question(panel, tr("Delete variable"),

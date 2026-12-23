@@ -114,6 +114,7 @@ private slots:
     void realInputsPlayWithTheOutputsOff();
     void switchingTheOutputsStopsNothing();
     void aHeartbeatIsLostWithTheOutputsOffToo();
+    void aVariableWithoutASourceHoldsItsCue();
     void aReplayNeverReachesTheDevices();
     void turningTheOutputsOnAsksWhilePlaying();
     void aPresetFadesAndReportsWhatItWrote();
@@ -406,6 +407,54 @@ void ScenarioTest::aHeartbeatIsLostWithTheOutputsOffToo()
     QTest::qWait(300);
     QCOMPARE(s.state(id), State::Playing);
     QTRY_COMPARE_WITH_TIMEOUT(s.state(id), State::Stopped, 1500);
+}
+
+// Connected to nothing, a variable is set by hand or by a rule: its value is enough, it has no heartbeat to lose
+void ScenarioTest::aVariableWithoutASourceHoldsItsCue()
+{
+    Show s;
+    const auto id = s.timeline("A", 10);
+    const auto hold = s.variable("hold");
+    core::sequence::Step step;
+    step.timeline = id;
+    step.control.holds[2] = hold;
+    QVERIFY(!s.scenario.permits(step.control)); // no value yet
+    s.scenario.simulate(variableAddress(hold), 1);
+    QVERIFY(s.scenario.permits(step.control));
+    s.scenario.cueTimeline(step);
+    QTest::qWait(900);
+    QCOMPARE(s.state(id), State::Playing);
+    s.scenario.simulate(variableAddress(hold), 0.4);
+    QCOMPARE(s.state(id), State::Stopped);
+
+    // By a rule: the sensor that fed it may go quiet
+    Trigger relay;
+    relay.name = "relay";
+    relay.source = kSensor;
+    relay.target = variableAddress(hold);
+    s.scenario.setTriggers({relay});
+    emit s.devices.received(kSensor.device, kSensor.path, 1);
+    s.scenario.cueTimeline(step);
+    QTest::qWait(900);
+    QCOMPARE(s.state(id), State::Playing);
+
+    // Connected again: what was put in by hand is forgotten, its source must speak
+    auto connected = s.scenario.variables().first();
+    connected.source = kSensor;
+    s.scenario.saveVariable(connected);
+    QCOMPARE(s.state(id), State::Stopped);
+    QVERIFY(!s.scenario.permits(step.control));
+
+    // The button of the table is for the variables without a source
+    std::unique_ptr<QWidget> view(s.scenario.variablesView());
+    auto *table = view->findChild<QTableWidget *>();
+    auto *set = view->findChild<QPushButton *>("setVariable");
+    QVERIFY(table && set);
+    table->selectRow(0);
+    QVERIFY(!set->isEnabled());
+    connected.source = {};
+    s.scenario.saveVariable(connected);
+    QVERIFY(set->isEnabled());
 }
 
 void ScenarioTest::aReplayNeverReachesTheDevices()

@@ -6,6 +6,7 @@ application must write to build against it is listed under **Breaking**, with wh
 ## Unreleased
 
 ### Added
+- Scenario: a variable connected to nothing is set by hand ("Set value" in the variables, or "Simulate input…" in the score) or by a rule, and its value is enough to hold a cue, from 0.5 up. It used to wait for the heartbeat of a source it does not have. A variable with a source still needs it. `Scenario::connected()`.
 - Scenario presets have stable ids, shows are validated before they replace the current one (format version 2 only), inputs are queued and replayed in order, automatic feedback loops are rejected; clipboard and undo stay with their sequence document; an update waits for the window to agree to close.
 - `pxs::coreui` (`pxs/SurfaceWidget.h`, `pxs/UiPainter.h`): the Qt host of pxs-core's shared widgets (`pxs::ui`). `SurfaceWidget`, `ControlWidget<T>` and `KnobWidget` give them mouse, touch, wheel and keyboard, text entry, menus and the color picker.
 - `pxs::coreui` draws a disabled widget's controls disabled, and writes numbers with the user's decimal mark.
