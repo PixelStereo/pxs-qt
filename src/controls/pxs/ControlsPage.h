@@ -681,7 +681,9 @@ inline constexpr char kScriptD[] = R"JS(
   let sheetTimer = 0, sheetProps = {}, sheetFor = 0;
   const flush = () => { clearTimeout(sheetTimer); if (sheetFor && Object.keys(sheetProps).length) send({ t: 'edit', id: sheetFor, props: sheetProps }); sheetProps = {}; };
   const push = props => { sheetFor = sheetId; sheetProps = Object.assign(sheetProps, props); clearTimeout(sheetTimer); sheetTimer = setTimeout(flush, 220); };
-  function closeSheet() { unwatch(); flush(); sheetId = 0; $('#sheet').classList.remove('open', 'pinned'); selectTile(0); }
+  // Before the sheet is another tile's: what is typed in a field and not said yet (a tap on a tile does not take the focus from it) is this one's
+  const leave = () => { const a = document.activeElement; if (a && $('#sheet').contains(a)) a.blur(); flush(); };
+  function closeSheet() { unwatch(); leave(); sheetId = 0; $('#sheet').classList.remove('open', 'pinned'); selectTile(0); }
   // In edit mode the inspector is always there (when the preferences say so): it shows the tile that is selected, or asks for one
   function inspector() {
     if (inspectorMode !== 'always') return;
@@ -737,7 +739,7 @@ inline constexpr char kScriptD[] = R"JS(
   }
   function openSheet(id) {
     const c = byId[id]; if (!c) return;
-    unwatch();
+    unwatch(); leave();
     sheetId = id; sheetShape = shapeOf(c); selectTile(id);
     const sh = $('#sheet'); sh.textContent = '';
     const h2 = el('h2', '', c.kind === 'group' ? 'Section' : 'Tile'), x = el('button', 'hb', 'Done'); x.onclick = closeSheet; if (inspectorMode !== 'always') h2.appendChild(x); sh.appendChild(h2);
@@ -793,7 +795,7 @@ inline constexpr char kScriptE[] = R"JS(
   function selectionChanged() {
     if (sel.size !== 1) unwatch();
     if (sel.size === 1) { const id = Array.from(sel)[0]; if (sheetId === id && byId[id]) markSel(); else openSheet(id); return; }
-    flush(); sheetId = 0; markSel(); if (sel.size > 1) multiInspector(); else inspector();
+    leave(); sheetId = 0; markSel(); if (sel.size > 1) multiInspector(); else inspector();
   }
   function multiInspector() {
     const sh = $('#sheet'); sh.textContent = ''; sh.appendChild(el('h2', '', sel.size + ' tiles'));
