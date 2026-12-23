@@ -176,6 +176,7 @@ inline constexpr char kScriptA[] = R"JS(
   let pin = new URLSearchParams(location.search).get('pin') || sessionStorage.getItem('pxs-pin') || '', needPin = true;
   let graphHist = {}, filterCat = null, busyAt = 0, ws = null, opened = false, failures = 0, controls = [], sizes = {}, inspectorMode = 'always', nameParts = 2, sharedPage = false, sel = new Set(), values = {}, byId = {}, pageId = -1, editing = false, busy = 0, again = false, sheetId = 0;
   const active = new Set(), sendAt = {}, late = {}, tiles = {};
+  setInterval(() => { if (active.size) send({ t: 'hb', ids: [...active].map(String) }); }, 1000); // a hand that rests on a control: it is not let go
   const state = (text, cls) => { const s = $('#state'); s.textContent = text; s.className = cls || ''; };
   const send = obj => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); };
   // At most 30 a second for each thing a hand moves. The last one goes too, 33 ms after the one before: a hand may stop there without letting
