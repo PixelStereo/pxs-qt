@@ -37,6 +37,7 @@ public:
 
 signals:
     void received(quint64 device, const QString &path, double value);
+    void timecodeReceived(quint64 endpoint, const pxs::core::timecode::Timecode &timecode);
 
 private:
     struct MidiReceiver {

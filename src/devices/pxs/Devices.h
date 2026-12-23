@@ -22,6 +22,8 @@
 #include <QJsonObject>
 #include <QObject>
 #include <QString>
+#include <pxs/core/timecode/timecode.h>
+
 #include <QUdpSocket>
 
 #include <QStringList>
@@ -212,6 +214,7 @@ signals:
     void dmxChanged(); // a universe changed: the outputs have something new to send (values sent: once per turn of the event loop)
     void outputsChanged(); // the DMX outputs themselves changed (set, or read from a file)
     void received(quint64 device, const QString &path, double value);
+    void timecodeReceived(quint64 endpoint, const pxs::core::timecode::Timecode &timecode); // Art-Net's, on a DMX output's port and card
 
 private:
     void openClient(quint64 endpoint);

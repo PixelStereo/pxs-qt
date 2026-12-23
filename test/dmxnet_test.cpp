@@ -125,6 +125,19 @@ int main(int argc, char **argv)
         CHECK(m.stats().invalid == 0 && m.stats().received == 6);
     }
 
+    // Art-Net's timecode: told, for the master stream; each datagram has its line
+    {
+        namespace tc = pxs::core::timecode;
+        Monitor m;
+        QStringList times, lines;
+        QObject::connect(&m, &Monitor::timecodeReceived, [&](const tc::Timecode &t) { times << QString::fromStdString(t.toString()); });
+        QObject::connect(&m, &Monitor::logged, [&](const QString &line) { lines << line; });
+        for (const int stream : {0, 4}) CHECK(m.ingest(toQt(tc::artnet::encode({{10, 20, 30, 12, tc::TcRate::Fps25}, stream})), a, 6454, false));
+        CHECK(times == QStringList{"10:20:30:12"} && lines.size() == 2 && lines.first().contains("timecode 10:20:30:12"));
+        CHECK(!m.ingest(toQt(tc::artnet::encode({{10, 20, 30, 12, tc::TcRate::Fps25}, 0})), a, 5568, true)); // sACN has none
+        CHECK(m.streams().empty() && m.stats().received == 2 && m.stats().invalid == 1);
+    }
+
     // A source that is not heard any more is not live: the merge goes quiet, the stream is still listed
     {
         Monitor m;

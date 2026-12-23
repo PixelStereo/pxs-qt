@@ -62,6 +62,7 @@ Devices::Devices(pxs::core::net::Loop &loop, const QString &selfName, quint16 se
         [this] { return m_selfOscPort; }, [this](quint16 port) { return m_transports->sends(port); },
         [this](const pxs::dmx::Frame &frame, const QHostAddress &from, quint16 port) { return ownsDmxFrame(frame, from, port); }});
     connect(m_receivers.get(), &Receivers::received, this, &Devices::received, Qt::DirectConnection);
+    connect(m_receivers.get(), &Receivers::timecodeReceived, this, &Devices::timecodeReceived, Qt::DirectConnection);
     connect(this, &Devices::changed, m_receivers.get(), &Receivers::sync, Qt::DirectConnection);
     m_memory = std::make_unique<SendState>();
 }

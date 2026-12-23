@@ -1,5 +1,5 @@
 // The timecodes, running whatever page is shown. A timecode device is one clock:
-//  - read from its In patch (MTC on a MIDI port, LTC on an audio input), else made here (rate, start, run);
+//  - read from its In patch (MTC on a MIDI port, LTC on an audio input, Art-Net on the port and card of a DMX output), else made here (rate, start, run);
 //  - sent to its Out patches (MTC on MIDI ports, LTC on channels of audio outputs, pxs-qt's TimecodeRouter);
 //  - and to the outputs the host adds (TimecodeExtra: an NDI source, an OMT one…).
 // Muting Timecode stops everything; muting MIDI or Audio stops what goes through them.
@@ -62,6 +62,8 @@ public:
     QString status(quint64 id, const pxs::core::device::Patch &p) const;    // what an Out patch is doing
     QString extraStatus(quint64 id, const QString &label) const;
     int midiRoutes() const { return m_midiRoutes; }   // the MIDI ports MTC is sent to now
+    // The DMX outputs whose port and card Art-Net's timecode can be read on
+    std::vector<pxs::core::device::Endpoint> artNetInputs() const;
     int audioRoutes() const { return m_audioRoutes; } // the audio channels LTC is sent to now
 
     QJsonObject toJson() const;                   // of the clocks that exist
@@ -83,11 +85,14 @@ private:
         std::shared_ptr<pxs::midi::SharedInput> midi;
         int token = 0;
         std::unique_ptr<AudioTap> audio;
+        quint64 artNet = 0; // the DMX output whose port and card it is read on
     };
     void sync(); // the devices as they are now: inputs opened and closed, the router patched
     bool loops(quint64 device, quint64 endpoint) const;
     void closeInput(Clock &t);
     void openInput(Clock &t, const pxs::core::device::Device &d);
+    void read(quint64 id, const QString &protocol, const QString &from, const pxs::core::timecode::Timecode &tc);
+    std::optional<pxs::dmx::Protocol> dmxProtocol(quint64 endpoint) const;
 
     Context &m_context;
     std::vector<TimecodeExtra> m_extras;

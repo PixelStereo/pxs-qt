@@ -213,6 +213,16 @@ bool Monitor::ingest(const QByteArray &data, const QHostAddress &from, quint16 p
     if (pxs::core::dmx::Sync sync;
         isSacn && pxs::core::dmx::decode(reinterpret_cast<const std::uint8_t *>(data.constData()), size_t(data.size()), sync))
         return synchronize(sync, from);
+    if (!isSacn)
+        if (const auto packet = pxs::core::timecode::artnet::decode(reinterpret_cast<const std::uint8_t *>(data.constData()), size_t(data.size()))) {
+            emit logged(QStringLiteral("RX · Art-Net · timecode %1 · %2:%3 · stream %4")
+                            .arg(QString::fromStdString(packet->timecode.toString()), from.toString())
+                            .arg(port)
+                            .arg(packet->stream));
+            ++m_stats.received;
+            if (!packet->stream) emit timecodeReceived(packet->timecode);
+            return true;
+        }
     Frame f;
     if (!decode(reinterpret_cast<const std::uint8_t *>(data.constData()), size_t(data.size()), isSacn, f)) {
         ++m_stats.invalid;
