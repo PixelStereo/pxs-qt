@@ -112,6 +112,7 @@ public:
     void setTriggers(QList<Trigger> triggers);
     const QList<Variable> &variables() const { return m_variables; }
     void saveVariable(Variable variable);
+    bool connected(quint64 variable) const; // to a source. One that is not is set by hand or by a rule, and keeps its value
     void removeVariable(quint64 id);
     QString addressName(const Address &address) const;
     std::optional<double> value(const Address &address) const;
@@ -130,7 +131,8 @@ public:
     const QList<RunSpan> &runs() const { return m_runs; }
     const QList<Sample> &samples() const { return m_samples; }
     double elapsed() const { return double(m_uptime.elapsed()) / 1000.0; }
-    // A value put in by hand, as if the source had sent it. It has no heartbeat to lose: it holds until the source's next value
+    // A value put in by hand, as if the source had sent it. It has no heartbeat to lose: it holds until the source's next value.
+    // A variable connected to nothing is set by its own address
     void simulate(const Address &source, double value);
     void replay();
     void startRecording();

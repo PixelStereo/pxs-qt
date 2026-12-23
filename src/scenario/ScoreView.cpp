@@ -170,7 +170,7 @@ class Score final : public QWidget {
                     core::sequence::CueControl single;
                     single.holds[std::size_t(level)] = id;
                     why << QStringList{tr("Section"), tr("Group"), tr("Cue")}[level] + " · " + variable(id)
-                        + (show.permits(single) ? tr(" held") : tr(" needs ≥ 0.5 + heartbeat"));
+                        + (show.permits(single) ? tr(" held") : show.connected(id) ? tr(" needs ≥ 0.5 + heartbeat") : tr(" needs ≥ 0.5"));
                 }
                 if (control.weight) why << weight + tr("  (%1% depth)").arg(qRound(control.depth*100));
                 for (const auto &rule : show.triggers())
@@ -462,11 +462,10 @@ public:
         connect(simulate, &QPushButton::clicked, this, [this] {
             QMenu menu(this);
             for (const auto &v : show.variables()) {
-                auto source = v.source;
-                if (!source.device) continue;
-                auto sub = menu.addMenu(v.name + "   ·   " + source.path);
+                const auto source = v.source.device ? v.source : Address{VariableHolder, QString::number(v.id)};
+                auto sub = menu.addMenu(v.source.device ? v.name + "   ·   " + source.path : v.name);
                 for (double fraction : {0., .25, .5, .75, 1.}) {
-                    const double raw = v.mapping ? std::lerp(v.inputLow, v.inputHigh, fraction) : fraction;
+                    const double raw = v.source.device && v.mapping ? std::lerp(v.inputLow, v.inputHigh, fraction) : fraction;
                     sub->addAction(QString::number(raw), this, [this, source, raw] { show.simulate(source, raw); });
                 }
             }
