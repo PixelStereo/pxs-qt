@@ -27,6 +27,7 @@ application must write to build against it is listed under **Breaking**, with wh
 - The controls web page names no application ("Remote control").
 
 ### Fixed
+- Controls page: a text being typed goes on when the page is built again under it (a layout or a list sent by the application); the field lost the keyboard, and half of the word was sent.
 - Scenario: renaming a variable, or changing its smoothing, no longer releases the cues it holds; an edit no longer drops a launch that waits for its turn, nor the minimum interval of the rules left as they were.
 - Scenario: a session replayed late keeps the recorded intervals through relays and variables; "Replay last input" starts from the values before that input, so a falling edge fires again; a recording no longer stops at an input that waited in the queue.
 - Scenario: a playhead or a speed driven by a track no longer fills the journal and the trace (a rewind still starts a new span); an animation that starts from the current value reads the device's while outputs are simulated.
