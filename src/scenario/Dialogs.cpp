@@ -19,8 +19,8 @@ QDoubleSpinBox *numberField(QWidget *parent, double number)
 
 void editTrigger(Scenario &show, QWidget *parent, int index)
 {
-    auto rules = show.triggers();
-    Trigger rule = index < 0 ? Trigger{} : rules.value(index);
+    const Trigger original = index < 0 ? Trigger{} : show.triggers().value(index);
+    Trigger rule = original;
     QDialog dialog(parent);
     dialog.setWindowTitle(tr("Rule"));
     auto *form = new QFormLayout(&dialog);
@@ -114,6 +114,13 @@ void editTrigger(Scenario &show, QWidget *parent, int index)
         dialog.accept();
     });
     if (dialog.exec() != QDialog::Accepted) return;
+    // The rules as they are now: others may have come, gone or changed while the dialog was open
+    auto rules = show.triggers();
+    if (index >= 0 && rules.value(index) != original) {
+        const auto moved = rules.indexOf(original);
+        if (moved >= 0) index = int(moved);
+        else if (index >= rules.size() || rules[index].name != original.name) index = -1; // removed: what was typed is kept, as a new one
+    }
     if (index < 0) rules.append(rule);
     else rules[index] = rule;
     show.setTriggers(std::move(rules));
@@ -188,8 +195,7 @@ void editVariable(Scenario &show, QWidget *parent, Variable variable)
 
 void editPreset(Scenario &show, QWidget *parent, int index)
 {
-    auto presets = show.presets();
-    Preset preset = index < 0 ? Preset{} : presets.value(index);
+    Preset preset = index < 0 ? Preset{} : show.presets().value(index);
     QDialog dialog(parent);
     dialog.setWindowTitle(tr("Preset"));
     dialog.resize(860, 540);
@@ -321,8 +327,10 @@ void editPreset(Scenario &show, QWidget *parent, int index)
     });
     refresh();
     if (dialog.exec() != QDialog::Accepted) return;
-    if (index < 0) presets.append(preset);
-    else presets[index] = preset;
+    auto presets = show.presets(); // as they are now, as for the rules
+    const auto held = preset.id ? std::ranges::find(presets, preset.id, &Preset::id) : presets.end();
+    if (held == presets.end()) presets.append(preset);
+    else *held = preset;
     show.setPresets(std::move(presets));
 }
 

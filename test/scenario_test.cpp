@@ -101,6 +101,8 @@ private slots:
     void aCancelledPresetCueAddsNothing();
     void aTimelineRenamedKeepsWhatChangedMeanwhile();
     void aTimelineRenamedIsUndone();
+    void aRuleOrAPresetEditedKeepsTheOthers();
+    void aMissingHoldIsKept();
     void aCrossingLaunchesOnce();
     void aRelayFeedsAVariableThenADevice();
     void aFeedbackLoopIsRefused();
@@ -812,6 +814,93 @@ void ScenarioTest::aTimelineRenamedIsUndone()
     QCOMPARE(name(), QString("A"));
     undo.redo();
     QCOMPARE(name(), QString("B"));
+}
+
+// What changes elsewhere while the dialog is open (an input, another window) stays
+void ScenarioTest::aRuleOrAPresetEditedKeepsTheOthers()
+{
+    Show s;
+    const auto id = s.timeline("A", 1);
+    auto first = launch(id), second = launch(id);
+    first.name = "first";
+    second.name = "second";
+    s.scenario.setTriggers({first, second});
+    const auto during = [&](const std::function<void()> &change) {
+        QTimer::singleShot(0, this, [change] {
+            change();
+            if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget())) {
+                dialog->findChildren<QLineEdit *>().first()->setText("edited");
+                dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+            }
+        });
+    };
+    const auto names = [](const auto &list) {
+        QStringList out;
+        for (const auto &x : list) out << x.name;
+        return out;
+    };
+    during([&] { // the rule before it goes, another comes
+        auto third = launch(id);
+        third.name = "third";
+        s.scenario.setTriggers({second, third});
+    });
+    s.scenario.editRule(nullptr, 1);
+    QCOMPARE(names(s.scenario.triggers()), QStringList({"edited", "third"}));
+    scenario::Preset one, two;
+    one.name = "one";
+    two.name = "two";
+    s.scenario.setPresets({one, two});
+    const std::unique_ptr<QWidget> editor(s.scenario.presetEditor());
+    editor->findChild<QTableWidget *>("savedPresets")->setCurrentCell(1, 0);
+    auto *edit = editor->findChild<QPushButton *>("editPreset");
+    QVERIFY(edit->isEnabled());
+    during([&] {
+        auto presets = s.scenario.presets();
+        presets.removeFirst();
+        scenario::Preset three;
+        three.name = "three";
+        presets.append(three);
+        s.scenario.setPresets(presets);
+    });
+    edit->click();
+    QCOMPARE(names(s.scenario.presets()), QStringList({"edited", "three"}));
+}
+
+// A section held by a variable that is no longer there: looking at its properties and saying OK does not take the hold off
+void ScenarioTest::aMissingHoldIsKept()
+{
+    Show s;
+    Sequencer::Sequence sequence;
+    for (int i = 0; i < 2; ++i) {
+        auto &step = sequence.steps.emplace_back();
+        step.section = "Intro";
+        step.control.holds[0] = 99;
+    }
+    s.scenario.sequencer().add(sequence);
+    s.scenario.sequencer().setCurrent(0);
+    const std::unique_ptr<QWidget> view(s.scenario.scoreView(false));
+    view->resize(800, 500);
+    view->show();
+    auto *tree = view->findChild<QTreeWidget *>();
+    QVERIFY(tree && tree->topLevelItemCount());
+    auto *item = tree->topLevelItem(0);
+    while (item->childCount()) item = item->child(0);
+    tree->setCurrentItem(item);
+    const auto buttons = view->findChildren<QPushButton *>();
+    const auto properties = std::ranges::find_if(buttons, [](auto *b) { return b->text().startsWith("Properties"); });
+    QVERIFY(properties != buttons.end());
+    bool opened = false;
+    QTimer::singleShot(0, this, [&] {
+        auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+        if (!dialog) return;
+        opened = true;
+        for (auto *box : dialog->findChildren<QComboBox *>())
+            if (box->itemText(0) == "Whole section") box->setCurrentIndex(0);
+        dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+    });
+    (*properties)->click();
+    QVERIFY(opened);
+    QCOMPARE(s.scenario.sequencer().sequence(0).steps[0].control.holds[0], 99u);
 }
 
 QTEST_MAIN(ScenarioTest)
