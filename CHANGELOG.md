@@ -43,6 +43,8 @@ application must write to build against it is listed under **Breaking**, with wh
 - `dmx::Transmitter` counts the packets of each universe by itself, as Art-Net and sACN ask; with several universes, a receiver could drop some as late.
 - A menu or a dialog whose panel goes while it is open (a device changed on the network) no longer crashes the application: it is cancelled. `pxs/Popup.h`. The questions and the warnings too: `pxs::ask()` and `pxs::tell()`, in place of `QMessageBox::question()` and the like.
 - The menu of a cue or of a preset is for that cue or that preset, wherever it is once something is chosen: when the list changed under the open menu, Delete, Duplicate, Play and Recall went to the one that had taken its row. The same for a parameter added to a preset, or removed from it.
+- Animations: a number of passes is taken once it is typed. 12 was first 1 pass, which ended the animation that was playing.
+- Presets: "Edit or rename…" of a custom scope opens that scope, even if another one was removed while the menu was open.
 - Libraries: "Rename Group", chosen after the list was made again under the open menu, no longer uses a row that is gone.
 - Effects and filters: "Duplicate", chosen when the chain was emptied under the open menu, no longer reads out of bounds.
 - `dmx::Monitor` makes a line of its log only when `logged` is connected: receiving a frame for the show costs 1 µs, not 3.5.

@@ -576,13 +576,11 @@ void PresetView::showScopeMenu(QWidget *anchor)
 {
     const Popup<QMenu> popup(this);
     QMenu &menu = *popup;
-    menu.addAction(QCoreApplication::translate("pxs", "New custom scope…"), this, [this] { editScope(-1); });
-    for (int i = 0; i < int(m_library.customScopes().size()); ++i) {
-        auto *entry = menu.addMenu(QString::fromStdString(m_library.customScopes()[size_t(i)].name));
-        entry->addAction(QCoreApplication::translate("pxs", "Edit or rename…"), this, [this, i] {
-            if (i < int(m_library.customScopes().size())) editScope(i);
-        });
-        entry->addAction(QCoreApplication::translate("pxs", "Delete…"), this, [this, id = m_library.customScopes()[size_t(i)].id] {
+    menu.addAction(QCoreApplication::translate("pxs", "New custom scope…"), this, [this] { editScope({}); });
+    for (const auto &scope : m_library.customScopes()) { // by its id: the scopes may change while the menu is open
+        auto *entry = menu.addMenu(QString::fromStdString(scope.name));
+        entry->addAction(QCoreApplication::translate("pxs", "Edit or rename…"), this, [this, id = scope.id] { editScope(id); });
+        entry->addAction(QCoreApplication::translate("pxs", "Delete…"), this, [this, id = scope.id] {
             if (ask(this, QStringLiteral("Delete custom scope?"),
                     QStringLiteral("Presets linked to this scope will keep their parameters and become unlinked."),
                     QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) return;
@@ -595,11 +593,16 @@ void PresetView::showScopeMenu(QWidget *anchor)
     menu.exec(anchor->mapToGlobal(QPoint(0, anchor->height())));
 }
 
-void PresetView::editScope(int index)
+void PresetView::editScope(const std::string &id)
 {
-    const bool creating = index < 0;
-    CustomScope scope = creating ? CustomScope{pxs::core::tree::PresetLibrary::newScopeId(), {}, {}}
-                                 : m_library.customScopes()[size_t(index)];
+    const bool creating = id.empty();
+    CustomScope scope{pxs::core::tree::PresetLibrary::newScopeId(), {}, {}};
+    if (!creating) {
+        const auto &scopes = m_library.customScopes();
+        const auto found = std::find_if(scopes.begin(), scopes.end(), [&](const CustomScope &s) { return s.id == id; });
+        if (found == scopes.end()) return;
+        scope = *found;
+    }
     const Popup<QDialog> popup(this);
     QDialog &dialog = *popup;
     dialog.setWindowTitle(creating ? QStringLiteral("New custom scope") : QStringLiteral("Edit custom scope"));

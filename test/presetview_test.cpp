@@ -267,6 +267,40 @@ void goneUnderItsQuestion()
     check(!view && library.presets()[0].values.count("/level"), "a question whose view is gone is a no");
 }
 
+// A scope goes while the menu of the scopes is open: "Edit or rename" is still for the one it is written under
+void editsTheScopeOfItsMenu()
+{
+    Tree tree;
+    Cell level{Value(1.0)};
+    tree.add("/level", makeParam(level, "Level", Type::Float));
+    PresetLibrary library;
+    library.setCustomScopes({{"/@scope/a", "A", {"/level"}}, {"/@scope/b", "B", {"/level"}}, {"/@scope/c", "C", {"/level"}}});
+    pxs::presetview::PresetView view(tree, library);
+    view.show();
+    auto *scopes = view.findChild<QComboBox *>(QStringLiteral("presetScope"));
+    int manage = scopes->count() - 1;
+    while (manage >= 0 && (scopes->itemData(manage).isValid() || scopes->itemText(manage).isEmpty())) --manage;
+    check(manage >= 0, "the scopes have a menu");
+    QString asked;
+    QTimer::singleShot(0, [&] {
+        auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        check(menu && menu->actions().size() == 4, "the menu has each scope");
+        if (!menu || menu->actions().size() != 4) return;
+        auto *edit = menu->actions()[2]->menu()->actions().front(); // B's
+        library.removeCustomScope("/@scope/a");
+        QTimer::singleShot(0, [&] {
+            if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget())) {
+                asked = dialog->findChild<QLineEdit *>()->text();
+                dialog->reject();
+            }
+        });
+        menu->close();
+        edit->trigger();
+    });
+    emit scopes->activated(manage);
+    check(asked == QLatin1String("B"), "the scope edited is the one that was chosen");
+}
+
 void answerUnlink(QMessageBox::StandardButton answer)
 {
     QTimer::singleShot(0, [answer] {
@@ -553,6 +587,7 @@ int main(int argc, char **argv)
     editorsOutliveNothing();
     asksAboutOnePreset();
     goneUnderItsQuestion();
+    editsTheScopeOfItsMenu();
 
     if (failures) std::fprintf(stderr, "presetview: %d failure(s)\n", failures);
     else std::puts("presetview: ok");
