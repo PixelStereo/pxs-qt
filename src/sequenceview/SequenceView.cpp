@@ -375,13 +375,14 @@ SequenceView::SequenceView(Sequencer &sequencer, SequenceViewHost *host, QUndoSt
         if (!typing()) stopAll->click();
     });
     auto *remove = new QShortcut(QKeySequence::Delete, m_table);
-    connect(remove, &QShortcut::activated, this, [this] {
+    remove->setContext(Qt::WidgetWithChildrenShortcut); // not a Delete pressed elsewhere in the window
+    connect(remove, &QShortcut::activated, this, [this, selectedRows] {
         if (typing()) return;
-        const int row = m_table->currentRow();
+        const auto rows = selectedRows();
         Sequencer::Sequence s = sequence();
-        if (row < 0 || row >= int(s.steps.size())) return;
-        s.steps.erase(s.steps.begin() + row);
-        apply(s, QStringLiteral("Remove Step"));
+        if (rows.isEmpty() || rows.back() >= int(s.steps.size())) return;
+        for (auto row = rows.crbegin(); row != rows.crend(); ++row) s.steps.erase(s.steps.begin() + *row);
+        apply(s, rows.size() > 1 ? QStringLiteral("Remove Steps") : QStringLiteral("Remove Step"));
     });
     connect(m_table->verticalHeader(), &QHeaderView::sectionDoubleClicked, this, [this](int row) { m_seq.goTo(row); });
     connect(m_table, &QTableWidget::cellDoubleClicked, this, [this](int row, int column) {
@@ -396,6 +397,11 @@ SequenceView::SequenceView(Sequencer &sequencer, SequenceViewHost *host, QUndoSt
         if (!m_filling) QTimer::singleShot(0, this, [this] { store(); }); // not from inside the item's own change
     });
 
+    connect(m_table->itemDelegate(), &QAbstractItemDelegate::closeEditor, this, [this] {
+        QTimer::singleShot(0, this, [this] { // what changed elsewhere meanwhile is shown once the cell is left
+            if (m_stale && !editingCell()) rebuild();
+        });
+    });
     connect(m_table, &QTableWidget::currentCellChanged, this, [this](int row, int, int previousRow, int) {
         if (row != previousRow) scheduleInspectorUpdate();
     });
@@ -421,6 +427,12 @@ bool SequenceView::typing() const
     return qobject_cast<const QLineEdit *>(focus) || qobject_cast<const QAbstractSpinBox *>(focus) || qobject_cast<const QComboBox *>(focus);
 }
 
+bool SequenceView::editingCell() const
+{
+    const QWidget *focus = QApplication::focusWidget();
+    return typing() && !qobject_cast<const QComboBox *>(focus) && m_table->isAncestorOf(focus);
+}
+
 void SequenceView::showEvent(QShowEvent *event)
 {
     QWidget::showEvent(event);
@@ -442,14 +454,23 @@ void SequenceView::rebuild()
 {
     m_refreshAll = true;
     const auto selected = m_seq.sequenceId(m_seq.current());
-    if (selected == m_renderedSequence && typing() && m_table->isAncestorOf(QApplication::focusWidget())
+    if (selected == m_renderedSequence && editingCell()
         && m_table->rowCount() == int(sequence().steps.size())) { // keep the cell editor in the current sequence
+        m_stale = true;
         refresh();
         return;
     }
     m_renderedSequence = selected;
     m_filling = true;
+    m_stale = false;
     const Sequencer::Sequence s = sequence();
+    m_shown = s;
+    // A choice that has the keyboard keeps it, in the cell made again
+    int focusRow = -1, focusColumn = -1;
+    if (const QWidget *focus = QApplication::focusWidget())
+        for (int row = 0; row < m_table->rowCount(); ++row)
+            for (int column : {ActionColumn, TimelineColumn})
+                if (m_table->cellWidget(row, column) == focus) focusRow = row, focusColumn = column;
     const auto timelines = m_host ? m_host->timelines() : std::vector<std::pair<quint64, QString>>{};
     m_table->setRowCount(int(s.steps.size()));
     for (int row = 0; row < int(s.steps.size()); ++row) {
@@ -499,6 +520,7 @@ void SequenceView::rebuild()
         m_table->setCellWidget(row, ActionColumn, action);
         m_table->setCellWidget(row, TimelineColumn, timeline);
     }
+    if (QWidget *focus = m_table->cellWidget(focusRow, focusColumn)) focus->setFocus();
     m_filling = false;
     refresh();
 }
@@ -574,21 +596,34 @@ void SequenceView::refresh()
 void SequenceView::store()
 {
     if (m_filling) return;
+    if (m_renderedSequence != m_seq.sequenceId(m_seq.current())) return rebuild(); // the rows are another sequence's
+    using Action = core::timeline::Action;
     Sequencer::Sequence s = sequence();
-    for (int row = 0; row < m_table->rowCount() && row < int(s.steps.size()); ++row) {
-        Sequencer::Step &st = s.steps[size_t(row)];
-        if (const QTableWidgetItem *text = m_table->item(row, TextColumn)) st.description = text->text().toStdString();
-        if (const QTableWidgetItem *pre = m_table->item(row, PreWaitColumn)) st.preWait = pre->data(Qt::EditRole).toDouble();
-        if (const QTableWidgetItem *post = m_table->item(row, PostWaitColumn)) st.postWait = post->data(Qt::EditRole).toDouble();
-        if (!st.actions.empty() || st.preset || st.snapshot) continue; // a group: its actions as they are
-        if (auto *action = qobject_cast<QComboBox *>(m_table->cellWidget(row, ActionColumn))) st.action = pxs::core::timeline::Action(action->currentIndex());
-        if (auto *timeline = qobject_cast<QComboBox *>(m_table->cellWidget(row, TimelineColumn))) st.timeline = timeline->currentData().toULongLong();
-        if (const QTableWidgetItem *value = m_table->item(row, ValueColumn); value && !value->text().isEmpty()) {
-            if (st.action == pxs::core::timeline::Action::Speed) st.speed = value->data(Qt::EditRole).toDouble();
-            if (st.action == pxs::core::timeline::Action::Seek) st.seekTime = value->data(Qt::EditRole).toDouble();
-        }
+    for (int row = 0; row < m_table->rowCount() && row < int(m_shown.steps.size()); ++row) {
+        Sequencer::Step &shown = m_shown.steps[size_t(row)];
+        const auto found = std::find_if(s.steps.begin(), s.steps.end(), [&](const auto &step) { return step.runtimeId == shown.runtimeId; });
+        // Only what was edited here is written: the rest may have changed elsewhere meanwhile
+        const auto take = [&](auto member, const auto &value) {
+            if (shown.*member == value) return;
+            shown.*member = value;
+            if (found != s.steps.end()) (*found).*member = value;
+        };
+        const auto number = [&](int column, double Sequencer::Step::*member) {
+            if (const QTableWidgetItem *item = m_table->item(row, column)) take(member, item->data(Qt::EditRole).toDouble());
+        };
+        if (const QTableWidgetItem *text = m_table->item(row, TextColumn)) take(&Sequencer::Step::description, text->text().toStdString());
+        number(PreWaitColumn, &Sequencer::Step::preWait);
+        number(PostWaitColumn, &Sequencer::Step::postWait);
+        if (!shown.actions.empty() || shown.preset || shown.snapshot) continue; // a group: its actions as they are
+        const Action was = shown.action;
+        if (auto *action = qobject_cast<QComboBox *>(m_table->cellWidget(row, ActionColumn))) take(&Sequencer::Step::action, Action(action->currentIndex()));
+        if (auto *timeline = qobject_cast<QComboBox *>(m_table->cellWidget(row, TimelineColumn))) take(&Sequencer::Step::timeline, timeline->currentData().toULongLong());
+        if (shown.action != was) continue; // the value shown is still the other action's
+        if (was == Action::Speed) number(ValueColumn, &Sequencer::Step::speed);
+        if (was == Action::Seek) number(ValueColumn, &Sequencer::Step::seekTime);
     }
     apply(s, QStringLiteral("Edit Step"));
+    if (m_stale && !editingCell()) rebuild();
 }
 
 void SequenceView::apply(const Sequencer::Sequence &after, const QString &text)
@@ -882,7 +917,7 @@ QWidget *SequenceView::stepInspector(int row, QWidget *parent)
     save->setObjectName(QStringLiteral("applyStep"));
     layout->addWidget(save);
     const int sequenceIndex = m_seq.current();
-    connect(save, &QPushButton::clicked, panel, [this, step, description, timecode, pre, post, follow, sequenceIndex] {
+    connect(save, &QPushButton::clicked, this, [this, step, description, timecode, pre, post, follow, sequenceIndex] {
         if (sequenceIndex != m_seq.current()) return;
         auto after = sequence();
         const auto found = std::find_if(after.steps.begin(), after.steps.end(), [step](const auto &item) { return item.runtimeId == step->runtimeId; });
