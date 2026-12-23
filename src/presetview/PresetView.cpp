@@ -576,12 +576,14 @@ void PresetView::showScopeMenu(QWidget *anchor)
     menu.addAction(QCoreApplication::translate("pxs", "New custom scope…"), this, [this] { editScope(-1); });
     for (int i = 0; i < int(m_library.customScopes().size()); ++i) {
         auto *entry = menu.addMenu(QString::fromStdString(m_library.customScopes()[size_t(i)].name));
-        entry->addAction(QCoreApplication::translate("pxs", "Edit or rename…"), this, [this, i] { editScope(i); });
-        entry->addAction(QCoreApplication::translate("pxs", "Delete…"), this, [this, i] {
+        entry->addAction(QCoreApplication::translate("pxs", "Edit or rename…"), this, [this, i] {
+            if (i < int(m_library.customScopes().size())) editScope(i);
+        });
+        entry->addAction(QCoreApplication::translate("pxs", "Delete…"), this, [this, id = m_library.customScopes()[size_t(i)].id] {
             if (QMessageBox::question(this, QStringLiteral("Delete custom scope?"),
                     QStringLiteral("Presets linked to this scope will keep their parameters and become unlinked."),
                     QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) return;
-            m_library.removeCustomScope(m_library.customScopes()[size_t(i)].id); // the presets that followed it are unlinked
+            m_library.removeCustomScope(id); // the presets that followed it are unlinked
             rebuildScopes();
             emit customScopesChanged();
             emit presetsChanged();

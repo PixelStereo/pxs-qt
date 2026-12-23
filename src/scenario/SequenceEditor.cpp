@@ -109,8 +109,12 @@ QWidget *Scenario::sequenceEditor(QUndoStack *undo, QWidget *parent)
         QStringList names;
         const auto choices = m_presets;
         for (int i = 0; i < choices.size(); ++i) names << QString("%1 · %2").arg(i + 1).arg(choices[i].name);
-        const auto selected = QInputDialog::getItem(panel, tr("Preset cue"), tr("Preset"), names, 0, false);
-        appendPresetCue(int(names.indexOf(selected)), undo);
+        bool chosen = false; // cancelled, the dialog still gives its first item
+        const auto selected = QInputDialog::getItem(panel, tr("Preset cue"), tr("Preset"), names, 0, false, &chosen);
+        const auto at = names.indexOf(selected);
+        if (!chosen || at < 0) return;
+        for (int i = 0; i < m_presets.size(); ++i) // the presets may have changed while the dialog was open
+            if (m_presets[i].id == choices[at].id) return appendPresetCue(i, undo);
     });
     connect(group, &QPushButton::clicked, panel, [this, panel, edit] {
         QDialog dialog(panel);
