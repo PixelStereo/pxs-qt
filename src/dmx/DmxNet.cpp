@@ -140,7 +140,8 @@ bool Monitor::followGroups(QString *error)
 {
     if (m_sacn.state() != QAbstractSocket::BoundState) return true;
     m_syncGroups = m_sources.syncUniverses();
-    const QSet<int> universes = m_universes | QSet<int>(m_syncGroups.begin(), m_syncGroups.end());
+    QSet<int> universes = m_universes;
+    for (const int group : m_syncGroups) universes.insert(group);
     for (int old : m_groups - universes) {
         m_sacn.leaveMulticastGroup(QHostAddress(sacnGroup(old)), m_network);
         m_groups.remove(old);
