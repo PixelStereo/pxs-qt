@@ -234,11 +234,12 @@ QWidget *Scenario::timelineEditor(QUndoStack *undo, QWidget *parent)
     connect(rename, &QPushButton::clicked, panel, [this, panel] {
         const auto *current = animation(currentTimeline());
         if (!current) return;
-        const auto copy = *current;
+        const auto id = current->id;
         const auto name = QInputDialog::getText(panel, tr("Rename timeline"), tr("Name"), QLineEdit::Normal,
-                                               QString::fromStdString(copy.name)).trimmed();
-        if (name.isEmpty()) return;
-        auto edited = copy;
+                                               QString::fromStdString(current->name)).trimmed();
+        current = animation(id); // it may have been edited, or removed, while the dialog was open
+        if (name.isEmpty() || !current) return;
+        auto edited = *current;
         edited.name = name.toStdString();
         setAnimation(edited.id, edited);
     });

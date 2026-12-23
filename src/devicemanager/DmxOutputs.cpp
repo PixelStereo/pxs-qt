@@ -4,6 +4,7 @@
 #include <pxs/devicemanager/ProtocolColor.h>
 #include <pxs/devicemanager/RowList.h>
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFormLayout>
@@ -21,6 +22,7 @@
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace pxs::devicemanager {
 
@@ -42,20 +44,6 @@ QString delivery(const Output &o)
 }
 
 } // namespace
-
-// "DMX 1", "DMX 2"…: what the panel names a new output ("Art-Net 1", "sACN 2") says a protocol that the output can change
-bool numbered(QList<pxs::dmx::Output> &list)
-{
-    static const QRegularExpression generic(QStringLiteral("^(Art-Net|sACN) (\\d+)$"));
-    bool renamed = false;
-    for (auto &o : list)
-        if (const auto m = generic.match(o.name); m.hasMatch()) {
-            o.name = QStringLiteral("DMX %1").arg(m.captured(2));
-            renamed = true;
-        }
-    return renamed;
-}
-
 
 DmxOutputs::DmxOutputs(QObject *parent) : QObject(parent)
 {
@@ -152,19 +140,23 @@ DmxOutputs::DmxOutputs(QObject *parent) : QObject(parent)
     m_fields->hide();
 
     connect(m_add, &QPushButton::clicked, this, [this] {
+        commitTyping();
         Output o = Output::defaults(Protocol::ArtNet);
         o.enabled = false; // a new output is off until it is set up and switched on
         o.sourceName = m_sourceName;
         quint64 next = m_nextId ? std::max<quint64>(m_nextId(), 1) : 1;
         for (const Output &x : m_outputs) next = std::max(next, x.id + 1);
         o.id = next;
-        o.name = QStringLiteral("Art-Net %1").arg(m_outputs.size() + 1);
+        // The first number free, and no protocol in the name: the output can change it
+        const auto named = [this](const QString &name) { return std::any_of(m_outputs.begin(), m_outputs.end(), [&](const Output &x) { return x.name == name; }); };
+        for (int n = 1; o.name.isEmpty() || named(o.name); ++n) o.name = QStringLiteral("DMX %1").arg(n);
         m_outputs.append(o);
         refreshList();
         m_list->setCurrentRow(int(m_outputs.size()) - 1);
         emit outputsChanged(m_outputs, QStringLiteral("New DMX Output"), {});
     });
     connect(m_remove, &QPushButton::clicked, this, [this] {
+        commitTyping();
         const int row = selectedRow();
         if (row < 0) return;
         m_outputs.removeAt(row);
@@ -240,6 +232,12 @@ DmxOutputs::DmxOutputs(QObject *parent) : QObject(parent)
         if (m_side->isVisible()) refreshStates();
     });
     m_timer->start();
+}
+
+// What is being typed is the selected output's: taken before another one is shown in the same fields (a button need not take the keyboard)
+void DmxOutputs::commitTyping()
+{
+    if (QWidget *focus = QApplication::focusWidget(); focus && m_fields->isAncestorOf(focus)) focus->clearFocus();
 }
 
 int DmxOutputs::selectedRow() const
@@ -335,11 +333,12 @@ void DmxOutputs::refreshForm()
     m_none->setVisible(row < 0);
     if (row < 0) return;
     const Output &o = m_outputs[row];
+    const bool same = std::exchange(m_formId, o.id) == o.id; // what is typed stays, but not into another output
     const bool art = o.protocol == Protocol::ArtNet, unicast = o.delivery == Delivery::Unicast;
     m_updating = true;
     const QSignalBlocker b0(m_enabled), b1(m_protocol), b2(m_mode), b3(m_interface), b4(m_port), b5(m_rate), b6(m_priority), b7(m_transmission);
     m_enabled->setChecked(o.enabled);
-    if (!m_name->hasFocus()) m_name->setText(o.name);
+    if (!same || !m_name->hasFocus()) m_name->setText(o.name);
     m_protocol->setCurrentIndex(art ? 0 : 1);
     m_mode->clear();
     m_mode->addItems({art ? tr("Broadcast") : tr("Multicast"), tr("Unicast")});
@@ -361,12 +360,12 @@ void DmxOutputs::refreshForm()
         at = m_interface->count() - 1;
     }
     m_interface->setCurrentIndex(at);
-    if (!m_addresses->hasFocus()) m_addresses->setText(o.destinations.join(QStringLiteral(", ")));
+    if (!same || !m_addresses->hasFocus()) m_addresses->setText(o.destinations.join(QStringLiteral(", ")));
     m_port->setValue(o.port);
     m_rate->setRange(1, int(o.maxRate()));
     m_rate->setValue(int(std::lround(o.rate)));
     m_priority->setValue(o.priority);
-    if (!m_sourceNameEdit->hasFocus()) m_sourceNameEdit->setText(o.sourceName);
+    if (!same || !m_sourceNameEdit->hasFocus()) m_sourceNameEdit->setText(o.sourceName);
     m_transmission->setCurrentIndex(o.transmission == Transmission::Partial ? 1 : 0);
     m_layout->setRowVisible(m_addresses, unicast);
     m_layout->setRowVisible(m_priority, !art);

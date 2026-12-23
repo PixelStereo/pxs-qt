@@ -4,6 +4,7 @@
 #include <pxs/devicemanager/RowList.h>
 #include <pxs/devicemanager/SideFrame.h>
 
+#include <QApplication>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -73,6 +74,7 @@ void ListPage::select(quint64 id)
 
 void ListPage::add()
 {
+    if (QWidget *focus = QApplication::focusWidget(); focus && m_page && m_page->isAncestorOf(focus)) focus->clearFocus(); // what is typed is taken
     const quint64 id = create();
     refresh();
     if (id) select(id);
