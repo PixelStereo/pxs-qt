@@ -12,6 +12,7 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <cstdio>
+#include <memory>
 
 using namespace pxs;
 
@@ -81,5 +82,12 @@ int main(int argc, char **argv)
     CHECK(c["TYPE"] == "f" && c["RANGE"].toArray().at(0).toObject()["MAX"] == 1.0 && c["VALUE"].toArray().at(0).toDouble() == 0.4);
     CHECK(json("/detection/hands")["TYPE"] == "i" && json("/video/stop")["ACCESS"] == 2 && !json("/video/stop").contains("VALUE"));
     CHECK(json("/analysis/size")["RANGE"].toArray().at(0).toObject()["VALS"].toArray().size() == 3);
+    // A tree that goes before the widgets it bound (an application's member, its widgets destroyed after it) is not called back
+    {
+        QCheckBox later;
+        auto gone = std::make_unique<pxs::core::tree::Tree>();
+        pxs::bindToggle(*gone, "/later", &later);
+        gone.reset();
+    }
     return failures ? 1 : 0;
 }

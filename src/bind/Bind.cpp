@@ -38,7 +38,11 @@ void followLock(Tree &tree, const QString &path, QWidget *widget)
             wasEnabled->reset();
         }
     });
-    QObject::connect(widget, &QObject::destroyed, [&tree, id] { tree.removeObserver(id); });
+    // The tree may go first (a member of the window whose children these widgets are): its observer, and what it holds, go with it
+    QObject::connect(widget, &QObject::destroyed, [&tree, id, observing = std::weak_ptr(wasEnabled)] {
+        if (!observing.expired()) tree.removeObserver(id);
+    });
+    wasEnabled.reset(); // the observer alone holds it from here
 }
 }
 
