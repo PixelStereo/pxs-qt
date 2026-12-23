@@ -120,6 +120,7 @@ private slots:
     void removingATimelineClearsItsReferences();
     void aShowSurvivesARoundTrip();
     void aBadDocumentChangesNothing();
+    void removingAHeldVariableRecallsItsPresetThroughTheRulesLeft();
 };
 
 void ScenarioTest::aCrossingLaunchesOnce()
@@ -573,6 +574,36 @@ void ScenarioTest::aBadDocumentChangesNothing()
     }));
     QVERIFY(!s.scenario.fromJson(saved, [] { return false; })); // the host may refuse too
     QCOMPARE(s.scenario.toJson(), saved);
+}
+
+// The release writes while the rules of the removed variable are already gone: the graph must not still number them
+void ScenarioTest::removingAHeldVariableRecallsItsPresetThroughTheRulesLeft()
+{
+    Show s;
+    const Address out{2, "/out"};
+    const auto id = s.timeline("A", 10);
+    const auto hold = s.variable("hold", kSensor), level = s.variable("level");
+    s.scenario.simulate(kSensor, 1);
+    Trigger first, second;
+    first.source = variableAddress(hold);
+    first.target = {2, "/first"};
+    second.source = variableAddress(level);
+    second.target = out;
+    s.scenario.setTriggers({first, second});
+    scenario::Preset preset;
+    preset.name = "Release";
+    preset.entries = {{variableAddress(level), 0.25}};
+    preset.timing.fade = 0;
+    s.scenario.setPresets({preset});
+    core::sequence::Step step;
+    step.timeline = id;
+    step.control.holds[2] = hold;
+    step.control.release = {core::sequence::CueRelease::Mode::Preset, 1, s.scenario.presets().first().id};
+    s.scenario.cueTimeline(step);
+    QCOMPARE(s.state(id), State::Playing);
+    s.scenario.removeVariable(hold);
+    QCOMPARE(s.state(id), State::Stopped);
+    QCOMPARE(s.value(out), 0.25);
 }
 
 QTEST_MAIN(ScenarioTest)
