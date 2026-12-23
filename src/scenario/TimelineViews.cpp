@@ -41,6 +41,13 @@ private:
 class TimelineEditor final : public timelineview::AnimEditor
 {
 public:
+    void rename(const anim::Animation &timeline, const QString &name)
+    {
+        auto edited = timeline;
+        edited.name = name.toStdString();
+        store(timeline, edited, tr("Rename timeline"), {});
+    }
+
     TimelineEditor(Scenario &show, QUndoStack *undo, QWidget *parent)
         : AnimEditor(&show, undo, Layout::Side, true, parent), m_show(show)
     {
@@ -231,7 +238,7 @@ QWidget *Scenario::timelineEditor(QUndoStack *undo, QWidget *parent)
         const auto name = QInputDialog::getText(panel, tr("New timeline"), tr("Name")).trimmed();
         if (!name.isEmpty()) addTimeline(name);
     });
-    connect(rename, &QPushButton::clicked, panel, [this, panel] {
+    connect(rename, &QPushButton::clicked, panel, [this, panel, editor] {
         const auto *current = animation(currentTimeline());
         if (!current) return;
         const auto id = current->id;
@@ -239,9 +246,7 @@ QWidget *Scenario::timelineEditor(QUndoStack *undo, QWidget *parent)
                                                QString::fromStdString(current->name)).trimmed();
         current = animation(id); // it may have been edited, or removed, while the dialog was open
         if (name.isEmpty() || !current) return;
-        auto edited = *current;
-        edited.name = name.toStdString();
-        setAnimation(edited.id, edited);
+        editor->rename(*current, name);
     });
     connect(remove, &QPushButton::clicked, panel, [this, panel, undo] {
         confirmRemoveTimeline(panel, currentTimeline(), undo);
