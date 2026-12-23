@@ -8,6 +8,7 @@
 #include <QLabel>
 #include <QListWidget>
 #include <QNetworkInterface>
+#include <QPointer>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScrollArea>
@@ -122,7 +123,8 @@ void DmxPage::build()
     connect(m_in, &DmxInputs::inputsChanged, this, [this](const QList<DmxInput> &list, const QString &what) {
         const QList<DmxInput> before = m_inputList;
         m_inputList = list;
-        m_context.history.step(what, [this, before] { setInputs(before); }, [this, after = list] { setInputs(after); });
+        m_context.history.step(what, [page = QPointer(this), before] { if (page) page->setInputs(before); },
+                               [page = QPointer(this), after = list] { if (page) page->setInputs(after); });
         for (int i = 0; i < 2; ++i)
             if (before[i].enabled != list[i].enabled || before[i].interfaceAddress != list[i].interfaceAddress) startInput(i);
             else if (before[i].universes != list[i].universes) joinGroups();
@@ -139,12 +141,11 @@ void DmxPage::build()
         if (m_setting) return;
         const QList<pxs::dmx::Output> before = m_outputs;
         m_outputs = list;
-        const bool renamed = numbered(m_outputs);
         if (before != m_outputs)
-            m_context.history.step(tr("Edit DMX Outputs"), [this, before] { setOutputs(before); }, [this, after = m_outputs] { setOutputs(after); });
+            m_context.history.step(tr("Edit DMX Outputs"), [page = QPointer(this), before] { if (page) page->setOutputs(before); },
+                                   [page = QPointer(this), after = m_outputs] { if (page) page->setOutputs(after); });
         m_context.devices.setDmxOutputs({m_outputs.begin(), m_outputs.end()});
         submit();
-        if (renamed) QTimer::singleShot(0, this, [this] { m_panel->setOutputs(m_outputs); });
     });
     connect(m_grid, &pxs::dmx::ChannelGrid::outputChosen, this, [this](const QVector<int> &channels, int value) {
         Layer &layer = m_hand[universe()];
@@ -215,7 +216,6 @@ void DmxPage::setOutputs(const QList<pxs::dmx::Output> &outputs)
 {
     m_setting = true;
     m_outputs = outputs;
-    numbered(m_outputs);
     m_panel->setOutputs(m_outputs);
     m_context.devices.setDmxOutputs({m_outputs.begin(), m_outputs.end()});
     m_setting = false;

@@ -206,8 +206,8 @@ std::function<void()> TimecodeOutputsPage::addOutputs(QVBoxLayout *v, QWidget *p
                 column->addLayout(row);
                 connect(box, &QCheckBox::toggled, popup, [this, id, o, channel](bool checked) { setOutput(id, o, checked, channel ? channel->value() : 1); });
                 if (channel)
-                    connect(channel, &QSpinBox::editingFinished, popup, [this, id, o, box, channel, was = patch.channel] {
-                        if (box->isChecked() && channel->value() != was) setOutput(id, o, true, channel->value());
+                    connect(channel, &QSpinBox::editingFinished, popup, [this, id, o, box, channel] {
+                        if (box->isChecked()) setOutput(id, o, true, channel->value());
                     });
             }
             portpopup::show(popup, button);

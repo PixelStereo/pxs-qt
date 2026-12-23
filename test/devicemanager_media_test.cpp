@@ -106,6 +106,19 @@ static void timecodes()
                 box->setChecked(true);
                 pump([&] { return clocks.audioRoutes() == 1; }, 2000);
                 CHECK(clocks.audioRoutes() == 1 && popup->isVisible());
+                // Its channel, changed then put back while the popup is open
+                const auto names = popup->findChildren<QCheckBox *>(QStringLiteral("outputBox"));
+                auto *channel = popup->findChildren<QSpinBox *>(QStringLiteral("outputChannel")).value(names.indexOf(box));
+                CHECK(channel);
+                for (const int to : {5, 2, 1, 2}) {
+                    if (!channel) break;
+                    channel->setValue(to);
+                    emit channel->editingFinished();
+                    int sent = 0;
+                    for (const Patch &p : devices.find(id)->patches)
+                        if (devices.endpoint(p.endpoint)->kind == Kind::Audio) sent = p.channel;
+                    CHECK(sent == to);
+                }
                 popup->close();
             }
         }
