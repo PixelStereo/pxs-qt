@@ -30,6 +30,7 @@ application must write to build against it is listed under **Breaking**, with wh
 - The controls web page names no application ("Remote control").
 
 ### Fixed
+- Controls page: a hand that stops on a fader, a pad or a colour without letting go sends where it stopped (up to 33 ms of the movement were kept until it let go), and two fingers on a pad of several points both send theirs
 - `widgets`: Shift is ten times finer than the cursor however the drag goes; a range closed on one value opens again by both ends; the color wheel keeps its saturation in black.
 - Libraries: a group whose name was emptied shows the name it keeps.
 - Controls page: when it listens on one address, that one alone is told, an IPv6 address between brackets.
