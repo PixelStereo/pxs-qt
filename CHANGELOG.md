@@ -30,6 +30,8 @@ application must write to build against it is listed under **Breaking**, with wh
 - The controls web page names no application ("Remote control").
 
 ### Fixed
+- Remote view: a read-only value without a range is shown as it is, where it was held between 0 and 1, and a large whole number has all its digits; "Reset" of a value without a range gives the default the device announces, where it sent 1 at most
+- Open Recent: the whole path of a file is shown in its tooltip
 - Cue list: a name or a time typed in a cue that plays stays while it is typed: the cue's progress took it back twenty times a second
 - Cue list: a time finer than its field (a third of a second, a frame of timecode) is no longer rounded by opening its cell, nor by applying another field of the inspector
 - Cue list: a cue put or moved in the middle of a folder leaves two folders, where both halves stayed the same one

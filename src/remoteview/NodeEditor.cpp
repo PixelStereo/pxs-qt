@@ -47,7 +47,8 @@ NodeEditor::NodeEditor(controls::ParameterSource &source, const core::oscquery::
         auto *readout = new QLabel;
         readout->setObjectName(QStringLiteral("readout"));
         h->addWidget(readout, 1);
-        m_show = [this, readout] {
+        const bool whole = info.type == controls::ParamInfo::Type::Int;
+        m_show = [this, readout, whole] {
             switch (m_control.kind) {
             case Kind::Toggle: readout->setText(m_control.value >= 0.5 ? tr("On") : tr("Off")); break;
             case Kind::Text: readout->setText(convert::fromUtf8(m_control.text)); break;
@@ -59,7 +60,11 @@ NodeEditor::NodeEditor(controls::ParameterSource &source, const core::oscquery::
                               m_control.choices[std::size_t(std::clamp(int(m_control.value), 0, int(m_control.choices.size()) - 1))]));
                 break;
             case Kind::Button: readout->setText(tr("%1 received").arg(qulonglong(m_control.value))); break;
-            default: readout->setText(QString::number(m_control.value) + convert::fromUtf8(m_control.unit)); break;
+            default: { // the value itself: the control's is held within a range, and there may be none
+                const double value = m_source.value(0, m_control.boundParam).number().value_or(m_control.value);
+                readout->setText((whole ? QString::number(value, 'f', 0) : QString::number(value, 'g', 7)) + convert::fromUtf8(m_control.unit));
+                break;
+            }
             }
         };
     } else if (m_control.kind == Kind::Slider && !info.unbounded) {
@@ -172,7 +177,7 @@ NodeEditor::NodeEditor(controls::ParameterSource &source, const core::oscquery::
     if (!compact && !m_control.readOnly && m_control.kind == Kind::Slider && !info.defaultValue.isNil()) {
         auto *reset = new QPushButton(tr("Reset"));
         h->addWidget(reset);
-        const double def = m_control.def;
+        const double def = info.unbounded ? info.defaultValue.number().value_or(0.0) : m_control.def;
         connect(reset, &QPushButton::clicked, this, [this, def] {
             m_control.value = def;
             controls::setBound(m_control, m_source, def);

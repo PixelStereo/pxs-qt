@@ -21,6 +21,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeyEvent>
+#include <QLabel>
 #include <QPushButton>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -44,6 +45,9 @@ template <typename F> static bool pump(F done, int ms = 4000)
 static const char *kTree = R"({"FULL_PATH": "/", "CONTENTS": {
  "level":  {"FULL_PATH": "/level",  "TYPE": "f", "ACCESS": 3, "VALUE": [0.5], "RANGE": [{"MIN": 0, "MAX": 1}]},
  "free":   {"FULL_PATH": "/free",   "TYPE": "i", "ACCESS": 3, "VALUE": [4]},
+ "heat":   {"FULL_PATH": "/heat",   "TYPE": "f", "ACCESS": 1, "VALUE": [21.5]},
+ "frames": {"FULL_PATH": "/frames", "TYPE": "i", "ACCESS": 1, "VALUE": [12345678]},
+ "pitch":  {"FULL_PATH": "/pitch",  "TYPE": "f", "ACCESS": 3, "VALUE": [880], "DEFAULT_VALUE": [440]},
  "on":     {"FULL_PATH": "/on",     "TYPE": "T", "ACCESS": 3, "VALUE": [true]},
  "name":   {"FULL_PATH": "/name",   "TYPE": "s", "ACCESS": 3, "VALUE": ["a"]},
  "go":     {"FULL_PATH": "/go",     "TYPE": "N", "ACCESS": 2},
@@ -186,6 +190,23 @@ int main(int argc, char **argv)
         if (box) box->setValue(1000);
         const auto m = received();
         CHECK(m.types == "i" && m.args.value(0).toInt() == 1000);
+    }
+    { // no range announced: what is read is shown as it is, and a reset gives the device's own default
+        const auto readout = [&](const QString &path) {
+            auto e = editorOf(path);
+            auto *label = e->findChild<QLabel *>(QStringLiteral("readout"));
+            return label ? label->text() : QString();
+        };
+        CHECK(readout("/heat") == "21.5");
+        CHECK(readout("/frames") == "12345678");
+        auto e = editorOf("/pitch");
+        auto *reset = e->findChild<QPushButton *>();
+        CHECK(reset);
+        if (reset) reset->click();
+        const auto m = received();
+        CHECK(m.types == "f" && m.args.value(0).toDouble() == 440);
+        auto *box = e->findChild<QDoubleSpinBox *>();
+        CHECK(box && box->value() == 440);
     }
     {
         auto e = editorOf("/on");
