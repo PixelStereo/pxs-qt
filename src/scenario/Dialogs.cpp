@@ -83,7 +83,7 @@ void editTrigger(Scenario &show, QWidget *parent, int index)
         form->setRowVisible(threshold, launch && !finished);
         form->setRowVisible(edge, launch && !finished);
         form->setRowVisible(target, !launch && !finished);
-        for (auto *field : QList<QWidget *>{onlyWhile, debounce, mode, retrigger})
+        for (auto *field : QList<QWidget *>{debounce, mode, retrigger}) // onlyWhile holds a relay too
             form->setRowVisible(field, launch);
         form->setRowVisible(other, launch && mode->currentIndex() != 0);
     };

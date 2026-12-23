@@ -30,6 +30,9 @@ application must write to build against it is listed under **Breaking**, with wh
 - The controls web page names no application ("Remote control").
 
 ### Fixed
+- Scenario: a key edited while its timeline plays keeps where the track started from; a timeline that a rule no longer uses is left alone, and a rule whose timeline is gone is not kept.
+- Scenario: in the graph, a rule that is moved stays selected, and only the wheel zooms; a relay says what holds it.
+- Scenario: OK in the properties of a cue keeps a release that its field shows rounded.
 - Device manager: a MIDI port that appears no longer closes and opens again all the others.
 - Device manager: a value of an OSCQuery device written from elsewhere in the application is shown (`oscquery::Client::written`).
 - Device manager: the log keeps the lines being read when new ones come; they slid away under the eyes.

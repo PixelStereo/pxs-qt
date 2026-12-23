@@ -3,6 +3,9 @@
 
 #include <QtWidgets>
 
+#include <cmath>
+#include <utility>
+
 namespace pxs::scenario {
 namespace {
 
@@ -10,7 +13,7 @@ enum class Kind { Sensor, Rule, Timeline, Target };
 
 struct Node : QGraphicsRectItem {
     Node(Kind type, quint64 identity, const QString &title, const QString &detail, QPointF position)
-        : QGraphicsRectItem(0, 0, 208, 58), kind(type), index(identity)
+        : QGraphicsRectItem(0, 0, 208, 58), label(title), kind(type), index(identity)
     {
         const auto palette = current();
         const auto accent = kind == Kind::Timeline ? palette.secondaryAccent
@@ -44,7 +47,7 @@ struct Node : QGraphicsRectItem {
     QPointF input() const { return pos() + QPointF(0, 29); }
     QPointF output() const { return pos() + QPointF(208, 29); }
     QGraphicsSimpleTextItem *caption;
-    QString idleCaption;
+    QString idleCaption, label;
     Kind kind;
     quint64 index;
 };
@@ -216,10 +219,12 @@ public:
 protected:
     void wheelEvent(QWheelEvent *event) override
     {
-        m_autoFit = false;
-        const double factor = event->angleDelta().y() > 0 ? 1.15 : 1 / 1.15;
-        if (transform().m11() * factor >= 0.3 && transform().m11() * factor <= 2.4) scale(factor, factor);
         event->accept();
+        const int turned = event->angleDelta().y();
+        if (!turned) return; // sideways, or a trackpad's gesture that starts or ends
+        m_autoFit = false;
+        const double factor = std::pow(1.15, turned / 120.0);
+        if (transform().m11() * factor >= 0.3 && transform().m11() * factor <= 2.4) scale(factor, factor);
     }
 
 private:
@@ -261,12 +266,19 @@ private:
         }
         m_dirty = false;
         m_timelines.clear();
+        // What is selected stays so, unless a rule came or went: the rules are numbered
+        struct { Kind kind; quint64 index; QString label; } kept{Kind::Target, 0, {}};
+        const auto count = m_scenario.triggers().size();
+        const bool numbered = std::exchange(m_rules, count) == count;
+        if (const auto *node = selected(); node && (node->kind == Kind::Timeline || (node->kind == Kind::Rule && numbered)))
+            kept = {node->kind, node->index, node->label};
         scene()->clear();
         m_edges.clear();
         std::map<quint64, Node *> timelines;
-        const auto append = [this](Kind kind, quint64 id, const QString &title, const QString &detail, QPointF pos) {
+        const auto append = [this, &kept](Kind kind, quint64 id, const QString &title, const QString &detail, QPointF pos) {
             auto *item = new Node(kind, id, title, detail, pos);
             scene()->addItem(item);
+            if (kind != Kind::Target && kind == kept.kind && id == kept.index && title == kept.label) item->setSelected(true);
             if (kind == Kind::Timeline) m_timelines.append(item);
             return item;
         };
@@ -321,6 +333,7 @@ private:
     QUndoStack *m_undo;
     bool m_autoFit = true;
     QList<Node *> m_timelines;
+    qsizetype m_rules = 0;
     QList<Connection> m_edges;
     bool m_dirty = false;
     Node *m_origin = nullptr, *m_moved = nullptr;
