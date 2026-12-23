@@ -8,6 +8,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <ctime>
+#include <functional>
+#include <map>
 #include <thread>
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -223,6 +225,45 @@ int main(int argc, char **argv)
             if (decodeFrame(packet, true, f) && f.terminated) ++terminated;
         }
         CHECK(terminated >= 3);
+        sender.stop();
+    }
+
+    // A universe that is no longer sent on an output that stays: its stream is ended, the others go on, and it can come back
+    {
+        QUdpSocket receiver;
+        CHECK(receiver.bind(QHostAddress::LocalHost, 0));
+        Output o = Output::defaults(Protocol::Sacn);
+        o.id = 8;
+        o.delivery = Delivery::Unicast;
+        o.destinations = {"127.0.0.1"};
+        o.interfaceAddress = "127.0.0.1";
+        o.port = receiver.localPort();
+        const QByteArray levels(channelCount, char(99));
+        Sender sender;
+        sender.follow({o});
+        struct Seen { int live = 0, ended = 0, liveAfterEnd = 0; };
+        const auto hear = [&](const std::function<bool(std::map<int, Seen> &)> &enough) {
+            std::map<int, Seen> seen;
+            QElapsedTimer t;
+            for (t.start(); !enough(seen) && t.elapsed() < 3000;)
+                for (const QByteArray &packet : listen(receiver, 50, 1)) {
+                    Frame f;
+                    if (!decodeFrame(packet, true, f) || f.startCode) continue;
+                    Seen &u = seen[f.universe];
+                    if (f.terminated) ++u.ended;
+                    else ++(u.ended ? u.liveAfterEnd : u.live);
+                }
+            return seen;
+        };
+        sender.submit({{{8, 1}, levels}, {{8, 2}, levels}});
+        auto seen = hear([](auto &s) { return s[1].live > 1 && s[2].live > 1; });
+        CHECK(seen[1].live > 1 && seen[2].live > 1 && !seen[1].ended && !seen[2].ended);
+        sender.submit({{{8, 1}, levels}});
+        seen = hear([](auto &s) { return s[2].ended >= 3 && s[1].live > 5; });
+        CHECK(seen[2].ended == 3 && !seen[2].liveAfterEnd && !seen[1].ended && seen[1].live > 5);
+        sender.submit({{{8, 1}, levels}, {{8, 2}, levels}});
+        seen = hear([](auto &s) { return s[2].live > 1; });
+        CHECK(seen[2].live > 1 && !seen[2].ended);
         sender.stop();
     }
 
