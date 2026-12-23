@@ -108,6 +108,19 @@ void ListPage::refresh()
     const quint64 id = current();
     m_remove->setEnabled(id && removable(id));
     if (id != m_shown || (id && signature(id) != m_signature)) remake();
+    else if (id && offered(id) != m_offered && !busy()) remake(); // else the next look does it
+}
+
+bool ListPage::busy() const
+{
+    if (!m_page) return false;
+    for (const QObject *o = QApplication::activePopupWidget(); o; o = o->parent()) // not isAncestorOf: a popup is a window of its own
+        if (o == m_page) return true;
+    const QWidget *focus = QApplication::focusWidget();
+    if (!focus || !m_page->isAncestorOf(focus)) return false;
+    const auto *field = qobject_cast<const QLineEdit *>(focus);
+    if (!field) field = focus->findChild<QLineEdit *>(); // a spin box's
+    return field && field->isModified();
 }
 
 void ListPage::remake()
@@ -138,6 +151,7 @@ void ListPage::build()
     m_remove->setEnabled(m_shown && removable(m_shown));
     if (!m_shown) return;
     m_signature = signature(m_shown);
+    m_offered = offered(m_shown);
     QWidget *content = inspect(m_shown);
     if (!content) return;
     auto *scroll = new QScrollArea;
@@ -155,6 +169,7 @@ QLineEdit *ListPage::nameField(QFormLayout *form, std::function<QString()> name,
     connect(field, &QLineEdit::editingFinished, this, [field, name, rename] {
         const QString typed = field->text().trimmed();
         if (typed.isEmpty()) return field->setText(name());
+        field->setModified(false); // entered: no longer being typed
         if (typed != name()) rename(typed);
     });
     connect(&m_context.devices, &dev::Devices::changed, field, [field, name] {

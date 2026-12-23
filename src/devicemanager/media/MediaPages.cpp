@@ -110,7 +110,12 @@ QString TimecodePage::signature(quint64 id) const
     for (const Patch &p : d->patches) // what it is sent to is followed in place, so that the outputs stay open while they are switched
         if (p.direction == Direction::In)
             parts << QStringLiteral("%1/%2/%3/%4").arg(p.endpoint).arg(int(p.direction)).arg(p.channel).arg(m_context.devices.endpoint(p.endpoint) != nullptr);
-    parts << TimecodeOutputsPage::signature(id);
+    return parts.join(QLatin1Char(';'));
+}
+
+QString TimecodePage::offered(quint64 id) const
+{
+    QStringList parts{TimecodeOutputsPage::offered(id)};
     for (const Endpoint &e : m_timecodes.artNetInputs()) parts << qs(e.key());
     return parts.join(QLatin1Char(';'));
 }
@@ -200,6 +205,7 @@ QWidget *TimecodePage::inspect(quint64 id)
             edited.rate = pxs::core::timecode::TcRate(rate->currentIndex());
             if (pxs::core::timecode::Timecode::parse(start->text().toStdString(), edited.rate)) edited.start = start->text();
             else start->setText(edited.start);
+            start->setModified(false); // entered: no longer being typed
             edited.run = run->isChecked();
             m_context.history.edit(tr("Edit Timecode"), [&] { m_timecodes.setSettings(id, edited); });
             refresh();
@@ -309,8 +315,12 @@ QString AudioPage::signature(quint64 id) const
     if (!e) return {};
     QString users;
     for (const Device *d : ports::users(m_context.devices, id)) users += qs(d->name) + QLatin1Char(';');
-    return users + qs(e->audioDevice) + QLatin1Char(';') + m_context.devices.audioDeviceNames(true).join(QLatin1Char(',')) + QLatin1Char(';')
-        + m_context.devices.audioDeviceNames(false).join(QLatin1Char(',')) + (m_context.router.muted(Kind::Audio) ? QStringLiteral(";muted") : QString());
+    return users + qs(e->audioDevice) + (m_context.router.muted(Kind::Audio) ? QStringLiteral(";muted") : QString());
+}
+
+QString AudioPage::offered(quint64) const
+{
+    return m_context.devices.audioDeviceNames(true).join(QLatin1Char(',')) + QLatin1Char(';') + m_context.devices.audioDeviceNames(false).join(QLatin1Char(','));
 }
 
 QWidget *AudioPage::inspect(quint64 eid)

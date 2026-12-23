@@ -28,7 +28,7 @@ protected:
     void destroy(quint64 id) override;
     bool removable(quint64 id) const override;
     QWidget *inspect(quint64 id) override;
-    QString signature(quint64 id) const override;
+    QString offered(quint64 id) const override;
     virtual QString outputState(quint64 id, const pxs::core::device::Patch &patch) const; // how an Out patch is doing: empty here
 
     std::vector<Endpoint> midiPorts(bool inputs) const;

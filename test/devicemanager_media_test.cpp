@@ -13,6 +13,8 @@
 #include <QPushButton>
 #include <QSpinBox>
 #include <QLabel>
+#include <QLineEdit>
+#include <QPointer>
 #include <atomic>
 #include <cstdio>
 #include "TestLoop.h"
@@ -82,6 +84,7 @@ static void timecodes()
     // One line for each kind of timecode: the outputs it is sent to summed up on its button
     page.select(id);
     pump([] { return false; }, 120); // the lines follow what is connected on the page's beat
+    settle(); // a page made again meanwhile (a port of the machine that comes or goes) leaves nothing to be found
     {
         auto *mtc = page.findChild<QPushButton *>(QStringLiteral("outputsMtc"));
         auto *ltc = page.findChild<QPushButton *>(QStringLiteral("outputsLtc"));
@@ -90,7 +93,7 @@ static void timecodes()
             CHECK(mtc->text().contains(QStringLiteral("DmTest Midi")) && ltc->text().contains(QStringLiteral("No such output")));
             // Opened, the outputs are switched on and off in place, and the popup stays while they are
             ltc->click();
-            QWidget *popup = nullptr;
+            QPointer<QWidget> popup;
             for (QWidget *w : QApplication::topLevelWidgets())
                 if (w->objectName() == QStringLiteral("outputsPopup") && w->isVisible()) popup = w;
             CHECK(popup);
@@ -121,7 +124,42 @@ static void timecodes()
                         if (devices.endpoint(p.endpoint)->kind == Kind::Audio) sent = p.channel;
                     CHECK(sent == to);
                 }
-                popup->close();
+                // A port that comes while it is open waits for it to be closed
+                const quint64 plugged = devices.addEndpoint(ports::virtualMidi(QStringLiteral("Plugged in")));
+                page.refresh();
+                settle();
+                CHECK(popup && popup->isVisible());
+                if (popup) popup->close();
+                settle();
+                page.refresh();
+                settle();
+                const auto offered = [&](const QString &name) {
+                    const auto *source = page.findChild<QComboBox *>(QStringLiteral("source"));
+                    return source && source->findText(name, Qt::MatchContains) >= 0;
+                };
+                CHECK(offered(QStringLiteral("Plugged in")));
+                // And for what is being typed to be entered
+                page.activateWindow();
+                auto *start = page.findChild<QLineEdit *>(QStringLiteral("start"));
+                CHECK(start);
+                if (!start) return;
+                pump([&] { return page.isActiveWindow(); }, 2000);
+                start->setFocus();
+                CHECK(start->hasFocus());
+                start->selectAll();
+                start->insert(QStringLiteral("10:00:0"));
+                devices.removeEndpoint(plugged);
+                page.refresh();
+                settle();
+                start = page.findChild<QLineEdit *>(QStringLiteral("start"));
+                CHECK(start && start->text() == QStringLiteral("10:00:0"));
+                if (!start) return;
+                start->insert(QStringLiteral("0:00"));
+                emit start->editingFinished();
+                page.refresh();
+                settle();
+                CHECK(!offered(QStringLiteral("Plugged in")));
+                CHECK(clocks.settings(id).start == QStringLiteral("10:00:00:00"));
             }
         }
     }
