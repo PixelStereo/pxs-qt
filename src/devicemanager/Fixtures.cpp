@@ -16,6 +16,7 @@
 #include <QTableWidget>
 #include <QVBoxLayout>
 #include <algorithm>
+#include <functional>
 #include <utility>
 
 namespace pxs::devicemanager {
@@ -80,6 +81,23 @@ public:
         const Device *held = m_context.devices.find(m_device);
         if (!held || !held->manual) return false;
         Device d = *held;
+        write(d);
+        if (m_also) m_also(d);
+        const std::string invalid = d.validate();
+        const QString refused = m_context.devices.patchProblem(d);
+        if (!invalid.empty() || !refused.isEmpty()) {
+            m_problem->setText(refused.isEmpty() ? qs(invalid) : refused);
+            m_problem->show();
+            return false;
+        }
+        m_problem->hide();
+        bool done = false;
+        m_context.history.edit(tr("Edit Device"), [&] { done = m_context.devices.set(d); });
+        return done;
+    }
+
+    void write(Device &d) const // the patches as the table says them
+    {
         d.patches.clear();
         for (int r = 0; r < m_table->rowCount(); ++r) {
             auto *direction = qobject_cast<QComboBox *>(m_table->cellWidget(r, kDirection));
@@ -94,18 +112,8 @@ public:
             p.start = start->value();
             d.patches.push_back(p);
         }
-        const std::string invalid = d.validate();
-        const QString refused = m_context.devices.patchProblem(d);
-        if (!invalid.empty() || !refused.isEmpty()) {
-            m_problem->setText(refused.isEmpty() ? qs(invalid) : refused);
-            m_problem->show();
-            return false;
-        }
-        m_problem->hide();
-        bool done = false;
-        m_context.history.edit(tr("Edit Device"), [&] { done = m_context.devices.set(d); });
-        return done;
     }
+    void applyWith(std::function<void(Device &)> also) { m_also = std::move(also); } // as Addresses
 
     void addRow(const Patch &patch)
     {
@@ -141,6 +149,7 @@ private:
     quint64 m_device;
     QTableWidget *m_table;
     QLabel *m_problem;
+    std::function<void(Device &)> m_also;
 };
 
 // The universe the fixture sends in: one choice per (output, universe) it is patched on, and the channels as they are taken there
@@ -285,11 +294,15 @@ QWidget *FixturePage::inspect(quint64 id)
     auto *circuits = new QLabel(tr("Circuits"));
     circuits->setProperty("role", QStringLiteral("heading"));
     v->addWidget(circuits);
-    v->addWidget(new Addresses(m_context, id));
+    auto *addresses = new Addresses(m_context, id);
+    v->addWidget(addresses);
     auto *patched = new QLabel(tr("Patches"));
     patched->setProperty("role", QStringLiteral("heading"));
     v->addWidget(patched);
-    v->addWidget(new Patches(m_context, id));
+    auto *patches = new Patches(m_context, id);
+    v->addWidget(patches);
+    addresses->applyWith([patches](Device &d) { patches->write(d); });
+    patches->applyWith([addresses](Device &d) { addresses->write(d); });
     auto *universe = new QLabel(tr("Universe"));
     universe->setProperty("role", QStringLiteral("heading"));
     v->addWidget(universe);

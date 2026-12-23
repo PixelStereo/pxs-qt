@@ -264,6 +264,25 @@ static void fixtures()
     circuits.table()->item(1, 1)->setText(QStringLiteral("512")); // 16 bits on 512 and 513: it does not fit
     CHECK(!circuits.apply());
 
+    // On its page, one Apply takes both tables: the page is made again after it, and what was typed in the other would be lost
+    page.refresh();
+    settle(); // the page of before is gone
+    const auto table = [&page](const char *name) { return page.findChild<QTableWidget *>(QLatin1String(name)); };
+    const auto press = [&page](const char *name) { page.findChild<QPushButton *>(QLatin1String(name))->click(); };
+    const auto start = [&] { return qobject_cast<QSpinBox *>(table("patches")->cellWidget(0, 3)); };
+    table("addresses")->item(0, 0)->setText(QStringLiteral("/white"));
+    start()->setValue(101);
+    press("applyPatches");
+    CHECK(devices.find(id)->addresses[0].path == "/white" && devices.find(id)->patches[0].start == 101);
+    settle();
+    CHECK(table("addresses")->item(0, 0)->text() == QStringLiteral("/white") && start()->value() == 101);
+    table("addresses")->item(0, 0)->setText(QStringLiteral("/red"));
+    start()->setValue(201);
+    press("applyAddresses");
+    CHECK(devices.find(id)->addresses[0].path == "/red" && devices.find(id)->patches[0].start == 201);
+    context.history.stack().undo();
+    CHECK(devices.find(id)->addresses[0].path == "/white" && devices.find(id)->patches[0].start == 101);
+
     // A second fixture on the same channels is a clash the map shows; an undo takes the first one back
     page.add();
     CHECK(countOf(devices, Kind::Dmx) == 2);

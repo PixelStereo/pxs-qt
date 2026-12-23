@@ -6,6 +6,8 @@
 
 #include <QWidget>
 
+#include <functional>
+
 class QLabel;
 class QPushButton;
 class QTableWidget;
@@ -24,16 +26,20 @@ public:
     bool apply();                     // false: refused, and the reason is on the page
     QTableWidget *table() const { return m_table; }
     QString problem() const;          // what apply() last refused
+    void write(Device &device) const; // the addresses as the table says them
+    // Another part of the device edited on the same page: applied with the table, in the same step to undo. The page is made again
+    // once the device has changed, and what was typed there would be lost
+    void applyWith(std::function<void(Device &)> also) { m_also = std::move(also); }
 
 private:
     void fill();
-    Device edited() const; // the device as the table says it
 
     Context &m_context;
     quint64 m_device;
     QTableWidget *m_table;
     QLabel *m_problem;
     QPushButton *m_add, *m_remove, *m_apply;
+    std::function<void(Device &)> m_also;
 };
 
 } // namespace pxs::devicemanager
