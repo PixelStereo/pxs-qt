@@ -984,9 +984,12 @@ static void writtenElsewhere()
             const auto request = socket->readAll();
             const QByteArray value = "[" + QByteArray::number(level) + "]";
             asked += request.contains("?VALUE");
-            const QByteArray body = request.contains("HOST_INFO") ? QByteArray(R"({"NAME":"Polled","OSC_PORT":9,"EXTENSIONS":{}})")
-                : request.contains("VALUE") ? "{\"VALUE\":" + value + "}"
-                : R"({"FULL_PATH":"/","CONTENTS":{"level":{"FULL_PATH":"/level","ACCESS":3,"TYPE":"f","RANGE":[{"MIN":0,"MAX":1}],"VALUE":)" + value + "}}}";
+            const QByteArray body =
+                request.contains("HOST_INFO") ? QByteArray(R"({"NAME":"Polled","OSC_PORT":9,"EXTENSIONS":{}})")
+                : request.contains("VALUE")
+                    ? "{\"VALUE\":" + value + "}"
+                    : R"({"FULL_PATH":"/","CONTENTS":{"level":{"FULL_PATH":"/level","ACCESS":3,"TYPE":"f","RANGE":[{"MIN":0,"MAX":1}],"VALUE":)" +
+                          value + "}}}";
             socket->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
             socket->disconnectFromHost();
         });
@@ -1013,7 +1016,7 @@ static void writtenElsewhere()
         const int before = asked;
         pump([&] { return asked >= before + 2; });
         pump([] { return false; }, 100); // its answer has come, the next is not asked yet
-        level = value; // what the server has once it is written
+        level = value;                   // what the server has once it is written
         CHECK(client && client->write(QStringLiteral("/level"), {pxs::core::Value(value)}));
     };
     write(0.75);

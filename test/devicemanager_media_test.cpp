@@ -4,7 +4,6 @@
 #include <pxs/devicemanager/MediaPages.h>
 #include <pxs/devicemanager/PeakHold.h>
 
-
 #include <QApplication>
 #include <QTableView>
 #include <QUdpSocket>

@@ -335,7 +335,9 @@ class Score final : public QWidget {
         };
         connect(mode, &QComboBox::currentIndexChanged, &dialog, fields);
         fields();
-        const auto chosen = [=] { return Release{Release::Mode(mode->currentIndex()), seconds->value(), preset->currentData().toULongLong()}; };
+        const auto chosen = [=] {
+            return Release{Release::Mode(mode->currentIndex()), seconds->value(), preset->currentData().toULongLong()};
+        };
         const Release offered = chosen(); // as the fields can show it: rounded, without a preset that is gone
         auto weight = choice(tr("Timeline weight"), step.control.weight);
         auto depth = new QSpinBox;

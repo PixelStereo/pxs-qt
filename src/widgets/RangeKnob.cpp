@@ -244,10 +244,8 @@ void RangeKnob::mouseMoveEvent(QMouseEvent *e)
     const double fine = (e->modifiers() & Qt::ShiftModifier) ? 0.1 : 1.;
     m_dragged += (m_lastY - e->position().y()) / pixelsForRange * fine;
     m_lastY = e->position().y();
-    if (m_dragSpread)
-        editSpread(m_dragged);
-    else
-        editValue(fromNorm(m_dragged));
+    if (m_dragSpread) editSpread(m_dragged);
+    else editValue(fromNorm(m_dragged));
 }
 
 void RangeKnob::mouseReleaseEvent(QMouseEvent *)

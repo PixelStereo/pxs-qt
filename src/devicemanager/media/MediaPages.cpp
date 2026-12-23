@@ -381,12 +381,18 @@ QWidget *AudioPage::inspect(quint64 eid)
         clock.start();
         tap->setCallback([level, reading, clock, peak = PeakHold()](const float *s, size_t n) mutable {
             double sum = 0, top = 0;
-            for (size_t i = 0; i < n; ++i) { sum += double(s[i]) * s[i]; top = std::max(top, double(std::fabs(s[i]))); }
+            for (size_t i = 0; i < n; ++i) {
+                sum += double(s[i]) * s[i];
+                top = std::max(top, double(std::fabs(s[i])));
+            }
             const auto db = [](double x) { return x > 1e-6 ? 20 * std::log10(x) : -120.0; };
             const double rms = db(n ? std::sqrt(sum / double(n)) : 0);
             peak.hear(top, clock.elapsed());
             level->setValue(int(std::clamp((rms + 60) / 60, 0.0, 1.0) * 1000));
-            reading->setText(tr("%1 dB   peak %2 dB%3").arg(rms, 0, 'f', 1).arg(db(peak.top), 0, 'f', 1).arg(peak.clipped ? tr("   ● clip") : QString()));
+            reading->setText(tr("%1 dB   peak %2 dB%3")
+                                 .arg(rms, 0, 'f', 1)
+                                 .arg(db(peak.top), 0, 'f', 1)
+                                 .arg(peak.clipped ? tr("   ● clip") : QString()));
             QPalette palette = reading->palette();
             palette.setColor(QPalette::WindowText, peak.clipped ? pxs::current().bad : QPalette().color(QPalette::WindowText));
             reading->setPalette(palette);

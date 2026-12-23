@@ -161,7 +161,8 @@ QStringList Server::urls() const
     QStringList out;
     if (!m_server) return out;
     const auto url = [this](const QHostAddress &at) {
-        const QString host = at.protocol() == QAbstractSocket::IPv6Protocol ? QLatin1Char('[') + at.toString() + QLatin1Char(']') : at.toString();
+        const QString host =
+            at.protocol() == QAbstractSocket::IPv6Protocol ? QLatin1Char('[') + at.toString() + QLatin1Char(']') : at.toString();
         return QStringLiteral("http://%1:%2/control").arg(host).arg(m_server->serverPort());
     };
     const QHostAddress on = m_server->serverAddress();
@@ -170,8 +171,7 @@ QStringList Server::urls() const
     for (const QNetworkInterface &nif : QNetworkInterface::allInterfaces()) {
         if (!(nif.flags() & QNetworkInterface::IsUp) || (nif.flags() & QNetworkInterface::IsLoopBack)) continue;
         for (const QNetworkAddressEntry &e : nif.addressEntries())
-            if (e.ip().protocol() == QAbstractSocket::IPv4Protocol)
-                out << url(e.ip());
+            if (e.ip().protocol() == QAbstractSocket::IPv4Protocol) out << url(e.ip());
     }
     return out;
 }

@@ -65,7 +65,8 @@ int main(int argc, char **argv)
 
     // A number typed, with a point or a comma
     CHECK(convert::numberTyped(" 0,5 ") == 0.5 && convert::numberTyped("-1e3") == -1000.0 && convert::numberTyped("12") == 12.0);
-    CHECK(!convert::numberTyped("") && !convert::numberTyped("1,2,3") && !convert::numberTyped("low") && !convert::numberTyped("nan") && !convert::numberTyped("inf"));
+    CHECK(!convert::numberTyped("") && !convert::numberTyped("1,2,3") && !convert::numberTyped("low") && !convert::numberTyped("nan") &&
+          !convert::numberTyped("inf"));
 
     // The values of parameters in a file, by address
     {

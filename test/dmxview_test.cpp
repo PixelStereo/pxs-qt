@@ -87,7 +87,8 @@ static void levelControl()
     QCoreApplication::sendEvent(&control, &fine);
     CHECK(control.value() == 105);
     // macOS turns the wheel sideways while Shift is held
-    QWheelEvent sideways(QPointF(110, 50), QPointF(110, 50), QPoint(), QPoint(120, 0), Qt::NoButton, Qt::ShiftModifier, Qt::ScrollUpdate, false);
+    QWheelEvent sideways(QPointF(110, 50), QPointF(110, 50), QPoint(), QPoint(120, 0), Qt::NoButton, Qt::ShiftModifier, Qt::ScrollUpdate,
+                         false);
     QCoreApplication::sendEvent(&control, &sideways);
     CHECK(control.value() == 106);
 }

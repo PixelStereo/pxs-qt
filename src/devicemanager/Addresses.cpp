@@ -43,7 +43,10 @@ midi::Kind messageFrom(const QString &name)
 QString rangeText(double v) { return QString::number(v, 'g', QLocale::FloatingPointShortest); }
 
 // NaN when it is no number, which apply() refuses
-double rangeValue(const QString &text) { return convert::numberTyped(text).value_or(std::numeric_limits<double>::quiet_NaN()); }
+double rangeValue(const QString &text)
+{
+    return convert::numberTyped(text).value_or(std::numeric_limits<double>::quiet_NaN());
+}
 
 QStringList columns(Kind kind)
 {
@@ -131,12 +134,16 @@ void Addresses::addRow()
     const Device *d = m_context.devices.find(m_device);
     if (!d || !d->manual) return;
     const int row = m_table->rowCount();
-    const char *const prefix = d->kind == Kind::Osc ? "/value/" : d->kind == Kind::Dmx ? "/circuit/" : d->kind == Kind::Midi ? "/cc/" : nullptr;
+    const char *const prefix = d->kind == Kind::Osc    ? "/value/"
+                               : d->kind == Kind::Dmx  ? "/circuit/"
+                               : d->kind == Kind::Midi ? "/cc/"
+                                                       : nullptr;
     if (!prefix) return;
     int number = row + 1; // the next one that is not taken: a row may have been removed before the last
     const auto taken = [&] {
         for (int r = 0; r < row; ++r)
-            if (m_table->item(r, 0) && m_table->item(r, 0)->text().trimmed() == QLatin1String(prefix) + QString::number(number)) return true;
+            if (m_table->item(r, 0) && m_table->item(r, 0)->text().trimmed() == QLatin1String(prefix) + QString::number(number))
+                return true;
         return false;
     };
     while (taken()) ++number;

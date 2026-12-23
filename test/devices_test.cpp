@@ -1097,16 +1097,16 @@ static void aParameterSearched()
     };
     QObject here;
     CHECK(choose(&here, [](QLineEdit *field) {
-        QTest::keyClicks(field, QStringLiteral("/fader/150"));
-        QTest::keyClick(field, Qt::Key_Return);
-    }) == QStringLiteral("/fader/150"));
+              QTest::keyClicks(field, QStringLiteral("/fader/150"));
+              QTest::keyClick(field, Qt::Key_Return);
+          }) == QStringLiteral("/fader/150"));
     auto *view = new QObject;
     CHECK(choose(view, [view](QLineEdit *field) {
-        delete view;
-        QTest::keyClicks(field, QStringLiteral("/fader/7"));
-        QTest::qWait(200);
-        QTest::keyClick(field, Qt::Key_Return);
-    }).isEmpty());
+              delete view;
+              QTest::keyClicks(field, QStringLiteral("/fader/7"));
+              QTest::qWait(200);
+              QTest::keyClick(field, Qt::Key_Return);
+          }).isEmpty());
 }
 
 // What is told of a message may take its device away, and with it the socket the message came on (a cue on OSC that opens another show)

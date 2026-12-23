@@ -267,7 +267,11 @@ private:
         m_dirty = false;
         m_timelines.clear();
         // What is selected stays so, unless a rule came or went: the rules are numbered
-        struct { Kind kind; quint64 index; QString label; } kept{Kind::Target, 0, {}};
+        struct {
+            Kind kind;
+            quint64 index;
+            QString label;
+        } kept{Kind::Target, 0, {}};
         const auto count = m_scenario.triggers().size();
         const bool numbered = std::exchange(m_rules, count) == count;
         if (const auto *node = selected(); node && (node->kind == Kind::Timeline || (node->kind == Kind::Rule && numbered)))

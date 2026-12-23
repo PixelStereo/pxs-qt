@@ -336,7 +336,8 @@ void LogPage::refresh()
     m_seen = generation;
     QScrollBar *bar = m_view->verticalScrollBar();
     const bool atEnd = bar->value() >= bar->maximum() - 2; // following the end (or nothing to scroll yet)
-    const QPersistentModelIndex top = m_model->index(m_view->rowAt(0), 0); // read further up: it stays where it is as the oldest lines leave
+    const QPersistentModelIndex top =
+        m_model->index(m_view->rowAt(0), 0); // read further up: it stays where it is as the oldest lines leave
     const bool added = m_model->update(m_log.entries());
     if (atEnd) {
         if (added) m_view->scrollToBottom();
