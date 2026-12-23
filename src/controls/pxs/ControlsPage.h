@@ -185,44 +185,55 @@ inline constexpr char kScriptA[] = R"JS(
   // The position of a value on a slider (0..1) and back, through the curve of its gesture
   const toPos = (c, v) => { const span = c.max - c.min; return span ? Math.pow(clamp((v - c.min) / span, 0, 1), 1 / (c.curve || 1)) : 0; };
   const fromPos = (c, p) => { let v = c.min + (c.max - c.min) * Math.pow(clamp(p, 0, 1), c.curve || 1); const st = c.step || 0.01; v = Math.round((v - c.min) / st) * st + c.min; return clamp(Number(v.toFixed(6)), Math.min(c.min, c.max), Math.max(c.min, c.max)); };
+  // What the hands hold now: how to end each gesture. A page built again under a hand would never hear it let go, and a Hold button would
+  // stay on: a list that comes waits for the hands, and what builds the page all the same (another one is shown) ends the gestures first
+  const hands = new Set();
+  const held = (h, at) => { // a gesture that began at `at`: { move(p), end(p) }; ended once, by the hand or by the page
+    let last = at;
+    const g = { move: p => { last = p; h.move(p); }, end: p => { if (!hands.delete(g)) return; h.up(p || last); if (again && !hands.size) { again = false; render(); } } };
+    hands.add(g); return g;
+  };
   // A gesture on an element, whatever the browser has: pointer events, else touch and mouse. h.down(p) may refuse (false)
   function press(elm, h) {
-    let on = false, id = null;
+    let g = null, id = null;
+    const on = () => g && hands.has(g), down = p => { if (on() || h.down(p) === false) return false; g = held(h, p); return true; };
     if (window.PointerEvent) {
-      elm.addEventListener('pointerdown', e => { if (e.button > 0 || on) return; if (h.down({ x: e.clientX, y: e.clientY, e }) === false) return; on = true; id = e.pointerId; try { elm.setPointerCapture(id); } catch (_) {} e.preventDefault(); });
-      elm.addEventListener('pointermove', e => { if (on && e.pointerId === id) h.move({ x: e.clientX, y: e.clientY, e }); });
-      const end = e => { if (on && e.pointerId === id) { on = false; h.up({ x: e.clientX, y: e.clientY, e }); } };
+      const pt = e => ({ x: e.clientX, y: e.clientY, e });
+      elm.addEventListener('pointerdown', e => { if (e.button > 0 || !down(pt(e))) return; id = e.pointerId; try { elm.setPointerCapture(id); } catch (_) {} e.preventDefault(); });
+      elm.addEventListener('pointermove', e => { if (on() && e.pointerId === id) g.move(pt(e)); });
+      const end = e => { if (on() && e.pointerId === id) g.end(pt(e)); };
       elm.addEventListener('pointerup', end); elm.addEventListener('pointercancel', end);
     } else {
       const pt = e => { const t = e.changedTouches ? e.changedTouches[0] : e; return { x: t.clientX, y: t.clientY, e }; };
-      elm.addEventListener('touchstart', e => { if (on) return; if (h.down(pt(e)) === false) return; on = true; e.preventDefault(); }, { passive: false });
-      elm.addEventListener('touchmove', e => { if (on) { h.move(pt(e)); e.preventDefault(); } }, { passive: false });
-      const tend = e => { if (on) { on = false; h.up(pt(e)); } };
+      elm.addEventListener('touchstart', e => { if (down(pt(e))) e.preventDefault(); }, { passive: false });
+      elm.addEventListener('touchmove', e => { if (on()) { g.move(pt(e)); e.preventDefault(); } }, { passive: false });
+      const tend = e => { if (on()) g.end(pt(e)); };
       elm.addEventListener('touchend', tend); elm.addEventListener('touchcancel', tend);
       elm.addEventListener('mousedown', e => {
-        if (on || h.down(pt(e)) === false) return; on = true; e.preventDefault();
-        const mv = ev => h.move(pt(ev)), up = ev => { on = false; window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up); h.up(pt(ev)); };
+        if (!down(pt(e))) return; e.preventDefault();
+        const mv = ev => { if (on()) g.move(pt(ev)); }, up = ev => { window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up); g.end(pt(ev)); };
         window.addEventListener('mousemove', mv); window.addEventListener('mouseup', up);
       });
     }
   }
   // Several fingers at once on an element: down, move and up each get the finger's own id
   function presses(elm, h) {
-    const on = {};
+    const on = {}, down = p => { if (h.down(p) === false) return false; on[p.id] = held(h, p); return true; }, move = p => { if (on[p.id] && hands.has(on[p.id])) on[p.id].move(p); }, up = p => { const g = on[p.id]; delete on[p.id]; if (g) g.end(p); };
     if (window.PointerEvent) {
-      elm.addEventListener('pointerdown', e => { if (e.button > 0) return; if (h.down({ id: e.pointerId, x: e.clientX, y: e.clientY }) === false) return; on[e.pointerId] = 1; try { elm.setPointerCapture(e.pointerId); } catch (_) {} e.preventDefault(); });
-      elm.addEventListener('pointermove', e => { if (on[e.pointerId]) h.move({ id: e.pointerId, x: e.clientX, y: e.clientY }); });
-      const end = e => { if (on[e.pointerId]) { delete on[e.pointerId]; h.up({ id: e.pointerId, x: e.clientX, y: e.clientY }); } };
+      const pt = e => ({ id: e.pointerId, x: e.clientX, y: e.clientY });
+      elm.addEventListener('pointerdown', e => { if (e.button > 0 || !down(pt(e))) return; try { elm.setPointerCapture(e.pointerId); } catch (_) {} e.preventDefault(); });
+      elm.addEventListener('pointermove', e => move(pt(e)));
+      const end = e => up(pt(e));
       elm.addEventListener('pointerup', end); elm.addEventListener('pointercancel', end);
     } else {
       const each = (e, fn) => { for (let i = 0; i < e.changedTouches.length; i++) { const t = e.changedTouches[i]; fn({ id: 't' + t.identifier, x: t.clientX, y: t.clientY }); } e.preventDefault(); };
-      elm.addEventListener('touchstart', e => each(e, p => { if (h.down(p) !== false) on[p.id] = 1; }), { passive: false });
-      elm.addEventListener('touchmove', e => each(e, p => { if (on[p.id]) h.move(p); }), { passive: false });
-      const tend = e => each(e, p => { if (on[p.id]) { delete on[p.id]; h.up(p); } });
+      elm.addEventListener('touchstart', e => each(e, down), { passive: false });
+      elm.addEventListener('touchmove', e => each(e, move), { passive: false });
+      const tend = e => each(e, up);
       elm.addEventListener('touchend', tend, { passive: false }); elm.addEventListener('touchcancel', tend, { passive: false });
-      elm.addEventListener('mousedown', e => { const p = { id: 'm', x: e.clientX, y: e.clientY }; if (on.m || h.down(p) === false) return; on.m = 1; e.preventDefault();
-        const mv = ev => h.move({ id: 'm', x: ev.clientX, y: ev.clientY }), up = ev => { delete on.m; window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up); h.up({ id: 'm', x: ev.clientX, y: ev.clientY }); };
-        window.addEventListener('mousemove', mv); window.addEventListener('mouseup', up); });
+      elm.addEventListener('mousedown', e => { const pt = ev => ({ id: 'm', x: ev.clientX, y: ev.clientY }); if (on.m || !down(pt(e))) return; e.preventDefault();
+        const mv = ev => move(pt(ev)), end = ev => { window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', end); up(pt(ev)); };
+        window.addEventListener('mousemove', mv); window.addEventListener('mouseup', end); });
     }
   }
   function login(message) {
@@ -244,7 +255,7 @@ inline constexpr char kScriptA[] = R"JS(
         controls = m.list || []; if (m.filters) filterCat = m.filters; sizes = m.sizes || {}; inspectorMode = m.inspector === 'onDemand' ? 'onDemand' : 'always'; nameParts = Math.max(1, Math.min(4, m.nameParts | 0 || 2)); if (!editing) document.body.classList.remove('insp'); byId = {}; $('#title').textContent = m.title || 'Controls'; $('#toShow').hidden = !m.show;
         controls.forEach(c => { byId[c.id] = c; values[c.id] = c.kind === 'color' ? c.rgb : c.kind === 'pad' ? [c.x, c.y] : c.kind === 'adsr' ? c.adsr : c.kind === 'multi' ? c.values : c.kind === 'points' ? [].concat.apply([], c.points) : c.value; });
         sharedPage = !!m.sharedPage; if (sharedPage && m.page) showPageId(m.page, false);
-        if (busy && Date.now() - busyAt < 4000) again = true; else { busy = 0; render(); } // a gesture that never ended must not freeze the page
+        if (hands.size && (!busy || Date.now() - busyAt < 4000)) again = true; else render(); // a tile whose move never ended must not freeze the page
       } else if (m.t === 'values') { Object.assign(values, m.v || {}); update();
       } else if (m.t === 'stages') { if (stageHook) stageHook(m);
       } else if (m.t === 'page') { showPageId(m.id, true); }
@@ -549,9 +560,9 @@ inline constexpr char kScriptC2[] = R"JS(
     if (c.kind !== 'group' && c.kind !== 'toggle') {
       const bd = el('div', 'bd');
       const kindMsg = (v, h) => c.kind === 'adsr' ? { t: 'adsr', id: c.id, v } : c.kind === 'multi' ? { t: 'multi', id: c.id, v } : c.kind === 'points' ? { t: 'points', id: c.id, v, h } : { t: 'set', id: c.id, v };
-      const io = { begin: () => active.add(c.id), input: (v, h) => { values[c.id] = v; if (val) val.textContent = fmt(c, v); throttled(c.id, () => send(kindMsg(v, h))); },
+      const io = { begin: () => active.add(c.id), input: (v, h) => { values[c.id] = v; if (val) val.textContent = fmt(c, v); if (c.kind === 'button') send(kindMsg(v, h)); else throttled(c.id, () => send(kindMsg(v, h))); }, // a press is an event: each one goes, however close
         letGo: (v, i) => { send(kindMsg(v, [i])); send({ t: 'rel', id: c.id, i }); }, // one ball let go: the others go on
-        end: () => { active.delete(c.id); if (c.kind !== 'points') { send(kindMsg(values[c.id])); send({ t: 'rel', id: c.id }); } } };
+        end: () => { active.delete(c.id); if (c.kind !== 'points') { if (c.kind !== 'button') send(kindMsg(values[c.id])); send({ t: 'rel', id: c.id }); } } };
       t.api = widget(c, io); t.val = val; bd.appendChild(t.api.el); face.appendChild(bd);
     } else if (c.kind === 'toggle') {
       const bd = el('div', 'bd'), io = { begin() {}, input: v => send({ t: 'set', id: c.id, v }), end() {} };
@@ -599,9 +610,9 @@ inline constexpr char kScriptC2[] = R"JS(
   function saveLayout() {
     const o = {}; items.forEach(i => { o[i.c.id] = { x: i.x, y: i.y, w: i.w, h: i.h }; i.c.layout = { x: i.x, y: i.y, w: i.w, h: i.h }; });
     send({ t: 'layout', items: o });
-    if (again) { again = false; render(); }
   }
   function render() {
+    again = false; Array.from(hands).forEach(g => g.end());
     const list = pages(), grid = $('#grid');
     $('#login').hidden = true; grid.hidden = false;
     if (!list.some(p => p.id === pageId)) pageId = list.length ? list[0].id : -1;
