@@ -153,9 +153,6 @@ public:
     // The same, for a button: asks first when turning it on would send at once
     void switchOutputs(QWidget *parent, bool on);
     bool playing() const; // a timeline, a preset's fade or a cue is on its way
-    // The former names: outputs that are off
-    void setSimulation(bool on) { setOutputsEnabled(!on); }
-    bool simulation() const { return !m_outputs; }
     bool recall(int index);
     void transport(quint64 id, core::timeline::Action action, double value = 0);
     QJsonObject toJson() const;
@@ -215,7 +212,6 @@ signals:
     void frame();
     void eventAdded();
     void outputsChanged(bool on);
-    void simulationChanged(bool on); // the former name: true when the outputs are off
     void sessionChanged();
     void graphLayoutChanged();
 
