@@ -218,6 +218,9 @@ void menuOfAGroupMadeAgain()
     for (auto *action : menu.actions())
         if (action->text() == QLatin1String("Rename Group")) action->trigger();
     check(list.currentItem() == list.topLevelItem(0) && list.viewport()->findChild<QLineEdit *>(), "Rename opens the name of the group, on its new row");
+    const QString name = tree[0].name;
+    list.topLevelItem(0)->setText(0, QStringLiteral("  "));
+    check(tree[0].name == name && list.topLevelItem(0)->text(0) == name, "an emptied name is not taken, and the row says the one it keeps");
 }
 
 } // namespace

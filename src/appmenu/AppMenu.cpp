@@ -88,7 +88,7 @@ void AppMenu::rebuildRecent()
     m_recent->clear();
     const QStringList list = recentFiles();
     for (const QString &path : list) {
-        m_recent->addAction(QFileInfo(path).fileName(), this, [this, path] { emit openRecentRequested(path); })->setToolTip(path);
+        m_recent->addAction(QFileInfo(path).fileName().replace(QLatin1Char('&'), QLatin1String("&&")), this, [this, path] { emit openRecentRequested(path); })->setToolTip(path);
     }
     m_recent->setEnabled(!list.isEmpty());
     if (!list.isEmpty()) {

@@ -261,8 +261,15 @@ public:
             const quint64 g = it->data(0, m_list->groupRole()).toULongLong();
             if (m_access.filling() || !g || col != 0) return;
             const QString name = it->text(0).trimmed();
+            Tree tree = m_access.read();
+            const Node *held = findNode(tree, QStringLiteral("g%1").arg(g));
+            if (!held) return;
+            if (name.isEmpty() || name == held->name) { // nothing changes, and no list is made again: the row says what it keeps
+                if (it->text(0) != held->name) it->setText(0, held->name);
+                return;
+            }
             edit(QStringLiteral("Rename Group"), [&](Tree &t) {
-                if (Node *n = findNode(t, QStringLiteral("g%1").arg(g))) n->name = name.isEmpty() ? n->name : name;
+                if (Node *n = findNode(t, QStringLiteral("g%1").arg(g))) n->name = name;
             });
         });
         auto fold = [this](QTreeWidgetItem *it, bool open) { // kept (saved), not an undo step

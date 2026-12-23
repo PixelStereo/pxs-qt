@@ -30,6 +30,12 @@ application must write to build against it is listed under **Breaking**, with wh
 - The controls web page names no application ("Remote control").
 
 ### Fixed
+- `widgets`: Shift is ten times finer than the cursor however the drag goes; a range closed on one value opens again by both ends; the color wheel keeps its saturation in black.
+- Libraries: a group whose name was emptied shows the name it keeps.
+- Controls page: when it listens on one address, that one alone is told, an IPv6 address between brackets.
+- Envelope: a point no longer follows the mouse when the button was released while the window was hidden.
+- Filters: "Remove Target", chosen after the targets changed under the open menu, no longer removes another one.
+- Open Recent: a file whose name has an "&" shows it.
 - DMX view: with "active only", the selection stays on its channels when others appear or go; a level could be set on another channel.
 - DMX view: Shift and the wheel change a level on a Mac, where Shift turns the wheel sideways.
 - Scenario: a key edited while its timeline plays keeps where the track started from; a timeline that a rule no longer uses is left alone, and a rule whose timeline is gone is not kept.
