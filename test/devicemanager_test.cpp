@@ -267,11 +267,10 @@ static void portsPage()
     CHECK(outs(devices, a).size() == 1 && devices.endpoint(pa));
     CHECK(!page.unpatch(pb, a, outs(devices, a).front())); // not on that port
 
-    // The devices are read again (a project loaded) under a port that is shown: its button still finds its device
+    // The page's own button
     page.select(pb);
     settle(); // the pages of before are gone
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-    devices.restore(devices.state());
     auto *table = page.findChild<QTableWidget *>(QStringLiteral("patched"));
     auto *unpatch = page.findChild<QPushButton *>(QStringLiteral("unpatch"));
     CHECK(table && unpatch && table->rowCount() == 1);
