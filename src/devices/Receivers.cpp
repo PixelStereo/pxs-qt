@@ -109,13 +109,15 @@ void Receivers::syncDmx()
         const quint64 endpoint = Devices::dmxEndpointOf(output.id);
         const bool sacn = output.protocol == pxs::dmx::Protocol::Sacn;
         QSet<int> universes;
+        bool timecode = false; // Art-Net carries it on the port of its levels
         for (const Device *d : m_host.registry.devices())
-            if (d->kind == Kind::Dmx)
+            if (d->kind == Kind::Timecode && !sacn) timecode = timecode || patchedIn(*d, endpoint);
+            else if (d->kind == Kind::Dmx)
                 for (const Patch &p : d->patches)
                     if (p.endpoint == endpoint && p.direction == Direction::In && p.universe >= 1 &&
                         output.wireUniverse(p.universe) <= output.highestUniverse())
                         universes.insert(output.wireUniverse(p.universe));
-        if (universes.isEmpty()) continue;
+        if (universes.isEmpty() && !timecode) continue;
         const auto network = dmxInterface(output.interfaceAddress);
         if (!network.isValid()) continue;
         const DmxReceiverKey key{sacn, quint16(output.effectivePort()), network.index()};
@@ -139,6 +141,11 @@ void Receivers::syncDmx()
             });
             connect(monitor.get(), &pxs::dmx::Monitor::frameReceived, this, [this, receiverKey = key](bool, int universe) {
                 receiveDmx(receiverKey, universe);
+            }, Qt::QueuedConnection);
+            connect(monitor.get(), &pxs::dmx::Monitor::timecodeReceived, this, [this, receiverKey = key](const pxs::core::timecode::Timecode &tc) {
+                const auto readers = m_dmxReceiverOf; // who is told may edit the devices
+                for (const auto &[endpoint, source] : readers)
+                    if (source == receiverKey) emit timecodeReceived(endpoint, tc);
             }, Qt::QueuedConnection);
             m_dmxReceivers.emplace(key, std::move(monitor));
         }

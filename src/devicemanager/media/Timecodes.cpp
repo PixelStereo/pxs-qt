@@ -21,6 +21,14 @@ Timecodes::Timecodes(Context &context, std::vector<TimecodeExtra> extras)
     : m_context(context), m_extras(std::move(extras)), m_router(pxs::LtcOutput::make, pxs::LtcOutput::kRate)
 {
     connect(&m_context.devices, &dev::Devices::changed, this, [this] { sync(); });
+    connect(&m_context.devices, &dev::Devices::timecodeReceived, this, [this](quint64 endpoint, const pxs::core::timecode::Timecode &tc) {
+        std::vector<quint64> readers; // first: who is told of the time may edit the clocks
+        for (const auto &[id, t] : m_clocks)
+            if (t.artNet == endpoint) readers.push_back(id);
+        const auto *e = readers.empty() ? nullptr : m_context.devices.endpoint(endpoint);
+        const QString from = e ? ports::label(*e) : QString();
+        for (const quint64 id : readers) read(id, QStringLiteral("Art-Net"), from, tc);
+    });
     connect(&m_context.router, &Router::muteChanged, this, [this] { sync(); });
     // An input pulled out is let go, one plugged back in is read again
     connect(&m_media, &QMediaDevices::audioInputsChanged, this, [this] { sync(); });
@@ -64,7 +72,8 @@ bool Timecodes::online(quint64 id) const
 {
     if (m_context.router.muted(Kind::Timecode)) return false;
     const auto i = m_clocks.find(id);
-    return i != m_clocks.end() && (i->second.inputKey.isEmpty() || i->second.midi || i->second.audio);
+    return i != m_clocks.end() && (i->second.inputKey.isEmpty() || i->second.midi || i->second.audio ||
+                                    (i->second.artNet && m_context.devices.endpointOnline(i->second.artNet, Direction::In)));
 }
 
 QString Timecodes::listening(quint64 id) const
@@ -224,6 +233,7 @@ void Timecodes::closeInput(Clock &t)
     if (t.midi) t.midi->stop(t.token);
     t.midi.reset();
     t.audio.reset();
+    t.artNet = 0;
     t.inputKey.clear();
     t.listening.clear();
     t.last.clear();
@@ -231,29 +241,28 @@ void Timecodes::closeInput(Clock &t)
 
 void Timecodes::openInput(Clock &t, const pxs::core::device::Device &d)
 {
-    const pxs::core::device::Endpoint *e = nullptr;
-    for (const auto &p : d.patches)
-        if (p.direction == Direction::In && !e) e = m_context.devices.endpoint(p.endpoint);
-    if (!e) return closeInput(t);
+    const auto in = std::find_if(d.patches.begin(), d.patches.end(), [](const auto &p) { return p.direction == Direction::In; });
+    if (in == d.patches.end()) return closeInput(t);
+    const pxs::core::device::Endpoint *e = m_context.devices.endpoint(in->endpoint);
+    if (!e) { // a DMX output that was removed, or is not loaded yet
+        closeInput(t);
+        t.inputKey = QStringLiteral("gone");
+        t.listening = tr("Its input was removed");
+        return;
+    }
     const bool muted = m_context.router.muted(e->kind);
     // Part of the key: a port pulled out is let go, and opened again once it is back
     const bool there = e->kind == Kind::Audio
                            ? !AudioTap::input(qs(e->audioDevice)).isNull()
                            : e->isVirtual() || e->midiPort.empty() || pxs::midi::qtNames(pxs::midi::inputNames()).contains(qs(e->midiPort));
-    const QString key = QStringLiteral("%1/%2/%3/%4/%5/%6").arg(e->id).arg(qs(e->name), qs(e->midiPort), qs(e->audioDevice)).arg(muted).arg(there);
-    if (key == t.inputKey && (t.midi || t.audio)) return;
+    const bool artNet = dmxProtocol(e->id) == pxs::dmx::Protocol::ArtNet;
+    const QString key = QStringLiteral("%1/%2/%3/%4/%5/%6/%7").arg(e->id).arg(qs(e->name), qs(e->midiPort), qs(e->audioDevice)).arg(muted).arg(there).arg(artNet);
+    if (key == t.inputKey && (t.midi || t.audio || t.artNet)) return;
     closeInput(t);
     t.inputKey = key; // read from there, whether it opens or not: never a clock made here instead
     if (muted) { t.listening = tr("Muted"); return; }
     const quint64 id = d.id;
-    // On the owner's thread: the frame read
-    const auto got = [this, id](const QString &protocol, const QString &from, const pxs::core::timecode::Timecode &tc) {
-        const auto i = m_clocks.find(id);
-        if (i == m_clocks.end()) return;
-        i->second.clock->received(tc);
-        i->second.last = QString::fromStdString(tc.toString());
-        if (heard) heard(protocol, from, tc);
-    };
+    const auto got = [this, id](const QString &protocol, const QString &from, const pxs::core::timecode::Timecode &tc) { read(id, protocol, from, tc); };
     if (e->kind == Kind::Midi) {
         std::string error;
         // A virtual port is the one the devices hold already, by the same name
@@ -285,7 +294,36 @@ void Timecodes::openInput(Clock &t, const pxs::core::device::Device &d)
             }
         });
         t.audio = std::move(tap);
+    } else if (e->kind == Kind::Dmx) { // the devices listen: its levels come on the same port
+        t.listening = artNet ? ports::label(*e) : tr("sACN carries no timecode");
+        if (artNet) t.artNet = e->id;
     }
+}
+
+// On the owner's thread: the frame read
+void Timecodes::read(quint64 id, const QString &protocol, const QString &from, const pxs::core::timecode::Timecode &tc)
+{
+    const auto i = m_clocks.find(id);
+    if (i == m_clocks.end()) return;
+    i->second.clock->received(tc);
+    i->second.last = QString::fromStdString(tc.toString());
+    if (heard) heard(protocol, from, tc);
+}
+
+std::vector<pxs::core::device::Endpoint> Timecodes::artNetInputs() const
+{
+    std::vector<pxs::core::device::Endpoint> out;
+    for (const auto &output : m_context.devices.dmxOutputs())
+        if (const auto *e = m_context.devices.endpoint(dev::Devices::dmxEndpointOf(output.id)); e && output.protocol == pxs::dmx::Protocol::ArtNet)
+            out.push_back(*e);
+    return out;
+}
+
+std::optional<pxs::dmx::Protocol> Timecodes::dmxProtocol(quint64 endpoint) const
+{
+    for (const auto &output : m_context.devices.dmxOutputs())
+        if (dev::Devices::dmxEndpointOf(output.id) == endpoint) return output.protocol;
+    return std::nullopt;
 }
 
 } // namespace pxs::devicemanager

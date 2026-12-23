@@ -5,6 +5,7 @@
 #include "Dmx.h"
 
 #include <pxs/core/dmx/sources.h>
+#include <pxs/core/timecode/timecode.h>
 
 #include <QElapsedTimer>
 #include <QHostAddress>
@@ -117,6 +118,7 @@ signals:
     void logged(const QString &line); // one line for the application's log: "RX · Art-Net · U0 · 192… · seq 3 · 1=255"
     void problem(const QString &text); // something that does not stop it (a local unicast listener unavailable…)
     void frameReceived(bool sacn, int universe); // an external stream was updated
+    void timecodeReceived(const pxs::core::timecode::Timecode &timecode); // Art-Net's, of the master stream
 
 private:
     void drain(QUdpSocket *socket, bool sacn);

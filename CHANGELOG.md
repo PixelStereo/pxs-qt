@@ -6,6 +6,7 @@ application must write to build against it is listed under **Breaking**, with wh
 ## Unreleased
 
 ### Added
+- Art-Net timecode (ArtTimeCode): a clock of the Timecode page can read it, on the port and the card of an Art-Net output (`Devices::timecodeReceived`, `dmx::Monitor::timecodeReceived`). A clock whose input is a DMX output that was removed says so, it does not become a generator.
 - sACN universe synchronization: the universes of a console that synchronizes them change together. `dmx::Monitor` holds the levels until the Sync packet, joins the groups those packets come on, and logs each one. Such a console was not heard at all.
 - Scenario presets have stable ids, shows are validated before they replace the current one (format version 2 only), inputs are queued and replayed in order, automatic feedback loops are rejected; clipboard and undo stay with their sequence document; an update waits for the window to agree to close.
 - `pxs::coreui` (`pxs/SurfaceWidget.h`, `pxs/UiPainter.h`): the Qt host of pxs-core's shared widgets (`pxs::ui`). `SurfaceWidget`, `ControlWidget<T>` and `KnobWidget` give them mouse, touch, wheel and keyboard, text entry, menus and the color picker.

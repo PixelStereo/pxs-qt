@@ -44,8 +44,17 @@ namespace pxs::devicemanager {
 
 // ---- Timecode
 
+namespace {
+
+QString protocolOf(Kind kind)
+{
+    return kind == Kind::Midi ? QStringLiteral("MTC") : kind == Kind::Audio ? QStringLiteral("LTC") : QStringLiteral("Art-Net");
+}
+
+} // namespace
+
 TimecodePage::TimecodePage(Context &context, Timecodes &timecodes)
-    : TimecodeOutputsPage(context, tr("No timecode yet.\nPress + to make a clock, or to read one from MIDI (MTC) or audio (LTC).")), m_timecodes(timecodes)
+    : TimecodeOutputsPage(context, tr("No timecode yet.\nPress + to make a clock, or to read one from MIDI (MTC), audio (LTC) or Art-Net.")), m_timecodes(timecodes)
 {
     connect(&context.router, &Router::muteChanged, this, [this] { refresh(); });
 }
@@ -63,7 +72,10 @@ std::vector<ListPage::Row> TimecodePage::list() const
             if (p.direction == Direction::Out) ++sends;
             else if (const Endpoint *e = m_context.devices.endpoint(p.endpoint)) {
                 absent = ports::missing(m_context.devices, *e);
-                where = tr("%1 · %2").arg(e->kind == Kind::Midi ? tr("MTC") : tr("LTC"), ports::describe(m_context.devices, *e));
+                where = tr("%1 · %2").arg(protocolOf(e->kind), ports::describe(m_context.devices, *e));
+            } else {
+                absent = true;
+                where = m_timecodes.listening(d->id);
             }
         }
         if (sends) where += tr("  → %1").arg(sends);
@@ -95,8 +107,10 @@ QString TimecodePage::signature(quint64 id) const
     if (!d) return {};
     QStringList parts;
     for (const Patch &p : d->patches) // what it is sent to is followed in place, so that the outputs stay open while they are switched
-        if (p.direction == Direction::In) parts << QStringLiteral("%1/%2/%3").arg(p.endpoint).arg(int(p.direction)).arg(p.channel);
+        if (p.direction == Direction::In)
+            parts << QStringLiteral("%1/%2/%3/%4").arg(p.endpoint).arg(int(p.direction)).arg(p.channel).arg(m_context.devices.endpoint(p.endpoint) != nullptr);
     parts << TimecodeOutputsPage::signature(id);
+    for (const Endpoint &e : m_timecodes.artNetInputs()) parts << qs(e.key());
     return parts.join(QLatin1Char(';'));
 }
 
@@ -110,9 +124,12 @@ QWidget *TimecodePage::inspect(quint64 id)
     nameField(form, [this, id] { return m_context.devices.nameOf(id); }, [this, id](const QString &name) { renameDevice(id, name); });
 
     std::optional<Endpoint> in;
+    bool removed = false; // it reads a DMX output that is no longer there
     for (const Patch &p : d->patches)
-        if (p.direction == Direction::In)
+        if (p.direction == Direction::In) {
             if (const Endpoint *e = m_context.devices.endpoint(p.endpoint)) in = *e;
+            else removed = true;
+        }
 
     auto *source = new QComboBox;
     source->setObjectName(QStringLiteral("source"));
@@ -128,12 +145,21 @@ QWidget *TimecodePage::inspect(quint64 id)
         source->addItem(tr("LTC · %1").arg(ports::label(e)));
         choices->push_back(e);
     }
+    for (const Endpoint &e : m_timecodes.artNetInputs()) {
+        source->addItem(tr("Art-Net · %1").arg(ports::label(e)));
+        choices->push_back(e);
+    }
     int current = 0;
     for (size_t i = 1; i < choices->size(); ++i)
         if (in && (*choices)[i]->kind == in->kind && (*choices)[i]->key() == in->key()) current = int(i);
     if (in && !current) { // the input it reads is not on this machine now
-        source->addItem((in->kind == Kind::Midi ? tr("MTC · %1 (not here)") : tr("LTC · %1 (not here)")).arg(ports::label(*in)));
+        source->addItem(tr("%1 · %2 (not here)").arg(protocolOf(in->kind), ports::label(*in)));
         choices->push_back(in);
+        current = source->count() - 1;
+        absent::mark(source, current);
+    }
+    if (removed) { // until another source is chosen
+        source->addItem(m_timecodes.listening(id));
         current = source->count() - 1;
         absent::mark(source, current);
     }
@@ -145,7 +171,7 @@ QWidget *TimecodePage::inspect(quint64 id)
     });
 
     QLabel *listening = nullptr;
-    if (in) {
+    if (in || removed) {
         listening = new QLabel(m_timecodes.listening(id));
         form->addRow(tr("Listening to"), listening);
     } else {
@@ -437,7 +463,7 @@ static QString standard(const char *source) { return QCoreApplication::translate
 
 Manager::Page timecode(Context &context, Timecodes &timecodes)
 {
-    QString tip = standard("Clocks, read from MIDI or audio and sent as MTC and LTC");
+    QString tip = standard("Clocks, read from MIDI, audio or Art-Net and sent as MTC and LTC");
     for (const TimecodeExtra &extra : timecodes.extras()) tip += QStringLiteral(", ") + extra.label; // the application's own outputs
     return {standard("Timecode"), tip, railicons::timecode,
             new TimecodePage(context, timecodes), Kind::Timecode,

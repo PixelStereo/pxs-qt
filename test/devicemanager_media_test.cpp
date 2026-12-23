@@ -6,6 +6,7 @@
 
 #include <QApplication>
 #include <QTableView>
+#include <QUdpSocket>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QElapsedTimer>
@@ -217,6 +218,67 @@ static void audio()
     CHECK(ports::describe(devices, *devices.endpoint(used)) == QStringLiteral("Spk 2 (not here)"));
 }
 
+// A clock that reads Art-Net's timecode, on the port and the card of a DMX output
+static void artNetTimecode()
+{
+    namespace tc = pxs::core::timecode;
+    QUdpSocket probe;
+    CHECK(probe.bind(QHostAddress::LocalHost, 0));
+    auto output = pxs::dmx::Output::defaults(pxs::dmx::Protocol::ArtNet);
+    output.id = 1;
+    output.name = QStringLiteral("Console");
+    output.port = probe.localPort();
+    output.delivery = pxs::dmx::Delivery::Unicast;
+    output.interfaceAddress = QStringLiteral("127.0.0.1");
+    output.destinations = {QStringLiteral("127.0.0.1")};
+    probe.close();
+    dev::Devices devices(pxs::testing::testLoop(), QStringLiteral("DmTest"));
+    Context context(devices, QStringLiteral("DmTest"));
+    Timecodes clocks(context);
+    TimecodePage page(context, clocks);
+    QStringList heard;
+    clocks.heard = [&](const QString &protocol, const QString &from, const tc::Timecode &t) {
+        heard << protocol + QLatin1Char(' ') + from + QLatin1Char(' ') + QString::fromStdString(t.toString());
+    };
+    page.show();
+    page.add();
+    const quint64 id = page.current();
+    devices.setDmxOutputs({output});
+    settle();
+    auto *source = page.findChild<QComboBox *>(QStringLiteral("source"));
+    CHECK(source && source->findText(QStringLiteral("Art-Net · Console")) > 0);
+    if (!source) return;
+    source->setCurrentIndex(source->findText(QStringLiteral("Art-Net · Console")));
+    emit source->activated(source->currentIndex());
+    settle();
+    CHECK(clocks.online(id) && clocks.listening(id) == QStringLiteral("Console") && clocks.text(id) == QStringLiteral("--:--:--:--"));
+
+    QUdpSocket console;
+    const auto packet = tc::artnet::encode({{10, 20, 30, 12, tc::TcRate::Fps25}, 0});
+    const QByteArray bytes(reinterpret_cast<const char *>(packet.data()), qsizetype(packet.size()));
+    CHECK(console.writeDatagram(bytes, QHostAddress::LocalHost, quint16(output.port)) == bytes.size());
+    pump([&] { return !heard.isEmpty(); });
+    CHECK(heard == QStringList{QStringLiteral("Art-Net Console 10:20:30:12")} && clocks.text(id).startsWith(QStringLiteral("10:20:30:")));
+
+    // sACN carries none; an output that goes leaves the clock without a source, never made here instead
+    auto sacn = output;
+    sacn.protocol = pxs::dmx::Protocol::Sacn;
+    devices.setDmxOutputs({sacn});
+    CHECK(!clocks.online(id) && clocks.listening(id).contains(QStringLiteral("sACN")));
+    auto settings = clocks.settings(id);
+    settings.run = true;
+    clocks.setSettings(id, settings);
+    devices.setDmxOutputs({});
+    settle();
+    CHECK(!clocks.online(id) && !clocks.text(id).startsWith(QStringLiteral("01:")));
+    source = page.findChild<QComboBox *>(QStringLiteral("source"));
+    CHECK(source && source->currentText() == clocks.listening(id));
+    devices.setDmxOutputs({output}); // back: read again
+    CHECK(clocks.online(id));
+    page.setSource(id, std::nullopt);
+    CHECK(clocks.online(id) && clocks.text(id).startsWith(QStringLiteral("01:00:0")));
+}
+
 // The standard pages: badges that follow the devices, and what is saved comes back in another manager
 static void standardPages()
 {
@@ -267,6 +329,7 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("DmTest"));
     timecodes();
+    artNetTimecode();
     audio();
     standardPages();
     std::printf(failures ? "%d failure(s)\n" : "devicemanager: ok\n", failures);
