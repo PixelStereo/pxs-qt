@@ -30,6 +30,7 @@ application must write to build against it is listed under **Breaking**, with wh
 - The controls web page names no application ("Remote control").
 
 ### Fixed
+- Cues: splitting a group keeps its scene, its section, the variables that hold it and its release, which were lost; and Simplify Against Previous Cue is not offered after a cue that a variable may hold back
 - Timecode: a clock whose input is taken away while it runs no longer jumps to the last frame of that input, nor takes its rate
 - Remote view: a read-only value without a range is shown as it is, where it was held between 0 and 1, and a large whole number has all its digits; "Reset" of a value without a range gives the default the device announces, where it sent 1 at most
 - Open Recent: the whole path of a file is shown in its tooltip
