@@ -4,6 +4,7 @@
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QNetworkDatagram>
+#include <QThread>
 #include <QUdpSocket>
 #include <cstdint>
 #include <cstdio>
@@ -153,6 +154,8 @@ int main(int argc, char **argv)
             if (f.universe == 1) ++universe1;
         }
         CHECK(universe0 > 2 && universe1 > 2 && ordered); // a sequence of its own for each universe, 1..255
+        // Packets are counted once they have left: the last one may be here before it is
+        for (int i = 0; i < 200 && sender.state(1).packets < quint64(got.size()); ++i) QThread::msleep(5);
         CHECK(sender.state(1).level == OutputState::Ok && sender.state(1).packets >= quint64(got.size()));
         CHECK(sender.state(2).level == OutputState::Off);
 
