@@ -899,7 +899,8 @@ static void oscQuery()
     whole.type = "fff";
     whole.access = 3;
     whole.extendedType = {"color.rgb.r", "color.rgb.g", "color.rgb.b"};
-    for (int k = 0; k < 3; ++k) whole.range.push_back({pxs::core::Value(0.0), pxs::core::Value(1.0), {}, {}});
+    const pxs::core::tree::ArgRange unit{pxs::core::Value(0.0), pxs::core::Value(1.0), {}, {}};
+    whole.range.assign(3, unit); // copied: GCC 12 takes a moved one for uninitialized
     whole.get = [&] { return pxs::core::ValueList{pxs::core::Value(tint[0]), pxs::core::Value(tint[1]), pxs::core::Value(tint[2])}; };
     whole.set = [&](const pxs::core::ValueList &v) {
         for (std::size_t k = 0; k < 3 && k < v.size(); ++k) tint[k] = v[k].number().value_or(0.0);
