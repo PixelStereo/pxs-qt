@@ -395,11 +395,15 @@ inline constexpr char kScriptB2[] = R"JS(
   }
   // Words: sent on Enter or when the field is left; what the device says shows unless the field is being typed in
   function field(c) {
-    const f = el('input', 'field'); f.type = 'text'; f.maxLength = 4096; f.spellcheck = false; f.readOnly = !!c.ro; let sent = null;
-    const commit = () => { if (f.value === sent) return; sent = f.value; values[c.id] = f.value; send({ t: 'text', id: c.id, v: f.value }); };
+    const f = el('input', 'field'); f.type = 'text'; f.maxLength = 4096; f.spellcheck = false; f.readOnly = !!c.ro; let sent = null, kept = false, gone = false;
+    const commit = () => { if (gone || f.value === sent) return; sent = f.value; values[c.id] = f.value; send({ t: 'text', id: c.id, v: f.value }); };
     f.addEventListener('keydown', e => { if (e.key === 'Enter') { commit(); f.blur(); } else if (e.key === 'Escape') { f.value = sent == null ? '' : sent; f.blur(); } });
     f.addEventListener('change', commit);
-    return { el: f, set: x => { const v = x == null ? '' : String(x); if (document.activeElement !== f) f.value = v; sent = v; } };
+    f.addEventListener('blur', () => { if (kept) commit(); }); // what was put back by the page is no change for the browser
+    // The page is built again under the keyboard: what is typed goes on in the new field, and the old one sends nothing of it
+    const typing = () => { if (document.activeElement !== f) return null; gone = true; return [f.value, f.selectionStart, f.selectionEnd]; };
+    const type = s => { f.value = s[0]; f.focus({ preventScroll: true }); f.setSelectionRange(s[1], s[2]); kept = true; };
+    return { el: f, typing, type, set: x => { const v = x == null ? '' : String(x); if (document.activeElement !== f) f.value = v; sent = v; } };
   }
   function graph(c) {
     const root = el('div', 'graph'), s = sv('svg', { viewBox: '0 0 100 40', preserveAspectRatio: 'none' }, root), line = sv('polyline', { fill: 'none', 'stroke-width': '1.5', 'vector-effect': 'non-scaling-stroke' }, s);
@@ -627,13 +631,16 @@ inline constexpr char kScriptC2[] = R"JS(
         b.appendChild(cl); b.appendChild(x);
       }
     });
-    grid.textContent = ''; Object.keys(tiles).forEach(k => delete tiles[k]);
+    let typed = null, typedIn = 0;
+    Object.keys(tiles).forEach(k => { const a = tiles[k].api, w = a && a.typing && a.typing(); if (w) { typed = w; typedIn = k; } delete tiles[k]; });
+    grid.textContent = '';
     grid.classList.toggle('edit', editing);
     document.body.classList.toggle('insp', editing && inspectorMode === 'always');
     if (pageId < 0) { grid.appendChild(el('div', '', 'No control yet. Add a parameter from the application: right-click it › Add to Controls Page, or drag its address here.')).id = 'empty'; $('#edit').hidden = true; return; }
     items = layoutOf(pageItems(pageId));
     items.forEach(it => grid.appendChild(tile(it).el));
-    placeAll(); update(); if (editing) { sel.forEach(k => { if (!byId[k]) sel.delete(k); }); if (sheetId && !byId[sheetId]) sheetId = 0; markSel(); if (sel.size > 1) multiInspector(); else if (sheetId) { if (shapeOf(byId[sheetId]) !== sheetShape) openSheet(sheetId); else selectTile(sheetId); } else inspector(); }
+    placeAll(); update(); if (typed && tiles[typedIn] && tiles[typedIn].api && tiles[typedIn].api.type) tiles[typedIn].api.type(typed);
+    if (editing) { sel.forEach(k => { if (!byId[k]) sel.delete(k); }); if (sheetId && !byId[sheetId]) sheetId = 0; markSel(); if (sel.size > 1) multiInspector(); else if (sheetId) { if (shapeOf(byId[sheetId]) !== sheetShape) openSheet(sheetId); else selectTile(sheetId); } else inspector(); }
   }
   function update() {
     for (const id in tiles) {
