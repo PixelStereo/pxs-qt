@@ -713,7 +713,8 @@ void PresetView::selectPreset(int index)
 
 void PresetView::refreshPresetsList()
 {
-    const int current = m_presetList->currentRow();
+    const int row = m_presetList->currentRow();
+    const auto id = m_presetList->currentItem() ? m_presetList->currentItem()->data(Qt::UserRole).toByteArray().toStdString() : std::string();
     m_presetList->clear();
     for (size_t i = 0; i < m_library.size(); ++i) {
         const auto &p = m_library.presets()[i];
@@ -723,8 +724,9 @@ void PresetView::refreshPresetsList()
         item->setData(Qt::UserRole, QByteArray::fromStdString(p.id));
         m_presetList->addItem(item);
     }
-    if (current >= 0 && current < m_presetList->count()) m_presetList->setCurrentRow(current);
-    else if (m_presetList->count() > 0) m_presetList->setCurrentRow(0);
+    // The same preset, wherever it is now; gone, the one that took its row
+    const int kept = id.empty() ? -1 : indexOf(id);
+    if (m_presetList->count() > 0) m_presetList->setCurrentRow(kept >= 0 ? kept : std::clamp(row, 0, m_presetList->count() - 1));
     else showPresetDetails(-1);
 }
 

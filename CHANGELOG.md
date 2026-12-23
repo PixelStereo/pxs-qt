@@ -30,6 +30,10 @@ application must write to build against it is listed under **Breaking**, with wh
 - The controls web page names no application ("Remote control").
 
 ### Fixed
+- Cue list: a name or a time typed in a cue that plays stays while it is typed: the cue's progress took it back twenty times a second
+- Cue list: a time finer than its field (a third of a second, a frame of timecode) is no longer rounded by opening its cell, nor by applying another field of the inspector
+- Cue list: a cue put or moved in the middle of a folder leaves two folders, where both halves stayed the same one
+- Presets: the preset chosen stays chosen when one before it is removed
 - DMX fixtures: one whose output was removed keeps its patch, shown as "Removed output": Apply took it to the first output there was, or dropped the patch
 - OSCQuery: a choice among numbers with decimals stays shown once the device has sent it back
 - Filters: the filters may change while the name of one is typed (an undo, another target): no crash, and the name is not given to the one that took its place. A card dragged while its list was made again is no longer looked for in the list it left

@@ -582,6 +582,13 @@ int main(int argc, char **argv)
         check(library.size() == 3 && library.presets().back().name == "From the view", "the view's capture is in the application's library");
         libraryView.setLocked(0, true);
         check(library.isLocked(0), "and so is a lock");
+        libraryView.selectPreset(2);
+        library.remove(1);
+        libraryView.refresh();
+        check(library.size() == 2 && libraryView.currentPresetIndex() == 1, "the preset chosen stays so when one before it goes");
+        library.remove(1);
+        libraryView.refresh();
+        check(library.size() == 1 && libraryView.currentPresetIndex() == 0, "the last one gone, the one before it is chosen");
     }
 
     editorsOutliveNothing();
