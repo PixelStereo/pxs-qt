@@ -16,6 +16,7 @@
 #include <cmath>
 #include <deque>
 #include <functional>
+#include <utility>
 #include <vector>
 
 namespace pxs::curveview {
@@ -32,6 +33,7 @@ public:
         double biasAttack = 0.5, biasDecay = 0.5, biasRelease = 0.5;     // 0.5: straight
     };
     std::function<void(const Values &)> edited; // as it is dragged
+    std::function<void()> finished;             // the end of a drag that changed something, or of a key's step
     double longest = 10;                        // the longest attack, decay or release
     Shape shape = Shape::Exponential;
     bool hasHold = false, hasFinal = false;
@@ -209,7 +211,7 @@ protected:
         }
         m_drag = m_over;
         drag(point(m_drag) + by);
-        m_drag = -1;
+        release();
     }
     void mousePressEvent(QMouseEvent *e) override
     {
@@ -232,7 +234,7 @@ protected:
     void mouseReleaseEvent(QMouseEvent *e) override
     {
         if (e->button() != Qt::LeftButton) return e->ignore();
-        m_drag = -1;
+        release();
         update();
     }
     void leaveEvent(QEvent *) override
@@ -242,6 +244,11 @@ protected:
     }
 
 private:
+    void release()
+    {
+        m_drag = -1;
+        if (std::exchange(m_changed, false) && finished) finished();
+    }
     // The point in hand goes where the pointer (or an arrow) takes it
     void drag(const QPointF &q)
     {
@@ -274,6 +281,7 @@ private:
         default: break;
         }
         update();
+        m_changed = true;
         if (edited) edited(m_v);
     }
     void step()
@@ -390,6 +398,7 @@ private:
     }
     Values m_v;
     int m_drag = -1, m_over = -1;
+    bool m_changed = false; // since the point was taken
     int m_stage = 0; // playing: 1 attack, 2 hold, 3 decay, 4 sustain, 5 release
     double m_level = 0, m_fallFrom = 1, m_time = 0;
     QTimer *m_timer = nullptr;

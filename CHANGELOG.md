@@ -37,6 +37,7 @@ application must write to build against it is listed under **Breaking**, with wh
 - Timecode: a project loaded after another no longer gives its clocks the settings the first one had.
 - Scenario: renaming a timeline can be undone.
 - Scenario: OK in the dialog of a rule or a preset keeps what changed elsewhere meanwhile, and the properties of a cue keep a hold whose variable is gone.
+- Filter editor: dragging the envelope ends with a final `chainChanged`, as the other settings do; an application that saves only then missed it.
 - Scenario: renaming a variable, or changing its smoothing, no longer releases the cues it holds; an edit no longer drops a launch that waits for its turn, nor the minimum interval of the rules left as they were.
 - Scenario: a session replayed late keeps the recorded intervals through relays and variables; "Replay last input" starts from the values before that input, so a falling edge fires again; a recording no longer stops at an input that waited in the queue.
 - Scenario: a playhead or a speed driven by a track no longer fills the journal and the trace (a rewind still starts a new span); an animation that starts from the current value reads the device's while outputs are simulated.

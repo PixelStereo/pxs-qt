@@ -165,6 +165,26 @@ static void richFilters()
     CHECK(editor.findChildren<pxs::curveview::CurveLane *>().size() == 1); // the curve editor of the Curve filter
     CHECK(editor.findChild<QWidget *>("adsrCurve") != nullptr); // the envelope in the hand
     CHECK(decorated > 0 && extras == 3);
+    // The envelope dragged: its last step says the change is over, once, and a click that moves nothing says nothing
+    {
+        std::vector<bool> ends;
+        const auto told = QObject::connect(&editor, &FilterEditor::chainChanged, [&ends](const FilterChain &, bool final) { ends.push_back(final); });
+        auto *curve = static_cast<pxs::curveview::AdsrCurve *>(editor.findChild<QWidget *>("adsrCurve"));
+        curve->resize(300, 200);
+        const QPoint top = curve->point(pxs::curveview::AdsrCurve::AttackTop).toPoint();
+        QTest::mouseClick(curve, Qt::LeftButton, {}, top);
+        CHECK(ends.empty());
+        QTest::mousePress(curve, Qt::LeftButton, {}, top);
+        QTest::mouseMove(curve, top + QPoint(10, 0));
+        QTest::mouseMove(curve, top + QPoint(20, 0));
+        QTest::mouseRelease(curve, Qt::LeftButton, {}, top + QPoint(20, 0));
+        CHECK(ends.size() >= 2 && ends.back() && std::count(ends.begin(), ends.end(), true) == 1);
+        ends.clear();
+        QTest::keyClick(curve, Qt::Key_Space); // the keyboard: each arrow is a change of its own
+        QTest::keyClick(curve, Qt::Key_Right);
+        CHECK(!ends.empty() && ends.back());
+        QObject::disconnect(told);
+    }
     // The signal going into the curve marks it
     editor.setTrace(true, 0.4, {0.4, 0.4, 0.4});
     // The envelope sees the signal going in and the level coming out, and forgets them when the signal goes
