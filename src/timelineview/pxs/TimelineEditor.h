@@ -355,6 +355,7 @@ protected:
         bool xyPreview = false;
         double zoom = 1;                                          // values: the whole range / zoom
         double center = std::numeric_limits<double>::quiet_NaN(); // nan: the middle of the range
+        void wholeRange() { zoom = 1, center = std::numeric_limits<double>::quiet_NaN(); } // the axis and the path shown stay
     };
     LaneView &laneView(int track);
     void viewOfLane(int track, double lo, double hi, double *vlo, double *vhi);

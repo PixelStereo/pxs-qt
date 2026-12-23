@@ -342,6 +342,61 @@ static void colorKeyGoneWhilePicking()
     CHECK(edits == 0);
 }
 
+// Fit and All change what is seen of the axis shown, not the axis: once the rows are made again (an undo, another duration), it is still this one
+static void theAxisShownStaysAfterAFit(pxs::core::animation::Host &host)
+{
+    pxs::core::animation::Animation timeline;
+    timeline.id = 1;
+    pxs::core::animation::Track point;
+    point.name = "point";
+    point.path = "position";
+    point.axes = {named("x"), named("y")};
+    timeline.tracks = {point};
+    CHECK(timeline.tracks.front().isPoint());
+    for (const auto *button : {"Fit", "All"}) {
+        Editor editor(&host, &timeline);
+        editor.resize(900, 400);
+        editor.show();
+        editor.reload();
+        QApplication::processEvents();
+        const auto axis = [&editor] {
+            QComboBox *shown = nullptr;
+            for (auto *box : editor.findChildren<QComboBox *>(QStringLiteral("xyAnimationAxis")))
+                if (box->isVisibleTo(&editor)) shown = box;
+            return shown;
+        };
+        CHECK(axis());
+        if (!axis()) return;
+        axis()->setCurrentIndex(1);
+        emit axis()->activated(1);
+        for (auto *b : editor.findChildren<QPushButton *>())
+            if (b->text() == QLatin1String(button)) b->click();
+        timeline.duration += 1;
+        editor.reload();
+        QApplication::processEvents();
+        CHECK(axis() && axis()->currentIndex() == 1);
+    }
+}
+
+// A key put before the one that starts from the current value: that one is not the first any more, and says so
+static void onlyTheFirstKeyStartsFromTheCurrentValue()
+{
+    auto track = named("t");
+    track.keys.front().t = 1;
+    track.keys.front().isCurrentValue = true;
+    CurveLane curve;
+    curve.setTrack(track, 4, 0, 10);
+    curve.setView(0, 4, 0, 10);
+    curve.resize(600, 120);
+    curve.show();
+    pxs::core::animation::Track edited;
+    QObject::connect(&curve, &CurveLane::edited, &curve, [&](const pxs::core::animation::Track &t, int) { edited = t; });
+    const QPointF at(CurveLane::kMargin + 20, 60);
+    QMouseEvent press(QEvent::MouseButtonPress, at, curve.mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(&curve, &press);
+    CHECK(edited.keys.size() == 3 && !edited.keys[0].isCurrentValue && !edited.keys[1].isCurrentValue);
+}
+
 // 12 passes typed: they are not 1 pass on the way there, which would end what plays
 static void passesTypedAreTakenWhole(pxs::core::animation::Host &host)
 {
@@ -627,6 +682,8 @@ int main(int argc, char **argv)
     anArgumentTyped();
     theFlowOfARow();
     passesTypedAreTakenWhole(host);
+    theAxisShownStaysAfterAFit(host);
+    onlyTheFirstKeyStartsFromTheCurrentValue();
 
     if (failures) std::fprintf(stderr, "timelineview: %d check(s) failed\n", failures);
     else std::printf("timelineview: ok\n");

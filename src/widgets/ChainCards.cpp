@@ -116,7 +116,7 @@ bool ChainCard::eventFilter(QObject *watched, QEvent *event)
     if (event->type() == QEvent::KeyPress && list) {
         const auto key = static_cast<QKeyEvent *>(event)->key();
         if (key == Qt::Key_Up || key == Qt::Key_Down) {
-            list->requestMove(this, list->row(item) + (key == Qt::Key_Up ? -1 : 1));
+            list->requestMove(this, list->rowOf(this) + (key == Qt::Key_Up ? -1 : 1));
             return true;
         }
     }
@@ -203,8 +203,7 @@ ChainCardList::ChainCardList(QWidget *parent) : QListWidget(parent)
 void ChainCardList::addCard(ChainCard *card)
 {
     card->list = this;
-    card->item = new QListWidgetItem(this);
-    setItemWidget(card->item, card);
+    setItemWidget(new QListWidgetItem(this), card);
     card->show();
 }
 
@@ -216,7 +215,14 @@ void ChainCardList::fitCards()
             item(row)->setSizeHint(QSize(width, card->chainHeight()));
 }
 
-void ChainCardList::revealCard(const ChainCard *card) { scrollToItem(card->item); }
+void ChainCardList::revealCard(const ChainCard *card) { scrollToItem(item(rowOf(card))); }
+
+int ChainCardList::rowOf(const ChainCard *card) const
+{
+    for (int row = 0; row < count(); ++row)
+        if (itemWidget(item(row)) == card) return row;
+    return -1;
+}
 
 void ChainCardList::resizeEvent(QResizeEvent *event)
 {
@@ -260,12 +266,12 @@ void ChainCardList::dropEvent(QDropEvent *event)
     dropRow = -1;
     viewport()->update();
     event->acceptProposedAction();
-    card->dragTarget = before > row(card->item) ? before - 1 : before;
+    card->dragTarget = before > rowOf(card) ? before - 1 : before;
 }
 
 void ChainCardList::requestMove(ChainCard *card, int to)
 {
-    const int from = row(card->item);
+    const int from = rowOf(card);
     if (from < 0 || to < 0 || to >= count() || to == from) return;
     const bool hadFocus = card->grip->hasFocus();
     // Let the drag finish before the host replaces its widgets.
