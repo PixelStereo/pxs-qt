@@ -213,6 +213,7 @@ protected:
     }
     void mousePressEvent(QMouseEvent *e) override
     {
+        if (e->button() != Qt::LeftButton) return e->ignore(); // the menu's: its release never comes back here
         m_drag = nearest(e->position());
         update();
     }
@@ -228,8 +229,9 @@ protected:
         }
         drag(e->position());
     }
-    void mouseReleaseEvent(QMouseEvent *) override
+    void mouseReleaseEvent(QMouseEvent *e) override
     {
+        if (e->button() != Qt::LeftButton) return e->ignore();
         m_drag = -1;
         update();
     }

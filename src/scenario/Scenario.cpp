@@ -103,6 +103,8 @@ void Scenario::dropReferences(const std::function<bool(const Address &)> &gone, 
         return gone(r.source) || gone(r.target) || (timeline && (r.timeline == timeline || r.other == timeline
             || r.onlyWhile == timeline || r.completed == timeline));
     });
+    // At once: what follows writes values, and the graph numbers the rules as they are here
+    syncGraph();
     for (auto &item : m_presets)
         if (item.entries.removeIf([&](const auto &entry) { return gone(entry.target); })) item.syncValues();
     m_ramps.cancelIf([&](const OutputKey &key) { return gone({key.first, key.second}); });
