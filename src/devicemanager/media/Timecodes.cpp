@@ -114,6 +114,7 @@ QJsonObject Timecodes::snapshot() const
 
 void Timecodes::fromJson(const QJsonObject &all)
 {
+    m_settings.clear(); // a clock this project says nothing of does not take what the one before had
     for (auto i = all.begin(); i != all.end(); ++i) {
         const QJsonObject o = i->toObject();
         Settings s;
