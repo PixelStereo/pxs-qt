@@ -384,6 +384,9 @@ void AnimEditor::forgetView() { m_freshView = true; }
 void AnimEditor::deleteTrack(int index)
 {
     if (index < 0 || index >= int(m_edit.tracks.size())) return;
+    // What is being typed in a row is taken now, while the rows and the tracks still go together
+    if (QWidget *typing = QApplication::focusWidget(); typing && isAncestorOf(typing)) typing->clearFocus();
+    if (index >= int(m_edit.tracks.size())) return;
     m_edit.tracks.erase(m_edit.tracks.begin() + index);
     if (index < int(m_laneViews.size())) m_laneViews.erase(m_laneViews.begin() + index);
     m_selectedTrack = std::clamp(m_selectedTrack, 0, std::max(0, int(m_edit.tracks.size()) - 1));
@@ -404,6 +407,8 @@ void AnimEditor::reload()
         poll();
         return;
     }
+    // Other tracks: what is being typed in the rows was for those of before, it is left (hidden, a field gives what it holds)
+    for (TrackRow *r : m_rows) r->m_filling = true;
     m_has = has;
     m_edit = has ? a : pxs::core::animation::Animation();
     setEditorEnabled(has);

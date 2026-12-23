@@ -1,7 +1,7 @@
 #include "pxs/BeatClock.h"
 #include <pxs/ChangeFeed.h>
 
-#include <QJsonDocument>
+#include <pxs/Convert.h>
 
 namespace pxs {
 
@@ -9,12 +9,12 @@ BeatClock::BeatClock() : core::sequence::BeatClock(&changeFeed()) {}
 
 QJsonObject BeatClock::toJson() const
 {
-    return QJsonDocument::fromJson(QByteArray::fromStdString(core::sequence::BeatClock::toJson())).object();
+    return convert::jsonObjectFromText(core::sequence::BeatClock::toJson());
 }
 
 void BeatClock::fromJson(const QJsonObject &o)
 {
-    core::sequence::BeatClock::fromJson(QJsonDocument(o).toJson(QJsonDocument::Compact).toStdString());
+    core::sequence::BeatClock::fromJson(convert::toJsonText(o));
 }
 
 } // namespace pxs

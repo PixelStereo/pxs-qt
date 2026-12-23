@@ -156,6 +156,33 @@ static void channelGrid()
     view.setState(state);
     CHECK(encoder->value() == 200 && encoder->others() == 60);
 
+    // A preset is sent whatever the field already says: a channel that shows 0 can be held at 0
+    clickCell(1, 1);
+    CHECK(view.editorOpen() && chosen.size() == 1);
+    view.findChild<QPushButton *>("levelPreset0")->click();
+    CHECK(chosen.size() == 2 && chosen[1].first == QVector<int>{34} && chosen[1].second == 0);
+    // A level typed is sent once, whole, though the application's state comes in between the keys
+    auto *typed = view.findChild<QSpinBox *>("outputValue");
+    view.activateWindow();
+    QCoreApplication::processEvents();
+    typed->setFocus();
+    typed->selectAll();
+    for (const char digit : {'1', '0', '0'}) {
+        QTest::keyClick(typed, digit);
+        view.setState(state);
+    }
+    CHECK(chosen.size() == 2);
+    QTest::keyClick(typed, Qt::Key_Return);
+    CHECK(chosen.size() == 3 && chosen[2].second == 100);
+    view.setState(state); // which has not taken it: the field says what the state does
+    CHECK(typed->value() == 0);
+    // What is typed is its own channel's: a preset, or another channel, replaces it
+    typed->selectAll();
+    QTest::keyClick(typed, '7');
+    view.findChild<QPushButton *>("levelPreset0")->click();
+    CHECK(chosen.size() == 4 && chosen[3].second == 0 && typed->cleanText() == "0");
+    clickCell(2, 6);
+
     // Release is the application's to do
     release->click();
     CHECK(released.size() == 1 && released[0] == QVector<int>{71});
