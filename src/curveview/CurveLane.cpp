@@ -700,6 +700,7 @@ void CurveLane::mouseReleaseEvent(QMouseEvent *)
 
 void CurveLane::mouseDoubleClickEvent(QMouseEvent *e)
 {
+    if (e->button() != Qt::LeftButton) return mousePressEvent(e);
     const int k = keyAt(e->position());
     if (k < 0 || m_track.oscillating) return;
     select({k});

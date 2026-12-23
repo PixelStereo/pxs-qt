@@ -477,6 +477,24 @@ int main(int argc, char **argv)
         CHECK(curve.focusPolicy() & Qt::TabFocus);
         CHECK(edits == 1 && curve.values().attack > attack);
     }
+    // The envelope's points are taken by the left button alone: the right one is the menu's, and leaves none held
+    for (const auto button : {Qt::RightButton, Qt::LeftButton}) {
+        pxs::curveview::AdsrCurve curve;
+        curve.resize(300, 160);
+        int edits = 0;
+        curve.edited = [&](const pxs::curveview::AdsrCurve::Values &) { ++edits; };
+        for (int x = 0; x < 300 && !edits; x += 8)
+            for (int y = 0; y < 160 && !edits; y += 8) {
+                const QPointF from(x, y), to(x + 9, y + 9);
+                QMouseEvent press(QEvent::MouseButtonPress, from, curve.mapToGlobal(from), button, button, Qt::NoModifier);
+                QMouseEvent move(QEvent::MouseMove, to, curve.mapToGlobal(to), Qt::NoButton, button, Qt::NoModifier);
+                QMouseEvent release(QEvent::MouseButtonRelease, to, curve.mapToGlobal(to), button, Qt::NoButton, Qt::NoModifier);
+                QApplication::sendEvent(&curve, &press);
+                QApplication::sendEvent(&curve, &move);
+                QApplication::sendEvent(&curve, &release);
+            }
+        CHECK((edits > 0) == (button == Qt::LeftButton));
+    }
     if (failures) return 1;
     std::printf("filterview passed\n");
     return 0;

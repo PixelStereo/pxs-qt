@@ -193,6 +193,26 @@ static void keysGoneWhileTheMenuIsOpen()
     }
 }
 
+// Two quick right clicks on a key ask for its menu: only the left button deletes it with a double click
+static void onlyTheLeftButtonDeletesAKey()
+{
+    for (const auto button : {Qt::RightButton, Qt::LeftButton}) {
+        CurveLane curve;
+        curve.setTrack(named("t"), 4, 0, 10);
+        curve.setView(0, 4, 0, 10);
+        curve.resize(600, 120);
+        curve.show();
+        int edits = 0;
+        QObject::connect(&curve, &CurveLane::edited, &curve, [&] { ++edits; });
+        for (int y = 0; y < curve.height() && !edits; y += 4) {
+            const QPointF at(CurveLane::kMargin, y);
+            QMouseEvent click(QEvent::MouseButtonDblClick, at, curve.mapToGlobal(at), button, button, Qt::NoModifier);
+            QApplication::sendEvent(&curve, &click);
+        }
+        CHECK(edits == (button == Qt::LeftButton ? 1 : 0));
+    }
+}
+
 // The keys change (an undo, a remote message) while the color of one is being picked: it is not written past the end
 static void colorKeyGoneWhilePicking()
 {
@@ -481,6 +501,7 @@ int main(int argc, char **argv)
     colorKeyGoneWhilePicking();
     nameTypedWhileTheRowGoes(host);
     keysGoneWhileTheMenuIsOpen();
+    onlyTheLeftButtonDeletesAKey();
 
     if (failures) std::fprintf(stderr, "timelineview: %d check(s) failed\n", failures);
     else std::printf("timelineview: ok\n");
