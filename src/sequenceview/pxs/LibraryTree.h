@@ -366,7 +366,7 @@ public:
     static void styleGroup(QTreeWidgetItem *it, const librarytree::Node &node, int groupRole, const QString &members)
     {
         it->setText(0, node.name);
-        it->setData(0, groupRole, node.group);
+        it->setData(0, groupRole, qulonglong(node.group));
         it->setFirstColumnSpanned(true);
         QFont f = it->font(0);
         f.setBold(true);
