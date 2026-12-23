@@ -100,6 +100,7 @@ class ScenarioTest : public QObject
 private slots:
     void aCancelledPresetCueAddsNothing();
     void aTimelineRenamedKeepsWhatChangedMeanwhile();
+    void aTimelineRenamedIsUndone();
     void aCrossingLaunchesOnce();
     void aRelayFeedsAVariableThenADevice();
     void aFeedbackLoopIsRefused();
@@ -785,6 +786,32 @@ void ScenarioTest::aTimelineRenamedKeepsWhatChangedMeanwhile()
     rename->click();
     QCOMPARE(QString::fromStdString(s.scenario.animation(id)->name), QString("B"));
     QCOMPARE(s.scenario.animation(id)->duration, 7.);
+}
+
+void ScenarioTest::aTimelineRenamedIsUndone()
+{
+    Show s;
+    const auto id = s.timeline("A", 1);
+    s.scenario.setCurrentTimeline(id);
+    QUndoStack undo;
+    const std::unique_ptr<QWidget> view(s.scenario.timelineEditor(&undo));
+    const auto buttons = view->findChildren<QPushButton *>();
+    const auto rename = std::ranges::find_if(buttons, [](auto *b) { return b->text().startsWith("Rename"); });
+    QVERIFY(rename != buttons.end());
+    QTimer::singleShot(0, this, [] {
+        if (auto *dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget())) {
+            dialog->setTextValue("B");
+            dialog->accept();
+        }
+    });
+    (*rename)->click();
+    const auto name = [&] { return QString::fromStdString(s.scenario.animation(id)->name); };
+    QCOMPARE(name(), QString("B"));
+    QCOMPARE(undo.count(), 1);
+    undo.undo();
+    QCOMPARE(name(), QString("A"));
+    undo.redo();
+    QCOMPARE(name(), QString("B"));
 }
 
 QTEST_MAIN(ScenarioTest)
