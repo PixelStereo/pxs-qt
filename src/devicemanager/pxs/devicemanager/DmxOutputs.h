@@ -22,9 +22,6 @@ class QWidget;
 
 namespace pxs::devicemanager {
 
-// "DMX 1", "DMX 2"…: what the list names a new output ("Art-Net 1", "sACN 2") says a protocol that the output can change. True when renamed
-bool numbered(QList<pxs::dmx::Output> &list);
-
 class DmxOutputs : public QObject
 {
     Q_OBJECT
@@ -54,12 +51,14 @@ private:
     void refreshForm();
     void refreshStates();
     int selectedRow() const;
+    void commitTyping();
 
     QList<pxs::dmx::Output> m_outputs;
     std::function<pxs::dmx::OutputState(quint64)> m_state;
     std::function<quint64()> m_nextId;
     QString m_sourceName = QStringLiteral("pxs");
     bool m_updating = false;
+    quint64 m_formId = 0; // the output the settings show
     QWidget *m_side = nullptr, *m_form = nullptr, *m_fields = nullptr;
     QListWidget *m_list = nullptr;
     QFormLayout *m_layout = nullptr;

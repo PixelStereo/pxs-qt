@@ -4,6 +4,7 @@
 
 #include <QtWidgets>
 #include <algorithm>
+#include <utility>
 
 namespace pxs::dmx {
 
@@ -142,6 +143,7 @@ ChannelGrid::ChannelGrid(QWidget *parent) : QWidget(parent)
     m_value->setObjectName("outputValue");
     m_value->setRange(0, 255);
     m_value->setToolTip("Output level, 0–255");
+    m_value->setKeyboardTracking(false); // 100 typed is sent once, not as 1, 10, then 100
     tools->addWidget(m_value);
     for (const auto &preset : QList<QPair<QString, int>>{{"0", 0}, {"50%", 128}, {"Full", 255}}) {
         auto button = new QPushButton(preset.first);
@@ -149,7 +151,12 @@ ChannelGrid::ChannelGrid(QWidget *parent) : QWidget(parent)
         button->setCursor(Qt::PointingHandCursor);
         button->setToolTip(QString("Set output to %1").arg(preset.second));
         button->setStyleSheet("padding:4px 0;min-width:0");
-        connect(button, &QPushButton::clicked, this, [this, level = preset.second] { m_value->setValue(level); });
+        connect(button, &QPushButton::clicked, this, [this, level = preset.second] {
+            QSignalBlocker blocker(m_value);
+            m_value->setValue(level); // in place of what is being typed, if anything
+            blocker.unblock();
+            choose(level); // held there, even when it already showed it
+        });
         tools->addWidget(button);
     }
     m_release = new QPushButton("Release");
@@ -173,26 +180,29 @@ ChannelGrid::ChannelGrid(QWidget *parent) : QWidget(parent)
     connect(m_grid->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this] {
         if (m_editor->isVisible()) refreshEditor();
     });
-    connect(m_value, &QSpinBox::valueChanged, this, [this](int level) {
-        if (m_updating || !m_editable) return; // a monitor sends nothing
-        const QVector<int> channels = selectedChannels();
-        // Shown at once; the application's state confirms it
-        if (m_state.output.size() != 512) m_state.output = QByteArray(512, 0);
-        if (m_state.overridden.size() != 512) m_state.overridden = QBitArray(512, false);
-        for (int channel : channels) {
-            m_state.output[channel - 1] = char(level);
-            m_state.overridden.setBit(channel - 1);
-        }
-        m_encoder->setValue(level);
-        emit outputChosen(channels, level);
-        apply();
-    });
+    connect(m_value, &QSpinBox::valueChanged, this, &ChannelGrid::choose);
     connect(m_encoder, &LevelControl::valueChanged, m_value, &QSpinBox::setValue);
     connect(m_encoder, &LevelControl::editRequested, this, [this] {
         m_value->setFocus();
         m_value->selectAll();
     });
     connect(m_release, &QPushButton::clicked, this, [this] { emit releaseRequested(selectedChannels()); });
+}
+
+void ChannelGrid::choose(int level)
+{
+    if (m_updating || !m_editable) return; // a monitor sends nothing
+    const QVector<int> channels = selectedChannels();
+    // Shown at once; the application's state confirms it
+    if (m_state.output.size() != 512) m_state.output = QByteArray(512, 0);
+    if (m_state.overridden.size() != 512) m_state.overridden = QBitArray(512, false);
+    for (int channel : channels) {
+        m_state.output[channel - 1] = char(level);
+        m_state.overridden.setBit(channel - 1);
+    }
+    m_encoder->setValue(level);
+    emit outputChosen(channels, level);
+    apply();
 }
 
 void ChannelGrid::setState(const State &state)
@@ -315,8 +325,11 @@ void ChannelGrid::refreshEditor()
     // the application it changed
     const int current = m_channel->value();
     const int out = m_state.output.size() == 512 ? quint8(m_state.output[current - 1]) : 0;
+    // A level being typed stays while the state of the same channels comes in; it is sent once finished
+    const QVector<int> channels = selectedChannels();
+    const bool typing = std::exchange(m_levelOf, channels) == channels && m_value->hasFocus() && m_value->cleanText() != QString::number(m_value->value());
     m_updating = true;
-    m_value->setValue(out);
+    if (!typing) m_value->setValue(out);
     m_encoder->setValue(out);
     m_updating = false;
     if (!m_editor->isVisible()) return;

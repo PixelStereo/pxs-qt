@@ -3,9 +3,12 @@
 
 #include <QApplication>
 #include <algorithm>
+#include <QAction>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QContextMenuEvent>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QSlider>
 #include <QDoubleSpinBox>
@@ -99,6 +102,116 @@ protected:
 private:
     pxs::core::animation::Animation *m_timeline;
 };
+
+static pxs::core::animation::Track named(const char *name)
+{
+    pxs::core::animation::Track track;
+    track.name = name;
+    track.path = "level";
+    track.keys = {pxs::core::timeline::Key{0, 1, 0}, pxs::core::timeline::Key{2, 3, 0}};
+    return track;
+}
+
+static QLineEdit *nameField(Editor &editor, const QString &name)
+{
+    for (auto *field : editor.findChildren<QLineEdit *>())
+        if (field->text() == name && field->isVisibleTo(&editor)) return field;
+    return nullptr;
+}
+
+// A name being typed when its row goes away: it is not written to the track that takes its place, nor past the end
+static void nameTypedWhileTheRowGoes(pxs::core::animation::Host &host)
+{
+    for (const bool another : {false, true}) {
+        pxs::core::animation::Animation timeline;
+        timeline.id = 1;
+        timeline.duration = 4;
+        timeline.tracks = {named("one"), named("two")};
+        Editor editor(&host, &timeline);
+        editor.resize(900, 600);
+        editor.show();
+        editor.activateWindow();
+        editor.reload();
+        QApplication::processEvents();
+        QLineEdit *field = nameField(editor, another ? QStringLiteral("one") : QStringLiteral("two"));
+        CHECK(field);
+        if (!field) return;
+        field->setFocus();
+        CHECK(field->hasFocus());
+        field->selectAll();
+        field->insert(QStringLiteral("typed"));
+        if (another) { // the application shows another animation
+            timeline.id = 2;
+            timeline.tracks = {named("other")};
+            editor.reload();
+            CHECK(timeline.tracks.size() == 1 && timeline.tracks.front().name == "other");
+        } else {
+            editor.deleteTrack(1);
+            CHECK(timeline.tracks.size() == 1 && timeline.tracks.front().name == "one");
+        }
+        QApplication::processEvents();
+        CHECK(timeline.tracks.front().name == (another ? "other" : "one"));
+    }
+}
+
+// The keys go (an undo, a remote message) while the menu of the first one is open
+static void keysGoneWhileTheMenuIsOpen()
+{
+    pxs::core::animation::Track track = named("t"), color = track;
+    color.color = true;
+    CurveLane curve;
+    ColorLane colors;
+    curve.setTrack(track, 4, 0, 10);
+    curve.setView(0, 4, 0, 10);
+    colors.setTrack(color, 4);
+    colors.setView(0, 4);
+    track.keys.clear();
+    track.keys.shrink_to_fit();
+    color.keys = track.keys;
+    int edits = 0;
+    QObject::connect(&curve, &CurveLane::edited, &curve, [&] { ++edits; });
+    QObject::connect(&colors, &ColorLane::edited, &colors, [&] { ++edits; });
+    for (QWidget *lane : {static_cast<QWidget *>(&curve), static_cast<QWidget *>(&colors)}) {
+        lane->resize(600, 120);
+        lane->show();
+        QAction *start = nullptr;
+        for (int y = 0; y < lane->height() && !start; y += 4) {
+            const QPoint at(CurveLane::kMargin, y);
+            QContextMenuEvent ask(QContextMenuEvent::Mouse, at, lane->mapToGlobal(at));
+            QApplication::sendEvent(lane, &ask);
+            for (QAction *action : lane->findChildren<QAction *>())
+                if (action->text() == QStringLiteral("Start from the current value")) start = action;
+        }
+        CHECK(start);
+        if (!start) continue;
+        const auto *menu = qobject_cast<QMenu *>(start->parent());
+        CHECK(menu && menu->isVisible());
+        if (lane == &curve) curve.setTrack(track, 4, 0, 10);
+        else colors.setTrack(color, 4);
+        start->trigger();
+        CHECK(edits == 0);
+    }
+}
+
+// Two quick right clicks on a key ask for its menu: only the left button deletes it with a double click
+static void onlyTheLeftButtonDeletesAKey()
+{
+    for (const auto button : {Qt::RightButton, Qt::LeftButton}) {
+        CurveLane curve;
+        curve.setTrack(named("t"), 4, 0, 10);
+        curve.setView(0, 4, 0, 10);
+        curve.resize(600, 120);
+        curve.show();
+        int edits = 0;
+        QObject::connect(&curve, &CurveLane::edited, &curve, [&] { ++edits; });
+        for (int y = 0; y < curve.height() && !edits; y += 4) {
+            const QPointF at(CurveLane::kMargin, y);
+            QMouseEvent click(QEvent::MouseButtonDblClick, at, curve.mapToGlobal(at), button, button, Qt::NoModifier);
+            QApplication::sendEvent(&curve, &click);
+        }
+        CHECK(edits == (button == Qt::LeftButton ? 1 : 0));
+    }
+}
 
 // The keys change (an undo, a remote message) while the color of one is being picked: it is not written past the end
 static void colorKeyGoneWhilePicking()
@@ -386,6 +499,9 @@ int main(int argc, char **argv)
     }
 
     colorKeyGoneWhilePicking();
+    nameTypedWhileTheRowGoes(host);
+    keysGoneWhileTheMenuIsOpen();
+    onlyTheLeftButtonDeletesAKey();
 
     if (failures) std::fprintf(stderr, "timelineview: %d check(s) failed\n", failures);
     else std::printf("timelineview: ok\n");
