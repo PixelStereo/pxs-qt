@@ -114,8 +114,8 @@ private slots:
     void realInputsPlayWithTheOutputsOff();
     void switchingTheOutputsStopsNothing();
     void aHeartbeatIsLostWithTheOutputsOffToo();
-    void onlyTheLeftButtonActsInTheViews();
     void aReplayNeverReachesTheDevices();
+    void onlyTheLeftButtonActsInTheViews();
     void turningTheOutputsOnAsksWhilePlaying();
     void aPresetFadesAndReportsWhatItWrote();
     void removingATimelineClearsItsReferences();
@@ -409,6 +409,35 @@ void ScenarioTest::aHeartbeatIsLostWithTheOutputsOffToo()
     QTRY_COMPARE_WITH_TIMEOUT(s.state(id), State::Stopped, 1500);
 }
 
+void ScenarioTest::aReplayNeverReachesTheDevices()
+{
+    Show s;
+    const auto device = s.fixture();
+    Trigger relay;
+    relay.name = "relay";
+    relay.source = kSensor;
+    relay.target = {device, "/level"};
+    s.scenario.setTriggers({relay});
+    s.scenario.setOutputsEnabled(true);
+    s.scenario.startRecording();
+    s.scenario.simulate(kSensor, 1);
+    QCOMPARE(s.sent(device), 1.);
+    QTest::qWait(100);
+    s.scenario.simulate(kSensor, 0);
+    s.scenario.stopRecording();
+    QCOMPARE(s.sent(device), 0.);
+    s.scenario.replaySession();
+    QVERIFY(!s.scenario.outputsEnabled());
+    QTRY_COMPARE(s.value(relay.target), 1.);
+    QCOMPARE(s.sent(device), 0.);
+    s.scenario.setOutputsEnabled(true);
+    QVERIFY(!s.scenario.replaying());
+    QVERIFY(!s.scenario.fromJson({}));
+    QVERIFY(s.scenario.outputsEnabled());
+    QVERIFY(s.scenario.fromJson(s.scenario.toJson()));
+    QVERIFY(!s.scenario.outputsEnabled()); // a show opens with its outputs off
+}
+
 void ScenarioTest::onlyTheLeftButtonActsInTheViews()
 {
     Show s;
@@ -486,35 +515,6 @@ void ScenarioTest::onlyTheLeftButtonActsInTheViews()
     const auto *here = click(Qt::LeftButton, .25);
     QVERIFY(click(Qt::RightButton, .75) == here);
     QVERIFY(click(Qt::LeftButton, .75) != here);
-}
-
-void ScenarioTest::aReplayNeverReachesTheDevices()
-{
-    Show s;
-    const auto device = s.fixture();
-    Trigger relay;
-    relay.name = "relay";
-    relay.source = kSensor;
-    relay.target = {device, "/level"};
-    s.scenario.setTriggers({relay});
-    s.scenario.setOutputsEnabled(true);
-    s.scenario.startRecording();
-    s.scenario.simulate(kSensor, 1);
-    QCOMPARE(s.sent(device), 1.);
-    QTest::qWait(100);
-    s.scenario.simulate(kSensor, 0);
-    s.scenario.stopRecording();
-    QCOMPARE(s.sent(device), 0.);
-    s.scenario.replaySession();
-    QVERIFY(!s.scenario.outputsEnabled());
-    QTRY_COMPARE(s.value(relay.target), 1.);
-    QCOMPARE(s.sent(device), 0.);
-    s.scenario.setOutputsEnabled(true);
-    QVERIFY(!s.scenario.replaying());
-    QVERIFY(!s.scenario.fromJson({}));
-    QVERIFY(s.scenario.outputsEnabled());
-    QVERIFY(s.scenario.fromJson(s.scenario.toJson()));
-    QVERIFY(!s.scenario.outputsEnabled()); // a show opens with its outputs off
 }
 
 void ScenarioTest::turningTheOutputsOnAsksWhilePlaying()
