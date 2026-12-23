@@ -36,7 +36,7 @@ class OscQueryPage : public ListPage
     Q_OBJECT
 public:
     explicit OscQueryPage(Context &context);
-    quint64 addServer(const QString &hostPort); // as + does once the address is typed; 0: not an address
+    quint64 addServer(const QString &typed); // as + does once the address is typed; 0: not an address
 
 protected:
     std::vector<Row> list() const override;

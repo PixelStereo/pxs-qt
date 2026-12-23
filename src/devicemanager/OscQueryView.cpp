@@ -79,7 +79,7 @@ static QString shown(const QJsonArray &v) { return v.isEmpty() ? QString() : QSt
 
 OscQueryView::OscQueryView(Context &context, const QString &host, quint16 port, QWidget *parent,
                            std::shared_ptr<pxs::oscquery::Client> client)
-    : QWidget(parent), m_client(client ? client : std::make_shared<pxs::oscquery::Client>(context.devices.loop())), m_source(std::make_unique<Source>(*this, context)), m_label(QStringLiteral("%1:%2").arg(host).arg(port))
+    : QWidget(parent), m_client(client ? client : std::make_shared<pxs::oscquery::Client>(context.devices.loop())), m_source(std::make_unique<Source>(*this, context)), m_label(dev::hostPort(host, port))
 {
     auto *l = new QVBoxLayout(this);
     l->setContentsMargins(0, 0, 0, 0);

@@ -67,6 +67,11 @@ using Kind = pxs::core::device::Kind;
 using Direction = pxs::core::device::Direction;
 using Patch = pxs::core::device::Patch;
 
+// "host:port" as it is shown and typed; an IPv6 address is in brackets, "[::1]:9000"
+QString hostPort(const QString &host, int port);
+struct HostPort { QString host; int port = 0; }; // empty, 0: not said
+std::optional<HostPort> parseHostPort(const QString &typed); // "host:port", a host alone, a port alone; none: not a port
+
 class DmxBoard;
 class Receivers;
 class Transports;
