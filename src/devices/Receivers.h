@@ -1,8 +1,10 @@
 #pragma once
-// What comes in to Devices: the OSC sockets, MIDI ports and DMX monitors its IN patches ask for, and the values last received
+// What comes in to Devices: the OSC sockets, MIDI ports and DMX monitors its IN patches ask for. What a message is for, and the values
+// last received, are pxs-core's (device/inputs.h)
 #include "DevicesInternal.h"
 
 #include <pxs/DmxNet.h>
+#include <pxs/core/device/inputs.h>
 
 #include <QUdpSocket>
 
@@ -22,14 +24,14 @@ public:
         std::function<bool(quint16)> sentFrom;        // one of the ports Devices sends OSC from
         std::function<bool(const pxs::dmx::Frame &, const QHostAddress &, quint16)> ownsDmxFrame;
     };
-    explicit Receivers(Host host) : m_host(std::move(host)) {}
+    explicit Receivers(Host host);
     ~Receivers() override { m_midiReceivers.clear(); }
 
     void sync();  // the receivers the patches ask for, and no other
     void clear(); // none, and nothing received
-    void forget(quint64 device);
-    void closeMidi(quint64 endpoint) { m_midiReceivers.erase(endpoint); } // the next sync opens it again
-    const double *value(quint64 device, const QString &path) const;      // the last received; null: none
+    void forget(quint64 device) { m_inputs.forget(device); }
+    void closeMidi(quint64 endpoint); // the next sync opens it again
+    const double *value(quint64 device, const QString &path) const { return m_inputs.value(device, utf8(path)); } // the last received; null: none
     bool hasMidi(quint64 endpoint) const { return m_midiReceivers.count(endpoint) != 0; }
     bool hasOsc(quint16 port) const { return m_oscReceivers.count(port) != 0; }
     bool hasDmx(quint64 endpoint) const;
@@ -44,7 +46,6 @@ private:
         std::shared_ptr<pxs::midi::SharedInput> port;
         int subscription = 0;
         std::shared_ptr<int> lifetime = std::make_shared<int>();
-        std::array<std::array<int, 64>, 16> controls{};
 
         ~MidiReceiver()
         {
@@ -55,17 +56,15 @@ private:
     using DmxReceiverKey = std::tuple<bool, quint16, int>; // sACN, UDP port, network interface
     void syncDmx();
     void receiveDmx(const DmxReceiverKey &key, int universe);
-    void receiveMidi(quint64 endpoint, const pxs::core::midi::Message &message);
     void receiveOsc(QUdpSocket &socket);
-    void store(quint64 id, const QString &path, double value);
 
     Host m_host;
+    pxs::core::device::Inputs m_inputs{m_host.registry};
     std::map<quint64, std::unique_ptr<MidiReceiver>> m_midiReceivers;
     std::map<quint16, std::unique_ptr<QUdpSocket>> m_oscReceivers;
     std::map<DmxReceiverKey, std::unique_ptr<pxs::dmx::Monitor>> m_dmxReceivers;
     std::map<quint64, DmxReceiverKey> m_dmxReceiverOf;
     std::set<quint64> m_dmxMulticastInputs;
-    std::map<std::pair<quint64, QString>, double> m_received;
 };
 
 } // namespace pxs::devices
