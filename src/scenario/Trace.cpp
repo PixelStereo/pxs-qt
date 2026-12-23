@@ -125,6 +125,7 @@ protected:
 
     void mousePressEvent(QMouseEvent *event) override
     {
+        if (event->button() != Qt::LeftButton) return event->ignore();
         const auto point = event->position();
         if (point.x() < gutter && point.y() >= header) {
             const auto lanes = m_show.timelines();

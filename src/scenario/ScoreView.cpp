@@ -25,6 +25,7 @@ public:
         if (position >= 0) painter.fillRect(QRectF(position * unit, 17, qMax(2., unit - 2), 3), palette().text());
     }
     void mousePressEvent(QMouseEvent *event) override {
+        if (event->button() != Qt::LeftButton) return event->ignore();
         if (!colors.empty() && width()) select(qBound(0, int(event->position().x() * double(colors.size()) / width()), int(colors.size()) - 1));
     }
 };

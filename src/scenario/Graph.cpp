@@ -119,8 +119,10 @@ public:
     }
 
 protected:
+    // The left button only: the others select, move and connect nothing
     void mouseDoubleClickEvent(QMouseEvent *event) override
     {
+        if (event->button() != Qt::LeftButton) return event->ignore();
         if (m_dirty) return;
         auto *node = at(event->position().toPoint());
         if (node && node->kind == Kind::Rule) m_scenario.editRule(this, int(node->index));
@@ -133,6 +135,7 @@ protected:
 
     void mousePressEvent(QMouseEvent *event) override
     {
+        if (event->button() != Qt::LeftButton) return event->ignore();
         if (m_dirty) return;
         auto *node = at(event->position().toPoint());
         if (node && node->kind != Kind::Target
@@ -159,6 +162,7 @@ protected:
 
     void mouseReleaseEvent(QMouseEvent *event) override
     {
+        if (event->button() != Qt::LeftButton) return event->ignore();
         if (m_dirty) {
             if (!m_origin) QGraphicsView::mouseReleaseEvent(event);
             m_origin = m_moved = nullptr;
