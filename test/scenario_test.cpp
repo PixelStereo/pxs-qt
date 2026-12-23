@@ -511,7 +511,7 @@ void ScenarioTest::onlyTheLeftButtonActsInTheViews()
         if (w->toolTip().startsWith("Jump to a cue")) strip = w;
     auto *tree = score->findChild<QTreeWidget *>();
     QVERIFY(strip && tree);
-    const auto click = [&](Qt::MouseButton button, double at) { QTest::mouseClick(strip, button, {}, {int(strip->width() * at), 8}); return tree->currentItem(); };
+    const auto click = [&](Qt::MouseButton button, double along) { QTest::mouseClick(strip, button, {}, {int(strip->width() * along), 8}); return tree->currentItem(); };
     const auto *here = click(Qt::LeftButton, .25);
     QVERIFY(click(Qt::RightButton, .75) == here);
     QVERIFY(click(Qt::LeftButton, .75) != here);
