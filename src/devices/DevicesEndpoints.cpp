@@ -143,7 +143,7 @@ void Devices::found(const pxs::core::mdns::Device &device)
     emit changed();
 }
 
-void Devices::openClient(quint64 endpoint)
+void Devices::openClient(quint64 endpoint, bool again)
 {
     const Endpoint *e = endpointAt(endpoint);
     if (!e || e->kind != Kind::OscQuery) return;
@@ -177,24 +177,26 @@ void Devices::openClient(quint64 endpoint)
         });
         connect(c, &Client::failed, this, [this, endpoint](const QString &reason) {
             Link &x = m_transports->link(endpoint);
+            const bool news = x.ready || x.error != reason;
             x.ready = false;
             x.error = reason;
-            emit changed();
+            if (news) emit changed();
         });
     }
     l.ready = false;
-    l.error = QStringLiteral("Reading its namespace…");
+    if (!again) l.error = QStringLiteral("Reading its namespace…");
     m_memory->forgetEndpoint(m_registry, endpoint);
     l.parameters.reset();
     l.client->open(text(e->host), e->port);
 }
 
-void Devices::resolve(quint64 endpoint)
+void Devices::resolve(quint64 endpoint, bool again)
 {
     const Endpoint *e = endpointAt(endpoint);
     if (!e) return;
     Link &l = m_transports->link(endpoint);
     l.address = QHostAddress();
+    l.looking = false;
     const QString host = text(e->host);
     if (host.isEmpty()) {
         l.error = QStringLiteral("No host");
@@ -208,16 +210,20 @@ void Devices::resolve(quint64 endpoint)
         l.error.clear();
         return;
     }
-    l.error = QStringLiteral("Looking for ") + host + QStringLiteral("…");
+    if (!again) l.error = QStringLiteral("Looking for ") + host + QStringLiteral("…");
+    l.looking = true;
     QHostInfo::lookupHost(host, this, [this, endpoint, host](const QHostInfo &info) {
         const Endpoint *x = endpointAt(endpoint);
         if (!x || text(x->host) != host) return;
         Link &lk = m_transports->link(endpoint);
+        lk.looking = false;
+        const QString before = lk.error;
         for (const QHostAddress &a : info.addresses()) {
             if (lk.address.isNull() || a.protocol() == QAbstractSocket::IPv4Protocol) lk.address = a; // IPv6 when it has no other
             if (a.protocol() == QAbstractSocket::IPv4Protocol) break;
         }
         lk.error = lk.address.isNull() ? QStringLiteral("Cannot find ") + host : QString();
+        if (lk.address.isNull() && lk.error == before) return; // still not there
         if (!lk.address.isNull()) m_memory->forgetEndpoint(m_registry, endpoint); // it is there now: what the other destinations were told, it was not
         emit changed();
     });
@@ -244,26 +250,65 @@ void Devices::connectEndpoint(quint64 endpoint)
             l.error = QStringLiteral("Built without MIDI");
             break;
         }
-        const QString key = midiKey(*e);
-        auto &out = m_transports->midi[key];
-        if (e->isVirtual()) {
-            // Both made: others see the input and the output whatever is patched on them
-            std::string err;
-            if (!out) out = pxs::midi::virtualOutput(core::virtualPortName(*e, Direction::Out), &err);
-            auto &in = m_transports->virtualIn[key];
-            if (!in && out) in = pxs::midi::virtualInput(core::virtualPortName(*e, Direction::In), &err);
-            if (!out || !in) l.error = err.empty() ? QStringLiteral("Cannot make the virtual MIDI ports") : text(err);
+        if (!e->isVirtual()) {
+            openMidi(endpoint);
             break;
         }
-        if (!out) {
-            auto port = std::make_shared<pxs::midi::Output>();
-            std::string err;
-            if (port->open(key.toStdString(), &err)) out = std::move(port);
-            else l.error = err.empty() ? QStringLiteral("Cannot open the MIDI port") : text(err);
-        }
+        // Both made: others see the input and the output whatever is patched on them
+        const QString key = midiKey(*e);
+        std::string err;
+        auto &out = m_transports->midi[key];
+        if (!out) out = pxs::midi::virtualOutput(core::virtualPortName(*e, Direction::Out), &err);
+        auto &in = m_transports->virtualIn[key];
+        if (!in && out) in = pxs::midi::virtualInput(core::virtualPortName(*e, Direction::In), &err);
+        if (!out || !in) l.error = err.empty() ? QStringLiteral("Cannot make the virtual MIDI ports") : text(err);
         break;
     }
     }
+}
+
+bool Devices::openMidi(quint64 endpoint)
+{
+    const Endpoint *e = endpointAt(endpoint);
+    if (!e) return false;
+    const QString key = midiKey(*e);
+    auto port = m_transports->midi[key];
+    std::string why;
+    if (!port) {
+        port = std::make_shared<pxs::midi::Output>();
+        if (!port->open(key.toStdString(), &why)) port.reset();
+        if (!endpointAt(endpoint)) return false; // removed while it opened
+        m_transports->midi[key] = port;
+    }
+    m_transports->link(endpoint).error = port ? QString() : why.empty() ? QStringLiteral("Cannot open the MIDI port") : text(why);
+    return bool(port);
+}
+
+void Devices::lookAgain()
+{
+    bool news = m_receivers->lookAgain();
+    std::vector<quint64> ids;
+    for (const Endpoint *e : endpointList()) ids.push_back(e->id);
+    for (const quint64 id : ids) {
+        const Endpoint *e = endpointAt(id);
+        const Link *l = m_transports->linkOf(id);
+        if (!e || !l) continue;
+        if (e->kind == Kind::OscQuery) {
+            if (l->client && l->client->state() == Client::State::Failed) openClient(id, true);
+        } else if (e->kind == Kind::Osc) {
+            if (l->address.isNull() && !l->looking && e->validate().empty()) resolve(id, true);
+        } else if (e->kind == Kind::Midi && !e->isVirtual() && pxs::midi::available()) {
+            auto &port = m_transports->midi[midiKey(*e)];
+            const bool had = bool(port);
+            if (had && port->connected()) continue;
+            port.reset(); // closed before it is opened again
+            const bool opened = openMidi(id);
+            if (opened) m_memory->forgetEndpoint(m_registry, id); // it has been told nothing
+            news = news || had || opened;
+        }
+    }
+    if (news) emit changed();
+    m_lookAgain.start();
 }
 
 bool Devices::announced(const QString &name) const { return m_announced.count(name) != 0; }

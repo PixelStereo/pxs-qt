@@ -30,6 +30,7 @@ application must write to build against it is listed under **Breaking**, with wh
 - The controls web page names no application ("Remote control").
 
 ### Fixed
+- What goes away and comes back is taken again, without anybody asking: an OSCQuery server that restarts (it stayed "failed" after a single error), a MIDI controller unplugged then plugged in, or plugged in after the show was opened, an OSC host that has no address yet, and a DMX output or input whose network card is not there yet. Looked for every two seconds; `Devices::changed` is emitted only when something came or went.
 - Timecode: a MIDI port or a sound card unplugged then plugged in again is sent to again. `TimecodeRouter::AudioDevice::connected()`: an application's own device may say when it is gone.
 - Scenario: a right click in the graph, the cue strip or the trace no longer acts as a left click (it could connect two nodes, open a timeline, or change the selection).
 - `dmx::Sender`: an sACN universe that an output no longer sends has its stream ended, as when the output is switched off. The receivers held its last levels until they timed out.
@@ -40,10 +41,17 @@ application must write to build against it is listed under **Breaking**, with wh
 - Scenario: OK in the dialog of a rule or a preset keeps what changed elsewhere meanwhile, and the properties of a cue keep a hold whose variable is gone.
 - Filter editor: dragging the envelope ends with a final `chainChanged`, as the other settings do; an application that saves only then missed it.
 - `dmx::Transmitter` counts the packets of each universe by itself, as Art-Net and sACN ask; with several universes, a receiver could drop some as late.
-- A menu or a dialog whose panel goes while it is open (a device changed on the network) no longer crashes the application: it is cancelled. `pxs/Popup.h`.
+- A menu or a dialog whose panel goes while it is open (a device changed on the network) no longer crashes the application: it is cancelled. `pxs/Popup.h`. The questions and the warnings too: `pxs::ask()` and `pxs::tell()`, in place of `QMessageBox::question()` and the like.
+- The menu of a cue or of a preset is for that cue or that preset, wherever it is once something is chosen: when the list changed under the open menu, Delete, Duplicate, Play and Recall went to the one that had taken its row. The same for a parameter added to a preset, or removed from it.
+- Animations: a number of passes is taken once it is typed. 12 was first 1 pass, which ended the animation that was playing.
+- Presets: "Edit or rename…" of a custom scope opens that scope, even if another one was removed while the menu was open.
+- Libraries: "Rename Group", chosen after the list was made again under the open menu, no longer uses a row that is gone.
+- Effects and filters: "Duplicate", chosen when the chain was emptied under the open menu, no longer reads out of bounds.
 - `dmx::Monitor` makes a line of its log only when `logged` is connected: receiving a frame for the show costs 1 µs, not 3.5.
 - The controls page: a Hold button pressed while the page is built again (somebody edits it, or shows another page) stayed on for ever. The page waits for the hands, or lets go for them. Two taps 140 ms apart both go; the second one was thinned out.
 - The controls page: a number typed in the inspector, then a tap on another tile, was set on that other tile. It goes to the one it was typed for.
+- The controls page: the points of a filter's curve can be dragged. The point stopped at the first move, and the curve was never sent.
+- The controls page writes a value with the decimals its step and its lowest value have, as pxs-core's widgets do: with a step of 0.25, 0.25 was shown as 0.3; with a step of 2.5, 2.5 as 3. Its unit keeps its capitals (dB, ms).
 - The device manager on a Mac: a Command-click on a page of the rail switches it on or off, as an Alt-click does; it opened the page.
 - Controls page: a text being typed goes on when the page is built again under it (a layout or a list sent by the application); the field lost the keyboard, and half of the word was sent.
 - Scenario: renaming a variable, or changing its smoothing, no longer releases the cues it holds; an edit no longer drops a launch that waits for its turn, nor the minimum interval of the rules left as they were.

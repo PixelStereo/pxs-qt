@@ -28,6 +28,7 @@ public:
     ~Receivers() override { m_midiReceivers.clear(); }
 
     void sync();  // the receivers the patches ask for, and no other
+    bool lookAgain(); // the same, once the ports that were unplugged are let go: whether one came or went
     void clear(); // none, and nothing received
     void forget(quint64 device) { m_inputs.forget(device); }
     void closeMidi(quint64 endpoint); // the next sync opens it again

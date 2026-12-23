@@ -114,9 +114,11 @@ private:
     void presetCreated(size_t index);
     void chooseParameter();
     void showScopeMenu(QWidget *anchor);
-    void editScope(int index);
+    void editScope(const std::string &id); // empty: a new one
     void updateScopeSummary();
     bool confirmUnlink(const pxs::core::tree::Preset &preset);
+    std::string currentPresetId() const;             // "" when none is selected
+    int indexOf(const std::string &id) const; // -1 when it is gone
     void removeSelectedParameter();
 
     pxs::core::tree::Tree &m_tree;

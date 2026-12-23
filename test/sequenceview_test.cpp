@@ -1,4 +1,5 @@
 // The cue list on screen (pxs/SequenceView.h): its rows from a sequence, an edit as an undo step, GO from the view, a step on its way
+#include <pxs/LibraryTree.h>
 #include <pxs/SequenceView.h>
 
 #include <QApplication>
@@ -8,6 +9,7 @@
 #include <QHeaderView>
 #include <QKeyEvent>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QMimeData>
 #include <QPushButton>
@@ -19,6 +21,7 @@
 #include <cmath>
 
 #include <cstdio>
+#include <functional>
 
 using namespace pxs;
 
@@ -145,11 +148,84 @@ void deleteKey()
     check(t.seq.sequence(0).steps.size() == 1 && t.name(0) == "two", "Delete removes the cues selected");
 }
 
+// A cue's menu is about that cue, wherever it is by the time something is chosen
+void menuOfACueThatMoves()
+{
+    const auto choose = [](Three &t, int row, const char *entry, const std::function<void()> &meanwhile) {
+        QTimer::singleShot(0, [&] {
+            auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            check(menu, "a right click on a cue opens its menu");
+            if (!menu) return;
+            meanwhile();
+            for (auto *action : menu->actions())
+                if (action->text() == QLatin1String(entry)) action->trigger();
+            menu->close();
+        });
+        emit t.table->customContextMenuRequested(QPoint(5, t.table->rowViewportPosition(row) + 5));
+        QApplication::processEvents();
+    };
+    const auto withoutFirst = [](Three &t) {
+        auto s = t.seq.sequence(0);
+        s.steps.erase(s.steps.begin());
+        t.seq.setSequence(0, s);
+    };
+    {
+        Three t;
+        choose(t, 1, "Delete step", [&] { withoutFirst(t); });
+        check(t.seq.sequence(0).steps.size() == 1 && t.name(0) == "three", "the cue whose menu it is goes, not the one that took its row");
+    }
+    {
+        Three t;
+        choose(t, 1, "Play this step", [&] { withoutFirst(t); });
+        check(t.seq.position() == 0, "the cue whose menu it is plays");
+    }
+    {
+        Three t;
+        choose(t, 0, "Delete step", [&] { withoutFirst(t); });
+        check(t.seq.sequence(0).steps.size() == 2, "a cue that is gone already takes no other with it");
+    }
+}
+
+// The library is made again (somebody stores a snapshot) while a group's menu is open: Rename is for that group's row, not the one that was there
+void menuOfAGroupMadeAgain()
+{
+    using namespace pxs::sequenceview;
+    constexpr int memberRole = Qt::UserRole, groupRole = Qt::UserRole + 1;
+    LibraryGroups::Tree tree(2);
+    tree[0].group = 1;
+    tree[0].name = QStringLiteral("Act 1");
+    tree[1].group = 2;
+    tree[1].name = QStringLiteral("Act 2");
+    bool filling = false;
+    LibraryList list(memberRole, groupRole, "application/x-test-node");
+    list.setColumnCount(2);
+    const auto fill = [&] {
+        filling = true;
+        list.clear();
+        for (const auto &node : tree) LibraryGroups::styleGroup(new QTreeWidgetItem(&list), node, groupRole, QStringLiteral("Snapshots"));
+        filling = false;
+    };
+    LibraryGroups groups(&list, QStringLiteral("Snapshots"), {[&] { return tree; },
+        [&](const LibraryGroups::Tree &, const LibraryGroups::Tree &after, const QString &) { tree = after; }, [](const LibraryGroups::Tree &) {},
+        [&] { return filling; }, [] { return quint64(9); }});
+    fill();
+    list.resize(300, 200);
+    list.show();
+    QMenu menu;
+    groups.fillMenu(menu, list.topLevelItem(1));
+    std::swap(tree[0], tree[1]);
+    fill();
+    for (auto *action : menu.actions())
+        if (action->text() == QLatin1String("Rename Group")) action->trigger();
+    check(list.currentItem() == list.topLevelItem(0) && list.viewport()->findChild<QLineEdit *>(), "Rename opens the name of the group, on its new row");
+}
+
 } // namespace
 
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
+    QApplication::setQuitOnLastWindowClosed(false); // the views come and go: a menu opened later still waits
     Host host;
     Sequencer seq(host);
     seq.setTimeScale(0); // the test moves time by hand
@@ -267,6 +343,8 @@ int main(int argc, char **argv)
 
     editsAndChangesFromElsewhere();
     deleteKey();
+    menuOfACueThatMoves();
+    menuOfAGroupMadeAgain();
 
     if (failures) std::fprintf(stderr, "sequenceview: %d failure(s)\n", failures);
     else std::puts("sequenceview: ok");

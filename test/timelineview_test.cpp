@@ -10,8 +10,10 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QMouseEvent>
+#include <QKeyEvent>
 #include <QSlider>
 #include <QDoubleSpinBox>
+#include <QSpinBox>
 #include <QPushButton>
 #include <QDialog>
 #include <QTimer>
@@ -251,6 +253,38 @@ static void colorKeyGoneWhilePicking()
     }
     CHECK(opened);
     CHECK(edits == 0);
+}
+
+// 12 passes typed: they are not 1 pass on the way there, which would end what plays
+static void passesTypedAreTakenWhole(pxs::core::animation::Host &host)
+{
+    pxs::core::animation::Animation timeline;
+    timeline.id = 1;
+    timeline.loop = pxs::core::timeline::Loop::Loop;
+    timeline.tracks = {named("one")};
+    Editor editor(&host, &timeline);
+    editor.resize(900, 300);
+    editor.show();
+    editor.activateWindow();
+    editor.reload();
+    QApplication::processEvents();
+    QSpinBox *passes = nullptr;
+    for (auto *box : editor.findChildren<QSpinBox *>())
+        if (box->specialValueText() == QStringLiteral("∞")) passes = box;
+    CHECK(passes && passes->isEnabled());
+    if (!passes) return;
+    passes->setFocus();
+    passes->selectAll();
+    const auto type = [passes](int key, const QString &text) {
+        QKeyEvent press(QEvent::KeyPress, key, Qt::NoModifier, text), release(QEvent::KeyRelease, key, Qt::NoModifier, text);
+        QApplication::sendEvent(passes, &press);
+        QApplication::sendEvent(passes, &release);
+    };
+    type(Qt::Key_1, QStringLiteral("1"));
+    CHECK(timeline.repeat == 0);
+    type(Qt::Key_2, QStringLiteral("2"));
+    type(Qt::Key_Return, QStringLiteral("\r"));
+    CHECK(timeline.repeat == 12);
 }
 
 } // namespace
@@ -502,6 +536,7 @@ int main(int argc, char **argv)
     nameTypedWhileTheRowGoes(host);
     keysGoneWhileTheMenuIsOpen();
     onlyTheLeftButtonDeletesAKey();
+    passesTypedAreTakenWhole(host);
 
     if (failures) std::fprintf(stderr, "timelineview: %d check(s) failed\n", failures);
     else std::printf("timelineview: ok\n");

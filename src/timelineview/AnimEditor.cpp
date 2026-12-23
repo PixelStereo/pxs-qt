@@ -55,7 +55,6 @@ AnimEditor::AnimEditor(pxs::core::animation::Host *host, QUndoStack *undo, Layou
     if (!side)
         for (QPushButton *b : {m_pause, m_stop, m_rewind}) b->setFixedWidth(34);
     m_duration = numberBox(0.05, 36000, 2, 0.1, QStringLiteral(" s"));
-    m_duration->setKeyboardTracking(false); // typing 12 over 4 does not first squash the keys into 1 s
     m_duration->setToolTip(QCoreApplication::translate("pxs", "Duration of one pass (the time of the keys; a wave has its own period)"));
     m_loop = new QComboBox;
     m_loop->addItem(QStringLiteral("Once"));
@@ -63,6 +62,7 @@ AnimEditor::AnimEditor(pxs::core::animation::Host *host, QUndoStack *undo, Layou
     m_loop->addItem(QStringLiteral("Ping-pong"));
     m_loop->setToolTip(QCoreApplication::translate("pxs", "Once: one pass, then it stops · Loop: again from the start · Ping-pong: back and forth"));
     m_repeat = new IntBox;
+    m_repeat->setKeyboardTracking(false); // 12 typed is not 1 pass on the way there, which would end what plays
     m_repeat->setRange(0, 100000);
     m_repeat->setSpecialValueText(QStringLiteral("∞"));
     m_repeat->setPrefix(QStringLiteral("× "));

@@ -1,5 +1,6 @@
 // What is running, what is awaited, and the journal.
 #include "ViewKit.h"
+#include <pxs/Popup.h>
 #include <pxs/FadeBar.h>
 #include <pxs/Theme.h>
 
@@ -209,7 +210,7 @@ QWidget *Scenario::activityView(QWidget *parent, bool showStopAll)
 void Scenario::switchOutputs(QWidget *parent, bool on)
 {
     if (on && !m_outputs && playing()
-        && QMessageBox::question(parent, tr("Turn the outputs on"),
+        && ask(parent, tr("Turn the outputs on"),
                tr("The show is playing: its values are sent to the devices at once. Turn the outputs on?"),
                QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) return;
     setOutputsEnabled(on);

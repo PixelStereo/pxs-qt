@@ -844,6 +844,7 @@ void FilterEditor::contextMenuEvent(QContextMenuEvent *e)
     entry(any && picked.size() > 1 ? "Cut Filters" : "Cut Filter", "filterCut", any, [this] { cutSelection(); }, QKeySequence::Cut);
     entry("Paste", "filterPaste", clipboardHasFilters(), [this] { pasteFromClipboard(); }, QKeySequence::Paste);
     entry("Duplicate", "filterDuplicate", any, [this] {
+        if (picked.empty()) return; // the filters changed under the menu
         FilterChain stages;
         for (int at : picked) stages.push_back(filters[size_t(at)]);
         insertStages(stages, picked.back() + 1, stages.size() > 1 ? "Duplicate Filters" : "Duplicate Filter");

@@ -12,6 +12,7 @@ struct Link {
     mutable std::shared_ptr<const std::vector<ParamInfo>> parameters;
     ~Link() { if (client) client->close(); }
     QHostAddress address;           // OSC: resolved
+    bool looking = false;           // OSC: the host's address is asked for
     bool ready = false;             // OSCQuery: its namespace is read
     QString error;                  // why it cannot carry values
 };

@@ -5,6 +5,7 @@
 #include <pxs/DeviceTargetMenu.h>
 #include <pxs/DeviceManagerWindow.h>
 #include <pxs/core/net/discovery.h>
+#include <pxs/core/net/server.h>
 #include <pxs/Midi.h>
 
 #include "DmxBytes.h"
@@ -17,6 +18,7 @@
 #include <QFile>
 #include <QListWidget>
 #include <QMenu>
+#include <QProcess>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QTableWidget>
@@ -26,6 +28,8 @@
 
 #include <cstdio>
 #include <functional>
+#include <string>
+#include <thread>
 #include "TestLoop.h"
 
 using namespace pxs;
@@ -917,8 +921,100 @@ static void midiResendAfterRepatch()
     CHECK(devices.send(id, "/note", 1.0) && !devices.midiOutput(id, "/note").empty());
 }
 
+// A server that is not there yet, or that restarts, is read without anybody asking again; nothing is said while it stays away
+static void serverComesBack()
+{
+    auto &loop = pxs::testing::testLoop();
+    pxs::core::tree::Tree tree;
+    double level = 0;
+    auto &node = tree.add("/level");
+    node.type = "f";
+    node.access = 3;
+    node.get = [&] { return pxs::core::ValueList{pxs::core::Value(float(level))}; };
+    node.set = [&](const pxs::core::ValueList &v) { level = v.empty() ? 0 : v[0].number().value_or(0); return true; };
+    pxs::core::net::OscService server(loop, tree, "Mixer");
+    pxs::core::net::ServiceOptions options;
+    options.localOnly = true;
+    CHECK(server.start(options));
+    options.httpPort = server.httpPort();
+    server.stop();
+
+    Devices devices(loop);
+    int said = 0;
+    const quint64 id = devices.addOscQuery("127.0.0.1", options.httpPort);
+    QObject::connect(&devices, &Devices::changed, &devices, [&] { ++said; });
+    pump([] { return false; }, 2500);
+    CHECK(!devices.online(id) && said <= 1);
+    CHECK(server.start(options) && server.httpPort() == options.httpPort);
+    pump([&] { return devices.online(id); }, 6000);
+    CHECK(devices.online(id) && devices.send(id, "/level", 0.5));
+    pump([&] { return level == 0.5; });
+    CHECK(level == 0.5);
+}
+
+// The ports of another application (this program again): it says what it hears, and moves a fader, until its input is closed
+static int midiApplication(const char *name)
+{
+    std::string error;
+    pxs::midi::Output out;
+    pxs::midi::Input in;
+    if (!out.openVirtual(name, &error)
+        || !in.openVirtual(name, [](const std::uint8_t *, std::size_t) { std::puts("heard"); std::fflush(stdout); }, &error)) return 1;
+    std::puts("open");
+    std::fflush(stdout);
+    std::thread([] { while (std::getchar() != EOF) {} std::_Exit(0); }).detach();
+    for (;;) {
+        out.send(pxs::midi::controlChange(1, 21, 64.0 / 127));
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+}
+
+// A controller plugged in after the show was opened, unplugged, plugged in again: heard and sent to each time
+static void controllerComesBack()
+{
+#ifdef Q_OS_LINUX
+    if (!QFile::exists(QStringLiteral("/dev/snd/seq"))) return;
+#endif
+    if (!pxs::midi::available() || !pxs::midi::virtualPorts()) return;
+    const QString name = QStringLiteral("pxs-controller %1").arg(QCoreApplication::applicationPid());
+    Devices devices(pxs::testing::testLoop());
+    auto endpoint = *pxs::core::device::defaultEndpoint(Kind::Midi);
+    endpoint.midiPort = name.toStdString();
+    const quint64 port = devices.addEndpoint(endpoint);
+    Device d;
+    d.kind = Kind::Midi;
+    Address cc;
+    cc.path = "/fader";
+    cc.number = 21;
+    d.addresses = {cc};
+    d.patches = {{port, Direction::In}, {port, Direction::Out}};
+    const quint64 id = devices.add(d);
+    int moves = 0;
+    QObject::connect(&devices, &Devices::received, &devices, [&] { ++moves; });
+    CHECK(id && !devices.endpointOnline(port));
+    for (int plugged = 0; plugged < 2; ++plugged) {
+        QProcess controller;
+        controller.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--midi"), name});
+        QByteArray told;
+        const auto read = [&] { told += controller.readAllStandardOutput(); return told; };
+        pump([&] { return devices.endpointOnline(port, Direction::In) && devices.endpointOnline(port, Direction::Out); }, 8000);
+        CHECK(read().startsWith("open") && devices.endpointOnline(port, Direction::In) && devices.endpointOnline(port, Direction::Out));
+        moves = 0;
+        pump([&] { return moves > 0; });
+        CHECK(moves > 0);
+        CHECK(devices.send(id, "/fader", 10 + plugged));
+        pump([&] { return read().contains("heard"); });
+        CHECK(told.contains("heard"));
+        controller.closeWriteChannel();
+        controller.waitForFinished();
+        pump([&] { return !devices.endpointOnline(port); }, 8000);
+        CHECK(!devices.endpointOnline(port) && !devices.send(id, "/fader", 20));
+    }
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 3 && std::string(argv[1]) == "--midi") return midiApplication(argv[2]);
     QApplication app(argc, argv);
     parameterMenu();
     declareAddress();
@@ -942,6 +1038,8 @@ int main(int argc, char **argv)
     dmxReceive(pxs::dmx::Protocol::Sacn);
     managerWindow();
     discoveryLifecycle();
+    serverComesBack();
+    controllerComesBack();
     if (failures) std::fprintf(stderr, "devices: %d check(s) failed\n", failures);
     else std::printf("devices: ok\n");
     return failures ? 1 : 0;

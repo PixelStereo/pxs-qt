@@ -10,6 +10,7 @@
 #include <QPointer>
 #include <QTimer>
 
+#include <algorithm>
 #include <tuple>
 
 namespace pxs::devices {
@@ -23,6 +24,24 @@ void Receivers::closeMidi(quint64 endpoint)
 {
     m_midiReceivers.erase(endpoint);
     m_inputs.portClosed(endpoint);
+}
+
+bool Receivers::lookAgain()
+{
+    // A port of the machine is known by its name: the application's own are not in the list
+    const auto hardware = [](const auto &entry) { return !pxs::midi::isOwnPort(entry.second->port->name()); };
+    std::vector<quint64> gone;
+    if (std::any_of(m_midiReceivers.begin(), m_midiReceivers.end(), hardware)) {
+        const auto names = pxs::midi::inputNames();
+        for (const auto &entry : m_midiReceivers)
+            if (hardware(entry) && std::find(names.begin(), names.end(), entry.second->port->name()) == names.end()) gone.push_back(entry.first);
+    }
+    for (const quint64 endpoint : gone) closeMidi(endpoint);
+    const auto dmx = m_dmxReceiverOf;
+    const auto count = [this] { return m_midiReceivers.size() + m_oscReceivers.size() + m_dmxReceivers.size(); };
+    const auto before = count();
+    sync();
+    return !gone.empty() || before != count() || dmx != m_dmxReceiverOf;
 }
 
 void Receivers::clear()

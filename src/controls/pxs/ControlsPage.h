@@ -44,7 +44,7 @@ header h1 { flex:1; margin:0 10px 0 0; font-size:16px; font-weight:600; white-sp
 .sigtag { font-size:8px; letter-spacing:.08em; color:var(--acc); border:1px solid var(--acc); border-radius:4px; padding:0 4px; margin-left:6px; opacity:.85; font-weight:600; }
 .dest { font-size:9px; line-height:1.25; color:var(--dim); opacity:.8; overflow:hidden; word-break:break-all; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; font-family:ui-monospace,Menlo,monospace; }
 .hd span { overflow:hidden; text-overflow:ellipsis; }
-.hd b { color:var(--text); font-weight:600; font-variant-numeric:tabular-nums; letter-spacing:0; margin-left:8px; }
+.hd b { text-transform:none; color:var(--text); font-weight:600; font-variant-numeric:tabular-nums; letter-spacing:0; margin-left:8px; }
 .bd { flex:1; min-height:0; position:relative; display:flex; align-items:center; justify-content:center; }
 .slab { position:relative; width:100%; height:100%; align-self:stretch; min-height:56px; border-radius:12px; background:var(--panel2); overflow:hidden; touch-action:none; cursor:pointer; }
 .slab .sfill { position:absolute; left:0; bottom:0; top:0; background:var(--a); opacity:.3; }
@@ -179,7 +179,9 @@ inline constexpr char kScriptA[] = R"JS(
   const state = (text, cls) => { const s = $('#state'); s.textContent = text; s.className = cls || ''; };
   const send = obj => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); };
   const throttled = (key, fn) => { const now = performance.now(); if (now - (sendAt[key] || 0) > 33) { sendAt[key] = now; fn(); return true; } return false; };
-  const fmt = (c, v) => { const st = c.step || 0.01, d = st >= 1 ? 0 : Math.min(4, Math.ceil(-Math.log10(st))); return Number(v).toFixed(d) + (c.unit || ''); };
+  // The decimals that write a number exactly, as pxs::ui::Number has them; 4 for what no short decimal writes (a third)
+  const decimals = x => { for (let d = 0, k = 1; d <= 9; d++, k *= 10) if (Math.abs(x * k - Math.round(x * k)) <= 1e-12 * Math.max(1, Math.abs(x * k))) return d; return 4; };
+  const fmt = (c, v) => Number(v).toFixed(Math.max(decimals(c.step || 0.01), decimals(c.min || 0))) + (c.unit || ''); // the grid starts at min
   const hex = rgb => '#' + rgb.map(x => ('0' + Math.round(clamp(x, 0, 1) * 255).toString(16)).slice(-2)).join('');
   const unhex = h => [1, 3, 5].map(i => parseInt(h.substr(i, 2), 16) / 255);
   // The position of a value on a slider (0..1) and back, through the curve of its gesture
@@ -923,23 +925,27 @@ inline constexpr char kScriptF[] = R"JS(
       sv('line', { x1: X(0), y1: Y(0), x2: X(1), y2: Y(1), stroke: 'var(--line)', 'stroke-dasharray': '3 3' }, svg);
       const pts = []; for (let i = 0; i <= 60; i++) { const x = i / 60; pts.push(X(x).toFixed(1) + ',' + Y(at(x)).toFixed(1)); }
       sv('polyline', { points: pts.join(' '), fill: 'none', stroke: 'var(--acc)', 'stroke-width': 2 }, svg);
-      keys().forEach((k, i) => {
-        const d = sv('circle', { cx: X(k.t), cy: Y(k.v), r: 6, fill: 'var(--bg)', stroke: 'var(--acc)', 'stroke-width': 2, cursor: 'grab' }, svg);
-        d.addEventListener('pointerdown', e => {
-          e.preventDefault(); e.stopPropagation(); d.setPointerCapture(e.pointerId);
-          const mv = ev => { const r = svg.getBoundingClientRect(), x = (ev.clientX - r.left) * W / r.width, y = (ev.clientY - r.top) * H / r.height; k.v = V(y); if (i > 0 && i < keys().length - 1) k.t = clamp(T(x), keys()[i - 1].t + .01, keys()[i + 1].t - .01); draw(); };
-          const up = () => { d.removeEventListener('pointermove', mv); d.removeEventListener('pointerup', up); onChange(); };
-          d.addEventListener('pointermove', mv); d.addEventListener('pointerup', up);
-        });
-        d.addEventListener('dblclick', e => { e.stopPropagation(); if (i > 0 && i < keys().length - 1) { keys().splice(i, 1); draw(); onChange(); } });
-      });
+      keys().forEach(k => sv('circle', { cx: X(k.t), cy: Y(k.v), r: 6, fill: 'var(--bg)', stroke: 'var(--acc)', 'stroke-width': 2, cursor: 'grab' }, svg));
       const live = hooks.live(); if (live) sv('circle', { cx: X(live[0]), cy: Y(live[1]), r: 3.5, fill: 'var(--acc)' }, svg);
     };
-    svg.addEventListener('pointerdown', e => { // on the empty plane: a point is added
-      const r = svg.getBoundingClientRect(), t = T((e.clientX - r.left) * W / r.width), v = V((e.clientY - r.top) * H / r.height);
-      if (t <= .02 || t >= .98 || keys().length >= 12) return;
-      keys().push({ t, v, curve: 0 }); keys().sort((a, b) => a.t - b.t); draw(); onChange();
+    // The plane hears the hand, not the points: they are drawn again at each move, and one taken off the page would hear no more of it
+    let grab = null; // the point held: { k, id, moved }
+    const where = e => { const r = svg.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; };
+    const under = ([x, y]) => { let best = -1, bd = 8; keys().forEach((k, i) => { const d = Math.hypot(X(k.t) - x, Y(k.v) - y); if (d <= bd) { bd = d; best = i; } }); return best; };
+    svg.addEventListener('pointerdown', e => { // on a point: it is held; on the empty plane: one is added, and held
+      if (e.button > 0 || grab) return;
+      const p = where(e), i = under(p); let k = keys()[i];
+      if (!k) { const t = T(p[0]); if (t <= .02 || t >= .98 || keys().length >= 12) return; k = { t, v: V(p[1]), curve: 0 }; keys().push(k); keys().sort((a, b) => a.t - b.t); draw(); }
+      grab = { k, id: e.pointerId, moved: i < 0 }; try { svg.setPointerCapture(e.pointerId); } catch (_) {} e.preventDefault();
     });
+    svg.addEventListener('pointermove', e => {
+      if (!grab || e.pointerId !== grab.id) return;
+      const [x, y] = where(e), k = grab.k, i = keys().indexOf(k);
+      k.v = V(y); if (i > 0 && i < keys().length - 1) k.t = clamp(T(x), keys()[i - 1].t + .01, keys()[i + 1].t - .01); grab.moved = true; draw();
+    });
+    const drop = e => { if (!grab || e.pointerId !== grab.id) return; const moved = grab.moved; grab = null; if (moved) onChange(); };
+    svg.addEventListener('pointerup', drop); svg.addEventListener('pointercancel', drop);
+    svg.addEventListener('dblclick', e => { const i = under(where(e)); if (i > 0 && i < keys().length - 1) { keys().splice(i, 1); draw(); onChange(); } });
     box.redraw = draw; draw(); return box;
   }
   function envelopeView(s) {

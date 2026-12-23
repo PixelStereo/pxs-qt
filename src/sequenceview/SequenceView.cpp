@@ -234,35 +234,40 @@ SequenceView::SequenceView(Sequencer &sequencer, SequenceViewHost *host, QUndoSt
 
     m_table->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(m_table, &QTableWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
-        const int row = m_table->rowAt(pos.y());
-        if (row < 0) return;
+        const int clicked = m_table->rowAt(pos.y());
+        if (clicked < 0 || clicked >= int(m_shown.steps.size())) return;
+        // The steps may change while the menu is open: what is chosen is for the step clicked, wherever it is by then
+        const auto onStep = [this, list = m_renderedSequence, id = m_shown.steps[size_t(clicked)].runtimeId](auto act) {
+            return [this, list, id, act] {
+                if (m_seq.sequenceId(m_seq.current()) != list) return;
+                const auto steps = sequence().steps;
+                const auto at = std::find_if(steps.begin(), steps.end(), [id](const auto &step) { return step.runtimeId == id; });
+                if (at != steps.end()) act(int(at - steps.begin()));
+            };
+        };
         const Popup<QMenu> popup(this);
         QMenu &menu = *popup;
-        menu.addAction(QCoreApplication::translate("pxs", "Inspect Step…"), this, [this, row] { inspectStep(row); });
-        auto *load = menu.addAction(QCoreApplication::translate("pxs", "Load as Next"), this, [this, row] {
+        menu.addAction(QCoreApplication::translate("pxs", "Inspect Step…"), this, onStep([this](int row) { inspectStep(row); }));
+        auto *load = menu.addAction(QCoreApplication::translate("pxs", "Load as Next"), this, onStep([this](int row) {
             m_seq.loadAsNext(std::max(0, m_seq.current()), row);
             refresh();
-        });
+        }));
         load->setToolTip(QCoreApplication::translate("pxs", "GO plays this step next"));
-        menu.addAction(QCoreApplication::translate("pxs", "Play this step"), this, [this, row] { m_seq.goTo(row); });
+        menu.addAction(QCoreApplication::translate("pxs", "Play this step"), this, onStep([this](int row) { m_seq.goTo(row); }));
         menu.addSeparator();
-        menu.addAction(QCoreApplication::translate("pxs", "Duplicate step"), this, [this, row] {
+        menu.addAction(QCoreApplication::translate("pxs", "Duplicate step"), this, onStep([this](int row) {
             Sequencer::Sequence s = sequence();
-            if (row < int(s.steps.size())) {
-                Sequencer::Step copy = s.steps[size_t(row)];
-                copy.runtimeId = 0;
-                s.steps.insert(s.steps.begin() + row + 1, copy);
-                apply(s, QStringLiteral("Duplicate Step"));
-                m_table->selectRow(row + 1);
-            }
-        });
-        menu.addAction(QCoreApplication::translate("pxs", "Delete step"), this, [this, row] {
+            Sequencer::Step copy = s.steps[size_t(row)];
+            copy.runtimeId = 0;
+            s.steps.insert(s.steps.begin() + row + 1, copy);
+            apply(s, QStringLiteral("Duplicate Step"));
+            m_table->selectRow(row + 1);
+        }));
+        menu.addAction(QCoreApplication::translate("pxs", "Delete step"), this, onStep([this](int row) {
             Sequencer::Sequence s = sequence();
-            if (row < int(s.steps.size())) {
-                s.steps.erase(s.steps.begin() + row);
-                apply(s, QStringLiteral("Remove Step"));
-            }
-        });
+            s.steps.erase(s.steps.begin() + row);
+            apply(s, QStringLiteral("Remove Step"));
+        }));
         menu.exec(m_table->viewport()->mapToGlobal(pos));
     });
 
@@ -282,7 +287,7 @@ SequenceView::SequenceView(Sequencer &sequencer, SequenceViewHost *host, QUndoSt
             bool foreign = false;
             auto steps = readSteps(m_seq.documentToken(), &foreign);
             if (foreign) {
-                QMessageBox::information(this, tr("Paste cues"), tr("Copy cues from this document to preserve asset references."));
+                tell(this, tr("Paste cues"), tr("Copy cues from this document to preserve asset references."));
                 return;
             }
             if (steps.empty()) return;
