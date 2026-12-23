@@ -41,6 +41,7 @@
 #include <QLineEdit>
 #include <QSpinBox>
 #include <QtTest/QSignalSpy>
+#include <QtTest/QTest>
 #include <QTableWidget>
 #include <cstdio>
 #include "TestLoop.h"
@@ -220,6 +221,18 @@ static void addresses()
     CHECK(messages.apply());
     const auto &note = devices.find(keys)->addresses[1];
     CHECK(note.midiChannel == 3 && note.message == pxs::core::midi::Kind::Note && note.number == 60);
+    // A range is kept to the last digit, takes a decimal comma, and refuses what is no number
+    page.select(id);
+    CHECK(id != keys);
+    auto wide = *devices.find(id);
+    wide.addresses.front().max = 16777217;
+    CHECK(devices.set(wide));
+    Addresses ranges(context, id);
+    CHECK(ranges.apply() && devices.find(id)->addresses.front().max == 16777217);
+    ranges.table()->item(0, 2)->setText(QStringLiteral("0,5"));
+    CHECK(ranges.apply() && devices.find(id)->addresses.front().min == 0.5);
+    ranges.table()->item(0, 2)->setText(QStringLiteral("low"));
+    CHECK(!ranges.apply() && !ranges.problem().isEmpty() && devices.find(id)->addresses.front().min == 0.5);
     messages.table()->item(1, 1)->setText(QStringLiteral("17")); // channels are 1 to 16
     CHECK(!messages.apply());
 }
@@ -294,6 +307,35 @@ static void portsPage()
     context.history.stack().undo();
     CHECK(outs(devices, a).size() == 1 && devices.endpoint(pa));
     CHECK(!page.unpatch(pb, a, outs(devices, a).front())); // not on that port
+
+    // The page's own button
+    page.select(pb);
+    settle(); // the pages of before are gone
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    auto *table = page.findChild<QTableWidget *>(QStringLiteral("patched"));
+    auto *unpatch = page.findChild<QPushButton *>(QStringLiteral("unpatch"));
+    CHECK(table && unpatch && table->rowCount() == 1);
+    table->setCurrentCell(0, 0);
+    unpatch->click();
+    CHECK(outs(devices, b).empty());
+}
+
+// The application's own stack can outlive the manager: its steps then do nothing
+static void stackOutlivesTheHistory()
+{
+    QUndoStack stack;
+    {
+        dev::Devices devices(pxs::testing::testLoop(), QStringLiteral("DeviceManagerTest"));
+        Context context(devices, QStringLiteral("DeviceManagerTest"));
+        context.history.setStack(&stack);
+        OscPage page(context);
+        page.add();
+        DmxPage dmx(context);
+        dmx.findChild<QPushButton *>(QStringLiteral("add"))->click();
+        CHECK(stack.count() == 2);
+    }
+    while (stack.canUndo()) stack.undo();
+    stack.redo();
 }
 
 // One undo for the application: the steps go on its stack, and the manager no longer answers the keys itself
@@ -402,8 +444,7 @@ static void dmxPageWithoutSender()
     add->click();
     CHECK(devices.dmxOutputs().size() == 1 && list->count() == 1 && !devices.dmxOutputs()[0].enabled);
     CHECK(devices.dmxOutputs()[0].sourceName == "DeviceManagerTest" && context.history.stack().count() == 1);
-    // A name the list made generic says a protocol it can change: it is "DMX 1"
-    CHECK(devices.dmxOutputs()[0].name == "DMX 1" || devices.dmxOutputs()[0].name == "Art-Net 1");
+    CHECK(devices.dmxOutputs()[0].name == "DMX 1"); // no protocol in the name: the output can change it
     rate->setValue(30);
     CHECK(devices.dmxOutputs()[0].rate == 30);
 
@@ -426,6 +467,22 @@ static void dmxPageWithoutSender()
     CHECK(list->count() == 1 && list->item(0)->text() == "Loaded");
     page.selectOutput(7);
     CHECK(list->currentRow() == 0);
+    // A name still being typed is its own output's, not the one added meanwhile (a button need not take the keyboard)
+    auto *name = page.findChild<QLineEdit *>(QStringLiteral("name"));
+    page.activateWindow();
+    QApplication::processEvents();
+    page.selectOutput(7); // the window active, its first list took the selection
+    name->setFocus();
+    CHECK(name->hasFocus() && list->currentRow() == 0);
+    name->selectAll();
+    QTest::keyClicks(name, QStringLiteral("Front"));
+    add->click();
+    name->clearFocus();
+    CHECK(devices.dmxOutputs().size() == 2 && devices.dmxOutputs()[0].name == "Front" && devices.dmxOutputs()[1].name == "DMX 1");
+    // A name chosen is kept, whatever it says
+    loaded.name = "Art-Net 1";
+    page.setOutputs({loaded});
+    CHECK(devices.dmxOutputs()[0].name == "Art-Net 1");
     // The inputs: Art-Net and sACN, off until they are switched on
     auto *inputs = page.findChild<QListWidget *>(QStringLiteral("dmxInputs"));
     CHECK(inputs && inputs->count() == 2 && page.inputs().size() == 2);
@@ -947,6 +1004,7 @@ int main(int argc, char **argv)
     fixtures();
     portsPage();
     applicationUndo();
+    stackOutlivesTheHistory();
     oscQuery();
     manager();
     std::printf(failures ? "%d failure(s)\n" : "devicemanager: ok\n", failures);

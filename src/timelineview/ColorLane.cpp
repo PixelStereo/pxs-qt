@@ -225,6 +225,7 @@ void ColorLane::contextMenuEvent(QContextMenuEvent *e)
         m_selected = key; update();
         if (key == 0 && !m_track.isEvents()) {
             auto *current = menu->addAction(QCoreApplication::translate("pxs", "Start from the current value"), this, [this](bool on) {
+                if (m_track.keys.empty()) return; // reloaded meanwhile
                 m_track.keys.front().isCurrentValue = on;
                 if (on && m_current) m_live = m_track.keys.front().rgb = m_current();
                 update(); emit edited(m_track, 0);

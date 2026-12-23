@@ -1,5 +1,6 @@
 #include <pxs/devicemanager/History.h>
 
+#include <QPointer>
 #include <QUndoCommand>
 
 namespace pxs::devicemanager {
@@ -10,15 +11,15 @@ class History::Command : public QUndoCommand
 public:
     Command(History *history, const QString &text, std::function<void()> undo, std::function<void()> redo)
         : QUndoCommand(text), m_history(history), m_undo(std::move(undo)), m_redo(std::move(redo)) {}
-    void undo() override { m_history->run(m_undo); }
+    void undo() override { if (m_history) m_history->run(m_undo); }
     void redo() override
     {
         if (m_first) { m_first = false; return; }
-        m_history->run(m_redo);
+        if (m_history) m_history->run(m_redo);
     }
 
 private:
-    History *m_history;
+    QPointer<History> m_history; // the application's stack can outlive it
     std::function<void()> m_undo, m_redo;
     bool m_first = true;
 };
