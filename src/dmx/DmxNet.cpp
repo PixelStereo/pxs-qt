@@ -132,7 +132,15 @@ bool Monitor::listenTo(int universe, QString *error)
 
 bool Monitor::listenToUniverses(const QSet<int> &universes, QString *error)
 {
+    m_universes = universes;
+    return followGroups(error);
+}
+
+bool Monitor::followGroups(QString *error)
+{
     if (m_sacn.state() != QAbstractSocket::BoundState) return true;
+    m_syncGroups = m_sources.syncUniverses();
+    const QSet<int> universes = m_universes | QSet<int>(m_syncGroups.begin(), m_syncGroups.end());
     for (int old : m_groups - universes) {
         m_sacn.leaveMulticastGroup(QHostAddress(sacnGroup(old)), m_network);
         m_groups.remove(old);
@@ -151,6 +159,23 @@ bool Monitor::listenToUniverses(const QSet<int> &universes, QString *error)
 void Monitor::prune()
 {
     m_sources.prune(elapsed());
+    if (m_syncGroups != m_sources.syncUniverses()) followGroups(nullptr);
+}
+
+bool Monitor::synchronize(const pxs::core::dmx::Sync &sync, const QHostAddress &from)
+{
+    const auto universes = m_sources.synchronize(sync, elapsed());
+    QStringList taken;
+    for (int universe : universes) taken << QStringLiteral("U%1").arg(universe);
+    const QString cid = QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(sync.cid.data()), qsizetype(sync.cid.size())).toHex());
+    emit logged(QStringLiteral("RX · sACN · sync U%1 · %2 · seq %3 · CID %4 · %5")
+                    .arg(sync.universe)
+                    .arg(from.toString())
+                    .arg(sync.sequence)
+                    .arg(cid, taken.isEmpty() ? QStringLiteral("nothing waited") : taken.join(QStringLiteral(", "))));
+    ++m_stats.received;
+    for (int universe : universes) emit frameReceived(true, universe);
+    return true;
 }
 
 void Monitor::drain(QUdpSocket *socket, bool sacn)
@@ -185,6 +210,9 @@ bool Monitor::ingest(const QByteArray &data, const QHostAddress &from, quint16 p
             return false;
         }
     }
+    if (pxs::core::dmx::Sync sync;
+        isSacn && pxs::core::dmx::decode(reinterpret_cast<const std::uint8_t *>(data.constData()), size_t(data.size()), sync))
+        return synchronize(sync, from);
     Frame f;
     if (!decode(reinterpret_cast<const std::uint8_t *>(data.constData()), size_t(data.size()), isSacn, f)) {
         ++m_stats.invalid;
@@ -210,6 +238,21 @@ bool Monitor::ingest(const QByteArray &data, const QHostAddress &from, quint16 p
     if (result.outcome == Outcome::Terminated) {
         emit logged(QStringLiteral("RX · sACN · U%1 · %2 · CID %3 · stream terminated").arg(f.universe).arg(from.toString(), cid));
         return false;
+    }
+    if (f.sync && (result.outcome == Outcome::Taken || result.outcome == Outcome::Held) && !m_syncGroups.count(f.sync)) {
+        QString error;
+        if (!followGroups(&error)) emit problem(error);
+    }
+    if (result.outcome == Outcome::Held) {
+        emit logged(QStringLiteral("RX · sACN · U%1 · %2 · seq %3 · priority %4 · CID %5 · waits for sync U%6")
+                        .arg(f.universe)
+                        .arg(from.toString())
+                        .arg(f.sequence)
+                        .arg(f.priority)
+                        .arg(cid)
+                        .arg(f.sync));
+        ++m_stats.received;
+        return true;
     }
     if (result.outcome != Outcome::Taken) return false;
     const auto &s = *result.stream;

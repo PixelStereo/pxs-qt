@@ -97,6 +97,34 @@ int main(int argc, char **argv)
         CHECK(!lines.isEmpty() && lines.first().startsWith("RX · sACN · U1") && lines.last().startsWith("RX unsupported"));
     }
 
+    // sACN synchronization: the universes change together, when the Sync packet comes, and are told then
+    {
+        Monitor m;
+        QList<int> told;
+        QStringList lines;
+        QObject::connect(&m, &Monitor::frameReceived, [&](bool, int universe) { told << universe; });
+        QObject::connect(&m, &Monitor::logged, [&](const QString &line) { lines << line; });
+        const auto level = [&m](int universe) { return at(m.merged(true, universe, MergeMode::HTP, false), 1); };
+        const auto send = [&](int universe, quint8 sequence, int value) {
+            Frame f;
+            f.sacn = true;
+            f.universe = universe;
+            f.sync = 100;
+            f.cid = toBytes(cidA);
+            f.sequence = sequence;
+            f.values = toBytes(levels({{1, value}}));
+            return m.ingest(encodeFrame(f), a, 5568, true);
+        };
+        const auto sync = [&](quint8 sequence) { return m.ingest(toQt(pxs::core::dmx::encode(pxs::core::dmx::Sync{100, sequence, toBytes(cidA)})), a, 5568, true); };
+        CHECK(send(1, 1, 10) && send(2, 1, 10) && told == QList<int>({1, 2})); // no Sync packet yet: at once
+        told.clear();
+        CHECK(sync(1) && told.isEmpty() && lines.last().contains("sync U100") && lines.last().endsWith("nothing waited"));
+        CHECK(send(1, 2, 20) && send(2, 2, 20) && told.isEmpty() && level(1) == 10 && level(2) == 10);
+        CHECK(lines.last().endsWith("waits for sync U100"));
+        CHECK(sync(2) && told == QList<int>({1, 2}) && level(1) == 20 && level(2) == 20 && lines.last().endsWith("U1, U2"));
+        CHECK(m.stats().invalid == 0 && m.stats().received == 6);
+    }
+
     // A source that is not heard any more is not live: the merge goes quiet, the stream is still listed
     {
         Monitor m;
