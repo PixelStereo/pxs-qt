@@ -6,6 +6,7 @@
 #include <QUdpSocket>
 #include <algorithm>
 #include <chrono>
+#include <functional>
 #include <limits>
 
 namespace pxs::dmx {
@@ -224,11 +225,18 @@ void Sender::run()
             if (l.socket->writeDatagram(packet, a, quint16(o.effectivePort())) != packet.size()) error = l.socket->errorString();
         return error;
     };
-    auto terminate = [&](Link &l) {
+    // The sACN streams on their way that `kept` does not want any more are ended: left to time out, they hold their last levels 2.5 s
+    auto terminate = [&](Link &l, const std::function<bool(int)> &kept = [](int) { return false; }) {
         if (!l.socket || l.settings.protocol != Protocol::Sacn) return;
         const QByteArray zero(channelCount, '\0');
-        for (const auto &[universe, seq] : l.sequence)
-            for (int k = 0; k < 3; ++k) send(l, universe, zero, true);
+        for (auto it = l.sequence.begin(); it != l.sequence.end();) {
+            if (kept(it->first)) {
+                ++it;
+                continue;
+            }
+            for (int k = 0; k < 3; ++k) send(l, it->first, zero, true);
+            it = l.sequence.erase(it);
+        }
     };
     auto open = [&](const Output &o) {
         Link l;
@@ -308,6 +316,7 @@ void Sender::run()
             if (now >= l.next) {
                 l.next = now + std::chrono::microseconds(qint64(1e6 / l.settings.rate));
                 l.error.clear();
+                if (frame) terminate(l, [&, output = id](int universe) { return frame->count({output, universe}) != 0; });
                 if (frame)
                     for (auto it = frame->lower_bound({id, std::numeric_limits<int>::min()}); it != frame->end() && it->first.first == id; ++it) {
                         const QString error = send(l, it->first.second, it->second, false);
@@ -320,6 +329,7 @@ void Sender::run()
                 l.ownedSent = owned;
                 for (auto it = owned->lower_bound({id, std::numeric_limits<int>::min()}); it != owned->end() && it->first.first == id; ++it) {
                     if (!it->second.contains('\0')) continue; // every channel ours: the universe's priority says it
+                    if (!frame || !frame->count(it->first)) continue; // no levels to give a priority to
                     QByteArray priorities(channelCount, '\0');
                     for (int k = 0; k < channelCount && k < it->second.size(); ++k)
                         if (it->second[k]) priorities[k] = char(std::clamp(l.settings.priority, 1, 200));
