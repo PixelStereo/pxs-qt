@@ -130,6 +130,7 @@ public:
     const QList<RunSpan> &runs() const { return m_runs; }
     const QList<Sample> &samples() const { return m_samples; }
     double elapsed() const { return double(m_uptime.elapsed()) / 1000.0; }
+    // A value put in by hand, as if the source had sent it. It has no heartbeat to lose: it holds until the source's next value
     void simulate(const Address &source, double value);
     void replay();
     void startRecording();
@@ -144,8 +145,17 @@ public:
     std::optional<QPointF> timelinePosition(quint64 id) const;
     void setTimelinePosition(quint64 id, QPointF position);
     void setRulePosition(int index, QPointF position);
-    void setSimulation(bool on);
-    bool simulation() const { return m_simulation; }
+    // Whether what the show plays is sent to the devices. Off (a new or loaded show): everything runs the same, on the real inputs too,
+    // and nothing leaves. Switching stops nothing: turned on, what is playing is sent from its next tick; what was recalled or relayed
+    // before is not. A replay turns it off, and turning it on ends a replay
+    void setOutputsEnabled(bool on);
+    bool outputsEnabled() const { return m_outputs; }
+    // The same, for a button: asks first when turning it on would send at once
+    void switchOutputs(QWidget *parent, bool on);
+    bool playing() const; // a timeline, a preset's fade or a cue is on its way
+    // The former names: outputs that are off
+    void setSimulation(bool on) { setOutputsEnabled(!on); }
+    bool simulation() const { return !m_outputs; }
     bool recall(int index);
     void transport(quint64 id, core::timeline::Action action, double value = 0);
     QJsonObject toJson() const;
@@ -204,13 +214,16 @@ signals:
     void deviceManagerRequested();
     void frame();
     void eventAdded();
-    void simulationChanged(bool on);
+    void outputsChanged(bool on);
+    void simulationChanged(bool on); // the former name: true when the outputs are off
     void sessionChanged();
     void graphLayoutChanged();
 
 private:
     std::map<quint64, core::sequence::CueControl> m_controls;
-    std::map<quint64, qint64> m_received;
+    static constexpr qint64 HeartbeatMs = 750;
+    struct Reception { qint64 time; bool lasting; }; // lasting: by hand, or replayed
+    std::map<quint64, Reception> m_received;
     using OutputKey = std::pair<quint64, QString>;
     using Fade = core::sequence::ReleaseFade<OutputKey>;
     std::map<OutputKey, quint64> m_owners;
@@ -225,7 +238,7 @@ private:
     void restart(Values values);
     // The time of the input or of the step being played (a replay's is the recorded one), else the clock's
     core::scenario::Time now() const { return m_passTime.value_or(m_uptime.elapsed()); }
-    void input(const Address &source, double value, core::scenario::Time time);
+    void input(const Address &source, double value, core::scenario::Time time, bool lasting);
     quint64 driver(const OutputKey &key);
     core::scenario::State state(core::scenario::Id id) const;
     void dispatch(const core::scenario::Decision &decision);
@@ -289,7 +302,7 @@ private:
     bool m_driversStale = true;
     QTimer m_timer;
     QElapsedTimer m_clock, m_uptime;
-    bool m_simulation = true;
+    bool m_outputs = false;
     bool m_ticking = false;
     Values m_values;
     std::set<std::tuple<quint64, QString, quint64>> m_conflicts;

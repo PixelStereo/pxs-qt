@@ -131,7 +131,6 @@ class Score final : public QWidget {
         const int next = seq.next(), pos = seq.position();
         strip->position = pos;
         strip->colors.resize(rows.size());
-        simulate->setVisible(show.simulation());
         const int chosen = inspected();
         if (pages->currentIndex()) updateFlow();
         int blocked = 0;
@@ -171,7 +170,7 @@ class Score final : public QWidget {
                     core::sequence::CueControl single;
                     single.holds[std::size_t(level)] = id;
                     why << QStringList{tr("Section"), tr("Group"), tr("Cue")}[level] + " · " + variable(id)
-                        + (show.permits(single) ? tr(" held") : (show.simulation() ? tr(" needs ≥ 0.5") : tr(" needs ≥ 0.5 + heartbeat")));
+                        + (show.permits(single) ? tr(" held") : tr(" needs ≥ 0.5 + heartbeat"));
                 }
                 if (control.weight) why << weight + tr("  (%1% depth)").arg(qRound(control.depth*100));
                 for (const auto &rule : show.triggers())
@@ -468,9 +467,7 @@ public:
                 auto sub = menu.addMenu(v.name + "   ·   " + source.path);
                 for (double fraction : {0., .25, .5, .75, 1.}) {
                     const double raw = v.mapping ? std::lerp(v.inputLow, v.inputHigh, fraction) : fraction;
-                    sub->addAction(QString::number(raw), this, [this, source, raw] {
-                        if (show.simulation()) show.simulate(source, raw);
-                    });
+                    sub->addAction(QString::number(raw), this, [this, source, raw] { show.simulate(source, raw); });
                 }
             }
             menu.exec(simulate->mapToGlobal(QPoint(0,0)));

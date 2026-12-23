@@ -11,6 +11,7 @@ application must write to build against it is listed under **Breaking**, with wh
 - `pxs::coreui` draws a disabled widget's controls disabled, and writes numbers with the user's decimal mark.
 
 ### Changed
+- Scenario: "Simulation" becomes "Outputs on" (`setOutputsEnabled()`, `outputsEnabled()`, `outputsChanged()`, and `switchOutputs()` for a button, which asks first while the show plays). With the outputs off, the show runs the same: real inputs are heard, and a hold needs the heartbeat of its source; only a value put in by hand lasts. Switching no longer stops the show nor forgets the values, and `simulate()` no longer turns the outputs off. A new or loaded show, and a replay, have their outputs off, as before. `setSimulation()`, `simulation()` and `simulationChanged()` stay, as the opposite of the outputs.
 - The JSON of an interaction's filter (`interactionStageToJson`, `interactionStageFromJson`) is pxs-core's own, no longer written a second time here.
 - The Log page is a table with filters (protocol, in and out, each device), `EventLog`, `LogModel` and `LogPage`, taken from the
   applications' own logs. It shows what the devices receive too.

@@ -181,7 +181,7 @@ bool Scenario::fromJson(const QJsonObject &object, const std::function<bool()> &
             || !positions.emplace(readId(row[0]), QPointF(row[1].toDouble(), row[2].toDouble())).second) return false;
     }
     if (prepare && !prepare()) return false;
-    setSimulation(true);
+    setOutputsEnabled(false);
     stopRecording();
     restart({});
     m_inputs.clear();

@@ -309,8 +309,8 @@ QWidget *Scenario::setupView(QUndoStack *undo, QWidget *parent)
                                                             endpoint->port, stack, client);
                 remote->view = view;
                 view->setObjectName("scopeOscQuery");
-                view->setReadOnly(simulation());
-                connect(this, &Scenario::simulationChanged, view, &devicemanager::OscQueryView::setReadOnly);
+                view->setReadOnly(!outputsEnabled());
+                connect(this, &Scenario::outputsChanged, view, [view](bool on) { view->setReadOnly(!on); });
                 stack->addWidget(view);
                 view->setCheckStateProvider([remote, scope, id](const QString &path) -> std::optional<bool> {
                     if (scope->mode != Preset::Scope::Custom || !remote->paths.contains(path)) return {};

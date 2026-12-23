@@ -206,13 +206,24 @@ QWidget *Scenario::activityView(QWidget *parent, bool showStopAll)
     return panel;
 }
 
+void Scenario::switchOutputs(QWidget *parent, bool on)
+{
+    if (on && !m_outputs && playing()
+        && QMessageBox::question(parent, tr("Turn the outputs on"),
+               tr("The show is playing: its values are sent to the devices at once. Turn the outputs on?"),
+               QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) return;
+    setOutputsEnabled(on);
+}
+
 QWidget *Scenario::eventView(QWidget *parent)
 {
     auto *panel = new QWidget(parent);
     auto *layout = column(panel);
     auto *actions = new QHBoxLayout;
-    auto *mode = new QCheckBox(tr("Simulated outputs"), panel);
-    mode->setChecked(m_simulation);
+    auto *outputs = new QCheckBox(tr("Outputs on"), panel);
+    outputs->setObjectName("outputs");
+    outputs->setToolTip(tr("Send what the show plays to the devices. Off, the show runs the same and nothing leaves."));
+    outputs->setChecked(m_outputs);
     auto *replay = new QPushButton(tr("Replay last input"), panel);
     auto *record = new QPushButton(tr("Record session"), panel);
     auto *playSession = new QPushButton(tr("Replay session"), panel);
@@ -220,7 +231,7 @@ QWidget *Scenario::eventView(QWidget *parent)
     actions->addWidget(record);
     actions->addWidget(playSession);
     actions->addWidget(count);
-    actions->addWidget(mode);
+    actions->addWidget(outputs);
     actions->addWidget(replay);
     actions->addStretch();
     layout->addLayout(actions);
@@ -238,7 +249,7 @@ QWidget *Scenario::eventView(QWidget *parent)
             const auto &event = m_events[i];
             rowValues(log, i, {QString("%1 s").arg(event.time, 0, 'f', 3), event.source, event.result});
         }
-        replay->setEnabled(m_simulation && !recording() && !replaying() && m_lastTest.has_value());
+        replay->setEnabled(!m_outputs && !recording() && !replaying() && m_lastTest.has_value());
         if (follow) log->scrollToBottom();
     };
     const auto session = [this, record, playSession, count, replay] {
@@ -246,7 +257,7 @@ QWidget *Scenario::eventView(QWidget *parent)
         record->setEnabled(!replaying());
         playSession->setText(replaying() ? tr("Stop replay") : tr("Replay session"));
         playSession->setEnabled(!recording() && recordedSamples() > 0);
-        replay->setEnabled(simulation() && !recording() && !replaying() && m_lastTest.has_value());
+        replay->setEnabled(!m_outputs && !recording() && !replaying() && m_lastTest.has_value());
         count->setText(tr("%1 samples").arg(recordedSamples()));
     };
     connect(this, &Scenario::sessionChanged, panel, session);
@@ -262,9 +273,12 @@ QWidget *Scenario::eventView(QWidget *parent)
     connect(this, &Scenario::eventAdded, panel, [flush] {
         if (!flush->isActive()) flush->start();
     });
-    connect(this, &Scenario::simulationChanged, panel, update);
-    connect(mode, &QCheckBox::toggled, this, &Scenario::setSimulation);
-    connect(this, &Scenario::simulationChanged, mode, &QCheckBox::setChecked);
+    connect(this, &Scenario::outputsChanged, panel, update);
+    connect(outputs, &QCheckBox::clicked, panel, [this, panel, outputs](bool on) {
+        switchOutputs(panel, on);
+        outputs->setChecked(m_outputs); // refused: as it was
+    });
+    connect(this, &Scenario::outputsChanged, outputs, &QCheckBox::setChecked);
     connect(replay, &QPushButton::clicked, this, &Scenario::replay);
     update();
     session();

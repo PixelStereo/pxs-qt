@@ -195,7 +195,7 @@ std::optional<double> Scenario::value(const Address &address) const
         if (field == "speed") return selected->speed;
     }
     double number;
-    if (!m_simulation && address.device < TimelineHolder &&
+    if (m_outputs && address.device < TimelineHolder &&
         m_context.devices.value(address.device, address.path, &number)) return number;
     const auto found = m_values.find({address.device, address.path});
     if (found != m_values.end()) return found->second;
@@ -233,7 +233,7 @@ std::optional<double> Scenario::captureValue(const Address &target) const
     if (target.device < TimelineHolder) {
         const auto *device = m_context.devices.find(target.device);
         if (!device) return {};
-        // OSCQuery capture samples the remote device even when rehearsing locally.
+        // OSCQuery capture samples the remote device even when the outputs are off.
         if (device->kind == devices::Kind::OscQuery) {
             double number = 0;
             if (!m_context.devices.online(target.device) || !m_context.devices.value(target.device, target.path, &number)) return {};
@@ -318,7 +318,7 @@ core::sequence::CueControl::Assessment Scenario::assess(const core::sequence::Cu
     return control.assess([this](quint64 id) { return value({VariableHolder, QString::number(id)}); },
         [this](quint64 id) {
             auto seen = m_received.find(id);
-            return seen != m_received.end() && (m_simulation || m_uptime.elapsed() - seen->second <= 750);
+            return seen != m_received.end() && (seen->second.lasting || m_uptime.elapsed() - seen->second.time <= HeartbeatMs);
         });
 }
 
@@ -592,35 +592,37 @@ void Scenario::finishRecalls() { advancePresets(true); }
 void Scenario::simulate(const Address &source, double value)
 {
     if (m_replaying || !source.device || source.path.isEmpty() || !std::isfinite(value)) return;
-    setSimulation(true);
     // The same input again changes nothing: a replay starts from before the last change
     if (!m_lastTest || m_lastTest->source != source || m_lastTest->value != value) m_lastTest = Test{source, value, m_values};
     m_testBaseline.clear();
     for (const auto &[id, a] : m_animations)
         if (a.state == tl::State::Playing) m_testBaseline.append(id);
-    input(source, value, now());
+    input(source, value, now(), true);
 }
 
 void Scenario::replay()
 {
     if (!m_lastTest || m_replaying || m_recording) return;
-    setSimulation(true);
+    setOutputsEnabled(false);
     restart(m_lastTest->before);
     for (const auto id : m_testBaseline) transport(id, tl::Action::Play);
-    input(m_lastTest->source, m_lastTest->value, now());
+    input(m_lastTest->source, m_lastTest->value, now(), true);
 }
 
-void Scenario::setSimulation(bool on)
+void Scenario::setOutputsEnabled(bool on)
 {
-    if (m_simulation == on) return;
-    if (on) m_simulation = true;
-    stopRecording();
-    restart({});
-    m_inputs.clear();
-    m_simulation = on;
-    m_received.clear();
-    m_controls.clear();
-    emit simulationChanged(on);
+    if (m_outputs == on) return;
+    if (m_replaying) stopAll(m_seq); // a replay never reaches the devices
+    m_outputs = on;
+    note(tr("Outputs"), on ? tr("On") : tr("Off"));
+    emit outputsChanged(on);
+    emit simulationChanged(!on);
+}
+
+bool Scenario::playing() const
+{
+    return m_seq.anyActive() || m_ramps.active()
+        || std::ranges::any_of(m_animations, [](const auto &entry) { return entry.second.state == tl::State::Playing; });
 }
 
 bool Scenario::armed(const Trigger &rule) const
@@ -696,7 +698,7 @@ void Scenario::stopRecording()
 void Scenario::replaySession()
 {
     if (m_recording || m_replaying || m_session.samples().empty()) return;
-    setSimulation(true);
+    setOutputsEnabled(false);
     restart(m_sessionInitialValues);
     m_sequenceClock.reset();
     m_sequenceClock.setSequences(m_seq.document().sequences);
@@ -715,7 +717,7 @@ void Scenario::replaySession()
     m_replayOffset = 0;
     m_replaying = true;
     m_sessionUiTimer.start(250);
-    note(tr("Session"), tr("Replay started · outputs simulated"));
+    note(tr("Session"), tr("Replay started · outputs off"));
     emit sessionChanged();
 }
 
@@ -729,7 +731,7 @@ void Scenario::stopReplay()
 
 void Scenario::receive(Address source, double value)
 {
-    if ((m_simulation && !m_recording) || m_replaying || !std::isfinite(value)) return;
+    if (m_replaying || !std::isfinite(value)) return;
     if (m_inputs.size() >= 4096) {
         m_overflow = true;
         return;
@@ -744,13 +746,12 @@ void Scenario::drainInputs()
     // Do not process a feedback loop indefinitely in one event-loop turn.
     for (int i = 0; i < 4096 && !m_inputs.isEmpty(); ++i) {
         const auto next = m_inputs.takeFirst();
-        if ((!m_simulation || m_recording) && !m_replaying)
-            input(next.source, next.value, next.time);
+        if (!m_replaying) input(next.source, next.value, next.time, false);
     }
     if (std::exchange(m_overflow, false)) note(tr("Inputs"), tr("Input buffer full · samples dropped"));
 }
 
-void Scenario::input(const Address &source, double value, logic::Time time)
+void Scenario::input(const Address &source, double value, logic::Time time, bool lasting)
 {
     if (!std::isfinite(value)) return;
     const QScopedValueRollback pass(m_passTime, std::optional(time));
@@ -764,7 +765,7 @@ void Scenario::input(const Address &source, double value, logic::Time time)
         }
     }
     const QScopedValueRollback cause(m_cause, m_nextCause++);
-    if (m_simulation && !m_replaying) note(addressName(source), tr("Input %1").arg(value));
+    if (lasting && !m_replaying) note(addressName(source), tr("Input %1").arg(value));
     evaluate(source, value);
     const auto variables = m_variables;
     for (const auto &variable : variables) {
@@ -777,7 +778,7 @@ void Scenario::input(const Address &source, double value, logic::Time time)
             mapped = std::lerp(variable.outputLow, variable.outputHigh, ratio);
         }
         if (!std::isfinite(mapped)) continue;
-        m_received[variable.id] = time;
+        m_received[variable.id] = {time, lasting};
         if (variable.smoothing && this->value(destination)) m_variableTargets[variable.id] = mapped;
         else evaluate(destination, mapped);
     }
@@ -853,7 +854,7 @@ void Scenario::tick()
             advanceTimelines(double(sample.offset - m_replayOffset) / 1000., m_replayOrigin + sample.offset);
         if (!m_replaying || replay != m_replayGeneration || m_seq.documentRevision() != revision) return;
         m_replayOffset = sample.offset;
-        input({sample.source.device, QString::fromStdString(sample.source.path)}, sample.value, m_replayOrigin + sample.offset);
+        input({sample.source.device, QString::fromStdString(sample.source.path)}, sample.value, m_replayOrigin + sample.offset, true);
         if (!m_replaying || replay != m_replayGeneration || m_seq.documentRevision() != revision) return;
     }
     if (offset > m_replayOffset) advanceTimelines(double(offset - m_replayOffset) / 1000., m_replayOrigin + offset);
@@ -1013,7 +1014,7 @@ bool Scenario::output(Address address, double value, bool event)
             return false;
         }
     }
-    if (!m_simulation && !m_context.devices.send(address.device, address.path, value, event)) return false;
+    if (m_outputs && !m_context.devices.send(address.device, address.path, value, event)) return false;
     if (m_writing && !event && (m_controls.contains(m_writing) || m_fades.contains(m_writing)))
         m_owners[key] = m_writing;
     else m_owners.erase(key);
@@ -1050,7 +1051,7 @@ bool Scenario::setEvent(std::uint64_t id, const std::string &path, const tl::Key
 {
     const auto address = QString::fromStdString(path);
     if (id >= TimelineHolder || key.args.empty()) return output({id, address}, key.v, true);
-    return id && !address.isEmpty() && (m_simulation || m_context.devices.sendEvent(id, address, key.args));
+    return id && !address.isEmpty() && (!m_outputs || m_context.devices.sendEvent(id, address, key.args));
 }
 
 bool Scenario::currentNumber(std::uint64_t id, const std::string &path, double *value) const
