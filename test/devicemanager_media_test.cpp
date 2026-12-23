@@ -167,6 +167,8 @@ static void timecodes()
     loaded.fromJson(clocks.toJson());
     CHECK(other.fromJson(devices.toJson()));
     CHECK(loaded.settings(again).start == QStringLiteral("02:00:00:00") && loaded.text(again) == QStringLiteral("02:00:00:00"));
+    loaded.fromJson({}); // another project, which says nothing of this clock
+    CHECK(loaded.settings(again).start == QStringLiteral("01:00:00:00"));
 }
 
 // The audio page: what each device is, and another one chosen keeps what is connected

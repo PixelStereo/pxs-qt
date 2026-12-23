@@ -34,6 +34,7 @@ application must write to build against it is listed under **Breaking**, with wh
 - `dmx::Sender`: an sACN universe that an output no longer sends has its stream ended, as when the output is switched off. The receivers held its last levels until they timed out.
 - Device manager: an IPv6 address is typed and shown with its port as `[::1]:9000` (`devices::hostPort`, `devices::parseHostPort`). Typed alone, its last group was taken for a port.
 - Device manager: Apply on a fixture takes its circuits and its patches together, in one step to undo; what was typed in the other table was lost.
+- Timecode: a project loaded after another no longer gives its clocks the settings the first one had.
 - Scenario: renaming a variable, or changing its smoothing, no longer releases the cues it holds; an edit no longer drops a launch that waits for its turn, nor the minimum interval of the rules left as they were.
 - Scenario: a session replayed late keeps the recorded intervals through relays and variables; "Replay last input" starts from the values before that input, so a falling edge fires again; a recording no longer stops at an input that waited in the queue.
 - Scenario: a playhead or a speed driven by a track no longer fills the journal and the trace (a rewind still starts a new span); an animation that starts from the current value reads the device's while outputs are simulated.
