@@ -86,6 +86,10 @@ static void levelControl()
     QWheelEvent fine(QPointF(110, 50), QPointF(110, 50), QPoint(), QPoint(0, 120), Qt::NoButton, Qt::ShiftModifier, Qt::ScrollUpdate, false);
     QCoreApplication::sendEvent(&control, &fine);
     CHECK(control.value() == 105);
+    // macOS turns the wheel sideways while Shift is held
+    QWheelEvent sideways(QPointF(110, 50), QPointF(110, 50), QPoint(), QPoint(120, 0), Qt::NoButton, Qt::ShiftModifier, Qt::ScrollUpdate, false);
+    QCoreApplication::sendEvent(&control, &sideways);
+    CHECK(control.value() == 106);
 }
 
 static ChannelGrid::State stateWith(std::initializer_list<std::pair<int, int>> received)
@@ -227,6 +231,35 @@ static void channelGrid()
     CHECK(!view.editorOpen());
 }
 
+// Among the active channels only, one that lights up moves the cells after it: what was selected stays selected, and nothing else is sent to
+static void selectionFollowsItsChannels()
+{
+    ChannelGrid view;
+    view.resize(1100, 600);
+    view.show();
+    auto *grid = view.findChild<QTableWidget *>("channelGrid");
+    ChannelGrid::State state = stateWith({{5, 96}, {71, 120}, {90, 10}});
+    view.setState(state);
+    view.setActiveOnly(true);
+    const auto clickCell = [&](int column, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+        QTest::mouseClick(grid->viewport(), Qt::LeftButton, mods, grid->visualRect(grid->model()->index(0, column)).center());
+        QCoreApplication::processEvents();
+    };
+    clickCell(1);
+    clickCell(2, Qt::ShiftModifier);
+    CHECK(view.selectedChannels() == QVector<int>({71, 90}));
+    std::vector<QVector<int>> chosen;
+    QObject::connect(&view, &ChannelGrid::outputChosen, [&](const QVector<int> &c, int) { chosen.push_back(c); });
+    state.received[0] = char(50); // channel 1 comes on, before them all
+    view.setState(state);
+    CHECK(grid->item(0, 0)->text() == "1\n50" && view.selectedChannels() == QVector<int>({71, 90}));
+    view.findChild<LevelControl *>("outputEncoder")->setValue(200);
+    CHECK(chosen.size() == 1 && chosen[0] == QVector<int>({71, 90}));
+    state.received[70] = 0; // one of them goes out: held at 200 or not is the application's to say
+    view.setState(state);
+    CHECK(!view.selectedChannels().contains(5) && !view.selectedChannels().contains(1));
+}
+
 static void monitorMode()
 {
     ChannelGrid view;
@@ -261,6 +294,7 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     levelControl();
     channelGrid();
+    selectionFollowsItsChannels();
     monitorMode();
     if (failures) return 1;
     std::printf("dmxview passed\n");

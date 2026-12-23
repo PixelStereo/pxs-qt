@@ -30,6 +30,8 @@ application must write to build against it is listed under **Breaking**, with wh
 - The controls web page names no application ("Remote control").
 
 ### Fixed
+- DMX view: with "active only", the selection stays on its channels when others appear or go; a level could be set on another channel.
+- DMX view: Shift and the wheel change a level on a Mac, where Shift turns the wheel sideways.
 - Scenario: a key edited while its timeline plays keeps where the track started from; a timeline that a rule no longer uses is left alone, and a rule whose timeline is gone is not kept.
 - Scenario: in the graph, a rule that is moved stays selected, and only the wheel zooms; a relay says what holds it.
 - Scenario: OK in the properties of a cue keeps a release that its field shows rounded.
