@@ -42,7 +42,7 @@ QList<Scenario::Cause> Scenario::causes(const Sequencer::Step &step, bool curren
         if (address.device == VariableHolder) {
             for (const auto &v : m_variables)
                 if (v.id == address.path.toULongLong())
-                    return v.source.path + "  →  " + v.name + "  " + reading(address);
+                    return (v.source.device ? v.source.path + "  →  " : QString()) + v.name + "  " + reading(address);
             return tr("Missing variable #%1").arg(address.path);
         }
         return addressName(address) + "  " + reading(address);

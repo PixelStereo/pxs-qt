@@ -1,26 +1,29 @@
 // Devices: what comes in: the receivers of OSC, MIDI and DMX
 #include "Receivers.h"
 
-
-#include <pxs/Client.h>
 #include <pxs/DmxNet.h>
 #include <pxs/Midi.h>
 #include <pxs/core/dmx/frame.h>
 
-#include <QHostInfo>
-#include <QJsonArray>
-#include <QJsonDocument>
 #include <QNetworkDatagram>
 #include <QNetworkInterface>
 #include <QPointer>
 #include <QTimer>
 
-#include <algorithm>
-#include <cmath>
 #include <tuple>
-#include <type_traits>
 
 namespace pxs::devices {
+
+Receivers::Receivers(Host host) : m_host(std::move(host))
+{
+    m_inputs.received = [this](std::uint64_t device, const std::string &path, double value) { emit received(device, text(path), value); };
+}
+
+void Receivers::closeMidi(quint64 endpoint)
+{
+    m_midiReceivers.erase(endpoint);
+    m_inputs.portClosed(endpoint);
+}
 
 void Receivers::clear()
 {
@@ -29,13 +32,7 @@ void Receivers::clear()
     m_dmxReceivers.clear();
     m_dmxReceiverOf.clear();
     m_dmxMulticastInputs.clear();
-    m_received.clear();
-}
-
-const double *Receivers::value(quint64 device, const QString &path) const
-{
-    const auto it = m_received.find({device, path});
-    return it == m_received.end() ? nullptr : &it->second;
+    m_inputs.clear();
 }
 
 bool Receivers::hasDmx(quint64 endpoint) const
@@ -71,7 +68,11 @@ void Receivers::sync()
 
     for (auto it = m_midiReceivers.begin(); it != m_midiReceivers.end();) {
         const auto desired = midi.find(it->first);
-        it = desired != midi.end() && desired->second == it->second->key ? std::next(it) : m_midiReceivers.erase(it);
+        if (desired != midi.end() && desired->second == it->second->key) ++it;
+        else {
+            m_inputs.portClosed(it->first);
+            it = m_midiReceivers.erase(it);
+        }
     }
     for (const auto &[id, key] : midi) {
         if (m_midiReceivers.count(id)) continue;
@@ -81,7 +82,7 @@ void Receivers::sync()
             pxs::core::midi::Message message;
             if (!pxs::core::midi::parse(data, size, message)) return;
             QMetaObject::invokeMethod(this, [this, endpointId, message, lifetime] {
-                if (!lifetime.expired()) receiveMidi(endpointId, message);
+                if (!lifetime.expired()) m_inputs.receiveMidi(endpointId, message);
             }, Qt::QueuedConnection);
         };
         const Endpoint *e = m_host.endpoint(id);
@@ -108,13 +109,15 @@ void Receivers::syncDmx()
         const quint64 endpoint = Devices::dmxEndpointOf(output.id);
         const bool sacn = output.protocol == pxs::dmx::Protocol::Sacn;
         QSet<int> universes;
+        bool timecode = false; // Art-Net carries it on the port of its levels
         for (const Device *d : m_host.registry.devices())
-            if (d->kind == Kind::Dmx)
+            if (d->kind == Kind::Timecode && !sacn) timecode = timecode || patchedIn(*d, endpoint);
+            else if (d->kind == Kind::Dmx)
                 for (const Patch &p : d->patches)
                     if (p.endpoint == endpoint && p.direction == Direction::In && p.universe >= 1 &&
                         output.wireUniverse(p.universe) <= output.highestUniverse())
                         universes.insert(output.wireUniverse(p.universe));
-        if (universes.isEmpty()) continue;
+        if (universes.isEmpty() && !timecode) continue;
         const auto network = dmxInterface(output.interfaceAddress);
         if (!network.isValid()) continue;
         const DmxReceiverKey key{sacn, quint16(output.effectivePort()), network.index()};
@@ -138,6 +141,11 @@ void Receivers::syncDmx()
             });
             connect(monitor.get(), &pxs::dmx::Monitor::frameReceived, this, [this, receiverKey = key](bool, int universe) {
                 receiveDmx(receiverKey, universe);
+            }, Qt::QueuedConnection);
+            connect(monitor.get(), &pxs::dmx::Monitor::timecodeReceived, this, [this, receiverKey = key](const pxs::core::timecode::Timecode &tc) {
+                const auto readers = m_dmxReceiverOf; // who is told may edit the devices
+                for (const auto &[endpoint, source] : readers)
+                    if (source == receiverKey) emit timecodeReceived(endpoint, tc);
             }, Qt::QueuedConnection);
             m_dmxReceivers.emplace(key, std::move(monitor));
         }
@@ -165,69 +173,12 @@ void Receivers::receiveDmx(const DmxReceiverKey &key, int universe)
     monitor->second->prune();
     const auto levels = monitor->second->merged(sacn, universe, pxs::dmx::MergeMode::HTP, true);
     if (levels.isEmpty()) return;
-    std::map<std::pair<quint64, QString>, double> updates;
-    for (const Device *d : m_host.registry.devices()) {
-        if (d->kind != Kind::Dmx) continue;
-        for (const Patch &p : d->patches) {
-            if (p.direction != Direction::In || p.universe != universe + (sacn ? 0 : 1)) continue;
-            const auto source = m_dmxReceiverOf.find(p.endpoint);
-            if (source == m_dmxReceiverOf.end() || source->second != key || !dmxOnline(p)) continue;
-            for (const Address &a : d->addresses) {
-                const auto [first, width] = core::dmxChannels(*d, p, a);
-                if (!first || first - 1 + width > levels.size()) continue;
-                const int coarse = quint8(levels[first - 1]);
-                const int level = width == 2 ? (coarse << 8) | quint8(levels[first]) : coarse;
-                updates[{d->id, text(a.path)}] = level;
-            }
-        }
-    }
-    for (const auto &[target, value] : updates) {
-        const auto &[id, path] = target;
-        if (!m_host.registry.findDevice(id)) continue;
-        const auto before = m_received.find(target);
-        if (before == m_received.end() || before->second != value) store(id, path, value);
-    }
-}
-
-void Receivers::store(quint64 id, const QString &path, double value)
-{
-    m_received[{id, path}] = value;
-    emit received(id, path, value);
-}
-
-void Receivers::forget(quint64 id)
-{
-    auto it = m_received.lower_bound({id, {}});
-    while (it != m_received.end() && it->first.first == id) it = m_received.erase(it);
-}
-
-void Receivers::receiveMidi(quint64 endpoint, const pxs::core::midi::Message &message)
-{
-    using MidiKind = pxs::core::midi::Kind;
-    const auto receiver = m_midiReceivers.find(endpoint);
-    if (receiver == m_midiReceivers.end()) return;
-    const int rawCc = int(std::round(message.value * 127));
-    auto &controls = receiver->second->controls[size_t(message.channel - 1)];
-    if (message.kind == MidiKind::ControlChange && message.number < 64)
-        controls[size_t(message.number)] = rawCc;
-    std::vector<std::tuple<quint64, QString, double>> updates;
-    for (const Device *d : m_host.registry.devices()) {
-        if (d->kind != Kind::Midi || !patchedIn(*d, endpoint)) continue;
-        for (const Address &a : d->addresses) {
-            if (a.midiChannel != message.channel || a.message != message.kind) continue;
-            double value;
-            if (a.message == MidiKind::ControlChange && a.fine && a.number >= 0 && a.number < 32) {
-                if (message.number != a.number && message.number != a.number + 32) continue;
-                value = (controls[size_t(a.number)] << 7) | controls[size_t(a.number + 32)];
-            } else {
-                if (a.message != MidiKind::PitchBend && a.number != message.number) continue;
-                value = std::round(message.value * core::nativeMaximum(Kind::Midi, a));
-            }
-            updates.emplace_back(d->id, text(a.path), value);
-        }
-    }
-    for (const auto &[id, path, value] : updates)
-        if (const Device *d = m_host.registry.findDevice(id); d && patchedIn(*d, endpoint)) store(id, path, value);
+    // Application numbering: sACN's universes from 1, Art-Net's from 0
+    m_inputs.receiveDmx(universe + (sacn ? 0 : 1), reinterpret_cast<const std::uint8_t *>(levels.constData()), std::size_t(levels.size()),
+                        [this, &key](const Patch &p) {
+                            const auto source = m_dmxReceiverOf.find(p.endpoint);
+                            return source != m_dmxReceiverOf.end() && source->second == key && dmxOnline(p);
+                        });
 }
 
 void Receivers::receiveOsc(QUdpSocket &socket)
@@ -248,35 +199,7 @@ void Receivers::receiveOsc(QUdpSocket &socket)
             if (pending) receiveOsc(*pending);
         });
     }
-    for (const auto &message : messages) {
-        if (message.args.empty() || message.types.empty() || std::string_view("TFihfd").find(message.types.front()) == std::string_view::npos) continue;
-        const auto value = std::visit([](const auto &arg) -> double {
-            if constexpr (std::is_arithmetic_v<std::decay_t<decltype(arg)>>) return double(arg);
-            return 0.0;
-        }, message.args.front());
-        if (!std::isfinite(value)) continue;
-        std::vector<quint64> targets;
-        for (const Device *d : m_host.registry.devices()) {
-            if (d->kind != Kind::Osc || (!d->addresses.empty() && !d->address(message.address))) continue;
-            if (std::any_of(d->patches.begin(), d->patches.end(), [this, port](const Patch &p) {
-                const Endpoint *e = m_host.endpoint(p.endpoint);
-                return p.direction == Direction::In && e && e->kind == Kind::Osc && e->port == port;
-            })) targets.push_back(d->id);
-        }
-        const auto path = text(message.address);
-        for (const auto id : targets) {
-            const auto *device = m_host.registry.findDevice(id);
-            if (!device) continue;
-            if (device->addresses.empty() && !m_received.count({id, path})) {
-                constexpr int maxOpenAddresses = 1024;
-                auto it = m_received.lower_bound({id, {}});
-                int count = 0;
-                while (it != m_received.end() && it->first.first == id && count < maxOpenAddresses) { ++it; ++count; }
-                if (count == maxOpenAddresses) continue;
-            }
-            store(id, path, value);
-        }
-    }
+    for (const auto &message : messages) m_inputs.receiveOsc(port, message);
 }
 
 } // namespace pxs::devices

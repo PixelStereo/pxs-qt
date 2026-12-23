@@ -22,6 +22,8 @@
 #include <QJsonObject>
 #include <QObject>
 #include <QString>
+#include <pxs/core/timecode/timecode.h>
+
 #include <QUdpSocket>
 
 #include <QStringList>
@@ -64,6 +66,11 @@ using Address = pxs::core::device::Address;
 using Kind = pxs::core::device::Kind;
 using Direction = pxs::core::device::Direction;
 using Patch = pxs::core::device::Patch;
+
+// "host:port" as it is shown and typed; an IPv6 address is in brackets, "[::1]:9000"
+QString hostPort(const QString &host, int port);
+struct HostPort { QString host; int port = 0; }; // empty, 0: not said
+std::optional<HostPort> parseHostPort(const QString &typed); // "host:port", a host alone, a port alone; none: not a port
 
 class DmxBoard;
 class Receivers;
@@ -212,6 +219,7 @@ signals:
     void dmxChanged(); // a universe changed: the outputs have something new to send (values sent: once per turn of the event loop)
     void outputsChanged(); // the DMX outputs themselves changed (set, or read from a file)
     void received(quint64 device, const QString &path, double value);
+    void timecodeReceived(quint64 endpoint, const pxs::core::timecode::Timecode &timecode); // Art-Net's, on a DMX output's port and card
 
 private:
     void openClient(quint64 endpoint);

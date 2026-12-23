@@ -6,12 +6,15 @@ application must write to build against it is listed under **Breaking**, with wh
 ## Unreleased
 
 ### Added
+- Art-Net timecode (ArtTimeCode): a clock of the Timecode page can read it, on the port and the card of an Art-Net output (`Devices::timecodeReceived`, `dmx::Monitor::timecodeReceived`). A clock whose input is a DMX output that was removed says so, it does not become a generator.
+- sACN universe synchronization: the universes of a console that synchronizes them change together. `dmx::Monitor` holds the levels until the Sync packet, joins the groups those packets come on, and logs each one. Such a console was not heard at all.
+- Scenario: a variable connected to nothing is set by hand ("Set value" in the variables, or "Simulate input…" in the score) or by a rule, and its value is enough to hold a cue, from 0.5 up. It used to wait for the heartbeat of a source it does not have. A variable with a source still needs it. `Scenario::connected()`.
 - Scenario presets have stable ids, shows are validated before they replace the current one (format version 2 only), inputs are queued and replayed in order, automatic feedback loops are rejected; clipboard and undo stay with their sequence document; an update waits for the window to agree to close.
 - `pxs::coreui` (`pxs/SurfaceWidget.h`, `pxs/UiPainter.h`): the Qt host of pxs-core's shared widgets (`pxs::ui`). `SurfaceWidget`, `ControlWidget<T>` and `KnobWidget` give them mouse, touch, wheel and keyboard, text entry, menus and the color picker.
 - `pxs::coreui` draws a disabled widget's controls disabled, and writes numbers with the user's decimal mark.
 
 ### Changed
-- Scenario: "Simulation" becomes "Outputs on" (`setOutputsEnabled()`, `outputsEnabled()`, `outputsChanged()`, and `switchOutputs()` for a button, which asks first while the show plays). With the outputs off, the show runs the same: real inputs are heard, and a hold needs the heartbeat of its source; only a value put in by hand lasts. Switching no longer stops the show nor forgets the values, and `simulate()` no longer turns the outputs off. A new or loaded show, and a replay, have their outputs off, as before. `setSimulation()`, `simulation()` and `simulationChanged()` stay, as the opposite of the outputs.
+- Scenario: "Simulation" becomes "Outputs on" (`setOutputsEnabled()`, `outputsEnabled()`, `outputsChanged()`, and `switchOutputs()` for a button, which asks first while the show plays). With the outputs off, the show runs the same: real inputs are heard, and a hold needs the heartbeat of its source; only a value put in by hand lasts. Switching no longer stops the show nor forgets the values, and `simulate()` no longer turns the outputs off. A new or loaded show, and a replay, have their outputs off, as before. `setSimulation()`, `simulation()` and `simulationChanged()` are gone: write `setOutputsEnabled(!on)`, `!outputsEnabled()`, `outputsChanged()`.
 - The JSON of an interaction's filter (`interactionStageToJson`, `interactionStageFromJson`) is pxs-core's own, no longer written a second time here.
 - The Log page is a table with filters (protocol, in and out, each device), `EventLog`, `LogModel` and `LogPage`, taken from the
   applications' own logs. It shows what the devices receive too.
@@ -27,6 +30,22 @@ application must write to build against it is listed under **Breaking**, with wh
 - The controls web page names no application ("Remote control").
 
 ### Fixed
+- Timecode: a MIDI port or a sound card unplugged then plugged in again is sent to again. `TimecodeRouter::AudioDevice::connected()`: an application's own device may say when it is gone.
+- Scenario: a right click in the graph, the cue strip or the trace no longer acts as a left click (it could connect two nodes, open a timeline, or change the selection).
+- `dmx::Sender`: an sACN universe that an output no longer sends has its stream ended, as when the output is switched off. The receivers held its last levels until they timed out.
+- Device manager: an IPv6 address is typed and shown with its port as `[::1]:9000` (`devices::hostPort`, `devices::parseHostPort`). Typed alone, its last group was taken for a port.
+- Device manager: Apply on a fixture takes its circuits and its patches together, in one step to undo; what was typed in the other table was lost.
+- Timecode: a project loaded after another no longer gives its clocks the settings the first one had.
+- Scenario: renaming a timeline can be undone.
+- Scenario: OK in the dialog of a rule or a preset keeps what changed elsewhere meanwhile, and the properties of a cue keep a hold whose variable is gone.
+- Filter editor: dragging the envelope ends with a final `chainChanged`, as the other settings do; an application that saves only then missed it.
+- `dmx::Transmitter` counts the packets of each universe by itself, as Art-Net and sACN ask; with several universes, a receiver could drop some as late.
+- A menu or a dialog whose panel goes while it is open (a device changed on the network) no longer crashes the application: it is cancelled. `pxs/Popup.h`.
+- `dmx::Monitor` makes a line of its log only when `logged` is connected: receiving a frame for the show costs 1 µs, not 3.5.
+- The controls page: a Hold button pressed while the page is built again (somebody edits it, or shows another page) stayed on for ever. The page waits for the hands, or lets go for them. Two taps 140 ms apart both go; the second one was thinned out.
+- The controls page: a number typed in the inspector, then a tap on another tile, was set on that other tile. It goes to the one it was typed for.
+- The device manager on a Mac: a Command-click on a page of the rail switches it on or off, as an Alt-click does; it opened the page.
+- Controls page: a text being typed goes on when the page is built again under it (a layout or a list sent by the application); the field lost the keyboard, and half of the word was sent.
 - Scenario: renaming a variable, or changing its smoothing, no longer releases the cues it holds; an edit no longer drops a launch that waits for its turn, nor the minimum interval of the rules left as they were.
 - Scenario: a session replayed late keeps the recorded intervals through relays and variables; "Replay last input" starts from the values before that input, so a falling edge fires again; a recording no longer stops at an input that waited in the queue.
 - Scenario: a playhead or a speed driven by a track no longer fills the journal and the trace (a rewind still starts a new span); an animation that starts from the current value reads the device's while outputs are simulated.

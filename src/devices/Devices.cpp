@@ -150,7 +150,7 @@ quint64 Devices::addOscQuery(const QString &host, quint16 httpPort)
     e.manual = true;
     e.host = utf8(host.trimmed());
     e.port = httpPort;
-    e.name = utf8(QStringLiteral("%1:%2").arg(host.trimmed()).arg(httpPort));
+    e.name = utf8(hostPort(host.trimmed(), httpPort));
     // The same server: its device, if it has one
     for (const Device *d : m_registry.devices())
         if (d->kind == Kind::OscQuery && d->manual && !d->patches.empty() && endpointAt(d->patches.front().endpoint)

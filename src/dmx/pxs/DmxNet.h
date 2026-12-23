@@ -5,6 +5,7 @@
 #include "Dmx.h"
 
 #include <pxs/core/dmx/sources.h>
+#include <pxs/core/timecode/timecode.h>
 
 #include <QElapsedTimer>
 #include <QHostAddress>
@@ -16,7 +17,9 @@
 #include <array>
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
+#include <utility>
 
 namespace pxs::dmx {
 
@@ -38,7 +41,7 @@ public:
     void stop();
     bool active() const { return m_socket.state() == QAbstractSocket::BoundState; }
     // Art-Net: to `destination` (unicast or broadcast). sACN: to the universe's multicast group. The sequence number is
-    // the Transmitter's; the CID is set here. A terminated sACN frame ends the stream (sent three times by `end`).
+    // the Transmitter's, one count for each universe; the CID is set here. A terminated sACN frame ends the stream (sent three times by `end`).
     bool send(Frame frame, const QHostAddress &destination, QString *error);
     bool end(Frame frame, QString *error); // sACN: the stream of that universe stops
     quint8 lastSequence() const { return m_sequence; } // the number of the last frame sent
@@ -51,7 +54,8 @@ private:
     QUdpSocket m_socket;
     QNetworkInterface m_network;
     QByteArray m_cid;
-    quint8 m_sequence = 0;
+    std::map<std::pair<bool, int>, quint8> m_sequences; // by protocol (sACN) and universe
+    quint8 m_sequence = 0;                              // the last one sent
     quint16 m_artPort = artNetPort, m_sacnPort = sacnPort;
     QHostAddress m_lastTarget;
     quint16 m_lastPort = 0;
@@ -78,7 +82,8 @@ public:
     bool start(const QNetworkInterface &network, QString *error, bool artNet = true, bool sacn = true);
     void stop();
     bool listening() const { return m_sacn.state() == QAbstractSocket::BoundState || m_art.state() == QAbstractSocket::BoundState; }
-    // The sACN universe to receive (its multicast group is joined, the one before is left; 0: none)
+    // The sACN universe to receive (its multicast group is joined, the one before is left; 0: none). The groups the sources name for
+    // their Sync packets are joined by themselves
     bool listenTo(int sacnUniverse, QString *error);
     bool listenToUniverses(const QSet<int> &universes, QString *error);
     bool listensToUniverse(int universe) const { return m_groups.contains(universe); }
@@ -108,21 +113,26 @@ public:
     }
 
     // One datagram, as the sockets give it (public for tests and for an application that reads its own sockets). `interface`
-    // is the one it arrived on (0: unknown). True when it was taken in.
+    // is the one it arrived on (0: unknown). True when it was taken in: now, or once its Sync packet comes (sACN).
     bool ingest(const QByteArray &data, const QHostAddress &from, quint16 port, bool sacn, uint interfaceIndex = 0);
 
 signals:
     void logged(const QString &line); // one line for the application's log: "RX · Art-Net · U0 · 192… · seq 3 · 1=255"
     void problem(const QString &text); // something that does not stop it (a local unicast listener unavailable…)
     void frameReceived(bool sacn, int universe); // an external stream was updated
+    void timecodeReceived(const pxs::core::timecode::Timecode &timecode); // Art-Net's, of the master stream
 
 private:
     void drain(QUdpSocket *socket, bool sacn);
+    bool followGroups(QString *error); // the groups joined are those asked for and those of the Sync packets
+    bool synchronize(const pxs::core::dmx::Sync &sync, const QHostAddress &from);
+    template <class Line> void say(const Line &line);
     QUdpSocket m_art, m_artUnicast, m_sacn;
     QNetworkInterface m_network;
     pxs::core::dmx::Sources m_sources;
     QElapsedTimer m_clock;
-    QSet<int> m_groups;
+    QSet<int> m_universes, m_groups; // asked for, joined
+    std::set<int> m_syncGroups;      // named by the sources
     quint16 m_artPort = artNetPort, m_sacnPort = sacnPort;
     const Transmitter *m_transmitter = nullptr;
     QString m_ownLabel = QStringLiteral("output");

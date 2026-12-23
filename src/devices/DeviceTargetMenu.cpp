@@ -1,4 +1,5 @@
 #include <QCoreApplication>
+#include <pxs/Popup.h>
 #include <pxs/DeviceTargetMenu.h>
 #include <pxs/Devices.h>
 
@@ -49,7 +50,8 @@ std::string midiName(const Address &a)
 std::optional<Address> askAddress(const Device &device, QWidget *parent)
 {
     const bool osc = device.kind == Kind::Osc;
-    QDialog dialog(parent);
+    const Popup<QDialog> popup(parent);
+    QDialog &dialog = *popup;
     dialog.setWindowTitle(osc ? QStringLiteral("New address – %1").arg(text(device.name))
                               : QStringLiteral("New message – %1").arg(text(device.name)));
     auto *form = new QFormLayout(&dialog);
@@ -203,39 +205,40 @@ void addDeviceParameters(QMenu *menu, const Devices &devices, QObject *context,
             // Search a model on demand instead of creating thousands of native menu actions.
             sub->addAction(QCoreApplication::translate("Devices", "Search parameters…"), context,
                            [snapshot, select, id, selectedDevice, selectedPath] {
-                QDialog dialog(QApplication::activeWindow());
+                const Popup<QDialog> popup(QApplication::activeWindow());
+                QDialog &dialog = *popup;
                 dialog.setWindowTitle(QCoreApplication::translate("Devices", "Choose a parameter"));
-                QVBoxLayout layout(&dialog);
-                QLineEdit search;
-                search.setPlaceholderText(QCoreApplication::translate("Devices", "Filter addresses"));
-                QListView list;
-                list.setUniformItemSizes(true);
+                auto *layout = new QVBoxLayout(&dialog);
+                auto *search = new QLineEdit;
+                search->setPlaceholderText(QCoreApplication::translate("Devices", "Filter addresses"));
+                auto *list = new QListView;
+                list->setUniformItemSizes(true);
                 QStringList paths;
                 for (const auto &p : *snapshot) paths.append(text(p.path));
-                QStringListModel model(paths);
-                QSortFilterProxyModel filter;
-                filter.setSourceModel(&model);
-                filter.setFilterCaseSensitivity(Qt::CaseInsensitive);
-                list.setModel(&filter);
-                list.setEditTriggers(QAbstractItemView::NoEditTriggers);
-                if (selectedDevice == id) list.setCurrentIndex(filter.index(int(paths.indexOf(selectedPath)), 0));
-                QTimer debounce;
-                debounce.setSingleShot(true);
-                QObject::connect(&search, &QLineEdit::textChanged, &dialog, [&] { debounce.start(120); });
-                QObject::connect(&debounce, &QTimer::timeout, &dialog, [&] {
-                    filter.setFilterFixedString(search.text());
-                    list.setCurrentIndex(filter.index(0, 0));
+                auto *model = new QStringListModel(paths, &dialog);
+                auto *filter = new QSortFilterProxyModel(&dialog);
+                filter->setSourceModel(model);
+                filter->setFilterCaseSensitivity(Qt::CaseInsensitive);
+                list->setModel(filter);
+                list->setEditTriggers(QAbstractItemView::NoEditTriggers);
+                if (selectedDevice == id) list->setCurrentIndex(filter->index(int(paths.indexOf(selectedPath)), 0));
+                auto *debounce = new QTimer(&dialog);
+                debounce->setSingleShot(true);
+                QObject::connect(search, &QLineEdit::textChanged, &dialog, [=] { debounce->start(120); });
+                QObject::connect(debounce, &QTimer::timeout, &dialog, [=] {
+                    filter->setFilterFixedString(search->text());
+                    list->setCurrentIndex(filter->index(0, 0));
                 });
-                QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-                QObject::connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-                QObject::connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-                QObject::connect(&list, &QListView::activated, &dialog, &QDialog::accept);
-                layout.addWidget(&search);
-                layout.addWidget(&list);
-                layout.addWidget(&buttons);
+                auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+                QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+                QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+                QObject::connect(list, &QListView::activated, &dialog, &QDialog::accept);
+                layout->addWidget(search);
+                layout->addWidget(list);
+                layout->addWidget(buttons);
                 dialog.resize(520, 460);
                 if (dialog.exec() != QDialog::Accepted) return;
-                const int row = filter.mapToSource(list.currentIndex()).row();
+                const int row = filter->mapToSource(list->currentIndex()).row();
                 if (row >= 0) select(id, snapshot->at(std::size_t(row)));
             });
             continue;

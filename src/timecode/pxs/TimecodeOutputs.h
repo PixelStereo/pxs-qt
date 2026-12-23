@@ -93,6 +93,8 @@ public:
         virtual bool openPlayback(const QString &name, Playback cb, QString *error) = 0;
         virtual QString name() const = 0;
         virtual int channels() const = 0;
+        // Asked now and then on the router's audio thread: false once it is unplugged. It is then let go, and opened again when it is back
+        virtual bool connected() { return true; }
     };
     using AudioFactory = std::function<std::unique_ptr<AudioDevice>()>;
 

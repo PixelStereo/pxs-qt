@@ -100,6 +100,10 @@ class ScenarioTest : public QObject
 private slots:
     void aCancelledPresetCueAddsNothing();
     void aTimelineRenamedKeepsWhatChangedMeanwhile();
+    void aTimelineRenamedIsUndone();
+    void aRuleOrAPresetEditedKeepsTheOthers();
+    void aMissingHoldIsKept();
+    void aPanelGoneUnderItsDialogCancelsIt();
     void aCrossingLaunchesOnce();
     void aRelayFeedsAVariableThenADevice();
     void aFeedbackLoopIsRefused();
@@ -116,7 +120,9 @@ private slots:
     void realInputsPlayWithTheOutputsOff();
     void switchingTheOutputsStopsNothing();
     void aHeartbeatIsLostWithTheOutputsOffToo();
+    void aVariableWithoutASourceHoldsItsCue();
     void aReplayNeverReachesTheDevices();
+    void onlyTheLeftButtonActsInTheViews();
     void turningTheOutputsOnAsksWhilePlaying();
     void aPresetFadesAndReportsWhatItWrote();
     void removingATimelineClearsItsReferences();
@@ -411,6 +417,54 @@ void ScenarioTest::aHeartbeatIsLostWithTheOutputsOffToo()
     QTRY_COMPARE_WITH_TIMEOUT(s.state(id), State::Stopped, 1500);
 }
 
+// Connected to nothing, a variable is set by hand or by a rule: its value is enough, it has no heartbeat to lose
+void ScenarioTest::aVariableWithoutASourceHoldsItsCue()
+{
+    Show s;
+    const auto id = s.timeline("A", 10);
+    const auto hold = s.variable("hold");
+    core::sequence::Step step;
+    step.timeline = id;
+    step.control.holds[2] = hold;
+    QVERIFY(!s.scenario.permits(step.control)); // no value yet
+    s.scenario.simulate(variableAddress(hold), 1);
+    QVERIFY(s.scenario.permits(step.control));
+    s.scenario.cueTimeline(step);
+    QTest::qWait(900);
+    QCOMPARE(s.state(id), State::Playing);
+    s.scenario.simulate(variableAddress(hold), 0.4);
+    QCOMPARE(s.state(id), State::Stopped);
+
+    // By a rule: the sensor that fed it may go quiet
+    Trigger relay;
+    relay.name = "relay";
+    relay.source = kSensor;
+    relay.target = variableAddress(hold);
+    s.scenario.setTriggers({relay});
+    emit s.devices.received(kSensor.device, kSensor.path, 1);
+    s.scenario.cueTimeline(step);
+    QTest::qWait(900);
+    QCOMPARE(s.state(id), State::Playing);
+
+    // Connected again: what was put in by hand is forgotten, its source must speak
+    auto connected = s.scenario.variables().first();
+    connected.source = kSensor;
+    s.scenario.saveVariable(connected);
+    QCOMPARE(s.state(id), State::Stopped);
+    QVERIFY(!s.scenario.permits(step.control));
+
+    // The button of the table is for the variables without a source
+    std::unique_ptr<QWidget> view(s.scenario.variablesView());
+    auto *table = view->findChild<QTableWidget *>();
+    auto *set = view->findChild<QPushButton *>("setVariable");
+    QVERIFY(table && set);
+    table->selectRow(0);
+    QVERIFY(!set->isEnabled());
+    connected.source = {};
+    s.scenario.saveVariable(connected);
+    QVERIFY(set->isEnabled());
+}
+
 void ScenarioTest::aReplayNeverReachesTheDevices()
 {
     Show s;
@@ -425,12 +479,13 @@ void ScenarioTest::aReplayNeverReachesTheDevices()
     s.scenario.simulate(kSensor, 1);
     QCOMPARE(s.sent(device), 1.);
     QTest::qWait(100);
-    s.scenario.simulate(kSensor, 0);
+    s.scenario.simulate(kSensor, .75);
     s.scenario.stopRecording();
+    s.scenario.simulate(kSensor, 0); // after the session: what it replays stays up, however late it is looked at
     QCOMPARE(s.sent(device), 0.);
     s.scenario.replaySession();
     QVERIFY(!s.scenario.outputsEnabled());
-    QTRY_COMPARE(s.value(relay.target), 1.);
+    QTRY_VERIFY(s.value(relay.target) >= .75);
     QCOMPARE(s.sent(device), 0.);
     s.scenario.setOutputsEnabled(true);
     QVERIFY(!s.scenario.replaying());
@@ -438,6 +493,85 @@ void ScenarioTest::aReplayNeverReachesTheDevices()
     QVERIFY(s.scenario.outputsEnabled());
     QVERIFY(s.scenario.fromJson(s.scenario.toJson()));
     QVERIFY(!s.scenario.outputsEnabled()); // a show opens with its outputs off
+}
+
+void ScenarioTest::onlyTheLeftButtonActsInTheViews()
+{
+    Show s;
+    const auto first = s.timeline("A", 10), second = s.timeline("B", 10);
+    s.scenario.setTriggers({launch(first)});
+    const auto reset = [&] { s.scenario.setCurrentTimeline(first); };
+
+    // The graph: a double click opens a timeline, a drag from an output connects it
+    std::unique_ptr<QWidget> graph(s.scenario.graphView(nullptr));
+    graph->resize(1200, 500);
+    graph->show();
+    auto *view = qobject_cast<QGraphicsView *>(graph.get());
+    if (!view) view = graph->findChild<QGraphicsView *>();
+    QVERIFY(view);
+    QCoreApplication::processEvents();
+    const auto box = [&](const QString &title) { // of the node of this name, in the scene
+        for (auto *item : view->scene()->items())
+            if (auto *text = dynamic_cast<QGraphicsSimpleTextItem *>(item); text && text->text() == title && text->parentItem())
+                return QRectF(text->parentItem()->pos(), QSizeF(208, 58));
+        return QRectF();
+    };
+    const auto at = [&](QPointF point) { return view->mapFromScene(point); };
+    const auto target = [&] { return s.scenario.triggers().first().timeline; };
+    const auto drag = [&](Qt::MouseButton button) {
+        const auto from = at(box("rule").topRight() + QPointF(0, 29)), to = at(box("B").center());
+        QTest::mousePress(view->viewport(), button, {}, from);
+        QTest::mouseMove(view->viewport(), to);
+        QTest::mouseRelease(view->viewport(), button, {}, to);
+    };
+    QVERIFY(!box("B").isNull() && !box("rule").isNull());
+    reset();
+    QTest::mouseDClick(view->viewport(), Qt::RightButton, {}, at(box("B").center()));
+    QCOMPARE(s.scenario.currentTimeline(), first);
+    QTest::mouseDClick(view->viewport(), Qt::LeftButton, {}, at(box("B").center()));
+    QCOMPARE(s.scenario.currentTimeline(), second);
+    QTest::mouseRelease(view->viewport(), Qt::LeftButton, {}, at(box("B").center()));
+    drag(Qt::RightButton);
+    QCOMPARE(target(), first);
+    drag(Qt::LeftButton);
+    QCOMPARE(target(), second);
+
+    // The trace: a click on the name of a track selects its timeline
+    std::unique_ptr<QWidget> trace(s.scenario.traceView());
+    trace->resize(800, 300);
+    trace->show();
+    QWidget *lanes = nullptr;
+    for (auto *w : trace->findChildren<QWidget *>())
+        if (w->accessibleName() == "Timeline execution trace") lanes = w;
+    QVERIFY(lanes);
+    const auto pick = [&](Qt::MouseButton button) { // down the names, until one other than the first is selected
+        reset();
+        for (int y = 0; y < lanes->height() && s.scenario.currentTimeline() == first; y += 4) QTest::mouseClick(lanes, button, {}, {10, y});
+        return s.scenario.currentTimeline();
+    };
+    QCOMPARE(pick(Qt::RightButton), first);
+    QCOMPARE(pick(Qt::LeftButton), second);
+
+    // The strip of the score: a click goes to a cue
+    Sequencer::Sequence sequence;
+    sequence.steps.resize(2);
+    sequence.steps[0].timeline = first;
+    sequence.steps[1].timeline = second;
+    auto &seq = s.scenario.sequencer();
+    seq.setCurrent(seq.add(sequence));
+    std::unique_ptr<QWidget> score(s.scenario.scoreView(false));
+    score->resize(1000, 600);
+    score->show();
+    QCoreApplication::processEvents();
+    QWidget *strip = nullptr;
+    for (auto *w : score->findChildren<QWidget *>())
+        if (w->toolTip().startsWith("Jump to a cue")) strip = w;
+    auto *tree = score->findChild<QTreeWidget *>();
+    QVERIFY(strip && tree);
+    const auto click = [&](Qt::MouseButton button, double along) { QTest::mouseClick(strip, button, {}, {int(strip->width() * along), 8}); return tree->currentItem(); };
+    const auto *here = click(Qt::LeftButton, .25);
+    QVERIFY(click(Qt::RightButton, .75) == here);
+    QVERIFY(click(Qt::LeftButton, .75) != here);
 }
 
 void ScenarioTest::turningTheOutputsOnAsksWhilePlaying()
@@ -656,6 +790,129 @@ void ScenarioTest::aTimelineRenamedKeepsWhatChangedMeanwhile()
     rename->click();
     QCOMPARE(QString::fromStdString(s.scenario.animation(id)->name), QString("B"));
     QCOMPARE(s.scenario.animation(id)->duration, 7.);
+}
+
+void ScenarioTest::aTimelineRenamedIsUndone()
+{
+    Show s;
+    const auto id = s.timeline("A", 1);
+    s.scenario.setCurrentTimeline(id);
+    QUndoStack undo;
+    const std::unique_ptr<QWidget> view(s.scenario.timelineEditor(&undo));
+    const auto buttons = view->findChildren<QPushButton *>();
+    const auto rename = std::ranges::find_if(buttons, [](auto *b) { return b->text().startsWith("Rename"); });
+    QVERIFY(rename != buttons.end());
+    QTimer::singleShot(0, this, [] {
+        if (auto *dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget())) {
+            dialog->setTextValue("B");
+            dialog->accept();
+        }
+    });
+    (*rename)->click();
+    const auto name = [&] { return QString::fromStdString(s.scenario.animation(id)->name); };
+    QCOMPARE(name(), QString("B"));
+    QCOMPARE(undo.count(), 1);
+    undo.undo();
+    QCOMPARE(name(), QString("A"));
+    undo.redo();
+    QCOMPARE(name(), QString("B"));
+}
+
+// What changes elsewhere while the dialog is open (an input, another window) stays
+void ScenarioTest::aRuleOrAPresetEditedKeepsTheOthers()
+{
+    Show s;
+    const auto id = s.timeline("A", 1);
+    auto first = launch(id), second = launch(id);
+    first.name = "first";
+    second.name = "second";
+    s.scenario.setTriggers({first, second});
+    const auto during = [&](const std::function<void()> &change) {
+        QTimer::singleShot(0, this, [change] {
+            change();
+            if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget())) {
+                dialog->findChildren<QLineEdit *>().first()->setText("edited");
+                dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+            }
+        });
+    };
+    const auto names = [](const auto &list) {
+        QStringList out;
+        for (const auto &x : list) out << x.name;
+        return out;
+    };
+    during([&] { // the rule before it goes, another comes
+        auto third = launch(id);
+        third.name = "third";
+        s.scenario.setTriggers({second, third});
+    });
+    s.scenario.editRule(nullptr, 1);
+    QCOMPARE(names(s.scenario.triggers()), QStringList({"edited", "third"}));
+    scenario::Preset one, two;
+    one.name = "one";
+    two.name = "two";
+    s.scenario.setPresets({one, two});
+    const std::unique_ptr<QWidget> editor(s.scenario.presetEditor());
+    editor->findChild<QTableWidget *>("savedPresets")->setCurrentCell(1, 0);
+    auto *edit = editor->findChild<QPushButton *>("editPreset");
+    QVERIFY(edit->isEnabled());
+    during([&] {
+        auto presets = s.scenario.presets();
+        presets.removeFirst();
+        scenario::Preset three;
+        three.name = "three";
+        presets.append(three);
+        s.scenario.setPresets(presets);
+    });
+    edit->click();
+    QCOMPARE(names(s.scenario.presets()), QStringList({"edited", "three"}));
+}
+
+// A section held by a variable that is no longer there: looking at its properties and saying OK does not take the hold off
+void ScenarioTest::aMissingHoldIsKept()
+{
+    Show s;
+    Sequencer::Sequence sequence;
+    for (int i = 0; i < 2; ++i) {
+        auto &step = sequence.steps.emplace_back();
+        step.section = "Intro";
+        step.control.holds[0] = 99;
+    }
+    s.scenario.sequencer().add(sequence);
+    s.scenario.sequencer().setCurrent(0);
+    const std::unique_ptr<QWidget> view(s.scenario.scoreView(false));
+    view->resize(800, 500);
+    view->show();
+    auto *tree = view->findChild<QTreeWidget *>();
+    QVERIFY(tree && tree->topLevelItemCount());
+    auto *item = tree->topLevelItem(0);
+    while (item->childCount()) item = item->child(0);
+    tree->setCurrentItem(item);
+    const auto buttons = view->findChildren<QPushButton *>();
+    const auto properties = std::ranges::find_if(buttons, [](auto *b) { return b->text().startsWith("Properties"); });
+    QVERIFY(properties != buttons.end());
+    bool opened = false;
+    QTimer::singleShot(0, this, [&] {
+        auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+        if (!dialog) return;
+        opened = true;
+        for (auto *box : dialog->findChildren<QComboBox *>())
+            if (box->itemText(0) == "Whole section") box->setCurrentIndex(0);
+        dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+    });
+    (*properties)->click();
+    QVERIFY(opened);
+    QCOMPARE(s.scenario.sequencer().sequence(0).steps[0].control.holds[0], 99u);
+}
+
+void ScenarioTest::aPanelGoneUnderItsDialogCancelsIt()
+{
+    Show s;
+    QPointer<QWidget> panel = new QWidget;
+    QTimer::singleShot(0, this, [&] { delete panel; });
+    s.scenario.editRule(panel, -1);
+    QVERIFY(!panel);
+    QVERIFY(s.scenario.triggers().isEmpty());
 }
 
 QTEST_MAIN(ScenarioTest)

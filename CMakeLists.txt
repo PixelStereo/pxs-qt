@@ -31,7 +31,7 @@ add_library(pxs_devices STATIC src/devices/Devices.cpp src/devices/DevicesReceiv
 add_library(pxs::devices ALIAS pxs_devices)
 set_target_properties(pxs_devices PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_devices PUBLIC src/devices)
-target_link_libraries(pxs_devices PUBLIC pxs-core::device pxs-core::net pxs::params pxs::dmxout Qt6::Core Qt6::Network PRIVATE pxs::oscclient pxs::midi pxs::dmxnet pxs-core::osc pxs-core::dmx)
+target_link_libraries(pxs_devices PUBLIC pxs-core::device pxs-core::net pxs-core::timecode pxs::params pxs::dmxout Qt6::Core Qt6::Network PRIVATE pxs::oscclient pxs::midi pxs::dmxnet pxs-core::osc pxs-core::dmx)
 
 # SMPTE timecode values, LTC audio encoding and decoding, and MIDI timecode messages.
 add_library(pxs_timecode STATIC
@@ -152,7 +152,7 @@ target_include_directories(pxs_params INTERFACE src/params)
 target_link_libraries(pxs_params INTERFACE pxs-core::tree pxs-core::feed pxs::convert Qt6::Core)
 
 # The look: colour tokens, dark palettes, the style sheet every application shares
-add_library(pxs_theme STATIC src/theme/Theme.cpp src/theme/pxs/Theme.h)
+add_library(pxs_theme STATIC src/theme/Theme.cpp src/theme/pxs/Theme.h src/theme/pxs/Popup.h)
 add_library(pxs::theme ALIAS pxs_theme)
 target_include_directories(pxs_theme PUBLIC src/theme)
 target_link_libraries(pxs_theme PUBLIC Qt6::Widgets)
@@ -282,7 +282,7 @@ target_link_libraries(pxs_dmx INTERFACE Qt6::Core pxs-core::dmx)
 add_library(pxs_dmxnet STATIC src/dmx/DmxNet.cpp src/dmx/pxs/DmxNet.h)
 add_library(pxs::dmxnet ALIAS pxs_dmxnet)
 set_target_properties(pxs_dmxnet PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
-target_link_libraries(pxs_dmxnet PUBLIC pxs::dmx Qt6::Network)
+target_link_libraries(pxs_dmxnet PUBLIC pxs::dmx pxs-core::timecode Qt6::Network)
 
 # The DMX outputs of an application: settings, routing, and the Sender that streams the universes on a thread of its own. Art-Net and sACN.
 add_library(pxs_dmxout STATIC src/dmxout/DmxOut.cpp src/dmxout/pxs/DmxOut.h)

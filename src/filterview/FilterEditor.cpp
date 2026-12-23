@@ -1,5 +1,6 @@
 #include <QCoreApplication>
 #include <pxs/Theme.h>
+#include <pxs/Popup.h>
 #include "pxs/FilterEditor.h"
 
 #include "Fields.h"
@@ -588,7 +589,7 @@ void FilterEditor::addCard(int index)
         shape.sustain = stage.c;
         shape.release = stage.d;
         curve->setValues(shape);
-        curve->edited = [this, card, index](const curveview::AdsrCurve::Values &v) {
+        const auto write = [this, card, index](const curveview::AdsrCurve::Values &v, bool final) {
             const double values[4] = {v.attack, v.decay, v.sustain, v.release};
             for (int which = 0; which < 4; ++which)
                 if (auto *field = card->body->findChild<SliderField *>(QStringLiteral("filter%1%2").arg(index).arg(QChar('a' + which)))) {
@@ -600,8 +601,10 @@ void FilterEditor::addCard(int index)
                 s.b = v.decay;
                 s.c = v.sustain;
                 s.d = v.release;
-            }, "Change Filter", QStringLiteral("filter%1/curve").arg(index), false);
+            }, "Change Filter", QStringLiteral("filter%1/curve").arg(index), final);
         };
+        curve->edited = [write](const curveview::AdsrCurve::Values &v) { write(v, false); };
+        curve->finished = [write, curve] { write(curve->values(), true); };
         addExtra(curve, curve->minimumHeight());
     }
     if (stage.kind == InteractionFilter::Curve) {
@@ -826,7 +829,8 @@ void FilterEditor::contextMenuEvent(QContextMenuEvent *e)
         applySelection();
     }
     const bool any = !picked.empty();
-    QMenu menu(this);
+    const Popup<QMenu> popup(this);
+    QMenu &menu = *popup;
     const auto entry = [&](const QString &text, const QString &name, bool enabled, const std::function<void()> &run,
                            const QKeySequence &keys = {}) {
         QAction *action = menu.addAction(text, this, run);

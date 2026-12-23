@@ -1,6 +1,7 @@
 // The score: every cue with its holds, its weight and its state, and the causes of the one inspected.
 #include "ViewKit.h"
 #include <pxs/Theme.h>
+#include <pxs/Popup.h>
 #include <set>
 
 namespace pxs::scenario {
@@ -25,6 +26,7 @@ public:
         if (position >= 0) painter.fillRect(QRectF(position * unit, 17, qMax(2., unit - 2), 3), palette().text());
     }
     void mousePressEvent(QMouseEvent *event) override {
+        if (event->button() != Qt::LeftButton) return event->ignore();
         if (!colors.empty() && width()) select(qBound(0, int(event->position().x() * double(colors.size()) / width()), int(colors.size()) - 1));
     }
 };
@@ -170,7 +172,7 @@ class Score final : public QWidget {
                     core::sequence::CueControl single;
                     single.holds[std::size_t(level)] = id;
                     why << QStringList{tr("Section"), tr("Group"), tr("Cue")}[level] + " · " + variable(id)
-                        + (show.permits(single) ? tr(" held") : tr(" needs ≥ 0.5 + heartbeat"));
+                        + (show.permits(single) ? tr(" held") : show.connected(id) ? tr(" needs ≥ 0.5 + heartbeat") : tr(" needs ≥ 0.5"));
                 }
                 if (control.weight) why << weight + tr("  (%1% depth)").arg(qRound(control.depth*100));
                 for (const auto &rule : show.triggers())
@@ -260,7 +262,8 @@ class Score final : public QWidget {
             for (auto id : {rule.timeline, rule.other, rule.onlyWhile, rule.completed})
                 if (id && !show.animation(id)) messages << rule.name + tr(" · Missing timeline");
         }
-        QMessageBox report(this);
+        const Popup<QMessageBox> popup(this);
+        QMessageBox &report = *popup;
         report.setWindowTitle(tr("Check show"));
         report.setText(messages.empty() ? tr("No issues found in the checked cues and rules.") :
             tr("%1 items to review").arg(messages.size()));
@@ -274,7 +277,8 @@ class Score final : public QWidget {
         if (row < 0 || row >= int(steps().size())) return;
         auto sequence = seq.sequence(list);
         const auto &step = sequence.steps[std::size_t(row)];
-        QDialog dialog(this);
+        const Popup<QDialog> popup(this);
+        QDialog &dialog = *popup;
         dialog.setWindowTitle(tr("Cue properties"));
         auto *form = new QFormLayout(&dialog);
         auto *last = new QSpinBox;
@@ -289,12 +293,15 @@ class Score final : public QWidget {
         auto section = field(tr("Section"), step.section);
         auto group = field(tr("Group"), step.group);
         auto scene = field(tr("Rule scene"), step.scene);
+        const auto select = [this](QComboBox *box, quint64 id) { // one that is no longer there stays what it is
+            if (box->findData(id) < 0) box->addItem(variable(id), id);
+            box->setCurrentIndex(box->findData(id));
+        };
         const auto choice = [&](QString title, quint64 id) {
             auto box = new QComboBox;
             box->addItem(tr("None"), quint64(0));
             for (const auto &v : show.variables()) box->addItem(v.name, v.id);
-            if (box->findData(id) < 0) box->addItem(variable(id), id);
-            box->setCurrentIndex(box->findData(id));
+            select(box, id);
             form->addRow(title, box);
             return box;
         };
@@ -304,7 +311,7 @@ class Score final : public QWidget {
         form->addRow(tr("Hold applies to"), scope);
         auto hold = choice(tr("Hold ≥ 0.5"), step.control.holds[2]);
         connect(scope, &QComboBox::currentIndexChanged, &dialog, [&](int level) {
-            hold->setCurrentIndex(hold->findData(quint64(step.control.holds[std::size_t(level)])));
+            select(hold, step.control.holds[std::size_t(level)]);
         });
         using Release = core::sequence::CueRelease;
         const auto initial = step.control.release;
@@ -460,13 +467,13 @@ public:
         }
         layout->addLayout(foot);
         connect(simulate, &QPushButton::clicked, this, [this] {
-            QMenu menu(this);
+            const Popup<QMenu> popup(this);
+            QMenu &menu = *popup;
             for (const auto &v : show.variables()) {
-                auto source = v.source;
-                if (!source.device) continue;
-                auto sub = menu.addMenu(v.name + "   ·   " + source.path);
+                const auto source = v.source.device ? v.source : Address{VariableHolder, QString::number(v.id)};
+                auto sub = menu.addMenu(v.source.device ? v.name + "   ·   " + source.path : v.name);
                 for (double fraction : {0., .25, .5, .75, 1.}) {
-                    const double raw = v.mapping ? std::lerp(v.inputLow, v.inputHigh, fraction) : fraction;
+                    const double raw = v.source.device && v.mapping ? std::lerp(v.inputLow, v.inputHigh, fraction) : fraction;
                     sub->addAction(QString::number(raw), this, [this, source, raw] { show.simulate(source, raw); });
                 }
             }

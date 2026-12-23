@@ -319,9 +319,16 @@ core::sequence::CueControl::Assessment Scenario::assess(const core::sequence::Cu
 {
     return control.assess([this](quint64 id) { return value({VariableHolder, QString::number(id)}); },
         [this](quint64 id) {
+            if (!connected(id)) return true; // no source, so no heartbeat to lose: its value is what was put in it
             auto seen = m_received.find(id);
             return seen != m_received.end() && (seen->second.lasting || m_uptime.elapsed() - seen->second.time <= HeartbeatMs);
         });
+}
+
+bool Scenario::connected(quint64 variable) const
+{
+    const auto found = std::ranges::find(m_variables, variable, &Variable::id);
+    return found != m_variables.end() && found->source.device;
 }
 
 bool Scenario::permits(const core::sequence::CueControl &control) const
@@ -618,7 +625,6 @@ void Scenario::setOutputsEnabled(bool on)
     m_outputs = on;
     note(tr("Outputs"), on ? tr("On") : tr("Off"));
     emit outputsChanged(on);
-    emit simulationChanged(!on);
 }
 
 bool Scenario::playing() const

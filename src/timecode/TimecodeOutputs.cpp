@@ -17,6 +17,7 @@ class Port : public core::TimecodeRouter::MidiPort
 public:
     explicit Port(std::shared_ptr<pxs::midi::Output> out) : m_out(std::move(out)) {}
     void send(const std::vector<uint8_t> &message) override { m_out->send(message); }
+    bool connected() override { return m_out->connected(); }
 
 private:
     std::shared_ptr<pxs::midi::Output> m_out;
@@ -53,6 +54,7 @@ public:
     }
     std::string name() const override { return utf8(m_device->name()); }
     int channels() const override { return m_device->channels(); }
+    bool connected() override { return m_device->connected(); }
 
 private:
     std::unique_ptr<::TimecodeRouter::AudioDevice> m_device;

@@ -1,5 +1,6 @@
 // The dialogs that edit a rule, a variable and a preset.
 #include "ViewKit.h"
+#include <pxs/Popup.h>
 #include <pxs/PresetView.h>
 
 namespace pxs::scenario {
@@ -19,9 +20,10 @@ QDoubleSpinBox *numberField(QWidget *parent, double number)
 
 void editTrigger(Scenario &show, QWidget *parent, int index)
 {
-    auto rules = show.triggers();
-    Trigger rule = index < 0 ? Trigger{} : rules.value(index);
-    QDialog dialog(parent);
+    const Trigger original = index < 0 ? Trigger{} : show.triggers().value(index);
+    Trigger rule = original;
+    const Popup<QDialog> popup(parent);
+    QDialog &dialog = *popup;
     dialog.setWindowTitle(tr("Rule"));
     auto *form = new QFormLayout(&dialog);
     auto *name = new QLineEdit(rule.name, &dialog);
@@ -114,6 +116,13 @@ void editTrigger(Scenario &show, QWidget *parent, int index)
         dialog.accept();
     });
     if (dialog.exec() != QDialog::Accepted) return;
+    // The rules as they are now: others may have come, gone or changed while the dialog was open
+    auto rules = show.triggers();
+    if (index >= 0 && rules.value(index) != original) {
+        const auto moved = rules.indexOf(original);
+        if (moved >= 0) index = int(moved);
+        else if (index >= rules.size() || rules[index].name != original.name) index = -1; // removed: what was typed is kept, as a new one
+    }
     if (index < 0) rules.append(rule);
     else rules[index] = rule;
     show.setTriggers(std::move(rules));
@@ -121,7 +130,8 @@ void editTrigger(Scenario &show, QWidget *parent, int index)
 
 void editVariable(Scenario &show, QWidget *parent, Variable variable)
 {
-    QDialog dialog(parent);
+    const Popup<QDialog> popup(parent);
+    QDialog &dialog = *popup;
     dialog.setWindowTitle(tr("Variable"));
     auto *form = new QFormLayout(&dialog);
     auto *name = new QLineEdit(variable.name, &dialog);
@@ -188,9 +198,9 @@ void editVariable(Scenario &show, QWidget *parent, Variable variable)
 
 void editPreset(Scenario &show, QWidget *parent, int index)
 {
-    auto presets = show.presets();
-    Preset preset = index < 0 ? Preset{} : presets.value(index);
-    QDialog dialog(parent);
+    Preset preset = index < 0 ? Preset{} : show.presets().value(index);
+    const Popup<QDialog> popup(parent);
+    QDialog &dialog = *popup;
     dialog.setWindowTitle(tr("Preset"));
     dialog.resize(860, 540);
     auto *form = new QFormLayout(&dialog);
@@ -276,7 +286,8 @@ void editPreset(Scenario &show, QWidget *parent, int index)
     });
     QObject::connect(capture, &QPushButton::clicked, &dialog, captureValues);
     QObject::connect(add, &QPushButton::clicked, &dialog, [&] {
-        QDialog targetDialog(&dialog);
+        const Popup<QDialog> targetDialogPopup(&dialog);
+        QDialog &targetDialog = *targetDialogPopup;
         targetDialog.setWindowTitle(tr("Preset target"));
         auto *targetForm = new QFormLayout(&targetDialog);
         Address address;
@@ -303,7 +314,8 @@ void editPreset(Scenario &show, QWidget *parent, int index)
         bool accepted;
         const double value = QInputDialog::getDouble(&dialog, tr("Preset value"), tr("Value"),
             preset.entries[row].value, -1e9, 1e9, 6, &accepted);
-        if (accepted) preset.entries[row].value = value;
+        if (!accepted) return;
+        preset.entries[row].value = value;
         refresh();
     };
     QObject::connect(entries, &QTreeWidget::itemDoubleClicked, &dialog, editValue);
@@ -321,8 +333,10 @@ void editPreset(Scenario &show, QWidget *parent, int index)
     });
     refresh();
     if (dialog.exec() != QDialog::Accepted) return;
-    if (index < 0) presets.append(preset);
-    else presets[index] = preset;
+    auto presets = show.presets(); // as they are now, as for the rules
+    const auto held = preset.id ? std::ranges::find(presets, preset.id, &Preset::id) : presets.end();
+    if (held == presets.end()) presets.append(preset);
+    else *held = preset;
     show.setPresets(std::move(presets));
 }
 

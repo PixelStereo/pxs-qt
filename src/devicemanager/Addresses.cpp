@@ -167,9 +167,8 @@ void Addresses::removeSelected()
     for (const int row : rows) m_table->removeRow(row);
 }
 
-Device Addresses::edited() const
+void Addresses::write(Device &d) const
 {
-    Device d = *m_context.devices.find(m_device);
     d.addresses.clear();
     for (int r = 0; r < m_table->rowCount(); ++r) {
         const auto cell = [this, r](int c) { return m_table->item(r, c) ? m_table->item(r, c)->text().trimmed() : QString(); };
@@ -195,14 +194,15 @@ Device Addresses::edited() const
         }
         d.addresses.push_back(a);
     }
-    return d;
 }
 
 bool Addresses::apply()
 {
     const Device *held = m_context.devices.find(m_device);
     if (!held || !held->manual) return false;
-    const Device d = edited();
+    Device d = *held;
+    write(d);
+    if (m_also) m_also(d);
     const bool ranges = std::all_of(d.addresses.begin(), d.addresses.end(), [](const auto &a) { return std::isfinite(a.min) && std::isfinite(a.max); });
     const std::string invalid = ranges ? d.validate() : ss(tr("Min and Max are numbers"));
     const QString refused = m_context.devices.patchProblem(d);

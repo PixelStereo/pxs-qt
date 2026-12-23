@@ -165,6 +165,26 @@ static void richFilters()
     CHECK(editor.findChildren<pxs::curveview::CurveLane *>().size() == 1); // the curve editor of the Curve filter
     CHECK(editor.findChild<QWidget *>("adsrCurve") != nullptr); // the envelope in the hand
     CHECK(decorated > 0 && extras == 3);
+    // The envelope dragged: its last step says the change is over, once, and a click that moves nothing says nothing
+    {
+        std::vector<bool> ends;
+        const auto told = QObject::connect(&editor, &FilterEditor::chainChanged, [&ends](const FilterChain &, bool final) { ends.push_back(final); });
+        auto *curve = static_cast<pxs::curveview::AdsrCurve *>(editor.findChild<QWidget *>("adsrCurve"));
+        curve->resize(300, 200);
+        const QPoint top = curve->point(pxs::curveview::AdsrCurve::AttackTop).toPoint();
+        QTest::mouseClick(curve, Qt::LeftButton, {}, top);
+        CHECK(ends.empty());
+        QTest::mousePress(curve, Qt::LeftButton, {}, top);
+        QTest::mouseMove(curve, top + QPoint(10, 0));
+        QTest::mouseMove(curve, top + QPoint(20, 0));
+        QTest::mouseRelease(curve, Qt::LeftButton, {}, top + QPoint(20, 0));
+        CHECK(ends.size() >= 2 && ends.back() && std::count(ends.begin(), ends.end(), true) == 1);
+        ends.clear();
+        QTest::keyClick(curve, Qt::Key_Space); // the keyboard: each arrow is a change of its own
+        QTest::keyClick(curve, Qt::Key_Right);
+        CHECK(!ends.empty() && ends.back());
+        QObject::disconnect(told);
+    }
     // The signal going into the curve marks it
     editor.setTrace(true, 0.4, {0.4, 0.4, 0.4});
     // The envelope sees the signal going in and the level coming out, and forgets them when the signal goes
@@ -449,6 +469,19 @@ static void selectCopyPaste()
     CHECK((moved == std::vector<int>{1, 2}) && last.size() == 7);
 }
 
+// The editor goes while its menu is open (its panel is made again when a device changes)
+static void goneUnderItsMenu()
+{
+    auto *editor = new FilterEditor;
+    editor->setSignal(measure(), {pxs::core::interaction::Stage::made(InteractionFilter::Clamp)});
+    editor->selectAll();
+    setMenuWatcher([&](QMenu *menu) { QTimer::singleShot(0, menu, [&editor] { delete std::exchange(editor, nullptr); }); });
+    QContextMenuEvent event(QContextMenuEvent::Mouse, QPoint(10, 10), editor->mapToGlobal(QPoint(10, 10)));
+    QApplication::sendEvent(editor, &event);
+    setMenuWatcher({});
+    CHECK(!editor);
+}
+
 int main(int argc, char **argv)
 {
     qputenv("QT_QPA_PLATFORM", "offscreen");
@@ -464,6 +497,7 @@ int main(int argc, char **argv)
     curveSelection();
     menuSearch();
     selectCopyPaste();
+    goneUnderItsMenu();
     // The envelope without a mouse: Space picks a point, an arrow moves it
     {
         pxs::curveview::AdsrCurve curve;

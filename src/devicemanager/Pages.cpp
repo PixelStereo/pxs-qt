@@ -219,15 +219,12 @@ std::vector<ListPage::Row> OscQueryPage::list() const
     return deviceRows(Kind::OscQuery, [this](const Device &d, bool &absent) { return where(m_context.devices, d, absent); });
 }
 
-quint64 OscQueryPage::addServer(const QString &hostPort)
+quint64 OscQueryPage::addServer(const QString &typed)
 {
-    const int colon = int(hostPort.lastIndexOf(QLatin1Char(':')));
-    bool number = false;
-    const int port = colon > 0 ? hostPort.mid(colon + 1).toInt(&number) : 0;
-    const QString host = hostPort.left(colon).trimmed();
-    if (!number || host.isEmpty() || port < 1 || port > 65535) return 0;
+    const auto to = dev::parseHostPort(typed);
+    if (!to || to->host.isEmpty() || !to->port) return 0;
     quint64 id = 0;
-    m_context.history.edit(tr("New OSCQuery Server"), [&] { id = m_context.devices.addOscQuery(host, quint16(port)); });
+    m_context.history.edit(tr("New OSCQuery Server"), [&] { id = m_context.devices.addOscQuery(to->host, quint16(to->port)); });
     return id;
 }
 
@@ -268,14 +265,12 @@ QWidget *OscQueryPage::inspect(quint64 id)
         connect(address, &QLineEdit::editingFinished, page, [this, address, eid] {
             const Endpoint *now = m_context.devices.endpoint(eid);
             if (!now || address->text() == ports::label(*now)) return;
-            const int colon = int(address->text().lastIndexOf(QLatin1Char(':')));
-            bool number = false;
-            const int port = colon > 0 ? address->text().mid(colon + 1).toInt(&number) : 0;
-            if (!number || port < 1 || port > 65535) return address->setText(ports::label(*now));
+            const auto to = dev::parseHostPort(address->text());
+            if (!to || to->host.isEmpty() || !to->port) return address->setText(ports::label(*now));
             Endpoint moved = *now;
-            moved.host = ss(address->text().left(colon).trimmed());
-            moved.port = quint16(port);
-            moved.name = ss(QStringLiteral("%1:%2").arg(qs(moved.host)).arg(port));
+            moved.host = ss(to->host);
+            moved.port = quint16(to->port);
+            moved.name = ss(ports::label(moved));
             m_context.history.edit(tr("Reconnect"), [&] { m_context.devices.setEndpoint(moved); });
         });
         form->addRow(tr("Address"), address);

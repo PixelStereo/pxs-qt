@@ -97,6 +97,47 @@ int main(int argc, char **argv)
         CHECK(!lines.isEmpty() && lines.first().startsWith("RX · sACN · U1") && lines.last().startsWith("RX unsupported"));
     }
 
+    // sACN synchronization: the universes change together, when the Sync packet comes, and are told then
+    {
+        Monitor m;
+        QList<int> told;
+        QStringList lines;
+        QObject::connect(&m, &Monitor::frameReceived, [&](bool, int universe) { told << universe; });
+        QObject::connect(&m, &Monitor::logged, [&](const QString &line) { lines << line; });
+        const auto level = [&m](int universe) { return at(m.merged(true, universe, MergeMode::HTP, false), 1); };
+        const auto send = [&](int universe, quint8 sequence, int value) {
+            Frame f;
+            f.sacn = true;
+            f.universe = universe;
+            f.sync = 100;
+            f.cid = toBytes(cidA);
+            f.sequence = sequence;
+            f.values = toBytes(levels({{1, value}}));
+            return m.ingest(encodeFrame(f), a, 5568, true);
+        };
+        const auto sync = [&](quint8 sequence) { return m.ingest(toQt(pxs::core::dmx::encode(pxs::core::dmx::Sync{100, sequence, toBytes(cidA)})), a, 5568, true); };
+        CHECK(send(1, 1, 10) && send(2, 1, 10) && told == QList<int>({1, 2})); // no Sync packet yet: at once
+        told.clear();
+        CHECK(sync(1) && told.isEmpty() && lines.last().contains("sync U100") && lines.last().endsWith("nothing waited"));
+        CHECK(send(1, 2, 20) && send(2, 2, 20) && told.isEmpty() && level(1) == 10 && level(2) == 10);
+        CHECK(lines.last().endsWith("waits for sync U100"));
+        CHECK(sync(2) && told == QList<int>({1, 2}) && level(1) == 20 && level(2) == 20 && lines.last().endsWith("U1, U2"));
+        CHECK(m.stats().invalid == 0 && m.stats().received == 6);
+    }
+
+    // Art-Net's timecode: told, for the master stream; each datagram has its line
+    {
+        namespace tc = pxs::core::timecode;
+        Monitor m;
+        QStringList times, lines;
+        QObject::connect(&m, &Monitor::timecodeReceived, [&](const tc::Timecode &t) { times << QString::fromStdString(t.toString()); });
+        QObject::connect(&m, &Monitor::logged, [&](const QString &line) { lines << line; });
+        for (const int stream : {0, 4}) CHECK(m.ingest(toQt(tc::artnet::encode({{10, 20, 30, 12, tc::TcRate::Fps25}, stream})), a, 6454, false));
+        CHECK(times == QStringList{"10:20:30:12"} && lines.size() == 2 && lines.first().contains("timecode 10:20:30:12"));
+        CHECK(!m.ingest(toQt(tc::artnet::encode({{10, 20, 30, 12, tc::TcRate::Fps25}, 0})), a, 5568, true)); // sACN has none
+        CHECK(m.streams().empty() && m.stats().received == 2 && m.stats().invalid == 1);
+    }
+
     // A source that is not heard any more is not live: the merge goes quiet, the stream is still listed
     {
         Monitor m;
@@ -190,6 +231,13 @@ int main(int argc, char **argv)
             // The sequence is the Transmitter's, from 1
             CHECK(t.lastSequence() == 1);
             CHECK(t.send(f, QHostAddress::LocalHost, &error) && t.lastPort() == 46454 && t.lastSequence() == 2);
+            // Each universe counts its own: a receiver takes a jump back as a late packet, and drops it
+            Frame other = f;
+            other.universe = 4;
+            CHECK(t.send(other, QHostAddress::LocalHost, &error) && t.lastSequence() == 1);
+            CHECK(t.send(f, QHostAddress::LocalHost, &error) && t.lastSequence() == 3);
+            for (int i = 0; i < 253; ++i) t.send(f, QHostAddress::LocalHost, &error);
+            CHECK(t.lastSequence() == 1); // Art-Net: 255, then 1
             Frame outOfRange;
             outOfRange.universe = -4;
             CHECK(!t.send(outOfRange, QHostAddress::LocalHost, &error) && !error.isEmpty());

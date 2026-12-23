@@ -127,6 +127,47 @@ static void oscPorts()
     CHECK(countOf(devices, Kind::Osc) == 2 && outs(devices, a).size() == 1 && everyPatchHasItsPort(devices));
 }
 
+// "host:port", with an IPv6 address too: typed in the field of an output, and shown as it is typed
+static void hostAndPort()
+{
+    const auto parse = [](const char *typed) {
+        const auto to = dev::parseHostPort(QString::fromUtf8(typed));
+        return to ? to->host + QLatin1Char('|') + QString::number(to->port) : QStringLiteral("no");
+    };
+    CHECK(parse("10.0.0.1:9000") == "10.0.0.1|9000" && parse(" desk.local ") == "desk.local|0" && parse("9000") == "|9000");
+    CHECK(parse("[::1]:9000") == "::1|9000" && parse("[fe80::1%en0]") == "fe80::1%en0|0" && parse("fe80::1") == "fe80::1|0");
+    CHECK(parse("::1:9000") == "::1:9000|0"); // an address: the port of one needs its brackets
+    for (const char *wrong : {"host:", "host:x", "host:0", "host:65536", "[::1", "[::1]9000", "70000"}) CHECK(parse(wrong) == "no");
+    CHECK(dev::hostPort("::1", 9000) == "[::1]:9000" && dev::hostPort("desk", 9000) == "desk:9000");
+
+    dev::Devices devices(pxs::testing::testLoop(), QStringLiteral("DeviceManagerTest"));
+    Context context(devices, QStringLiteral("DeviceManagerTest"));
+    OscPage page(context);
+    page.add();
+    const quint64 id = page.current();
+    Connections lines(context, id, Direction::Out);
+    const auto type = [&](const QString &typed) {
+        auto *field = lines.findChild<QLineEdit *>(QStringLiteral("oscAddress"));
+        CHECK(field);
+        if (!field) return QString();
+        field->setText(typed);
+        emit field->editingFinished();
+        settle();
+        const auto *to = devices.endpoint(outs(devices, id).front().endpoint);
+        field = lines.findChild<QLineEdit *>(QStringLiteral("oscAddress"));
+        return to && field ? qs(to->host) + QLatin1Char('|') + QString::number(to->port) + QLatin1Char('|') + field->text() : QString();
+    };
+    CHECK(type(QStringLiteral("[::1]:9100")) == "::1|9100|[::1]:9100");
+    CHECK(type(QStringLiteral("9200")) == "::1|9200|[::1]:9200");
+    CHECK(type(QStringLiteral("fe80::1")) == "fe80::1|9200|[fe80::1]:9200");
+    CHECK(type(QStringLiteral("host:x")) == "fe80::1|9200|[fe80::1]:9200"); // refused: as it was
+
+    OscQueryPage servers(context);
+    CHECK(!servers.addServer(QStringLiteral("::1")) && !servers.addServer(QStringLiteral("9000")));
+    const auto *server = devices.find(servers.addServer(QStringLiteral("[::1]:9300")));
+    CHECK(server && server->name == "[::1]:9300" && devices.endpoint(server->patches.front().endpoint)->host == "::1");
+}
+
 // The addresses of an OSC device, a MIDI device and a DMX fixture are edited in a table, applied as one step, and refused with a reason
 static void addresses()
 {
@@ -222,6 +263,25 @@ static void fixtures()
     CHECK(devices.find(id)->addresses.size() == 2 && devices.find(id)->addresses[1].fine && devices.find(id)->footprint() == 3);
     circuits.table()->item(1, 1)->setText(QStringLiteral("512")); // 16 bits on 512 and 513: it does not fit
     CHECK(!circuits.apply());
+
+    // On its page, one Apply takes both tables: the page is made again after it, and what was typed in the other would be lost
+    page.refresh();
+    settle(); // the page of before is gone
+    const auto table = [&page](const char *name) { return page.findChild<QTableWidget *>(QLatin1String(name)); };
+    const auto press = [&page](const char *name) { page.findChild<QPushButton *>(QLatin1String(name))->click(); };
+    const auto start = [&] { return qobject_cast<QSpinBox *>(table("patches")->cellWidget(0, 3)); };
+    table("addresses")->item(0, 0)->setText(QStringLiteral("/white"));
+    start()->setValue(101);
+    press("applyPatches");
+    CHECK(devices.find(id)->addresses[0].path == "/white" && devices.find(id)->patches[0].start == 101);
+    settle();
+    CHECK(table("addresses")->item(0, 0)->text() == QStringLiteral("/white") && start()->value() == 101);
+    table("addresses")->item(0, 0)->setText(QStringLiteral("/red"));
+    start()->setValue(201);
+    press("applyAddresses");
+    CHECK(devices.find(id)->addresses[0].path == "/red" && devices.find(id)->patches[0].start == 201);
+    context.history.stack().undo();
+    CHECK(devices.find(id)->addresses[0].path == "/white" && devices.find(id)->patches[0].start == 101);
 
     // A second fixture on the same channels is a clash the map shows; an undo takes the first one back
     page.add();
@@ -913,6 +973,10 @@ static void manager()
     CHECK(muted && muted->isVisible());
     QApplication::sendEvent(&rail, &press);
     CHECK(!context.router.muted(Kind::Osc) && !rail.off(0) && muted && !muted->isVisible());
+    // A Command-click does it too: the key Qt calls Control on a Mac
+    QMouseEvent command(QEvent::MouseButtonPress, QPointF(at), rail.mapToGlobal(QPointF(at)), Qt::LeftButton, Qt::LeftButton, Qt::ControlModifier);
+    QApplication::sendEvent(&rail, &command);
+    CHECK(context.router.muted(Kind::Osc) && rail.off(0));
 }
 
 // The Log's filters: a protocol is hidden and shown by its button, as it was; its gear only opens the settings
@@ -948,6 +1012,7 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("DeviceManagerTest"));
     oscPorts();
+    hostAndPort();
     relink();
     fanOut();
     midiConnections();
