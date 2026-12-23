@@ -333,5 +333,88 @@ int main(int argc, char **argv)
         low->setValue(90);
         CHECK(span.low() == 60 && low->value() == 60);
     }
+    const auto mouse = [](QWidget &w, QEvent::Type type, QPointF at, Qt::KeyboardModifiers keys = Qt::NoModifier) {
+        const auto held = type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton;
+        QMouseEvent e(type, at, w.mapToGlobal(at), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, held, keys);
+        QApplication::sendEvent(&w, &e);
+    };
+    // Shift: ten times finer than the cursor, however many moves the drag is made of. Without it again, the value is under the cursor
+    {
+        SliderField bar;
+        bar.setRange(0, 100);
+        bar.setDecimals(2);
+        bar.resize(420, 20);
+        bar.show();
+        const double width = bar.width() - bar.findChild<QDoubleSpinBox *>()->width() - 4., at = std::round(width * .3);
+        mouse(bar, QEvent::MouseButtonPress, {at, 10});
+        const double from = bar.value();
+        for (int dx = 1; dx <= 100; ++dx) mouse(bar, QEvent::MouseMove, {at + dx, 10}, Qt::ShiftModifier);
+        const double moved = (bar.value() - from) / 100 * width; // in pixels of the bar
+        CHECK(moved > 9 && moved < 11);
+        mouse(bar, QEvent::MouseMove, {at + 100, 10});
+        CHECK(qAbs((bar.value() - from) / 100 * width - 100) < 1);
+        mouse(bar, QEvent::MouseButtonRelease, {at + 100, 10});
+        // The number alone, and a knob: pressing Shift on the way does not take the value back
+        bar.setNumberOnly(true);
+        bar.setValue(20);
+        mouse(bar, QEvent::MouseButtonPress, {50, 10});
+        mouse(bar, QEvent::MouseMove, {130, 10}); // half of the range
+        CHECK(qAbs(bar.value() - 70) < .1);
+        mouse(bar, QEvent::MouseMove, {131, 10}, Qt::ShiftModifier);
+        CHECK(bar.value() > 70 && bar.value() < 70.5);
+        mouse(bar, QEvent::MouseButtonRelease, {131, 10});
+        RangeKnob knob(QStringLiteral("Fine"));
+        knob.resize(knob.sizeHint());
+        knob.show();
+        knob.setValue(.2);
+        const QPointF dial = knob.rect().center();
+        mouse(knob, QEvent::MouseButtonPress, dial);
+        mouse(knob, QEvent::MouseMove, dial - QPointF(0, 75));
+        CHECK(qAbs(knob.value() - .7) < .01);
+        mouse(knob, QEvent::MouseMove, dial - QPointF(0, 76), Qt::ShiftModifier);
+        CHECK(knob.value() > .7 && knob.value() < .71);
+        mouse(knob, QEvent::MouseButtonRelease, dial - QPointF(0, 76));
+    }
+    // A range closed on itself opens again by either side
+    {
+        RangeField span;
+        span.setRange(0, 100);
+        span.resize(420, 20);
+        span.show();
+        const auto fields = span.findChildren<QDoubleSpinBox *>();
+        const double left = fields.front()->width() + 4., right = span.width() - fields.back()->width() - 4.;
+        span.setValues(0, 0);
+        mouse(span, QEvent::MouseButtonPress, {left + 2, 10});
+        mouse(span, QEvent::MouseMove, {(left + right) / 2, 10});
+        mouse(span, QEvent::MouseButtonRelease, {(left + right) / 2, 10});
+        CHECK(span.low() == 0 && qAbs(span.high() - 50) < 1);
+        span.setValues(100, 100);
+        mouse(span, QEvent::MouseButtonPress, {right - 2, 10});
+        mouse(span, QEvent::MouseMove, {(left + right) / 2, 10});
+        mouse(span, QEvent::MouseButtonRelease, {(left + right) / 2, 10});
+        CHECK(span.high() == 100 && qAbs(span.low() - 50) < 1);
+    }
+    // The wheel taken down to black and up again: the color that was chosen comes back
+    {
+        ColorPicker wheel(false);
+        wheel.setView(ColorPicker::Wheel);
+        wheel.setColor(QColor::fromHsv(200, 255, 255));
+        wheel.resize(260, 200);
+        wheel.show();
+        QWidget *ring = nullptr;
+        for (QWidget *w : wheel.findChildren<QWidget *>())
+            if (w->width() == w->height() && w->width() > 60 && w->isVisible()) ring = w;
+        CHECK(ring);
+        if (ring) {
+            const double c = ring->width() / 2.;
+            mouse(*ring, QEvent::MouseButtonPress, {c, c});
+            mouse(*ring, QEvent::MouseMove, {c + 15, ring->height() - 1.}); // below the square: black
+            mouse(*ring, QEvent::MouseButtonRelease, {c + 15, ring->height() - 1.});
+            CHECK(wheel.color() == QColor(Qt::black));
+            wheel.setView(ColorPicker::HSV);
+            const auto fields = wheel.findChildren<SliderField *>();
+            CHECK(fields.size() >= 3 && fields[1]->value() > 60 && fields[0]->value() == 200);
+        }
+    }
     return failures ? 1 : 0;
 }

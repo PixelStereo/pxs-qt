@@ -232,21 +232,22 @@ void RangeKnob::mousePressEvent(QMouseEvent *e)
     setFocus();
     m_drag = true;
     m_dragSpread = m_hasSpread && (e->modifiers() & Qt::AltModifier);
-    m_press = e->position();
-    m_pressNorm = norm(m_value);
-    m_pressSpread = m_spread;
+    m_lastY = e->position().y();
+    m_dragged = m_dragSpread ? m_spread : norm(m_value);
 }
 
 void RangeKnob::mouseMoveEvent(QMouseEvent *e)
 {
     if (!m_drag)
         return;
+    // Each move counts for what it is: Shift, down or up on the way, does not take the value elsewhere
     const double fine = (e->modifiers() & Qt::ShiftModifier) ? 0.1 : 1.;
-    const double dy = (m_press.y() - e->position().y()) / pixelsForRange * fine;
+    m_dragged += (m_lastY - e->position().y()) / pixelsForRange * fine;
+    m_lastY = e->position().y();
     if (m_dragSpread)
-        editSpread(m_pressSpread + dy);
+        editSpread(m_dragged);
     else
-        editValue(fromNorm(m_pressNorm + dy));
+        editValue(fromNorm(m_dragged));
 }
 
 void RangeKnob::mouseReleaseEvent(QMouseEvent *)

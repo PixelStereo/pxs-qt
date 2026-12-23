@@ -306,10 +306,15 @@ int SliderField::decimals() const { return m_spin->decimals(); }
 QRectF SliderField::bar() const { if (m_numberOnly) return QRectF(); return QRectF(0, 1, width() - m_spin->width() - 4, height() - 2); }
 
 void SliderField::setCompact(bool on) { setFixedHeight(on ? kFieldHeight - 4 : kFieldHeight); }
-double SliderField::valueAt(double x) const
+double SliderField::positionOf(double v) const
 {
-    const QRectF r = bar();
-    return displayRange().fromFraction((x - r.left()) / std::max(1.0, r.width()));
+    const auto range = displayRange();
+    return range.logarithmic() ? range.toFraction(v) : (v - m_min) / (m_max - m_min);
+}
+double SliderField::valueOf(double position) const
+{
+    const auto range = displayRange();
+    return range.logarithmic() ? range.fromFraction(position) : m_min + position * (m_max - m_min);
 }
 
 void SliderField::apply(double v, bool finished)
@@ -384,39 +389,38 @@ void SliderField::mousePressEvent(QMouseEvent *e)
     if (m_numberOnly) {
         if (e->button() != Qt::LeftButton || !isEnabled()) return;
         m_drag = true;
-        m_pressX = e->position().x();
-        m_pressValue = m_value;
+        m_lastX = e->position().x();
+        m_position = positionOf(m_value);
         setFocus(Qt::MouseFocusReason);
         return;
     }
     if (e->button() != Qt::LeftButton || !isEnabled() || e->position().x() > bar().right()) return;
     m_drag = true;
     setFocus(Qt::MouseFocusReason);
-    apply(valueAt(e->position().x()), false);
+    m_lastX = e->position().x();
+    m_position = std::clamp((m_lastX - bar().left()) / std::max(1.0, bar().width()), 0.0, 1.0);
+    apply(valueOf(m_position), false);
 }
 void SliderField::mouseMoveEvent(QMouseEvent *e)
 {
     if (!m_drag) return;
-    const auto range = displayRange();
-    if (m_numberOnly) { // the whole range over 160 px (ten times finer with Shift)
-        const double per = (e->modifiers() & Qt::ShiftModifier ? 0.1 : 1.0) / 160.0;
-        const double delta = (e->position().x() - m_pressX) * per;
-        return apply(range.logarithmic() ? range.fromFraction(range.toFraction(m_pressValue) + delta)
-                                         : m_pressValue + delta * (m_max - m_min), false);
+    // From where the value is, ten times finer with Shift: each move counts for what it is, whenever the key goes down or up
+    const bool fine = e->modifiers() & Qt::ShiftModifier;
+    const double moved = (e->position().x() - m_lastX) * (fine ? 0.1 : 1.0);
+    m_lastX = e->position().x();
+    if (m_numberOnly) { // the whole range over 160 px
+        m_position += moved / 160.0;
+        return apply(valueOf(m_position), false);
     }
-    const double v = valueAt(e->position().x());
-    const double position = range.toFraction(v);
-    // Shift: ten times finer, from where the value is
-    if (e->modifiers() & Qt::ShiftModifier) {
-        const double current = range.toFraction(m_value);
-        return apply(range.logarithmic() ? range.fromFraction(current + (position - current) * 0.1)
-                                         : m_value + (v - m_value) * 0.1, false);
-    }
-    // Otherwise the notable values catch the cursor (magnetism), so they can be hit on a wide range
-    double best = v;
+    const QRectF r = bar();
+    const double width = std::max(1.0, r.width());
+    m_position = std::clamp(fine ? m_position + moved / width : (m_lastX - r.left()) / width, 0.0, 1.0);
+    if (fine) return apply(valueOf(m_position), false);
+    // Under the cursor, and the notable values catch it (magnetism), so they can be hit on a wide range
+    double best = valueOf(m_position);
     if (g_snapping)
         for (double snap : m_snaps)
-            if (snap >= m_min && snap <= m_max && std::abs(position - range.toFraction(snap)) < 0.012) best = snap;
+            if (snap >= m_min && snap <= m_max && std::abs(m_position - positionOf(snap)) < 0.012) best = snap;
     apply(best, false);
 }
 void SliderField::mouseReleaseEvent(QMouseEvent *e)
@@ -565,12 +569,19 @@ void RangeField::mousePressEvent(QMouseEvent *e)
     if (e->button() != Qt::LeftButton || !isEnabled()) return;
     const double x = e->position().x();
     if (x < bar().left() || x > bar().right()) return;
-    m_drag = std::abs(x - xOf(m_lo)) <= std::abs(x - xOf(m_hi)) ? 1 : 2;
+    const double toLow = std::abs(x - xOf(m_lo)), toHigh = std::abs(x - xOf(m_hi));
+    m_pressX = x;
+    if (m_lo < m_hi) m_drag = toLow <= toHigh ? 1 : 2;
+    else m_drag = toLow <= 6 ? 3 : x < xOf(m_lo) ? 1 : 2;
     mouseMoveEvent(e);
 }
 void RangeField::mouseMoveEvent(QMouseEvent *e)
 {
     if (!m_drag) return;
+    if (m_drag == 3) {
+        if (e->position().x() == m_pressX) return;
+        m_drag = e->position().x() < m_pressX ? 1 : 2;
+    }
     const double v = valueAt(e->position().x());
     if (m_drag == 1) {
         m_lo = std::min(v, m_hi);
