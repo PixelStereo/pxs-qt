@@ -8,6 +8,7 @@
 #include <QHeaderView>
 #include <QKeyEvent>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QMimeData>
 #include <QPushButton>
@@ -19,6 +20,7 @@
 #include <cmath>
 
 #include <cstdio>
+#include <functional>
 
 using namespace pxs;
 
@@ -145,11 +147,50 @@ void deleteKey()
     check(t.seq.sequence(0).steps.size() == 1 && t.name(0) == "two", "Delete removes the cues selected");
 }
 
+// A cue's menu is about that cue, wherever it is by the time something is chosen
+void menuOfACueThatMoves()
+{
+    const auto choose = [](Three &t, int row, const char *entry, const std::function<void()> &meanwhile) {
+        QTimer::singleShot(0, [&] {
+            auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            check(menu, "a right click on a cue opens its menu");
+            if (!menu) return;
+            meanwhile();
+            for (auto *action : menu->actions())
+                if (action->text() == QLatin1String(entry)) action->trigger();
+            menu->close();
+        });
+        emit t.table->customContextMenuRequested(QPoint(5, t.table->rowViewportPosition(row) + 5));
+        QApplication::processEvents();
+    };
+    const auto withoutFirst = [](Three &t) {
+        auto s = t.seq.sequence(0);
+        s.steps.erase(s.steps.begin());
+        t.seq.setSequence(0, s);
+    };
+    {
+        Three t;
+        choose(t, 1, "Delete step", [&] { withoutFirst(t); });
+        check(t.seq.sequence(0).steps.size() == 1 && t.name(0) == "three", "the cue whose menu it is goes, not the one that took its row");
+    }
+    {
+        Three t;
+        choose(t, 1, "Play this step", [&] { withoutFirst(t); });
+        check(t.seq.position() == 0, "the cue whose menu it is plays");
+    }
+    {
+        Three t;
+        choose(t, 0, "Delete step", [&] { withoutFirst(t); });
+        check(t.seq.sequence(0).steps.size() == 2, "a cue that is gone already takes no other with it");
+    }
+}
+
 } // namespace
 
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
+    QApplication::setQuitOnLastWindowClosed(false); // the views come and go: a menu opened later still waits
     Host host;
     Sequencer seq(host);
     seq.setTimeScale(0); // the test moves time by hand
@@ -267,6 +308,7 @@ int main(int argc, char **argv)
 
     editsAndChangesFromElsewhere();
     deleteKey();
+    menuOfACueThatMoves();
 
     if (failures) std::fprintf(stderr, "sequenceview: %d failure(s)\n", failures);
     else std::puts("sequenceview: ok");

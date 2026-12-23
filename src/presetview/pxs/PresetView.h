@@ -117,6 +117,8 @@ private:
     void editScope(int index);
     void updateScopeSummary();
     bool confirmUnlink(const pxs::core::tree::Preset &preset);
+    std::string currentPresetId() const;             // "" when none is selected
+    int indexOf(const std::string &id) const; // -1 when it is gone
     void removeSelectedParameter();
 
     pxs::core::tree::Tree &m_tree;

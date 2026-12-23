@@ -460,21 +460,21 @@ PresetView::PresetView(pxs::core::tree::Tree &tree, pxs::core::tree::PresetLibra
     // Context menu on presets list
     m_presetList->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(m_presetList, &QListWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
-        const int row = m_presetList->currentRow();
-        if (row < 0 || size_t(row) >= m_library.size()) return;
+        const auto id = currentPresetId();
+        if (id.empty()) return;
         const Popup<QMenu> popup(this);
         QMenu &menu = *popup;
-        menu.addAction(QCoreApplication::translate("pxs", "Recall"), this, [this, row] { recallPreset(row); });
+        menu.addAction(QCoreApplication::translate("pxs", "Recall"), this, [this, id] { recallPreset(indexOf(id)); });
         menu.addSeparator();
-        menu.addAction(QCoreApplication::translate("pxs", "Duplicate"), this, [this, row] {
-            const auto copy = m_library.duplicate(size_t(row));
+        menu.addAction(QCoreApplication::translate("pxs", "Duplicate"), this, [this, id] {
+            const auto copy = m_library.duplicate(m_library.indexOf(id));
             if (copy >= m_library.size()) return;
             refreshPresetsList();
             selectPreset(int(copy));
             emit presetsChanged();
         });
-        auto *del = menu.addAction(QCoreApplication::translate("pxs", "Delete"), this, [this, row] { removePreset(row); });
-        del->setEnabled(!isLocked(row));
+        auto *del = menu.addAction(QCoreApplication::translate("pxs", "Delete"), this, [this, id] { removePreset(indexOf(id)); });
+        del->setEnabled(!isLocked(indexOf(id)));
         menu.exec(m_presetList->viewport()->mapToGlobal(pos));
     });
 
@@ -567,7 +567,7 @@ void PresetView::updateScopeSummary()
 
 bool PresetView::confirmUnlink(const pxs::core::tree::Preset &preset)
 {
-    return preset.scope.empty() || QMessageBox::question(this, QStringLiteral("Unlink preset from scope?"),
+    return preset.scope.empty() || ask(this, QStringLiteral("Unlink preset from scope?"),
         QStringLiteral("Adding or removing a parameter unlinks this preset from its scope. Its other parameters stay in the preset."),
         QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) == QMessageBox::Yes;
 }
@@ -583,7 +583,7 @@ void PresetView::showScopeMenu(QWidget *anchor)
             if (i < int(m_library.customScopes().size())) editScope(i);
         });
         entry->addAction(QCoreApplication::translate("pxs", "Delete…"), this, [this, id = m_library.customScopes()[size_t(i)].id] {
-            if (QMessageBox::question(this, QStringLiteral("Delete custom scope?"),
+            if (ask(this, QStringLiteral("Delete custom scope?"),
                     QStringLiteral("Presets linked to this scope will keep their parameters and become unlinked."),
                     QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) return;
             m_library.removeCustomScope(id); // the presets that followed it are unlinked
@@ -660,7 +660,7 @@ void PresetView::editScope(int index)
             if (path.isValid()) scope.paths.push_back(path.toString().toStdString());
         }
         if (scope.name.empty() || scope.paths.empty()) {
-            QMessageBox::information(&dialog, dialog.windowTitle(), QStringLiteral("Enter a name and select at least one parameter."));
+            tell(&dialog, dialog.windowTitle(), QStringLiteral("Enter a name and select at least one parameter."));
             return;
         }
         dialog.accept();
@@ -689,6 +689,19 @@ void PresetView::setPresets(const std::vector<pxs::core::tree::Preset> &presets)
 int PresetView::currentPresetIndex() const
 {
     return m_presetList->currentRow();
+}
+
+std::string PresetView::currentPresetId() const
+{
+    const int row = currentPresetIndex();
+    const auto *preset = row < 0 ? nullptr : m_library.at(size_t(row));
+    return preset ? preset->id : std::string();
+}
+
+int PresetView::indexOf(const std::string &id) const
+{
+    const auto at = m_library.indexOf(id);
+    return at < m_library.size() ? int(at) : -1;
 }
 
 void PresetView::selectPreset(int index)
@@ -943,13 +956,13 @@ void PresetView::updateActivePresetFromLive()
 void PresetView::chooseParameter()
 {
     const int row = currentPresetIndex();
-    if (row < 0 || isLocked(row) || !m_library.at(size_t(row))) return;
-    const auto &preset = *m_library.at(size_t(row));
+    const auto id = currentPresetId();
+    if (id.empty() || isLocked(row)) return;
     const Popup<QMenu> popup(this);
     QMenu &menu = *popup;
     std::map<std::string, QMenu *> groups;
     for (const auto &path : pxs::core::tree::presetParameters(m_tree, {})) {
-        if (preset.values.count(path)) continue;
+        if (m_library.at(size_t(row))->values.count(path)) continue;
         auto *parent = &menu;
         for (size_t end = path.find('/', 1); end != std::string::npos; end = path.find('/', end + 1)) {
             const auto prefix = path.substr(0, end);
@@ -962,26 +975,29 @@ void PresetView::chooseParameter()
     }
     if (menu.isEmpty()) menu.addAction(QCoreApplication::translate("pxs", "No more parameters to add"))->setEnabled(false);
     const auto *chosen = menu.exec(m_addParameter->mapToGlobal(QPoint(0, m_addParameter->height())));
-    if (!chosen || row != currentPresetIndex()) return;
+    if (!chosen) return;
     const auto path = chosen->data().toString().toStdString();
     if (path.empty()) return;
     if (pxs::core::tree::capture(m_tree, {path}).values.empty()) return;
-    const auto *current = m_library.at(size_t(row)); // the library may have moved under the menu
-    if (!current || !confirmUnlink(*current)) return;
-    if (!m_library.addParameter(m_tree, size_t(row), path)) return;
-    showPresetDetails(row);
+    // The library may have changed under the menu, and under the question
+    const auto *asked = m_library.at(m_library.indexOf(id));
+    if (!asked || !confirmUnlink(*asked) || isLocked(indexOf(id))) return;
+    if (!m_library.addParameter(m_tree, m_library.indexOf(id), path)) return;
+    showPresetDetails(currentPresetIndex());
     emit presetsChanged();
 }
 
 void PresetView::removeSelectedParameter()
 {
-    const int row = currentPresetIndex();
+    const auto id = currentPresetId();
     const auto *item = m_paramsTree->currentItem();
-    if (row < 0 || isLocked(row) || !m_library.at(size_t(row)) || !item) return;
+    if (id.empty() || isLocked(currentPresetIndex()) || !item) return;
     const auto path = item->data(0, Qt::UserRole).toString().toStdString();
-    if (path.empty() || !confirmUnlink(*m_library.at(size_t(row)))) return;
+    if (path.empty() || !confirmUnlink(*m_library.at(m_library.indexOf(id)))) return;
+    const int row = indexOf(id); // the library may have changed under the question
+    if (row < 0 || isLocked(row)) return;
     m_library.removeParameter(size_t(row), path);
-    showPresetDetails(row);
+    showPresetDetails(currentPresetIndex());
     emit presetsChanged();
 }
 

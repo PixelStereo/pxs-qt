@@ -19,7 +19,9 @@
 #include <QSettings>
 #include <QListWidget>
 #include <QTimer>
+#include <QTest>
 #include <QTreeWidget>
+#include <QTreeWidgetItemIterator>
 #include <cstdio>
 #include <memory>
 
@@ -168,6 +170,101 @@ void editorsOutliveNothing()
         check(timeOf(view.presets()[1], "/level") == 8 && timeOf(view.presets()[0], "/level") == -1,
               "typed in the second of two presets with one id: written there only");
     }
+}
+
+// The application changes its library while a menu or a question of the view is open: what is chosen is for the preset it was asked about
+void asksAboutOnePreset()
+{
+    Tree tree;
+    Cell level{Value(1.0)}, pan{Value(0.0)};
+    tree.add("/level", makeParam(level, "Level", Type::Float));
+    PresetLibrary library;
+    for (const char *name : {"one", "two", "three"}) library.capture(tree, "/", name);
+    tree.add("/pan", makeParam(pan, "Pan", Type::Float));
+    pxs::presetview::PresetView view(tree, library);
+    view.resize(900, 600);
+    view.show();
+    const auto names = [&] {
+        std::string all;
+        for (const auto &preset : library.presets()) all += preset.name + " ";
+        return all;
+    };
+    const auto withoutFirst = [&] {
+        library.remove(0);
+        view.refresh();
+    };
+    const auto inMenu = [&](const char *entry) {
+        QTimer::singleShot(0, [&, entry] {
+            auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            check(menu, "the view's menu");
+            if (!menu) return;
+            withoutFirst();
+            for (auto *action : menu->actions())
+                if (action->text() == QLatin1String(entry)) {
+                    menu->setActiveAction(action);
+                    QTest::keyClick(menu, Qt::Key_Return);
+                    return;
+                }
+            check(false, entry);
+            menu->close();
+        });
+    };
+    auto *list = view.findChild<QListWidget *>();
+    view.selectPreset(1);
+    inMenu("Delete");
+    emit list->customContextMenuRequested(QPoint(5, 5));
+    QApplication::processEvents();
+    check(names() == "three ", "Delete is for the preset whose menu it is");
+
+    library.setPresets({});
+    for (const char *name : {"one", "two", "three"}) {
+        library.capture(tree, "/", name);
+        library.removeParameter(library.size() - 1, "/pan");
+    }
+    view.refresh();
+    view.selectPreset(1);
+    inMenu("Pan");
+    view.inspector()->findChild<QPushButton *>(QStringLiteral("addPresetParameter"))->click();
+    check(library.size() == 2 && !library.presets()[1].values.count("/pan"), "a parameter is not added to the preset that took the row");
+
+    library.setPresets({});
+    for (const char *name : {"one", "two", "three"}) library.capture(tree, "/", name);
+    view.refresh();
+    view.selectPreset(1);
+    auto *details = view.inspector()->findChild<QTreeWidget *>();
+    for (QTreeWidgetItemIterator it(details); *it; ++it)
+        if ((*it)->data(0, Qt::UserRole).toString() == QStringLiteral("/pan")) details->setCurrentItem(*it);
+    QTimer::singleShot(0, [&] {
+        auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+        check(box, "unlinking asks for confirmation");
+        if (!box) return;
+        withoutFirst();
+        box->button(QMessageBox::Yes)->click();
+    });
+    view.inspector()->findChild<QPushButton *>(QStringLiteral("removePresetParameter"))->click();
+    check(library.size() == 2 && !library.presets()[0].values.count("/pan") && library.presets()[1].values.count("/pan"),
+          "a parameter is removed from the preset that was asked about");
+}
+
+// The view goes while its question is open (its panel is made again when a device changes)
+void goneUnderItsQuestion()
+{
+    Tree tree;
+    Cell level{Value(1.0)};
+    tree.add("/level", makeParam(level, "Level", Type::Float));
+    PresetLibrary library;
+    library.capture(tree, "/", "one");
+    auto view = std::make_unique<pxs::presetview::PresetView>(tree, library);
+    view->show();
+    auto *details = view->inspector()->findChild<QTreeWidget *>();
+    details->setCurrentItem(details->topLevelItem(0));
+    QTimer::singleShot(0, [&] {
+        check(qobject_cast<QMessageBox *>(QApplication::activeModalWidget()), "unlinking asks for confirmation");
+        view.reset();
+    });
+    auto *remove = view->inspector()->findChild<QPushButton *>(QStringLiteral("removePresetParameter"));
+    QMetaObject::invokeMethod(remove, &QPushButton::click);
+    check(!view && library.presets()[0].values.count("/level"), "a question whose view is gone is a no");
 }
 
 void answerUnlink(QMessageBox::StandardButton answer)
@@ -454,6 +551,8 @@ int main(int argc, char **argv)
     }
 
     editorsOutliveNothing();
+    asksAboutOnePreset();
+    goneUnderItsQuestion();
 
     if (failures) std::fprintf(stderr, "presetview: %d failure(s)\n", failures);
     else std::puts("presetview: ok");

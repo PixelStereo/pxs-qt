@@ -2,15 +2,19 @@
 #include <pxs/ChainCards.h>
 #include <SliderField.h>
 
+#include <QApplication>
 #include <QClipboard>
+#include <QContextMenuEvent>
 #include <QDoubleSpinBox>
 #include <QGuiApplication>
 #include <QJsonObject>
 #include <QListWidget>
 #include <QLabel>
 #include <QLayout>
+#include <QMenu>
 #include <QProgressBar>
 #include <QStringList>
+#include <QTimer>
 #include <QToolButton>
 #include <QtTest/QTest>
 
@@ -89,6 +93,25 @@ private slots:
         QCOMPARE(host.names.size(), 5);
         QGuiApplication::clipboard()->setText("not effects");
         QVERIFY(!view.clipboardHasEffects());
+    }
+    void goneUnderItsMenu() // the effects change while the menu is open: nothing is selected any more
+    {
+        TestHost host;
+        pxs::EffectsView view(host);
+        view.resize(640, 420);
+        view.show();
+        view.selectAll();
+        QTimer::singleShot(0, &view, [&] {
+            auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            QVERIFY(menu);
+            host.names = {};
+            view.refresh();
+            menu->findChild<QAction *>(QStringLiteral("effectDuplicate"))->trigger();
+            menu->close();
+        });
+        QContextMenuEvent event(QContextMenuEvent::Mouse, QPoint(10, 10), view.mapToGlobal(QPoint(10, 10)));
+        QApplication::sendEvent(&view, &event);
+        QVERIFY(host.names.isEmpty() && view.selection().empty());
     }
     void alignSliderTracks()
     {

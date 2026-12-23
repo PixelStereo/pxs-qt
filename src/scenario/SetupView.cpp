@@ -1,5 +1,6 @@
 // The set-up of a show: its devices, the parameters a preset captures, the presets.
 #include "ViewKit.h"
+#include <pxs/Popup.h>
 #include <pxs/devicemanager/OscQueryView.h>
 
 namespace pxs::scenario {
@@ -372,7 +373,7 @@ QWidget *Scenario::setupView(QUndoStack *undo, QWidget *parent)
         const QUrl url(text.contains("://") ? text : "http://" + text, QUrl::StrictMode);
         if (!url.isValid() || url.scheme() != "http" || url.host().isEmpty() || url.port() <= 0 ||
             !url.userInfo().isEmpty() || url.path().size() > 1 || url.hasQuery() || url.hasFragment()) {
-            QMessageBox::warning(panel, tr("OSCQuery"), tr("Enter a host and HTTP port."));
+            tell(panel, tr("OSCQuery"), tr("Enter a host and HTTP port."), QMessageBox::Warning);
             return;
         }
         quint64 id = 0;
@@ -396,7 +397,7 @@ QWidget *Scenario::setupView(QUndoStack *undo, QWidget *parent)
         preset.scope = scope->mode;
         for (const auto &entry : result.entries)
             preset.entries.append({{entry.target.device, QString::fromStdString(entry.target.path)}, entry.value});
-        if (!result.missing.empty() && QMessageBox::question(panel, tr("Incomplete capture"),
+        if (!result.missing.empty() && ask(panel, tr("Incomplete capture"),
             tr("%1 unavailable. Save only the %2 received values?").arg(result.missing.size()).arg(result.entries.size())) != QMessageBox::Yes) return;
         auto list = presets();
         list.append(preset);

@@ -482,6 +482,27 @@ static void goneUnderItsMenu()
     CHECK(!editor);
 }
 
+// The filters go while the menu is open (another target is shown): what it says of the selection has nothing left to act on
+static void emptiedUnderItsMenu()
+{
+    FilterEditor editor;
+    editor.setSignal(measure(), {pxs::core::interaction::Stage::made(InteractionFilter::Clamp)});
+    editor.selectAll();
+    int asked = 0;
+    setMenuWatcher([&](QMenu *menu) {
+        QTimer::singleShot(0, menu, [&, menu] {
+            editor.setSignal(measure(), {});
+            menu->findChild<QAction *>("filterDuplicate")->trigger();
+            ++asked;
+            menu->close();
+        });
+    });
+    QContextMenuEvent event(QContextMenuEvent::Mouse, QPoint(10, 10), editor.mapToGlobal(QPoint(10, 10)));
+    QApplication::sendEvent(&editor, &event);
+    setMenuWatcher({});
+    CHECK(asked == 1 && editor.selection().empty());
+}
+
 int main(int argc, char **argv)
 {
     qputenv("QT_QPA_PLATFORM", "offscreen");
@@ -498,6 +519,7 @@ int main(int argc, char **argv)
     menuSearch();
     selectCopyPaste();
     goneUnderItsMenu();
+    emptiedUnderItsMenu();
     // The envelope without a mouse: Space picks a point, an arrow moves it
     {
         pxs::curveview::AdsrCurve curve;

@@ -607,6 +607,7 @@ void EffectsView::contextMenuEvent(QContextMenuEvent *e)
         QKeySequence::Cut);
     entry(tr("Paste"), QStringLiteral("effectPaste"), clipboardHasEffects(), [this] { pasteFromClipboard(); }, QKeySequence::Paste);
     entry(tr("Duplicate"), QStringLiteral("effectDuplicate"), copyable, [this] {
+        if (m_picked.empty()) return; // the effects changed under the menu
         const auto entries = m_host.exportEffects(m_picked);
         m_pendingPick.clear();
         for (int k = 0; k < entries.size(); ++k) m_pendingPick.push_back(m_picked.back() + 1 + k);

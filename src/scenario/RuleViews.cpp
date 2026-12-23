@@ -1,5 +1,6 @@
 // The tables of the variables and of the rules.
 #include "ViewKit.h"
+#include <pxs/Popup.h>
 
 namespace pxs::scenario {
 
@@ -58,7 +59,7 @@ QWidget *Scenario::variablesView(QWidget *parent)
     });
     connect(remove, &QPushButton::clicked, panel, [=, this] {
         const auto variable = m_variables.value(view->currentRow());
-        if (variable.id && QMessageBox::question(panel, tr("Delete variable"),
+        if (variable.id && ask(panel, tr("Delete variable"),
                 tr("Delete “%1” and clear its references in rules, presets, tracks and clocks? Cues requiring this variable will stay blocked until reassigned.").arg(variable.name),
                 QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) == QMessageBox::Yes)
             removeVariable(variable.id);

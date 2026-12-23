@@ -1,5 +1,6 @@
 // The list of the timelines and the editor of the selected one.
 #include "ViewKit.h"
+#include <pxs/Popup.h>
 #include <pxs/FlowLayout.h>
 #include <pxs/TimelineEditor.h>
 
@@ -137,7 +138,7 @@ void Scenario::confirmRemoveTimeline(QWidget *parent, quint64 id, QUndoStack *un
 {
     const auto *selected = animation(id);
     if (!selected) return;
-    if (QMessageBox::question(parent, tr("Delete timeline"),
+    if (ask(parent, tr("Delete timeline"),
             tr("Delete “%1” and clear its references in rules, presets, tracks and cues? This clears the undo history.")
                 .arg(QString::fromStdString(selected->name)), QMessageBox::Yes | QMessageBox::Cancel,
             QMessageBox::Cancel) != QMessageBox::Yes) return;
