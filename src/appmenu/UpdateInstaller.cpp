@@ -249,6 +249,7 @@ void UpdateInstaller::finish(const QString &path)
 #elif defined(Q_OS_LINUX)
     const QString target = qEnvironmentVariable("APPIMAGE");
     const QString staged = target + ".new";
+    if (!target.isEmpty()) QFile::remove(staged); // left by an update that did not finish: copy() writes over nothing
     if (target.isEmpty() || !QFile::copy(path, staged)) return fail(tr("the AppImage cannot be replaced"));
     const bool executable = QFile::setPermissions(staged, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner | QFileDevice::ReadGroup |
                                       QFileDevice::ExeGroup | QFileDevice::ReadOther | QFileDevice::ExeOther);

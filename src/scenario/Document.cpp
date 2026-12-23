@@ -1,9 +1,9 @@
 // The show as JSON (version 2). A document is read whole before anything of the current show changes: a bad one changes nothing.
+#include <pxs/Convert.h>
 #include <pxs/Scenario.h>
 #include "Rules.h"
 
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <algorithm>
 #include <cmath>
 
@@ -29,7 +29,7 @@ QJsonObject Scenario::toJson() const
 {
     QJsonArray timelines, rules, presets, variables, positions, samples, baseline, initialValues;
     for (const auto &[id, animation] : m_animations)
-        timelines.append(QJsonDocument::fromJson(QByteArray::fromStdString(anim::toJson(animation))).object());
+        timelines.append(convert::jsonObjectFromText(anim::toJson(animation)));
     for (const auto &t : m_triggers) {
         QJsonObject rule{{"name", t.name}, {"source", saveAddress(t.source)}, {"target", saveAddress(t.target)},
             {"timeline", idText(t.timeline)}, {"other", idText(t.other)}, {"threshold", t.threshold},
@@ -52,14 +52,14 @@ QJsonObject Scenario::toJson() const
         auto timing = p.timing;
         timing.values.clear();
         presets.append(QJsonObject{{"id", idText(p.id)}, {"name", p.name}, {"scope", int(p.scope)}, {"entries", entries},
-            {"timing", QJsonDocument::fromJson(QByteArray::fromStdString(timing.toJson())).object()}});
+            {"timing", convert::jsonObjectFromText(timing.toJson())}});
     }
     for (const auto &v : m_variables)
         variables.append(QJsonObject{{"id", idText(v.id)}, {"name", v.name}, {"source", saveAddress(v.source)},
             {"mapping", v.mapping}, {"clamp", v.clamp}, {"inputLow", v.inputLow}, {"inputHigh", v.inputHigh},
             {"outputLow", v.outputLow}, {"outputHigh", v.outputHigh}, {"smoothing", v.smoothing}});
     return {{"version", 2}, {"nextPresetId", idText(m_nextPreset)},
-            {"timelines", timelines}, {"sequences", QJsonDocument::fromJson(QByteArray::fromStdString(m_seq.toJson())).object()},
+            {"timelines", timelines}, {"sequences", convert::jsonObjectFromText(m_seq.toJson())},
             {"triggers", rules}, {"variables", variables}, {"presets", presets}, {"current", idText(m_current)}, {"nextId", idText(m_next)},
             {"positions", positions}, {"session", QJsonObject{{"samples", samples}, {"baseline", baseline}, {"initialValues", initialValues}}}};
 }
@@ -72,13 +72,13 @@ bool Scenario::fromJson(const QJsonObject &object, const std::function<bool()> &
     if (!object["timelines"].isArray() || !object["sequences"].isObject()
         || !object["triggers"].isArray() || !object["presets"].isArray()
         || !object["variables"].isArray()) return false;
-    const auto sequence = documentFromJson(QJsonDocument(object["sequences"].toObject()).toJson().toStdString());
+    const auto sequence = documentFromJson(convert::toJsonText(object["sequences"].toObject()));
     if (!sequence) return false;
 
     std::map<quint64, Animation> loaded;
     quint64 next = std::max<quint64>(readId(object["nextId"]), 1);
     for (const auto &entry : object["timelines"].toArray()) {
-        auto animation = anim::animationFromJson(QJsonDocument(entry.toObject()).toJson().toStdString());
+        auto animation = anim::animationFromJson(convert::toJsonText(entry.toObject()));
         if (!animation || !animation->id || animation->id >= TimelineHolder - 1
             || loaded.contains(animation->id)) return false;
         next = std::max(next, quint64(animation->id) + 1);
@@ -118,7 +118,7 @@ bool Scenario::fromJson(const QJsonObject &object, const std::function<bool()> &
         const int scope = p["scope"].toInt(-1);
         if (scope < 0 || scope > 2 || !p["entries"].isArray()) return false;
         Preset preset{p["name"].toString(), Preset::Scope(scope), {}};
-        preset.timing = core::tree::Preset::fromJson(QJsonDocument(p["timing"].toObject()).toJson(QJsonDocument::Compact).toStdString());
+        preset.timing = core::tree::Preset::fromJson(convert::toJsonText(p["timing"].toObject()));
         preset.id = readId(p["id"]);
         if (!preset.id || preset.id >= nextPreset || !presetIds.insert(preset.id).second) return false;
         for (const auto &item : p["entries"].toArray()) {

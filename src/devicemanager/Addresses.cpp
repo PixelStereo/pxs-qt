@@ -5,9 +5,13 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
+#include <QLocale>
 #include <QPushButton>
 #include <QTableWidget>
 #include <QVBoxLayout>
+#include <algorithm>
+#include <cmath>
+#include <limits>
 
 namespace pxs::devicemanager {
 
@@ -35,6 +39,16 @@ midi::Kind messageFrom(const QString &name)
     return midi::Kind::ControlChange;
 }
 
+QString rangeText(double v) { return QString::number(v, 'g', QLocale::FloatingPointShortest); }
+
+// NaN when it is no number, which apply() refuses
+double rangeValue(QString text)
+{
+    bool ok = false;
+    const double v = text.replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&ok);
+    return ok ? v : std::numeric_limits<double>::quiet_NaN();
+}
+
 QStringList columns(Kind kind)
 {
     switch (kind) {
@@ -48,7 +62,7 @@ QStringList columns(Kind kind)
 QStringList cells(Kind kind, const pxs::core::device::Address &a)
 {
     switch (kind) {
-    case Kind::Osc: return {qs(a.path), QString(QChar(a.type)), QString::number(a.min), QString::number(a.max)};
+    case Kind::Osc: return {qs(a.path), QString(QChar(a.type)), rangeText(a.min), rangeText(a.max)};
     case Kind::Dmx: return {qs(a.path), QString::number(a.channel), a.fine ? QStringLiteral("16") : QStringLiteral("8")};
     case Kind::Midi: return {qs(a.path), QString::number(a.midiChannel), messageName(a), QString::number(a.number)};
     default: return {qs(a.path)};
@@ -164,8 +178,8 @@ Device Addresses::edited() const
         switch (d.kind) {
         case Kind::Osc:
             a.type = cell(1).isEmpty() ? 'f' : cell(1).at(0).toLatin1();
-            a.min = cell(2).toDouble();
-            a.max = cell(3).toDouble();
+            a.min = rangeValue(cell(2));
+            a.max = rangeValue(cell(3));
             break;
         case Kind::Dmx:
             a.channel = cell(1).toInt();
@@ -189,7 +203,8 @@ bool Addresses::apply()
     const Device *held = m_context.devices.find(m_device);
     if (!held || !held->manual) return false;
     const Device d = edited();
-    const std::string invalid = d.validate();
+    const bool ranges = std::all_of(d.addresses.begin(), d.addresses.end(), [](const auto &a) { return std::isfinite(a.min) && std::isfinite(a.max); });
+    const std::string invalid = ranges ? d.validate() : ss(tr("Min and Max are numbers"));
     const QString refused = m_context.devices.patchProblem(d);
     if (!invalid.empty() || !refused.isEmpty()) {
         m_problem->setText(refused.isEmpty() ? qs(invalid) : refused);

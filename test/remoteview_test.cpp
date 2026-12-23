@@ -53,6 +53,7 @@ static const char *kTree = R"({"FULL_PATH": "/", "CONTENTS": {
  "point":  {"FULL_PATH": "/point",  "TYPE": "ff", "ACCESS": 3, "VALUE": [0, 0], "RANGE": [{"MIN": -1, "MAX": 1}, {"MIN": -1, "MAX": 1}]},
  "mixed":  {"FULL_PATH": "/mixed",  "TYPE": "sTi", "ACCESS": 3, "VALUE": ["x", false, 3]},
  "array":  {"FULL_PATH": "/array",  "TYPE": "[ff]", "ACCESS": 3, "VALUE": [[1, 2]]},
+ "hollow": {"FULL_PATH": "/hollow", "TYPE": "[]", "ACCESS": 3, "VALUE": [[]]},
  "midi":   {"FULL_PATH": "/midi",   "TYPE": "m", "ACCESS": 3},
  "letter": {"FULL_PATH": "/letter", "TYPE": "c", "ACCESS": 3, "VALUE": ["a"]},
  "data":   {"FULL_PATH": "/data",   "TYPE": "b", "ACCESS": 3},
@@ -132,6 +133,12 @@ int main(int argc, char **argv)
         QKeyEvent press(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
         QCoreApplication::sendEvent(w, &press);
     };
+
+    { // an array of nothing: no field, and no crash
+        auto e = editorOf("/hollow");
+        CHECK(e->findChildren<QDoubleSpinBox *>().isEmpty());
+        e->refresh();
+    }
 
     // Compact: the same values in one line each, for a row among many
     {
