@@ -47,6 +47,8 @@ application must write to build against it is listed under **Breaking**, with wh
 - `dmx::Monitor` makes a line of its log only when `logged` is connected: receiving a frame for the show costs 1 µs, not 3.5.
 - The controls page: a Hold button pressed while the page is built again (somebody edits it, or shows another page) stayed on for ever. The page waits for the hands, or lets go for them. Two taps 140 ms apart both go; the second one was thinned out.
 - The controls page: a number typed in the inspector, then a tap on another tile, was set on that other tile. It goes to the one it was typed for.
+- The controls page: the points of a filter's curve can be dragged. The point stopped at the first move, and the curve was never sent.
+- The controls page writes a value with the decimals its step and its lowest value have, as pxs-core's widgets do: with a step of 0.25, 0.25 was shown as 0.3; with a step of 2.5, 2.5 as 3. Its unit keeps its capitals (dB, ms).
 - The device manager on a Mac: a Command-click on a page of the rail switches it on or off, as an Alt-click does; it opened the page.
 - Controls page: a text being typed goes on when the page is built again under it (a layout or a list sent by the application); the field lost the keyboard, and half of the word was sent.
 - Scenario: renaming a variable, or changing its smoothing, no longer releases the cues it holds; an edit no longer drops a launch that waits for its turn, nor the minimum interval of the rules left as they were.
