@@ -65,7 +65,7 @@ QString PortsPage::signature(quint64 id) const
 {
     QString text;
     for (const Use &u : usesOf(m_context.devices, id))
-        text += QStringLiteral("%1/%2/%3;").arg(u.device->id).arg(int(u.patch.direction)).arg(u.patch.channel);
+        text += QStringLiteral("%1/%2/%3/%4;").arg(u.device->id).arg(int(u.patch.direction)).arg(u.patch.channel).arg(qs(u.device->name));
     return text;
 }
 
@@ -138,10 +138,12 @@ QWidget *PortsPage::inspect(quint64 id)
     buttons->addWidget(unpatchButton);
     buttons->addStretch(1);
     v->addLayout(buttons);
-    connect(unpatchButton, &QPushButton::clicked, this, [this, id, table, uses] {
+    std::vector<std::pair<quint64, Patch>> patched; // by id: the devices may be read again while the page is shown
+    for (const Use &u : uses) patched.emplace_back(u.device->id, u.patch);
+    connect(unpatchButton, &QPushButton::clicked, this, [this, id, table, patched = std::move(patched)] {
         const int row = table->currentRow();
-        if (row < 0 || row >= int(uses.size())) return;
-        unpatch(id, uses[size_t(row)].device->id, uses[size_t(row)].patch);
+        if (row < 0 || row >= int(patched.size())) return;
+        unpatch(id, patched[size_t(row)].first, patched[size_t(row)].second);
     });
 
     // Everything on this port goes to another of the same kind

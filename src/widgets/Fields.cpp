@@ -207,21 +207,35 @@ SliderField::SliderField(QWidget *parent) : QWidget(parent)
     });
 }
 
+namespace {
+// Tells a spin box something of its set-up. It may then hold another value (clamped, rounded): nobody edited it, it says nothing
+template <class F> double quietly(QDoubleSpinBox *spin, F &&setUp)
+{
+    const QSignalBlocker block(spin);
+    setUp();
+    return spin->value();
+}
+} // namespace
+
 void SliderField::setRange(double min, double max)
 {
     m_min = min;
     m_max = std::max(max, min + 1e-9);
-    m_spin->setRange(min, max);
+    m_value = quietly(m_spin, [&] { m_spin->setRange(min, max); });
     m_origin = std::clamp(m_origin, m_min, m_max);
     resizeEvent(nullptr);
     update();
 }
 void SliderField::setTypedRange(double min, double max)
 {
-    m_spin->setRange(min, max);
+    m_value = quietly(m_spin, [&] { m_spin->setRange(min, max); });
     resizeEvent(nullptr);
 }
-void SliderField::setDecimals(int d) { m_spin->setDecimals(d); resizeEvent(nullptr); }
+void SliderField::setDecimals(int d)
+{
+    m_value = quietly(m_spin, [&] { m_spin->setDecimals(d); });
+    resizeEvent(nullptr);
+}
 void SliderField::setSuffix(const QString &s) { m_spin->setSuffix(s); resizeEvent(nullptr); }
 void SliderField::setSingleStep(double s) { m_spin->setSingleStep(s); }
 void SliderField::setTicks(int n) { m_ticks = n; update(); }
@@ -446,6 +460,7 @@ RangeField::RangeField(QWidget *parent) : QWidget(parent)
     connect(m_loSpin, &QDoubleSpinBox::valueChanged, this, [this](double v) {
         if (std::abs(v - m_lo) < 1e-12) return;
         m_lo = std::min(v, m_hi);
+        quietly(m_loSpin, [this] { m_loSpin->setValue(m_lo); }); // one end does not pass the other: the field shows where it stopped
         update();
         emit edited(true, m_lo);
         emit editingFinished();
@@ -453,6 +468,7 @@ RangeField::RangeField(QWidget *parent) : QWidget(parent)
     connect(m_hiSpin, &QDoubleSpinBox::valueChanged, this, [this](double v) {
         if (std::abs(v - m_hi) < 1e-12) return;
         m_hi = std::max(v, m_lo);
+        quietly(m_hiSpin, [this] { m_hiSpin->setValue(m_hi); });
         update();
         emit edited(false, m_hi);
         emit editingFinished();
@@ -463,11 +479,17 @@ void RangeField::setRange(double min, double max)
 {
     m_min = min;
     m_max = std::max(max, min + 1e-9);
-    for (auto *s : {m_loSpin, m_hiSpin}) s->setRange(min, m_max);
+    m_lo = quietly(m_loSpin, [&] { m_loSpin->setRange(m_min, m_max); });
+    m_hi = quietly(m_hiSpin, [&] { m_hiSpin->setRange(m_min, m_max); });
     resizeEvent(nullptr);
     update();
 }
-void RangeField::setDecimals(int d) { for (auto *s : {m_loSpin, m_hiSpin}) s->setDecimals(d); resizeEvent(nullptr); }
+void RangeField::setDecimals(int d)
+{
+    m_lo = quietly(m_loSpin, [&] { m_loSpin->setDecimals(d); });
+    m_hi = quietly(m_hiSpin, [&] { m_hiSpin->setDecimals(d); });
+    resizeEvent(nullptr);
+}
 void RangeField::setSuffix(const QString &s) { for (auto *b : {m_loSpin, m_hiSpin}) b->setSuffix(s); resizeEvent(nullptr); }
 
 void RangeField::setValues(double lo, double hi)

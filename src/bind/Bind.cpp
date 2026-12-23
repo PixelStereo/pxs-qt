@@ -22,8 +22,9 @@ using core::Value;
 std::string leaf(const QString &path) { return convert::toUtf8(path.section('/', -1)); }
 std::string address(const QString &path) { return convert::toUtf8(path); }
 
-// A locked node cannot be written from anywhere: its widget is disabled while it is locked, and given back as it was
-void followLock(Tree &tree, const QString &path, QWidget *widget)
+// A locked node cannot be written from anywhere: its widget is disabled while it is locked, and given back as it was.
+// What it returns expires with the tree: the widget may outlive it (a member of the window whose children these widgets are).
+std::weak_ptr<void> followLock(Tree &tree, const QString &path, QWidget *widget)
 {
     auto wasEnabled = std::make_shared<std::optional<bool>>();
     QPointer<QWidget> w(widget);
@@ -38,7 +39,12 @@ void followLock(Tree &tree, const QString &path, QWidget *widget)
             wasEnabled->reset();
         }
     });
-    QObject::connect(widget, &QObject::destroyed, [&tree, id] { tree.removeObserver(id); });
+    const std::weak_ptr<void> alive = wasEnabled;
+    wasEnabled.reset(); // the observer alone holds it from here, and goes with the tree
+    QObject::connect(widget, &QObject::destroyed, [&tree, id, alive] {
+        if (!alive.expired()) tree.removeObserver(id);
+    });
+    return alive;
 }
 }
 
@@ -51,8 +57,8 @@ core::tree::Node &bindToggle(core::tree::Tree &tree, const QString &path, QAbstr
             [w](const Value &v) { if (w && w->isCheckable() && w->isEnabled()) w->setChecked(v.truthy()); });
     Node &node = tree.add(address(path), std::move(p));
     node.description = convert::toUtf8(description);
-    followLock(tree, path, button);
-    QObject::connect(button, &QAbstractButton::toggled, button, [&tree, where = address(path)] { tree.changed(where); });
+    const auto alive = followLock(tree, path, button);
+    QObject::connect(button, &QAbstractButton::toggled, button, [&tree, alive, where = address(path)] { if (!alive.expired()) tree.changed(where); });
     return node;
 }
 
@@ -71,8 +77,8 @@ core::tree::Node &bindNumber(core::tree::Tree &tree, const QString &path, Slider
             });
     Node &node = tree.add(address(path), std::move(p));
     node.description = convert::toUtf8(description);
-    followLock(tree, path, field);
-    QObject::connect(field, &SliderField::editingFinished, field, [&tree, where = address(path)] { tree.changed(where); });
+    const auto alive = followLock(tree, path, field);
+    QObject::connect(field, &SliderField::editingFinished, field, [&tree, alive, where = address(path)] { if (!alive.expired()) tree.changed(where); });
     return node;
 }
 
@@ -91,8 +97,8 @@ core::tree::Node &bindChoice(core::tree::Tree &tree, const QString &path, QCombo
             });
     Node &node = tree.add(address(path), std::move(p));
     node.description = convert::toUtf8(description);
-    followLock(tree, path, combo);
-    QObject::connect(combo, &QComboBox::currentIndexChanged, combo, [&tree, where = address(path)] { tree.changed(where); });
+    const auto alive = followLock(tree, path, combo);
+    QObject::connect(combo, &QComboBox::currentIndexChanged, combo, [&tree, alive, where = address(path)] { if (!alive.expired()) tree.changed(where); });
     return node;
 }
 
@@ -108,8 +114,8 @@ core::tree::Node &bindText(core::tree::Tree &tree, const QString &path, QLineEdi
             });
     Node &node = tree.add(address(path), std::move(p));
     node.description = convert::toUtf8(description);
-    followLock(tree, path, edit);
-    QObject::connect(edit, &QLineEdit::editingFinished, edit, [&tree, where = address(path)] { tree.changed(where); });
+    const auto alive = followLock(tree, path, edit);
+    QObject::connect(edit, &QLineEdit::editingFinished, edit, [&tree, alive, where = address(path)] { if (!alive.expired()) tree.changed(where); });
     return node;
 }
 

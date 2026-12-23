@@ -119,6 +119,8 @@ ArgumentsEditor::ArgumentsEditor(const core::oscquery::RemoteNode &node, std::fu
     m_name = new QLabel(name0.left(1).toUpper() + name0.mid(1)); // as a plain parameter's is
     v->addWidget(m_name);
 
+    if (count == 0) return; // "[]", as a device may announce: nothing to show
+
     bool numbers = true;
     for (const QChar tag : m_tags) numbers = numbers && number(tag);
     const bool color = numbers && (count == 3 || count == 4) && !m_kinds.filter(QStringLiteral("color.rgb")).isEmpty();

@@ -302,5 +302,36 @@ int main(int argc, char **argv)
         QApplication::sendEvent(&fold, &space); // as it was: the fold is kept between runs
         CHECK(fold.folded() == was);
     }
+    // Told another range or fewer decimals, a field shows its value within them and says nothing: nobody edited it
+    {
+        SliderField bar;
+        bar.setRange(0, 100);
+        bar.setDecimals(1);
+        bar.setValue(80.5);
+        RangeField span;
+        span.setRange(0, 100);
+        span.setValues(20, 80);
+        RangeKnob knob(QStringLiteral("Knob"));
+        knob.setRange(0, 100);
+        knob.setValue(80);
+        int edits = 0;
+        QObject::connect(&bar, &SliderField::valueEdited, [&] { ++edits; });
+        QObject::connect(&bar, &SliderField::editingFinished, [&] { ++edits; });
+        QObject::connect(&span, &RangeField::edited, [&] { ++edits; });
+        QObject::connect(&span, &RangeField::editingFinished, [&] { ++edits; });
+        QObject::connect(&knob, &RangeKnob::valueEdited, [&] { ++edits; });
+        bar.setDecimals(0);
+        bar.setRange(0, 50);
+        span.setRange(30, 50);
+        knob.setRange(0, 50);
+        CHECK(edits == 0);
+        CHECK(bar.value() == 50 && span.low() == 30 && span.high() == 50 && knob.value() == 50);
+        // A low end typed past the high one stops there, and the field shows it
+        span.setRange(0, 100);
+        span.setValues(20, 60);
+        auto *low = span.findChildren<QDoubleSpinBox *>().front();
+        low->setValue(90);
+        CHECK(span.low() == 60 && low->value() == 60);
+    }
     return failures ? 1 : 0;
 }

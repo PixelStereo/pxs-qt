@@ -1,6 +1,5 @@
 #include <pxs/core/interaction/describe.h>
 #include <pxs/Convert.h>
-#include <QJsonDocument>
 #include <tuple>
 #include "Interactions.h"
 #include "InteractionGraph.h"
@@ -105,24 +104,24 @@ std::vector<pxs::core::timeline::Key> straightCurve()
 
 QJsonObject interactionToJson(const Interaction &it)
 {
-    return QJsonDocument::fromJson(QByteArray::fromStdString(pxs::core::interaction::toJson(it))).object();
+    return convert::jsonObjectFromText(pxs::core::interaction::toJson(it));
 }
 
 Interaction interactionFromJson(const QJsonObject &o, const Interaction &fallback)
 {
-    const auto parsed = pxs::core::interaction::interactionFromJson(QJsonDocument(o).toJson(QJsonDocument::Compact).toStdString());
+    const auto parsed = pxs::core::interaction::interactionFromJson(convert::toJsonText(o));
     return parsed ? *parsed : fallback;
 }
 
 QJsonObject interactionGraphToJson(const InteractionGraph &graph)
 {
-    return QJsonDocument::fromJson(QByteArray::fromStdString(pxs::core::interaction::toJson(graph))).object();
+    return convert::jsonObjectFromText(pxs::core::interaction::toJson(graph));
 }
 
 bool interactionGraphFromJson(const QJsonObject &json, InteractionGraph *result, QString *error)
 {
     std::string why;
-    auto parsed = pxs::core::interaction::graphFromJson(QJsonDocument(json).toJson(QJsonDocument::Compact).toStdString(), &why);
+    auto parsed = pxs::core::interaction::graphFromJson(convert::toJsonText(json), &why);
     if (!parsed || !result) {
         if (error) *error = why.empty() ? QStringLiteral("Invalid graph document") : pxs::convert::fromUtf8(why);
         return false;
