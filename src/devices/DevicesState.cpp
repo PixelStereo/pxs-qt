@@ -9,9 +9,7 @@
 #include <QHostInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QNetworkDatagram>
 #include <QNetworkInterface>
-#include <QPointer>
 #include <QTimer>
 
 #include <algorithm>
@@ -22,7 +20,6 @@
 #include <utility>
 #include "DevicesInternal.h"
 #include "Transports.h"
-#include "DmxBoard.h"
 #include "Receivers.h"
 #include "SendState.h"
 
@@ -45,7 +42,7 @@ QJsonObject Devices::toJson() const
     json["remembered_devices"] = devices;
     json["remembered_endpoints"] = endpoints;
     QJsonArray outputs;
-    for (const pxs::dmx::Output &o : m_board->outputs()) outputs.append(pxs::dmx::outputToJson(o));
+    for (const pxs::dmx::Output &o : m_board.outputs()) outputs.append(pxs::dmx::outputToJson(o));
     json["dmx_outputs"] = outputs;
     if (m_appMidiMade) json["application_midi"] = true; // made once: kept as the show left them
     return json;
@@ -57,7 +54,7 @@ bool Devices::fromJson(const QJsonObject &json)
     // The links follow the things: the ids of the ones found on the network may have changed
     m_transports->clear();
     m_receivers->clear();
-    m_board->levels.clearLevels();
+    m_board.clearLevels();
     m_memory->midi.clear();
     std::map<std::uint64_t, std::uint64_t> moved; // the ids of the file, and those they have here
     for (const auto &entry : json.value("remembered_endpoints").toArray()) {
@@ -78,7 +75,7 @@ bool Devices::fromJson(const QJsonObject &json)
     }
     std::vector<pxs::dmx::Output> outputs;
     for (const auto &entry : json.value("dmx_outputs").toArray()) outputs.push_back(pxs::dmx::outputFromJson(entry.toObject()));
-    m_board->install(outputs, nextDmxOutputId());
+    m_board.setOutputs(std::move(outputs), m_registry);
     m_appMidiMade = json.value("application_midi").toBool();
     ensureApplicationMidi(); // a show that never had them gets them
     for (const Endpoint *e : endpointList()) connectEndpoint(e->id);

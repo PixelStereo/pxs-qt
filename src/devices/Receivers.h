@@ -6,7 +6,7 @@
 #include <pxs/DmxNet.h>
 #include <pxs/core/device/inputs.h>
 
-#include <QUdpSocket>
+#include <pxs/core/net/udp.h>
 
 namespace pxs::devices {
 
@@ -16,6 +16,7 @@ class Receivers : public QObject
 public:
     // What it needs of its Devices
     struct Host {
+        pxs::core::net::Loop &loop;
         const pxs::core::device::Registry &registry;
         const std::map<QString, std::shared_ptr<pxs::midi::SharedInput>> &virtualInputs; // by midiKey
         std::function<const Endpoint *(quint64)> endpoint;
@@ -58,20 +59,12 @@ private:
     using DmxReceiverKey = std::tuple<bool, quint16, int>; // sACN, UDP port, network interface
     void syncDmx();
     void receiveDmx(const DmxReceiverKey &key, int universe);
-    void receiveOsc(QUdpSocket &socket);
-    struct Later { // closed at once, deleted once its signal is over: a message may take away the socket it came on
-        void operator()(QUdpSocket *socket) const
-        {
-            socket->close();
-            socket->deleteLater();
-        }
-    };
-    using OscSocket = std::unique_ptr<QUdpSocket, Later>;
+    void receiveOsc(quint16 port, const std::uint8_t *data, std::size_t size, const pxs::core::net::Address &from);
 
     Host m_host;
     pxs::core::device::Inputs m_inputs{m_host.registry};
     std::map<quint64, std::unique_ptr<MidiReceiver>> m_midiReceivers;
-    std::map<quint16, OscSocket> m_oscReceivers;
+    std::map<quint16, std::unique_ptr<pxs::core::net::UdpSocket>> m_oscReceivers;
     std::map<DmxReceiverKey, std::unique_ptr<pxs::dmx::Monitor>> m_dmxReceivers;
     std::map<quint64, DmxReceiverKey> m_dmxReceiverOf;
     std::set<quint64> m_dmxMulticastInputs;

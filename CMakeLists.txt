@@ -27,11 +27,11 @@ find_package(Qt6 6.4 QUIET COMPONENTS WebSockets)
 # every application: pxs-core's device model with its transport (OSCQuery clients and discovery, UDP, the universes for the DMX outputs,
 # the MIDI ports). From OSCQlock's destinations. Qt Core and Network.
 add_library(pxs_devices STATIC src/devices/Devices.cpp src/devices/DevicesReceive.cpp src/devices/DevicesEndpoints.cpp
-    src/devices/DevicesOutput.cpp src/devices/DevicesState.cpp src/devices/DevicesInternal.h src/devices/DmxBoard.cpp src/devices/DmxBoard.h src/devices/Receivers.cpp src/devices/Receivers.h src/devices/SendState.h src/devices/Transports.h src/devices/pxs/Devices.h)
+    src/devices/DevicesOutput.cpp src/devices/DevicesState.cpp src/devices/DevicesInternal.h src/devices/Receivers.cpp src/devices/Receivers.h src/devices/SendState.h src/devices/Transports.h src/devices/pxs/Devices.h)
 add_library(pxs::devices ALIAS pxs_devices)
 set_target_properties(pxs_devices PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_devices PUBLIC src/devices)
-target_link_libraries(pxs_devices PUBLIC pxs-core::device pxs-core::net pxs-core::timecode pxs::params pxs::dmxout Qt6::Core Qt6::Network PRIVATE pxs::oscclient pxs::midi pxs::dmxnet pxs-core::osc pxs-core::dmx)
+target_link_libraries(pxs_devices PUBLIC pxs-core::device pxs-core::net pxs-core::timecode pxs::params pxs::dmxout Qt6::Core Qt6::Network PRIVATE pxs::oscclient pxs::midi pxs::dmxnet pxs-core::osc pxs-core::dmx pxs-core::tree_osc)
 
 # SMPTE timecode values, LTC audio encoding and decoding, and MIDI timecode messages.
 add_library(pxs_timecode STATIC

@@ -5,10 +5,7 @@
 #include <pxs/Midi.h>
 #include <pxs/core/dmx/frame.h>
 
-#include <QNetworkDatagram>
 #include <QNetworkInterface>
-#include <QPointer>
-#include <QTimer>
 
 #include <algorithm>
 #include <tuple>
@@ -77,11 +74,9 @@ void Receivers::sync()
         it = osc.count(it->first) ? std::next(it) : m_oscReceivers.erase(it);
     for (const auto port : osc) {
         if (m_oscReceivers.count(port)) continue;
-        OscSocket socket(new QUdpSocket(this)); // a child too, for one that is to be deleted later when this goes
-        if (!socket->bind(QHostAddress::Any, port, QUdpSocket::DontShareAddress)) continue;
-        connect(socket.get(), &QUdpSocket::readyRead, this, [this, port] {
-            if (const auto it = m_oscReceivers.find(port); it != m_oscReceivers.end()) receiveOsc(*it->second);
-        });
+        auto socket = std::make_unique<pxs::core::net::UdpSocket>(m_host.loop);
+        if (!socket->open({.port = port})) continue;
+        socket->received = [this, port](const std::uint8_t *data, std::size_t size, const pxs::core::net::Address &from) { receiveOsc(port, data, size, from); };
         m_oscReceivers.emplace(port, std::move(socket));
     }
 
@@ -199,24 +194,16 @@ void Receivers::receiveDmx(const DmxReceiverKey &key, int universe)
                         });
 }
 
-void Receivers::receiveOsc(QUdpSocket &socket)
+void Receivers::receiveOsc(quint16 port, const std::uint8_t *data, std::size_t size, const pxs::core::net::Address &from)
 {
-    const auto port = socket.localPort();
+    if (m_host.sentFrom(from.port)) { // ours, if it comes from this computer
+        const QHostAddress address = from.v6 ? QHostAddress(from.v6->bytes.data()) : QHostAddress(from.ip);
+        const auto own = QNetworkInterface::allAddresses();
+        // Without the card of a link-local address, which the two do not name alike
+        if (address.isLoopback() || std::any_of(own.begin(), own.end(), [&](QHostAddress a) { a.setScopeId({}); return a == address; })) return;
+    }
     std::vector<pxs::core::osc::Message> messages;
-    int budget = 32;
-    while (socket.hasPendingDatagrams() && budget--) {
-        const auto datagram = socket.receiveDatagram();
-        const QByteArray data = datagram.data();
-        if (m_host.sentFrom(quint16(datagram.senderPort())) &&
-            (datagram.senderAddress().isLoopback() || QNetworkInterface::allAddresses().contains(datagram.senderAddress())))
-            continue;
-        pxs::core::osc::decode(reinterpret_cast<const uint8_t *>(data.constData()), size_t(data.size()), messages);
-    }
-    if (socket.hasPendingDatagrams()) {
-        QTimer::singleShot(0, this, [this, pending = QPointer<QUdpSocket>(&socket)] {
-            if (pending) receiveOsc(*pending);
-        });
-    }
+    pxs::core::osc::decode(data, size, messages);
     for (const auto &message : messages) m_inputs.receiveOsc(port, message);
 }
 

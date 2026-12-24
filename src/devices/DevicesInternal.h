@@ -12,7 +12,6 @@
 #include <QHostInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QNetworkDatagram>
 #include <QNetworkInterface>
 
 #include <algorithm>
@@ -25,8 +24,6 @@ using RemoteNode = pxs::core::oscquery::RemoteNode;
 
 inline std::string utf8(const QString &s) { return s.toUtf8().toStdString(); }
 inline QString text(const std::string &s) { return QString::fromUtf8(s.data(), qsizetype(s.size())); }
-
-inline QByteArray bytes(const std::vector<std::uint8_t> &b) { return QByteArray(reinterpret_cast<const char *>(b.data()), qsizetype(b.size())); }
 
 inline QJsonObject parsed(const std::string &json) { return QJsonDocument::fromJson(QByteArray::fromStdString(json)).object(); }
 

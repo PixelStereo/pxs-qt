@@ -15,7 +15,7 @@
 #include <pxs/Parameter.h>
 #include <pxs/core/value.h>
 #include <pxs/core/device/device.h>
-#include <pxs/core/device/dmx_state.h>
+#include <pxs/core/device/dmx_board.h>
 #include <pxs/core/device/routing.h>
 #include <pxs/core/device/store.h>
 
@@ -25,8 +25,6 @@
 #include <QObject>
 #include <QString>
 #include <pxs/core/timecode/timecode.h>
-
-#include <QUdpSocket>
 
 #include <QStringList>
 #include <QTimer>
@@ -75,7 +73,6 @@ QString hostPort(const QString &host, int port);
 struct HostPort { QString host; int port = 0; }; // empty, 0: not said
 std::optional<HostPort> parseHostPort(const QString &typed); // "host:port", a host alone, a port alone; none: not a port
 
-class DmxBoard;
 class Receivers;
 class Transports;
 struct SendState;
@@ -144,12 +141,12 @@ public:
     // A frame heard that the host's own sender sent (looped back on the network): false without a sender
     bool ownsDmxFrame(const pxs::dmx::Frame &frame, const QHostAddress &from, quint16 port) const { return m_dmxSender && pxs::dmx::ownsFrame(*m_dmxSender, frame, from, port); }
     pxs::dmx::OutputState dmxOutputState(quint64 output) const { return m_dmxState ? m_dmxState(output) : pxs::dmx::OutputState{}; }
-    static constexpr quint64 kDmxEndpointBase = quint64(1) << 32;
-    static quint64 dmxEndpointOf(quint64 output) { return kDmxEndpointBase + output; }
+    static constexpr quint64 kDmxEndpointBase = pxs::core::device::kDmxEndpointBase;
+    static quint64 dmxEndpointOf(quint64 output) { return pxs::core::device::dmxEndpointOf(output); }
     // An id for a new output: past every output there, every output a patch still names (a fixture whose output was deleted stays patched
     // on it, offline), and every id this one has handed out. A deleted output's id is not given to another; undo gives it back to its own
     quint64 nextDmxOutputId() const;
-    static quint64 outputOf(quint64 endpoint) { return endpoint >= kDmxEndpointBase ? endpoint - kDmxEndpointBase : 0; }
+    static quint64 outputOf(quint64 endpoint) { return pxs::core::device::outputOf(endpoint); }
 
     // ---- devices
     std::vector<const Device *> all() const; // every device, by kind and name
@@ -260,7 +257,7 @@ private:
     std::unique_ptr<Transports> m_transports;           // what endpoints are reached through (Transports.h)
     std::unique_ptr<Receivers> m_receivers;             // what comes in (Receivers.h)
     std::unique_ptr<SendState> m_memory;                // what has gone out (SendState.h)
-    std::unique_ptr<DmxBoard> m_board;                   // the outputs, the levels and their universes (DmxBoard.h)
+    mutable pxs::core::device::DmxBoard m_board;        // the outputs, the levels and their universes, computed when they are read
     std::unique_ptr<pxs::core::net::Discovery> m_discovery; // from startDiscovery()
     AudioLister m_audioLister;
     DmxStateSource m_dmxState;

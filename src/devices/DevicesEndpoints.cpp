@@ -10,9 +10,7 @@
 #include <QHostInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QNetworkDatagram>
 #include <QNetworkInterface>
-#include <QPointer>
 #include <QTimer>
 
 #include <algorithm>
@@ -21,51 +19,24 @@
 #include <type_traits>
 #include "DevicesInternal.h"
 #include "Transports.h"
-#include "DmxBoard.h"
 #include "Receivers.h"
 #include "SendState.h"
 
 namespace pxs::devices {
 
-QString hostPort(const QString &host, int port)
-{
-    return (host.contains(QLatin1Char(':')) ? QStringLiteral("[%1]:%2") : QStringLiteral("%1:%2")).arg(host).arg(port);
-}
+QString hostPort(const QString &host, int port) { return text(core::hostPort(utf8(host), port)); }
 
 std::optional<HostPort> parseHostPort(const QString &typed)
 {
-    const QString s = typed.trimmed();
-    HostPort out;
-    QString port;
-    if (s.startsWith(QLatin1Char('['))) {
-        const auto end = s.indexOf(QLatin1Char(']'));
-        const QString rest = s.mid(end + 1);
-        if (end < 0 || (!rest.isEmpty() && !rest.startsWith(QLatin1Char(':')))) return std::nullopt;
-        out.host = s.mid(1, end - 1).trimmed();
-        if (rest.isEmpty()) return out;
-        port = rest.mid(1);
-    } else if (s.count(QLatin1Char(':')) > 1) { // an IPv6 address without brackets has no port: which colon would it be?
-        out.host = s;
-        return out;
-    } else if (const auto colon = s.indexOf(QLatin1Char(':')); colon >= 0) {
-        out.host = s.left(colon).trimmed();
-        port = s.mid(colon + 1);
-    } else if (bool number = false; s.toInt(&number), number) {
-        port = s;
-    } else {
-        out.host = s;
-        return out;
-    }
-    out.port = port.trimmed().toInt();
-    if (out.port < 1 || out.port > 65535) return std::nullopt;
-    return out;
+    const auto to = core::parseHostPort(utf8(typed));
+    return to ? std::optional(HostPort{text(to->host), to->port}) : std::nullopt;
 }
 
 const Endpoint *Devices::endpointAt(quint64 id) const
 {
     if (id >= kDmxEndpointBase) {
-        const auto it = m_board->endpoints().find(id);
-        return it == m_board->endpoints().end() ? nullptr : &it->second;
+        const auto it = m_board.endpoints().find(id);
+        return it == m_board.endpoints().end() ? nullptr : &it->second;
     }
     return m_registry.findEndpoint(id);
 }
@@ -73,7 +44,7 @@ const Endpoint *Devices::endpointAt(quint64 id) const
 std::vector<const Endpoint *> Devices::endpointList() const
 {
     auto out = m_registry.endpoints();
-    for (const auto &[id, e] : m_board->endpoints()) out.push_back(&e);
+    for (const auto &[id, e] : m_board.endpoints()) out.push_back(&e);
     std::stable_sort(out.begin(), out.end(), [](const Endpoint *a, const Endpoint *b) {
         return std::tie(a->kind, a->name) < std::tie(b->kind, b->name);
     });
@@ -195,18 +166,15 @@ void Devices::resolve(quint64 endpoint, bool again)
     const Endpoint *e = endpointAt(endpoint);
     if (!e) return;
     Link &l = m_transports->link(endpoint);
-    l.address = QHostAddress();
+    l.address.reset();
     l.looking = false;
     const QString host = text(e->host);
     if (host.isEmpty()) {
         l.error = QStringLiteral("No host");
         return;
     }
-    QHostAddress direct;
-    if (direct.setAddress(host)) {
-        bool mapped = false; // "::ffff:192.0.2.1" is an IPv4 address
-        const quint32 v4 = direct.toIPv4Address(&mapped);
-        l.address = mapped ? QHostAddress(v4) : direct;
+    if (pxs::core::net::Address direct; pxs::core::net::Address::parse(e->host, 0, direct)) {
+        l.address = direct;
         l.error.clear();
         return;
     }
@@ -219,12 +187,14 @@ void Devices::resolve(quint64 endpoint, bool again)
         lk.looking = false;
         const QString before = lk.error;
         for (const QHostAddress &a : info.addresses()) {
-            if (lk.address.isNull() || a.protocol() == QAbstractSocket::IPv4Protocol) lk.address = a; // IPv6 when it has no other
-            if (a.protocol() == QAbstractSocket::IPv4Protocol) break;
+            pxs::core::net::Address found;
+            if (!pxs::core::net::Address::parse(utf8(a.toString()), 0, found)) continue;
+            if (!lk.address || !found.v6) lk.address = found; // IPv6 when it has no other
+            if (!found.v6) break;
         }
-        lk.error = lk.address.isNull() ? QStringLiteral("Cannot find ") + host : QString();
-        if (lk.address.isNull() && lk.error == before) return; // still not there
-        if (!lk.address.isNull()) m_memory->forgetEndpoint(m_registry, endpoint); // it is there now: what the other destinations were told, it was not
+        lk.error = lk.address ? QString() : QStringLiteral("Cannot find ") + host;
+        if (!lk.address && lk.error == before) return; // still not there
+        if (lk.address) m_memory->forgetEndpoint(m_registry, endpoint); // it is there now: what the other destinations were told, it was not
         emit changed();
     });
 }
@@ -296,7 +266,7 @@ void Devices::lookAgain()
         if (e->kind == Kind::OscQuery) {
             if (l->client && l->client->state() == Client::State::Failed) openClient(id, true);
         } else if (e->kind == Kind::Osc) {
-            if (l->address.isNull() && !l->looking && e->validate().empty()) resolve(id, true);
+            if (!l->address && !l->looking && e->validate().empty()) resolve(id, true);
         } else if (e->kind == Kind::Midi && !e->isVirtual() && pxs::midi::available()) {
             auto &port = m_transports->midi[midiKey(*e)];
             const bool had = bool(port);
@@ -352,7 +322,7 @@ bool Devices::endpointOnline(quint64 id, Direction direction) const
     const Link *l = m_transports->linkOf(id);
     switch (e->kind) {
     case Kind::OscQuery: return l && l->ready;
-    case Kind::Osc: return l && !l->address.isNull() && l->error.isEmpty();
+    case Kind::Osc: return l && l->address && l->error.isEmpty();
     case Kind::Midi: {
         const auto port = m_transports->midi.find(midiKey(*e));
         return l && l->error.isEmpty() && port != m_transports->midi.end() && port->second;

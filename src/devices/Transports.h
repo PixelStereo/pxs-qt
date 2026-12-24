@@ -3,7 +3,7 @@
 // carry values), the sockets OSC is sent from and the MIDI ports that are open. Devices connects them; this holds them
 #include "DevicesInternal.h"
 
-#include <QUdpSocket>
+#include <pxs/core/net/udp.h>
 
 namespace pxs::devices {
 
@@ -11,7 +11,7 @@ struct Link {
     std::shared_ptr<Client> client;
     mutable std::shared_ptr<const std::vector<ParamInfo>> parameters;
     ~Link() { if (client) client->close(); }
-    QHostAddress address;           // OSC: resolved
+    std::optional<pxs::core::net::Address> address; // OSC: resolved
     bool looking = false;           // OSC: the host's address is asked for
     bool ready = false;             // OSCQuery: its namespace is read
     QString error;                  // why it cannot carry values
@@ -20,11 +20,7 @@ struct Link {
 class Transports
 {
 public:
-    Transports()
-    {
-        m_udp.bind(QHostAddress::AnyIPv4, 0);
-        m_udp6.bind(QHostAddress::AnyIPv6, 0);
-    }
+    explicit Transports(pxs::core::net::Loop &loop) : m_udp(loop) { m_udp.open({.broadcast = true}); }
 
     Link &link(quint64 endpoint) // made if there is none
     {
@@ -39,9 +35,16 @@ public:
     }
     void drop(quint64 endpoint) { m_links.erase(endpoint); }
 
-    // One socket for each family of address
-    QUdpSocket &udpFor(const QHostAddress &to) { return to.protocol() == QAbstractSocket::IPv6Protocol ? m_udp6 : m_udp; }
-    bool sends(quint16 port) const { return port == m_udp.localPort() || port == m_udp6.localPort(); }
+    // To an endpoint whose host is resolved. False: it is not, or the system did not take the message
+    bool sendOsc(quint64 endpoint, quint16 port, const pxs::core::osc::Message &message)
+    {
+        const Link *l = linkOf(endpoint);
+        if (!l || !l->address) return false;
+        auto to = *l->address;
+        to.port = port;
+        return m_udp.send(pxs::core::osc::encode(message), to);
+    }
+    bool sends(quint16 port) const { return m_udp.isOpen() && port == m_udp.local().port; }
 
     std::map<QString, std::shared_ptr<pxs::midi::Output>> midi;           // by midiKey
     std::map<QString, std::shared_ptr<pxs::midi::SharedInput>> virtualIn; // the virtual endpoints' inputs, by midiKey
@@ -66,7 +69,7 @@ public:
 
 private:
     std::map<quint64, std::unique_ptr<Link>> m_links; // by endpoint
-    QUdpSocket m_udp, m_udp6;
+    pxs::core::net::UdpSocket m_udp; // what OSC is sent from, IPv4 and IPv6 on one port
 };
 
 } // namespace pxs::devices
