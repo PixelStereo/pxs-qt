@@ -126,18 +126,17 @@ void Receivers::syncDmx()
     m_dmxMulticastInputs.clear();
     for (const auto &output : m_host.dmxOutputs()) {
         const quint64 endpoint = Devices::dmxEndpointOf(output.id);
-        const bool sacn = output.protocol == pxs::dmx::Protocol::Sacn;
+        const bool sacn = output.sacn();
         QSet<int> universes;
         bool timecode = false; // Art-Net carries it on the port of its levels
         for (const Device *d : m_host.registry.devices())
             if (d->kind == Kind::Timecode && !sacn) timecode = timecode || patchedIn(*d, endpoint);
             else if (d->kind == Kind::Dmx)
                 for (const Patch &p : d->patches)
-                    if (p.endpoint == endpoint && p.direction == Direction::In && p.universe >= 1 &&
-                        output.wireUniverse(p.universe) <= output.highestUniverse())
-                        universes.insert(output.wireUniverse(p.universe));
+                    if (p.endpoint == endpoint && p.direction == Direction::In)
+                        if (const auto wire = output.wireUniverse(p.universe)) universes.insert(*wire);
         if (universes.isEmpty() && !timecode) continue;
-        const auto network = dmxInterface(output.interfaceAddress);
+        const auto network = dmxInterface(text(output.interfaceAddress));
         if (!network.isValid()) continue;
         const DmxReceiverKey key{sacn, quint16(output.effectivePort()), network.index()};
         auto &groups = desired[key];

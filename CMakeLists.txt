@@ -285,11 +285,10 @@ set_target_properties(pxs_dmxnet PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE
 target_link_libraries(pxs_dmxnet PUBLIC pxs::dmx pxs-core::timecode Qt6::Network)
 
 # The DMX outputs of an application: settings, routing, and the Sender that streams the universes on a thread of its own. Art-Net and sACN.
-add_library(pxs_dmxout STATIC src/dmxout/DmxOut.cpp src/dmxout/pxs/DmxOut.h)
+add_library(pxs_dmxout INTERFACE)
 add_library(pxs::dmxout ALIAS pxs_dmxout)
-set_target_properties(pxs_dmxout PROPERTIES POSITION_INDEPENDENT_CODE ON)
-target_include_directories(pxs_dmxout PUBLIC src/dmxout)
-target_link_libraries(pxs_dmxout PUBLIC pxs::dmx Qt6::Network Threads::Threads)
+target_include_directories(pxs_dmxout INTERFACE src/dmxout)
+target_link_libraries(pxs_dmxout INTERFACE pxs::dmx pxs-core::dmx_net Qt6::Network)
 
 # DMX on screen: the grid of 512 channels with its editor (the network's level above the level to send). Qt Widgets.
 add_library(pxs_dmxview STATIC src/dmxview/ChannelGrid.cpp src/dmxview/LevelControl.cpp src/dmxview/pxs/ChannelGrid.h src/dmxview/pxs/LevelControl.h)

@@ -153,7 +153,7 @@ Use [pxs-core](https://github.com/PixelStereo/pxs-core) alone for an application
 | `pxs::midi` | `pxs/Midi.h` | MIDI messages as events (parse, build, learn), the ports and the inputs |
 | `pxs::dmx` | `pxs/Dmx.h` | the names of pxs-core's Art-Net and sACN frames, for Qt |
 | `pxs::dmxnet` | `pxs/DmxNet.h` | a monitor of every source (HTP, LTP, sACN priority) and a transmitter that recognises its own frames |
-| `pxs::dmxout` | `pxs/DmxOut.h` | the DMX outputs of an application: protocol, destination, rate, universe map, and a sender on its own thread |
+| `pxs::dmxout` | `pxs/DmxOut.h` | the names of pxs-core's DMX outputs and of the thread that streams them, for Qt |
 | `pxs::dmxview` | `pxs/ChannelGrid.h`, `pxs/LevelControl.h` | the 512-channel grid of a universe, to edit or to watch |
 
 ### Shows: sequences, presets, mappings and curves

@@ -121,15 +121,15 @@ applications that draw or play, since it needs frames, decoders and libraries th
 
 - **`pxs::dmx`** is the codec alone (Art-Net, sACN): frames in, frames out, strictly checked. What a channel drives is
   the application's.
-- **`pxs::dmxout`** is the output side, so that every application describe, save and send their
-  DMX the same way. An `Output` carries what consoles and QLC+ offer: Art-Net or sACN, **unicast** or the protocol's **group**
-  (Art-Net broadcast on the card's network, sACN multicast), the network card, a port, a rate (1 to 44 Hz for Art-Net, the protocol's limit, up to 120 for sACN), the sACN priority and
-  source name, **full or partial** frames (partial: only the channels the application hands over), and a map from the
-  application's universes to the network's (Art-Net counts from 0, sACN from 1). `route()` applies it; an application that
-  already knows each output's universes addresses `(output, universe)` itself. The `Sender` runs on its own thread, so lights
-  get a steady stream whatever the application's frame rate: a sequence for each universe, the sACN identity, a priority for
-  each channel the application owns (so a receiver takes the others from another source), and the three terminated frames when
-  an output goes off. Applications are before version 1: no legacy format is kept, a project written for an older one is
+- **`pxs::dmxout`** is the output side, so that every application describe, save and send their DMX the same way. It is
+  pxs-core's (`dmx::Output`, `net::DmxThread`); here are only its names for Qt. An `Output` carries what consoles and QLC+
+  offer: Art-Net or sACN, **unicast** or the protocol's **group** (Art-Net broadcast on the card's network, sACN multicast),
+  the network card, a port, a rate (1 to 44 Hz for Art-Net, up to 120 for sACN), the sACN priority and source name, **full or
+  partial** frames (partial: only the channels the application hands over). An application gives `(output, universe)` with
+  its own universes, from 1; the sender numbers them for the protocol (Art-Net from 0). The `Sender` runs on its own thread,
+  so lights get a steady stream whatever the application's frame rate: a sequence for each universe, the sACN identity, a
+  priority for each channel when some are not the application's (so a receiver takes those from another source), and the
+  three terminated frames when an output goes off. Applications are before version 1: no legacy format is kept, a project written for an older one is
   edited by hand. Still to come: Art-Net node discovery (ArtPoll) to pick a destination.
 - **`pxs::devicemanager`** edits the list of `pxs::dmx::Output` (`DmxOutputs`: the list, with what each output is doing from the `Sender`'s state, and
   the settings of the selected one, each shown only where it applies: the addresses in unicast, the priority and source name for sACN). It keeps

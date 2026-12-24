@@ -25,7 +25,7 @@
 
 namespace pxs::devices {
 
-pxs::dmx::AppUniverses Devices::dmxUniverses() const
+pxs::dmx::Universes Devices::dmxUniverses() const
 {
     m_board->compute();
     return m_board->universes();

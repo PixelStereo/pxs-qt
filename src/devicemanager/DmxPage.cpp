@@ -86,7 +86,7 @@ void DmxPage::build()
     }
     for (auto &m : m_monitor) {
         m.setOwnSource([this](const pxs::dmx::Frame &f, const QHostAddress &a, quint16 p) {
-            return m_sender ? m_sender->ownsFrame(f, a, p) : m_context.devices.ownsDmxFrame(f, a, p);
+            return m_sender ? pxs::dmx::ownsFrame(*m_sender, f, a, p) : m_context.devices.ownsDmxFrame(f, a, p);
         });
         m.setOwnLabel(tr("%1 output").arg(context.appName));
         connect(&m, &pxs::dmx::Monitor::logged, this, [this](const QString &line) { if (heard) heard(line); });
@@ -358,24 +358,23 @@ void DmxPage::flush()
 void DmxPage::submit()
 {
     if (!m_sender) return; // the host sends its own DMX
-    if (m_context.router.muted(Kind::Dmx)) return m_sender->follow({}); // no output at all: they are let go
-    pxs::dmx::AppUniverses frame, owned;
+    if (m_context.router.muted(Kind::Dmx)) return m_sender->setOutputs({}); // no output at all: they are let go
+    pxs::dmx::Universes frame, owned;
     std::set<int> universes;
     for (const auto &[u, layer] : m_hand) universes.insert(u);
     for (const auto &[u, layer] : m_played) universes.insert(u);
     for (const int u : universes) {
         const Layer layer = merged(u);
         if (layer.held.count(true) == 0) continue;
-        QByteArray own(512, 0);
-        for (int i = 0; i < 512; ++i) own[i] = layer.held.testBit(i) ? 1 : 0;
+        pxs::core::dmx::Bytes own(512, 0);
+        for (int i = 0; i < 512; ++i) own[size_t(i)] = layer.held.testBit(i) ? 1 : 0;
         for (const auto &o : m_outputs) {
-            frame[{o.id, u}] = layer.levels;
+            frame[{o.id, u}].assign(layer.levels.cbegin(), layer.levels.cend());
             owned[{o.id, u}] = own;
         }
     }
-    const QList<pxs::dmx::Output> &outputs = m_outputs;
-    m_sender->follow({outputs.begin(), outputs.end()});
-    m_sender->submit(pxs::dmx::toWire(frame, {outputs.begin(), outputs.end()}), pxs::dmx::toWire(owned, {outputs.begin(), outputs.end()}));
+    m_sender->setOutputs({m_outputs.begin(), m_outputs.end()});
+    m_sender->submit(std::move(frame), std::move(owned));
 }
 
 int DmxPage::universe() const { return m_viewProtocol == 0 ? m_universe->value() + 1 : m_universe->value(); }

@@ -319,8 +319,8 @@ std::optional<int> Devices::dmxLevel(quint64 id, const QString &path) const
     const auto &universes = m_board->universes();
     const auto universe = universes.find({outputOf(patch.endpoint), patch.universe});
     if (!channel || universe == universes.end() || int(universe->second.size()) < channel - 1 + width) return std::nullopt;
-    const auto coarse = static_cast<unsigned char>(universe->second.at(channel - 1));
-    return width == 2 ? (int(coarse) << 8) | static_cast<unsigned char>(universe->second.at(channel)) : int(coarse);
+    const auto at = [&](int index) { return int(universe->second.at(size_t(index))); };
+    return width == 2 ? (at(channel - 1) << 8) | at(channel) : at(channel - 1);
 }
 
 pxs::core::midi::Bytes Devices::midiOutput(quint64 id, const QString &path) const

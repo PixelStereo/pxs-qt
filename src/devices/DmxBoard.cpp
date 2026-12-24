@@ -11,7 +11,7 @@ void DmxBoard::install(const std::vector<pxs::dmx::Output> &given, quint64 first
     std::vector<pxs::dmx::Output> outputs = given;
     std::set<quint64> ids;
     quint64 next = std::max(firstFreeId, quint64(1));
-    for (const pxs::dmx::Output &o : outputs) next = std::max(next, o.id + 1);
+    for (const pxs::dmx::Output &o : outputs) next = std::max(next, quint64(o.id) + 1);
     for (pxs::dmx::Output &o : outputs) {
         if (!o.id || !ids.insert(o.id).second) {
             o.id = next++;
@@ -22,7 +22,7 @@ void DmxBoard::install(const std::vector<pxs::dmx::Output> &given, quint64 first
         o.port = std::clamp(o.port, 0, 65535);
     }
     m_outputs = outputs;
-    for (const pxs::dmx::Output &o : outputs) m_highest = std::max(m_highest, o.id);
+    for (const pxs::dmx::Output &o : outputs) m_highest = std::max(m_highest, quint64(o.id));
     m_endpoints.clear();
     for (const pxs::dmx::Output &o : outputs) {
         if (o.id == 0) continue;
@@ -30,7 +30,7 @@ void DmxBoard::install(const std::vector<pxs::dmx::Output> &given, quint64 first
         e.id = Devices::dmxEndpointOf(o.id);
         e.kind = Kind::Dmx;
         e.manual = false; // saved with the outputs, not as an endpoint of its own
-        e.name = utf8(o.name.isEmpty() ? QStringLiteral("DMX output") : o.name);
+        e.name = o.name.empty() ? "DMX output" : o.name;
         m_endpoints[e.id] = e;
     }
 }
@@ -38,7 +38,7 @@ void DmxBoard::install(const std::vector<pxs::dmx::Output> &given, quint64 first
 quint64 DmxBoard::highestId() const
 {
     quint64 highest = m_highest;
-    for (const pxs::dmx::Output &o : m_outputs) highest = std::max(highest, o.id);
+    for (const pxs::dmx::Output &o : m_outputs) highest = std::max(highest, quint64(o.id));
     return highest;
 }
 
@@ -55,10 +55,9 @@ void DmxBoard::compute()
 {
     if (!m_stale) return;
     m_stale = false;
-    pxs::dmx::AppUniverses next;
+    pxs::dmx::Universes next;
     for (const auto &[key, frame] : levels.render())
-        next.emplace(std::make_pair(Devices::outputOf(key.first), key.second),
-                     QByteArray(reinterpret_cast<const char *>(frame.data()), qsizetype(frame.size())));
+        next[{Devices::outputOf(key.first), key.second}].assign(frame.begin(), frame.end());
     if (next != m_universes) {
         m_universes = std::move(next);
         m_changed = true;

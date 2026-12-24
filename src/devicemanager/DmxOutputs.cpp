@@ -1,6 +1,7 @@
 #include <pxs/Theme.h>
 #include <pxs/devicemanager/DmxOutputs.h>
 
+#include <pxs/devicemanager/Ports.h>
 #include <pxs/devicemanager/ProtocolColor.h>
 #include <pxs/devicemanager/RowList.h>
 
@@ -32,9 +33,18 @@ namespace {
 
 QString protocolName(Protocol p) { return p == Protocol::ArtNet ? QStringLiteral("Art-Net") : QStringLiteral("sACN"); }
 
-QStringList parseAddresses(const QString &text)
+std::vector<std::string> parseAddresses(const QString &text)
 {
-    return text.split(QRegularExpression(QStringLiteral("[,;\\s]+")), Qt::SkipEmptyParts);
+    std::vector<std::string> out;
+    for (const QString &ip : text.split(QRegularExpression(QStringLiteral("[,;\\s]+")), Qt::SkipEmptyParts)) out.push_back(ip.toStdString());
+    return out;
+}
+
+QString addressText(const Output &o)
+{
+    QStringList out;
+    for (const std::string &ip : o.destinations) out << qs(ip);
+    return out.join(QStringLiteral(", "));
 }
 
 QString delivery(const Output &o)
@@ -141,15 +151,15 @@ DmxOutputs::DmxOutputs(QObject *parent) : QObject(parent)
 
     connect(m_add, &QPushButton::clicked, this, [this] {
         commitTyping();
-        Output o = Output::defaults(Protocol::ArtNet);
+        Output o;
         o.enabled = false; // a new output is off until it is set up and switched on
-        o.sourceName = m_sourceName;
+        o.sourceName = m_sourceName.toStdString();
         quint64 next = m_nextId ? std::max<quint64>(m_nextId(), 1) : 1;
-        for (const Output &x : m_outputs) next = std::max(next, x.id + 1);
+        for (const Output &x : m_outputs) next = std::max(next, quint64(x.id) + 1);
         o.id = next;
         // The first number free, and no protocol in the name: the output can change it
-        const auto named = [this](const QString &name) { return std::any_of(m_outputs.begin(), m_outputs.end(), [&](const Output &x) { return x.name == name; }); };
-        for (int n = 1; o.name.isEmpty() || named(o.name); ++n) o.name = QStringLiteral("DMX %1").arg(n);
+        const auto named = [this](const std::string &name) { return std::any_of(m_outputs.begin(), m_outputs.end(), [&](const Output &x) { return x.name == name; }); };
+        for (int n = 1; o.name.empty() || named(o.name); ++n) o.name = "DMX " + std::to_string(n);
         m_outputs.append(o);
         refreshList();
         m_list->setCurrentRow(int(m_outputs.size()) - 1);
@@ -186,7 +196,7 @@ DmxOutputs::DmxOutputs(QObject *parent) : QObject(parent)
         if (m_updating) return;
         const QString name = m_name->text().trimmed();
         if (name.isEmpty()) return refreshForm();
-        edit(QStringLiteral("Rename DMX Output"), {}, [name](Output &o) { o.name = name; });
+        edit(QStringLiteral("Rename DMX Output"), {}, [name](Output &o) { o.name = name.toStdString(); });
     });
     connect(m_protocol, &QComboBox::activated, this, [this](int i) {
         edit(QStringLiteral("Output Protocol"), {}, [i](Output &o) {
@@ -201,11 +211,11 @@ DmxOutputs::DmxOutputs(QObject *parent) : QObject(parent)
     });
     connect(m_interface, &QComboBox::activated, this, [this] {
         const QString ip = m_interface->currentData().toString();
-        edit(QStringLiteral("Output Network Card"), {}, [ip](Output &o) { o.interfaceAddress = ip; });
+        edit(QStringLiteral("Output Network Card"), {}, [ip](Output &o) { o.interfaceAddress = ip.toStdString(); });
     });
     connect(m_addresses, &QLineEdit::editingFinished, this, [this] {
         if (m_updating) return;
-        const QStringList ips = parseAddresses(m_addresses->text());
+        const auto ips = parseAddresses(m_addresses->text());
         edit(QStringLiteral("Output Addresses"), {}, [ips](Output &o) { o.destinations = ips; });
     });
     connect(m_port, &QSpinBox::valueChanged, this, [this](int v) {
@@ -220,7 +230,7 @@ DmxOutputs::DmxOutputs(QObject *parent) : QObject(parent)
     connect(m_sourceNameEdit, &QLineEdit::editingFinished, this, [this] {
         if (m_updating) return;
         const QString name = m_sourceNameEdit->text().trimmed();
-        edit(QStringLiteral("Output Source Name"), {}, [this, name](Output &o) { o.sourceName = name.isEmpty() ? m_sourceName : name; });
+        edit(QStringLiteral("Output Source Name"), {}, [this, name](Output &o) { o.sourceName = (name.isEmpty() ? m_sourceName : name).toStdString(); });
     });
     connect(m_transmission, &QComboBox::activated, this, [this](int i) {
         edit(QStringLiteral("Output Frames"), {}, [i](Output &o) { o.transmission = i == 1 ? Transmission::Partial : Transmission::Full; });
@@ -289,7 +299,7 @@ void DmxOutputs::refreshList()
     const QSignalBlocker block(m_list);
     m_list->clear();
     for (const Output &o : m_outputs) {
-        auto *item = new QListWidgetItem(o.name.isEmpty() ? tr("Output %1").arg(o.id) : o.name, m_list);
+        auto *item = new QListWidgetItem(o.name.empty() ? tr("Output %1").arg(o.id) : qs(o.name), m_list);
         item->setData(rows::Id, qulonglong(o.id));
     }
     if (keep >= 0 && keep < m_outputs.size()) m_list->setCurrentRow(keep);
@@ -310,10 +320,10 @@ void DmxOutputs::refreshStates()
             online = true;
         } else {
             const OutputState s = m_state(o.id);
-            error = s.level == OutputState::Error;
-            online = s.level == OutputState::Ok;
-            state = error ? tr("Error: %1").arg(s.text)
-                          : s.level == OutputState::Off ? tr("Starting")
+            error = s.level == OutputState::Level::Error;
+            online = s.level == OutputState::Level::Ok;
+            state = error ? tr("Error: %1").arg(qs(s.error))
+                          : s.level == OutputState::Level::Off ? tr("Starting")
                           : s.packets ? tr("Sending · %1 packets").arg(s.packets) : tr("Waiting for a frame");
         }
         QListWidgetItem *item = m_list->item(i);
@@ -338,7 +348,7 @@ void DmxOutputs::refreshForm()
     m_updating = true;
     const QSignalBlocker b0(m_enabled), b1(m_protocol), b2(m_mode), b3(m_interface), b4(m_port), b5(m_rate), b6(m_priority), b7(m_transmission);
     m_enabled->setChecked(o.enabled);
-    if (!same || !m_name->hasFocus()) m_name->setText(o.name);
+    if (!same || !m_name->hasFocus()) m_name->setText(qs(o.name));
     m_protocol->setCurrentIndex(art ? 0 : 1);
     m_mode->clear();
     m_mode->addItems({art ? tr("Broadcast") : tr("Multicast"), tr("Unicast")});
@@ -354,23 +364,24 @@ void DmxOutputs::refreshForm()
             if (e.ip().protocol() == QAbstractSocket::IPv4Protocol)
                 m_interface->addItem(QStringLiteral("%1 · %2").arg(i.humanReadableName(), e.ip().toString()), e.ip().toString());
     }
-    int at = m_interface->findData(o.interfaceAddress);
+    const QString card = qs(o.interfaceAddress);
+    int at = m_interface->findData(card);
     if (at < 0) {
-        m_interface->addItem(tr("%1 (not on this machine)").arg(o.interfaceAddress), o.interfaceAddress);
+        m_interface->addItem(tr("%1 (not on this machine)").arg(card), card);
         at = m_interface->count() - 1;
     }
     m_interface->setCurrentIndex(at);
-    if (!same || !m_addresses->hasFocus()) m_addresses->setText(o.destinations.join(QStringLiteral(", ")));
+    if (!same || !m_addresses->hasFocus()) m_addresses->setText(addressText(o));
     m_port->setValue(o.port);
     m_rate->setRange(1, int(o.maxRate()));
     m_rate->setValue(int(std::lround(o.rate)));
     m_priority->setValue(o.priority);
-    if (!same || !m_sourceNameEdit->hasFocus()) m_sourceNameEdit->setText(o.sourceName);
+    if (!same || !m_sourceNameEdit->hasFocus()) m_sourceNameEdit->setText(qs(o.sourceName));
     m_transmission->setCurrentIndex(o.transmission == Transmission::Partial ? 1 : 0);
     m_layout->setRowVisible(m_addresses, unicast);
     m_layout->setRowVisible(m_priority, !art);
     m_layout->setRowVisible(m_sourceNameEdit, !art);
-    const QString problem = o.validate();
+    const QString problem = qs(o.validate());
     m_problem->setText(problem);
     m_problem->setVisible(!problem.isEmpty());
     m_updating = false;

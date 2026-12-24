@@ -265,13 +265,13 @@ static void artNetTimecode()
     namespace tc = pxs::core::timecode;
     QUdpSocket probe;
     CHECK(probe.bind(QHostAddress::LocalHost, 0));
-    auto output = pxs::dmx::Output::defaults(pxs::dmx::Protocol::ArtNet);
+    pxs::dmx::Output output;
     output.id = 1;
-    output.name = QStringLiteral("Console");
+    output.name = "Console";
     output.port = probe.localPort();
     output.delivery = pxs::dmx::Delivery::Unicast;
-    output.interfaceAddress = QStringLiteral("127.0.0.1");
-    output.destinations = {QStringLiteral("127.0.0.1")};
+    output.interfaceAddress = "127.0.0.1";
+    output.destinations = {"127.0.0.1"};
     probe.close();
     dev::Devices devices(pxs::testing::testLoop(), QStringLiteral("DmTest"));
     Context context(devices, QStringLiteral("DmTest"));
