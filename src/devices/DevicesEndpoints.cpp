@@ -2,6 +2,7 @@
 #include <pxs/Devices.h>
 
 #include <pxs/Client.h>
+#include <pxs/core/device/patching.h>
 #include <pxs/core/net/discovery.h>
 #include <pxs/DmxNet.h>
 #include <pxs/Midi.h>
@@ -82,36 +83,11 @@ void Devices::found(const pxs::core::mdns::Device &device)
         return;
     const QString host = address.isNull() ? text(device.host) : address.toString();
     const bool appeared = m_announced.insert(deviceName).second;
-    const std::string name = device.name;
-    for (const Endpoint *e : endpointList()) {
-        if (e->kind != Kind::OscQuery || e->manual || e->name != name) continue;
-        const quint64 id = e->id;
-        const Link *l = m_transports->linkOf(id);
-        if (text(e->host) != host || e->port != device.port || !l || !l->client || !l->ready) {
-            Endpoint moved = *e;
-            moved.host = utf8(host);
-            moved.port = device.port;
-            m_registry.put(moved);
-            openClient(id);
-        }
-        if (appeared) emit changed();
-        return;
-    }
-    Endpoint e;
-    e.kind = Kind::OscQuery;
-    e.manual = false;
-    e.name = name;
-    e.host = utf8(host);
-    e.port = device.port;
-    const quint64 id = m_registry.put(e);
-    Device d;
-    d.kind = Kind::OscQuery;
-    d.manual = false;
-    d.name = name;
-    d.patches = {Patch{id, Direction::Out, 1, 1, 1}};
-    m_registry.put(d);
-    openClient(id);
-    emit changed();
+    const auto known = core::patching::announced(m_registry, device.name, utf8(host), device.port);
+    const Link *l = m_transports->linkOf(known.endpoint);
+    const bool reads = !known.added && !known.moved && l && l->client && l->ready;
+    if (!reads) openClient(known.endpoint);
+    if (known.added || appeared) emit changed();
 }
 
 void Devices::openClient(quint64 endpoint, bool again)
@@ -132,14 +108,7 @@ void Devices::openClient(quint64 endpoint, bool again)
             x.error.clear();
             m_memory->forgetEndpoint(m_registry, endpoint); // a server that came back has lost what it was told
             // A device made by hand on this server takes the name the server gives itself
-            if (!c->name().isEmpty())
-                for (const Device *d : m_registry.devices())
-                    if (d->kind == Kind::OscQuery && d->manual && patchedOn(*d, endpoint) && text(d->name) != c->name()) {
-                        Device named = *d;
-                        named.name = utf8(c->name());
-                        m_registry.put(named);
-                        break;
-                    }
+            core::patching::nameByServer(m_registry, endpoint, utf8(c->name()));
             emit changed();
         });
         connect(c, &Client::treeChanged, this, [this, endpoint] {
