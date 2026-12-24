@@ -1,204 +1,82 @@
-// The show as JSON (version 2). A document is read whole before anything of the current show changes: a bad one changes nothing.
+// The show as pxs-core saves it (core::scenario::Document): a document is read whole before anything of the current show changes, a bad
+// one changes nothing
 #include <pxs/Convert.h>
 #include <pxs/Scenario.h>
 #include "Rules.h"
 
-#include <QJsonArray>
-#include <algorithm>
-#include <cmath>
+#include <pxs/core/scenario/document.h>
 
 namespace pxs::scenario {
-namespace anim = core::animation;
 namespace logic = core::scenario;
 
 namespace {
-QString idText(quint64 id) { return QString::number(id); }
-quint64 readId(const QJsonValue &value) { return value.toString().toULongLong(); }
-QJsonObject saveAddress(const Address &address)
-{
-    return {{"device", idText(address.device)}, {"path", address.path}};
-}
-Address readAddress(const QJsonValue &value)
-{
-    const auto object = value.toObject();
-    return {readId(object["device"]), object["path"].toString()};
-}
+Address qtAddress(const logic::Address &address) { return {address.device, QString::fromStdString(address.path)}; }
 } // namespace
 
 QJsonObject Scenario::toJson() const
 {
-    QJsonArray timelines, rules, presets, variables, positions, samples, baseline, initialValues;
-    for (const auto &[id, animation] : m_animations)
-        timelines.append(convert::jsonObjectFromText(anim::toJson(animation)));
-    for (const auto &t : m_triggers) {
-        QJsonObject rule{{"name", t.name}, {"source", saveAddress(t.source)}, {"target", saveAddress(t.target)},
-            {"timeline", idText(t.timeline)}, {"other", idText(t.other)}, {"threshold", t.threshold},
-            {"debounce", t.debounce}, {"mode", int(t.mode)}, {"retrigger", int(t.retrigger)},
-            {"onlyWhile", idText(t.onlyWhile)}, {"edge", int(t.edge)}, {"completed", idText(t.completed)}};
-        if (!t.scene.isEmpty()) rule["scene"] = t.scene;
-        if (t.graphPosition) rule["position"] = QJsonArray{t.graphPosition->x(), t.graphPosition->y()};
-        rules.append(rule);
+    logic::Document d;
+    d.timelines.insert(m_animations.begin(), m_animations.end());
+    d.sequences = m_seq.document();
+    const auto rules = coreRules(m_triggers);
+    for (qsizetype i = 0; i < m_triggers.size(); ++i) {
+        const auto &t = m_triggers[i];
+        logic::Document::NamedRule rule{rules[size_t(i)], t.name.toStdString(), t.scene.toStdString(), {}};
+        if (t.graphPosition) rule.position = {t.graphPosition->x(), t.graphPosition->y()};
+        d.rules.push_back(std::move(rule));
     }
-    for (const auto &[id, pos] : m_positions) positions.append(QJsonArray{idText(id), pos.x(), pos.y()});
-    for (const auto &sample : m_session.samples())
-        samples.append(QJsonArray{qint64(sample.offset), idText(sample.source.device), QString::fromStdString(sample.source.path), sample.value});
-    for (const auto &[id, time] : m_sessionBaseline) baseline.append(QJsonArray{idText(id), time});
-    for (const auto &[key, value] : m_sessionInitialValues)
-        initialValues.append(QJsonArray{idText(key.first), key.second, value});
+    for (const auto &v : m_variables) d.variables.push_back({v, v.id, v.name.toStdString(), coreAddress(v.source)});
     for (const auto &p : m_presets) {
-        QJsonArray entries;
-        for (const auto &entry : p.entries)
-            entries.append(QJsonObject{{"target", saveAddress(entry.target)}, {"value", entry.value}});
-        auto timing = p.timing;
-        timing.values.clear();
-        presets.append(QJsonObject{{"id", idText(p.id)}, {"name", p.name}, {"scope", int(p.scope)}, {"entries", entries},
-            {"timing", convert::jsonObjectFromText(timing.toJson())}});
+        auto &preset = d.presets.emplace_back(p.id, p.name.toStdString(), p.scope, std::vector<logic::CaptureScope::Entry>{}, p.timing);
+        for (const auto &entry : p.entries) preset.entries.push_back({coreAddress(entry.target), entry.value});
     }
-    for (const auto &v : m_variables)
-        variables.append(QJsonObject{{"id", idText(v.id)}, {"name", v.name}, {"source", saveAddress(v.source)},
-            {"mapping", v.mapping}, {"clamp", v.clamp}, {"inputLow", v.inputLow}, {"inputHigh", v.inputHigh},
-            {"outputLow", v.outputLow}, {"outputHigh", v.outputHigh}, {"smoothing", v.smoothing}});
-    return {{"version", 2}, {"nextPresetId", idText(m_nextPreset)},
-            {"timelines", timelines}, {"sequences", convert::jsonObjectFromText(m_seq.toJson())},
-            {"triggers", rules}, {"variables", variables}, {"presets", presets}, {"current", idText(m_current)}, {"nextId", idText(m_next)},
-            {"positions", positions}, {"session", QJsonObject{{"samples", samples}, {"baseline", baseline}, {"initialValues", initialValues}}}};
+    d.current = m_current;
+    d.nextId = m_next;
+    d.nextPreset = m_nextPreset;
+    for (const auto &[id, at] : m_positions) d.positions[id] = {at.x(), at.y()};
+    d.session = m_session;
+    d.sessionTimelines.insert(m_sessionBaseline.begin(), m_sessionBaseline.end());
+    for (const auto &[key, value] : m_sessionInitialValues) d.sessionValues[{key.first, key.second.toStdString()}] = value;
+    return convert::jsonObjectFromText(logic::toJson(d));
 }
 
 bool Scenario::fromJson(const QJsonObject &object, const std::function<bool()> &prepare)
 {
-    using core::sequence::documentFromJson;
-    if (object["version"].toInt(-1) != 2) return false;
-    if (!object["timelines"].isArray() || !object["sequences"].isObject()
-        || !object["triggers"].isArray() || !object["presets"].isArray()
-        || !object["variables"].isArray()) return false;
-    const auto sequence = documentFromJson(convert::toJsonText(object["sequences"].toObject()));
-    if (!sequence) return false;
-
-    std::map<quint64, Animation> loaded;
-    quint64 next = std::max<quint64>(readId(object["nextId"]), 1);
-    for (const auto &entry : object["timelines"].toArray()) {
-        auto animation = anim::animationFromJson(convert::toJsonText(entry.toObject()));
-        if (!animation || !animation->id || animation->id >= TimelineHolder - 1
-            || loaded.contains(animation->id)) return false;
-        next = std::max(next, quint64(animation->id) + 1);
-        loaded.emplace(animation->id, std::move(*animation));
-    }
-    if (next >= TimelineHolder - 1) return false;
-    QList<Trigger> triggers;
-    for (const auto &entry : object["triggers"].toArray()) {
-        const auto t = entry.toObject();
-        const int mode = t["mode"].toInt(-1), retrigger = t["retrigger"].toInt(-1);
-        const int edge = t["edge"].toInt(-1);
-        if (mode < 0 || mode > 2 || retrigger < 0 || retrigger > 2 || edge < 0 || edge > 1) return false;
-        const auto position = t["position"].toArray();
-        if (t.contains("position") && (position.size() != 2 || !position[0].isDouble() || !position[1].isDouble())) return false;
-        for (const auto *key : {"timeline", "other", "onlyWhile", "completed"}) {
-            const auto id = readId(t[key]);
-            if (t[key].toString() != idText(id)) return false;
-            if (id && !loaded.contains(id)) return false;
-        }
-        const auto source = readAddress(t["source"]);
-        const auto target = readAddress(t["target"]);
-        if (readId(t["completed"]) ? !readId(t["timeline"]) : (!source.device || source.path.isEmpty())) return false;
-        if (!readId(t["timeline"]) && (!target.device || target.path.isEmpty())) return false;
-        triggers.append({t["name"].toString(), source, target,
-            readId(t["timeline"]), readId(t["other"]), t["threshold"].toDouble(0.65),
-            qBound(0, t["debounce"].toInt(300), 60000), Trigger::Mode(mode), Trigger::Retrigger(retrigger),
-            readId(t["onlyWhile"]), Trigger::Edge(edge), readId(t["completed"]),
-            position.size() == 2 ? std::optional(QPointF(position[0].toDouble(), position[1].toDouble())) : std::nullopt, t["scene"].toString()});
-    }
-    if (hasFeedback(triggers)) return false;
-    QList<Preset> presets;
-    std::set<quint64> presetIds;
-    quint64 nextPreset = readId(object["nextPresetId"]);
-    if (!nextPreset) return false;
-    for (const auto &entry : object["presets"].toArray()) {
-        const auto p = entry.toObject();
-        const int scope = p["scope"].toInt(-1);
-        if (scope < 0 || scope > 2 || !p["entries"].isArray()) return false;
-        Preset preset{p["name"].toString(), Preset::Scope(scope), {}};
-        preset.timing = core::tree::Preset::fromJson(convert::toJsonText(p["timing"].toObject()));
-        preset.id = readId(p["id"]);
-        if (!preset.id || preset.id >= nextPreset || !presetIds.insert(preset.id).second) return false;
-        for (const auto &item : p["entries"].toArray()) {
-            const auto presetEntry = item.toObject();
-            const auto target = readAddress(presetEntry["target"]);
-            if (!target.device || target.path.isEmpty() || !presetEntry["value"].isDouble()) return false;
-            preset.entries.append({target, presetEntry["value"].toDouble()});
-        }
-        presets.append(std::move(preset));
-    }
-    // A missing preset must never become a different one after a later insertion.
-    for (const auto &list : sequence->sequences) {
-        const auto reserved = [&](const auto &step) { return step.snapshot < nextPreset && step.preset < nextPreset; };
-        for (const auto &step : list.steps) {
-            if (!reserved(step) || !std::ranges::all_of(step.actions, reserved)) return false;
-            const auto &release = step.control.release;
-            if (release.mode == core::sequence::CueRelease::Mode::Preset && release.snapshot >= nextPreset) return false;
-        }
-    }
-    QList<Variable> variables;
-    for (const auto &entry : object["variables"].toArray()) {
-        const auto v = entry.toObject();
-        const auto id = readId(v["id"]);
-        if (!id || id >= TimelineHolder - 1 || loaded.contains(id) ||
-            std::ranges::find(variables, id, &Variable::id) != variables.end()) return false;
-        next = std::max(next, id + 1);
-        Variable variable{{v["mapping"].toBool(), v["clamp"].toBool(), v["inputLow"].toDouble(), v["inputHigh"].toDouble(),
-            v["outputLow"].toDouble(), v["outputHigh"].toDouble(), v["smoothing"].toInt(-1)},
-            id, v["name"].toString(), readAddress(v["source"])};
-        if (variable.name.isEmpty() || variable.source.device >= TimelineHolder ||
-            !variable.valid()) return false;
-        variables.append(std::move(variable));
-    }
-    logic::Session session;
-    const auto stored = object["session"].toObject();
-    if (!stored["samples"].isArray() || !stored["baseline"].isArray()
-        || !stored["initialValues"].isArray() || !object["positions"].isArray()) return false;
-    for (const auto &entry : stored["samples"].toArray()) {
-        const auto row = entry.toArray();
-        if (row.size() != 4 || !session.append({row[0].toInteger(-1),
-                {readId(row[1]), row[2].toString().toStdString()}, row[3].toDouble(NAN)})) return false;
-    }
-    decltype(m_sessionBaseline) baseline;
-    decltype(m_sessionInitialValues) initialValues;
-    decltype(m_positions) positions;
-    for (const auto &entry : stored["baseline"].toArray()) {
-        const auto row = entry.toArray();
-        if (row.size() != 2 || !loaded.contains(readId(row[0])) || !row[1].isDouble()
-            || !baseline.emplace(readId(row[0]), row[1].toDouble()).second) return false;
-    }
-    for (const auto &entry : stored["initialValues"].toArray()) {
-        const auto row = entry.toArray();
-        if (row.size() != 3 || !readId(row[0]) || row[1].toString().isEmpty() || !row[2].isDouble()
-            || !initialValues.emplace(std::pair{readId(row[0]), row[1].toString()}, row[2].toDouble()).second) return false;
-    }
-    for (const auto &entry : object["positions"].toArray()) {
-        const auto row = entry.toArray();
-        if (row.size() != 3 || !loaded.contains(readId(row[0])) || !row[1].isDouble() || !row[2].isDouble()
-            || !positions.emplace(readId(row[0]), QPointF(row[1].toDouble(), row[2].toDouble())).second) return false;
-    }
+    auto d = logic::documentFromJson(convert::toJsonText(object));
+    if (!d) return false;
     if (prepare && !prepare()) return false;
     setOutputsEnabled(false);
     stopRecording();
     restart({});
     m_inputs.clear();
-    m_session = std::move(session);
-    m_sessionBaseline = std::move(baseline);
-    m_sessionInitialValues = std::move(initialValues);
-    m_positions = std::move(positions);
-    m_animations = std::move(loaded);
+    m_session = std::move(d->session);
+    m_sessionBaseline = {d->sessionTimelines.begin(), d->sessionTimelines.end()};
+    m_sessionInitialValues.clear();
+    for (const auto &[key, value] : d->sessionValues) m_sessionInitialValues[{key.first, QString::fromStdString(key.second)}] = value;
+    m_positions.clear();
+    for (const auto &[id, at] : d->positions) m_positions[id] = {at.x, at.y};
+    m_animations.clear();
+    for (auto &[id, animation] : d->timelines) m_animations.emplace(id, std::move(animation));
     m_driversStale = true;
     m_player.clear();
-    m_next = next;
-    m_current = readId(object["current"]);
-    if (!animation(m_current)) m_current = m_animations.empty() ? 0 : m_animations.begin()->first;
-    m_triggers = std::move(triggers);
-    for (auto &item : presets) item.syncValues();
-    m_presets = std::move(presets);
-    m_nextPreset = nextPreset;
+    m_next = d->nextId;
+    m_current = d->current;
+    m_triggers.clear();
+    for (const auto &r : d->rules)
+        m_triggers.append({QString::fromStdString(r.name), qtAddress(r.source), qtAddress(r.target), r.timeline, r.other, r.threshold,
+                           int(r.cooldown), r.mode, r.retrigger, r.onlyWhile, r.edge, r.completed,
+                           r.position ? std::optional(QPointF(r.position->x, r.position->y)) : std::nullopt, QString::fromStdString(r.scene)});
+    m_presets.clear();
+    for (auto &p : d->presets) {
+        Preset preset{QString::fromStdString(p.name), p.scope, {}, std::move(p.timing), p.id};
+        for (const auto &entry : p.entries) preset.entries.append({qtAddress(entry.target), entry.value});
+        preset.syncValues();
+        m_presets.append(std::move(preset));
+    }
+    m_nextPreset = d->nextPreset;
     m_lastPreset.clear();
-    m_variables = std::move(variables);
+    m_variables.clear();
+    for (const auto &v : d->variables) m_variables.append({v, v.id, QString::fromStdString(v.name), qtAddress(v.source)});
     m_received.clear();
     m_controls.clear();
     syncGraph();
@@ -209,7 +87,7 @@ bool Scenario::fromJson(const QJsonObject &object, const std::function<bool()> &
     m_testBaseline.clear();
     m_lastTest.reset();
     m_sequenceClock.reset();
-    m_seq.setDocument(*sequence);
+    m_seq.setDocument(std::move(d->sequences));
     emit projectLoaded();
     emit sessionChanged();
     emit selectionChanged();

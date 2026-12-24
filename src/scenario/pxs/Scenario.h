@@ -3,7 +3,7 @@
 #include <pxs/devicemanager/Context.h>
 #include <pxs/core/animation/animation.h>
 #include <pxs/core/animation/host.h>
-#include <pxs/core/scenario/scenario.h>
+#include <pxs/core/scenario/document.h>
 #include <pxs/core/sequence/clock_follower.h>
 #include <QPointF>
 #include <pxs/SequenceView.h>
@@ -24,9 +24,8 @@ struct Address {
     bool operator==(const Address &) const = default;
 };
 
-// Track holders are serialized as exact JSON numbers.
-inline constexpr quint64 VariableHolder = (quint64(1) << 53) - 1;
-inline constexpr quint64 TimelineHolder = VariableHolder - 1;
+inline constexpr quint64 VariableHolder = core::scenario::kVariableHolder;
+inline constexpr quint64 TimelineHolder = core::scenario::kTimelineHolder;
 
 struct Variable : core::scenario::Reading {
     quint64 id = 0;
