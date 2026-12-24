@@ -68,7 +68,6 @@ bool Scenario::fromJson(const QJsonObject &object, const std::function<bool()> &
 {
     using core::sequence::documentFromJson;
     if (object["version"].toInt(-1) != 2) return false;
-    if (object["triggers"].toArray().size() > 10000 || object["presets"].toArray().size() > 10000) return false;
     if (!object["timelines"].isArray() || !object["sequences"].isObject()
         || !object["triggers"].isArray() || !object["presets"].isArray()
         || !object["variables"].isArray()) return false;

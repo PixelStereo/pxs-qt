@@ -134,6 +134,7 @@ private slots:
     void aPresetFadesAndReportsWhatItWrote();
     void removingATimelineClearsItsReferences();
     void aShowSurvivesARoundTrip();
+    void aLongShowSurvivesARoundTrip();
     void aBadDocumentChangesNothing();
     void removingAHeldVariableRecallsItsPresetThroughTheRulesLeft();
 };
@@ -849,6 +850,22 @@ void ScenarioTest::aShowSurvivesARoundTrip()
     QVERIFY(other.scenario.fromJson(saved));
     QCOMPARE(QJsonDocument(other.scenario.toJson()).toJson(), QJsonDocument(saved).toJson());
     QCOMPARE(other.scenario.recordedSamples(), 1);
+}
+
+// What can be made and saved can be read again, however long
+void ScenarioTest::aLongShowSurvivesARoundTrip()
+{
+    constexpr int count = 10001;
+    Show s;
+    QList<Trigger> rules(count, launch(s.timeline("A", 2)));
+    s.scenario.setTriggers(rules);
+    s.scenario.setPresets(QList<scenario::Preset>(count, scenario::Preset{"P", scenario::Preset::Scope(0), {}}));
+    const auto saved = s.scenario.toJson();
+    QCOMPARE(saved["presets"].toArray().size(), count);
+    Show other;
+    QVERIFY(other.scenario.fromJson(saved));
+    QCOMPARE(other.scenario.triggers().size(), count);
+    QVERIFY(other.scenario.toJson() == saved);
 }
 
 void ScenarioTest::aBadDocumentChangesNothing()
