@@ -73,9 +73,7 @@ quint64 Scenario::addTimeline(const QString &name)
 void Scenario::removeTimeline(quint64 id)
 {
     if (!m_animations.erase(id)) return;
-    m_fades.erase(id);
-    m_controls.erase(id);
-    std::erase_if(m_owners, [id](const auto &item) { return item.second == id; });
+    m_holds.forget(id);
     std::erase_if(m_conflicts, [id](const auto &key) { return std::get<2>(key) == id; });
     m_player.clearHistory(0, id);
     m_positions.erase(id);
@@ -351,9 +349,8 @@ bool Scenario::permits(const core::sequence::CueControl &control) const
 void Scenario::cueTimeline(const Sequencer::Step &st)
 {
     if (st.action == tl::Action::Play) {
-        if (m_fades.contains(st.timeline)) transport(st.timeline, tl::Action::Stop);
-        if (st.control.controlled()) m_controls[st.timeline] = st.control;
-        else m_controls.erase(st.timeline);
+        if (m_holds.fading(st.timeline)) transport(st.timeline, tl::Action::Stop);
+        m_holds.control(st.timeline, st.control);
     }
     Sequencer::Host::cueTimeline(st);
 }
@@ -361,15 +358,14 @@ void Scenario::cueTimeline(const Sequencer::Step &st)
 void Scenario::checkHolds()
 {
     m_seq.revokeScenes();
-    QList<quint64> lost;
-    for (const auto &[id, control] : m_controls)
-        if (!permits(control)) lost.append(id);
+    const auto lost = m_holds.lost([this](const auto &control) { return permits(control); });
     using Mode = core::sequence::CueRelease::Mode;
     QList<quint64> presets;
     for (auto id : lost) {
         const auto *a = animation(id);
-        if (!a || !m_controls.contains(id)) continue;
-        const auto release = m_controls.at(id).release;
+        const auto *control = m_holds.controlOf(id);
+        if (!a || !control) continue;
+        const auto release = control->release;
         if (release.mode == Mode::Pause && a->state == tl::State::Paused) continue;
         if (release.mode == Mode::Pause || release.mode == Mode::Fade) {
             transport(id, tl::Action::Pause);
@@ -377,11 +373,10 @@ void Scenario::checkHolds()
                 note(tr("Hold released"), tr("Paused · restore input and press Play"));
                 continue;
             }
-            Fade fade{elapsed(), release, {}};
-            for (const auto &[key, owner] : m_owners)
-                if (owner == id && m_values.contains(key)) fade.values.emplace(key, m_values.at(key));
-            m_controls.erase(id);
-            m_fades.emplace(id, std::move(fade));
+            m_holds.fade(id, elapsed(), [this](const logic::Address &a) {
+                const auto found = m_values.find({a.device, QString::fromStdString(a.path)});
+                return found == m_values.end() ? std::nullopt : std::optional(found->second);
+            });
             note(tr("Hold released"), tr("Fading to zero · %1 s").arg(release.seconds));
         } else {
             transport(id, tl::Action::Stop);
@@ -398,19 +393,11 @@ void Scenario::checkHolds()
 
 void Scenario::advanceFades()
 {
-    const double now = elapsed();
-    QList<quint64> done;
-    for (auto &[id, fade] : m_fades) {
-        QScopedValueRollback writing(m_writing, id);
-        const bool ended = fade.advance(now, [&](const OutputKey &key, double value) {
-            const auto owner = m_owners.find(key);
-            if (owner != m_owners.end() && owner->second == id)
-                output({key.first, key.second}, value);
-        });
-        if (ended) done.append(id);
-    }
-    for (auto id : done) transport(id, tl::Action::Stop);
-
+    const auto ended = m_holds.advance(elapsed(), [this](logic::Id id, const logic::Address &target, double value) {
+        const QScopedValueRollback writing(m_writing, quint64(id));
+        output({target.device, QString::fromStdString(target.path)}, value);
+    });
+    for (const auto id : ended) transport(id, tl::Action::Stop);
 }
 
 void Scenario::controlTimeline(std::uint64_t id, tl::Action action, double value, tl::Loop loop, int repeat)
@@ -418,12 +405,10 @@ void Scenario::controlTimeline(std::uint64_t id, tl::Action action, double value
     auto found = m_animations.find(id);
     if (found == m_animations.end()) return;
     if (action == tl::Action::Stop) {
-        m_controls.erase(id);
-        m_fades.erase(id);
-        std::erase_if(m_owners, [id](const auto &item) { return item.second == id; });
+        m_holds.forget(id);
     } else if (action != tl::Action::Pause) {
-        if (m_fades.contains(id)) return;
-        if (auto it = m_controls.find(id); it != m_controls.end() && !permits(it->second)) return;
+        if (m_holds.fading(id)) return;
+        if (const auto *control = m_holds.controlOf(id); control && !permits(*control)) return;
     }
     QScopedValueRollback writing(m_writing, quint64(id));
     auto &a = found->second;
@@ -475,9 +460,8 @@ double Scenario::timelineRemaining(std::uint64_t id) const
 void Scenario::stopAll(Sequencer &sequencer)
 {
     sequencer.stopAll();
-    m_fades.clear();
+    m_holds.clear();
     m_ramps.clear();
-    m_owners.clear();
     m_graph.cancelWaiting();
     stopReplay();
     for (const auto &[id, a] : m_animations)
@@ -868,8 +852,7 @@ void Scenario::advanceTimelines(double dt, logic::Time time)
         m_player.advance(animation, dt, *this);
         if (animation.state == tl::State::Stopped) {
             m_drivers.changed();
-            m_controls.erase(id);
-            std::erase_if(m_owners, [id](const auto &item) { return item.second == id; });
+            m_holds.forget(id);
             completed.append(id);
             endSpan(id, true);
             note(QString::fromStdString(animation.name), tr("Completed"));
@@ -981,19 +964,15 @@ bool Scenario::output(Address address, double value, bool event)
         }
     }
     if (m_outputs && !m_context.devices.send(address.device, address.path, value, event)) return false;
-    if (m_writing && !event && (m_controls.contains(m_writing) || m_fades.contains(m_writing)))
-        m_owners[key] = m_writing;
-    else m_owners.erase(key);
+    m_holds.wrote(coreAddress(address), event ? 0 : m_writing);
     m_values[key] = value;
     return true;
 }
 
 bool Scenario::setNumber(std::uint64_t id, const std::string &path, double value)
 {
-    if (const auto it = m_controls.find(m_writing); it != m_controls.end() && it->second.weight && id < TimelineHolder) {
-        const auto &control = it->second;
-        value *= control.factor(this->value({VariableHolder, QString::number(control.weight)}).value_or(0));
-    }
+    if (const auto *control = m_holds.controlOf(m_writing); control && control->weight && id < TimelineHolder)
+        value *= control->factor(this->value({VariableHolder, QString::number(control->weight)}).value_or(0));
     return output({id, QString::fromStdString(path)}, value);
 }
 

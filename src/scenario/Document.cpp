@@ -79,7 +79,7 @@ bool Scenario::fromJson(const QJsonObject &object, const std::function<bool()> &
     m_variables.clear();
     for (const auto &v : d->variables) m_variables.append({v, v.id, QString::fromStdString(v.name), qtAddress(v.source)});
     m_inputsOf.clear();
-    m_controls.clear();
+    m_holds.clear();
     syncGraph();
     m_conflicts.clear();
     m_events.clear();

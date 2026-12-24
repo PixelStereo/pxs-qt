@@ -211,12 +211,9 @@ signals:
     void graphLayoutChanged();
 
 private:
-    std::map<quint64, core::sequence::CueControl> m_controls;
+    core::scenario::Holds m_holds; // the timelines the cues play
     core::scenario::VariableInputs m_inputsOf; // the variables that follow a source
     using OutputKey = std::pair<quint64, QString>;
-    using Fade = core::sequence::ReleaseFade<OutputKey>;
-    std::map<OutputKey, quint64> m_owners;
-    std::map<quint64, Fade> m_fades;
     void advanceFades();
     void checkHolds();
     bool armed(const Trigger &) const;

@@ -162,7 +162,7 @@ QWidget *Scenario::activityView(QWidget *parent, bool showStopAll)
         int row = 0;
         for (const auto &[id, a] : m_animations) {
             view->setRowHidden(row, running->isChecked() && a.state == tl::State::Stopped);
-            const QString state[] = {tr("Stopped"), tr("Playing"), m_fades.contains(id) ? tr("Fading") : tr("Paused")};
+            const QString state[] = {tr("Stopped"), tr("Playing"), m_holds.fading(id) ? tr("Fading") : tr("Paused")};
             const auto &history = runs();
             const auto last = std::find_if(history.crbegin(), history.crend(), [id](const RunSpan &run) { return run.timeline == id; });
             const bool completed = a.state == tl::State::Stopped && last != history.crend() && last->completed;
