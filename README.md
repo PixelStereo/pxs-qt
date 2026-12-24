@@ -51,8 +51,10 @@ a terminal with the OSC port its window shows:
 oscsend localhost <port> /lamp/level f 0.3
 ```
 
-Two more examples:
+Three more examples:
 
+- [gallery.cpp](examples/gallery.cpp) shows every shared widget (`pxs::coreui`: knobs, sliders, ranges, pads, piano, steps, meters,
+  curves, colours…) on six pages, light or dark, and a seventh with the fields that are Qt's.
 - [timecoder.cpp](examples/timecoder.cpp) generates MIDI timecode on a virtual port and LTC on the audio output chosen, run,
   paused and rewound by hand or over OSC and OSCQuery. MTC needs a build with MIDI (`-DPXS_CORE_BUILD_RTMIDI=ON`, or an RtMidi
   of your own).
@@ -61,13 +63,13 @@ Two more examples:
   undo and saved state. An application takes the pages it wants and adds its own. ATC over NDI or OMT is not in it (it needs
   pxs-av).
 
-Both need Qt Multimedia.
+`timecoder` and `devices` need Qt Multimedia.
 
-[scripts/build_examples.sh](scripts/build_examples.sh) builds the three into `build/examples`, with MIDI (macOS and Linux):
+[scripts/build_examples.sh](scripts/build_examples.sh) builds the four into `build/examples`, with MIDI (macOS and Linux):
 
 ```bash
 scripts/build_examples.sh             # build them
-scripts/build_examples.sh run devices # build, then run one: lights, timecoder or devices
+scripts/build_examples.sh run devices # build, then run one: lights, gallery, timecoder or devices
 ```
 
 ## Animate a value

@@ -3,6 +3,7 @@
 #include <pxs/LoopPump.h>
 #include <pxs/NodeEditor.h>
 #include <pxs/RemoteSource.h>
+#include <pxs/SurfaceWidget.h>
 #include <pxs/ValueFields.h>
 
 #include <ColorPicker.h>
@@ -161,7 +162,7 @@ int main(int argc, char **argv)
         for (auto *e : {tint.get(), rgb.get(), group.get()})
             CHECK(e->findChild<ColorChip *>() && !e->findChild<ColorPicker *>());
         auto point = compactOf("/point");
-        CHECK(!point->findChild<pxs::widgets::XYPad *>() && point->findChildren<SliderField *>().size() == 2);
+        CHECK(!point->findChild<pxs::coreui::SurfaceWidget *>() && point->findChildren<SliderField *>().size() == 2);
         auto mode = compactOf("/mode");
         auto *combo = mode->findChild<QComboBox *>();
         CHECK(combo && !combo->hasFrame());
@@ -272,11 +273,20 @@ int main(int argc, char **argv)
     }
     {
         auto e = editorOf("/point");
-        auto *pad = e->findChild<pxs::widgets::XYPad *>();
-        CHECK(pad && pad->x() == 0.5 && pad->y() == 0.5);
-        if (pad) emit pad->moved(1, 0.25);
+        auto *pad = e->findChild<pxs::coreui::SurfaceWidget *>();
+        CHECK(pad);
+        if (pad) {
+            pad->resize(160, 160);
+            const auto *xy = dynamic_cast<pxs::ui::XYPad *>(pad->controlAt({80, 80}));
+            CHECK(xy && xy->x.value() == 0 && xy->y.value() == 0);
+            if (xy) { // to the right edge, a quarter of the way up
+                const pxs::ui::Rect r = xy->areaRect().inset(xy->inset);
+                pad->surface().down({r.right(), r.bottom() - r.h / 4}, 1, pxs::ui::Surface::Device::Mouse);
+                pad->surface().up({r.right(), r.bottom() - r.h / 4}, 1.1);
+            }
+        }
         const auto m = received();
-        CHECK(m.types == "ff" && m.args.value(0).toDouble() == 1 && m.args.value(1).toDouble() == -0.5);
+        CHECK(m.types == "ff" && m.args.value(0).toDouble() == 1 && qAbs(m.args.value(1).toDouble() + 0.5) < 1e-6);
         CHECK(e->findChildren<SliderField *>().size() >= 2);
     }
     {

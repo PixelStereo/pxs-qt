@@ -13,8 +13,10 @@
 #include <QTimer>
 #include <QWidget>
 
+#include <functional>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 class QLineEdit;
@@ -35,9 +37,10 @@ public:
     {
         auto owned = std::make_unique<T>();
         T &control = *owned;
-        adopt(std::move(owned));
+        add(std::unique_ptr<ui::Control>(std::move(owned)));
         return control;
     }
+    void add(std::unique_ptr<ui::Control> control);
     // Places the controls: called on each resize, and at once when set
     void setLayoutFunction(std::function<void(QSizeF)> layout);
 
@@ -69,8 +72,8 @@ protected:
     void focusOutEvent(QFocusEvent *e) override;
 
 private:
-    void adopt(std::unique_ptr<ui::Control> control);
     void answer(ui::Control &control, ui::Request request);
+    template <typename T> void sheet(T &control, ui::Rgb now, const std::string &title);
     void touch(QTouchEvent *e);
     void showCursor(QPointF p);
     void changed(); // repaint, and run the clock while something moves
@@ -111,7 +114,7 @@ private:
     QSize m_hint{120, 48};
 };
 
-// The knob with its two numbers told apart, as pxs::RangeKnob has them
+// The knob with its two numbers told apart, the value and the spread
 class KnobWidget : public ControlWidget<ui::RangeKnob>
 {
     Q_OBJECT

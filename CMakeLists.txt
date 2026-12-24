@@ -184,26 +184,22 @@ add_library(pxs_widgets STATIC src/widgets/Fields.cpp src/widgets/Fields.h src/w
     src/widgets/ChainCards.cpp src/widgets/pxs/ChainCards.h
     src/widgets/FoldBox.cpp src/widgets/pxs/FoldBox.h
     src/widgets/ResetLabel.cpp src/widgets/pxs/ResetLabel.h
-    src/widgets/RangeKnob.cpp src/widgets/pxs/RangeKnob.h src/widgets/pxs/FieldBinder.h
+    src/widgets/pxs/FieldBinder.h
     src/widgets/ValueFields.cpp src/widgets/pxs/ValueFields.h
     src/widgets/RowWidgets.cpp src/widgets/pxs/RowWidgets.h)
 add_library(pxs::widgets ALIAS pxs_widgets)
 set_target_properties(pxs_widgets PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_widgets PUBLIC src/widgets)
-target_link_libraries(pxs_widgets PUBLIC Qt6::Widgets pxs::theme pxs-core::tree)
-target_sources(pxs_widgets PRIVATE src/widgets/FadeBar.cpp src/widgets/pxs/FadeBar.h)
-if(TARGET pxs-core::ui)
-    target_sources(pxs_widgets PRIVATE src/coreui/UiPainter.cpp src/coreui/pxs/UiPainter.h)
-    target_include_directories(pxs_widgets PUBLIC src/coreui)
-    target_link_libraries(pxs_widgets PUBLIC pxs-core::ui)
-    target_compile_definitions(pxs_widgets PRIVATE PXS_WIDGETS_CORE_UI)
+target_link_libraries(pxs_widgets PUBLIC Qt6::Widgets pxs::theme pxs-core::tree pxs-core::ui)
+target_sources(pxs_widgets PRIVATE src/widgets/FadeBar.cpp src/widgets/pxs/FadeBar.h
+    src/coreui/UiPainter.cpp src/coreui/pxs/UiPainter.h)
+target_include_directories(pxs_widgets PUBLIC src/coreui)
 
-    # The Qt host of pxs-core's shared widgets: their events, painting, text entry, menus and color picker
-    add_library(pxs_coreui STATIC src/coreui/SurfaceWidget.cpp src/coreui/pxs/SurfaceWidget.h)
-    add_library(pxs::coreui ALIAS pxs_coreui)
-    set_target_properties(pxs_coreui PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
-    target_link_libraries(pxs_coreui PUBLIC pxs::widgets pxs::theme pxs-core::ui Qt6::Widgets)
-endif()
+# The Qt host of pxs-core's shared widgets: their events, painting, text entry, menus and color picker
+add_library(pxs_coreui STATIC src/coreui/SurfaceWidget.cpp src/coreui/pxs/SurfaceWidget.h)
+add_library(pxs::coreui ALIAS pxs_coreui)
+set_target_properties(pxs_coreui PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
+target_link_libraries(pxs_coreui PUBLIC pxs::widgets pxs::theme pxs-core::ui Qt6::Widgets)
 
 # Audio effects chain, shared numeric fields and interactive filter response. DSP stays in the host.
 add_library(pxs_effectsview STATIC src/effectsview/EffectsView.cpp src/effectsview/pxs/EffectsView.h)
@@ -346,7 +342,7 @@ add_library(pxs_remoteview STATIC src/remoteview/NodeEditor.cpp src/remoteview/A
 add_library(pxs::remoteview ALIAS pxs_remoteview)
 set_target_properties(pxs_remoteview PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_remoteview PUBLIC src/remoteview)
-target_link_libraries(pxs_remoteview PUBLIC pxs::oscclient pxs::controls pxs::widgets Qt6::Widgets)
+target_link_libraries(pxs_remoteview PUBLIC pxs::oscclient pxs::controls pxs::widgets Qt6::Widgets PRIVATE pxs::coreui)
 
 if(PXS_BUILD_TESTS)
     enable_testing()
@@ -378,9 +374,7 @@ if(PXS_BUILD_TESTS)
         pxs_test(oscquery_load pxs::scenario pxs::app pxs::oscclient)
         set_tests_properties(oscquery_load PROPERTIES TIMEOUT 35)
     endif()
-    if(TARGET pxs_coreui)
-        pxs_test(coreui pxs::coreui Qt6::Test)
-    endif()
+    pxs_test(coreui pxs::coreui Qt6::Test)
     pxs_test(devicemanager pxs::devicemanager pxs::oscclient pxs::tree pxs::app Qt6::Test)
     if(TARGET pxs_atc)
         pxs_test(atc pxs::atc)
@@ -403,7 +397,12 @@ if(PXS_BUILD_TESTS)
     endif()
     pxs_test(app pxs::app pxs::bind Qt6::Network)
     add_executable(pxs_example_lights examples/lights.cpp)
-    target_link_libraries(pxs_example_lights PRIVATE pxs::app pxs::bind pxs::widgets pxs::theme)
+    target_link_libraries(pxs_example_lights PRIVATE pxs::app pxs::bind pxs::coreui pxs::widgets pxs::theme)
+    # Every shared widget, on the pages of pxs-core's own gallery
+    get_target_property(pxs_core_dir pxs-core::ui SOURCE_DIR)
+    add_executable(pxs_example_gallery examples/gallery.cpp "${pxs_core_dir}/examples/widgets/gallery.cpp")
+    target_include_directories(pxs_example_gallery PRIVATE "${pxs_core_dir}/examples/widgets")
+    target_link_libraries(pxs_example_gallery PRIVATE pxs::coreui pxs::widgets pxs::theme)
     if(TARGET pxs::devicemanager_media) # the sound card: LTC, the Timecode and Audio pages
         add_executable(pxs_example_timecoder examples/timecoder.cpp)
         target_link_libraries(pxs_example_timecoder PRIVATE pxs::app pxs::bind pxs::theme pxs::timecode pxs-core::audio)
