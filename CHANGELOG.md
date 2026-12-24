@@ -6,7 +6,7 @@ application must write to build against it is listed under **Breaking**, with wh
 ## Unreleased
 
 ### Added
-- `Scenario`: the show it saves, the loops its rules may not make the way a variable reads its source, the timelines its cues hold and its presets' fades are pxs-core's (`core::scenario`). The format is the same. **Breaking:** `Variable` derives from `core::scenario::Reading`, so its mapping is written first: `{{.mapping = true, .inputHigh = 127}, 0, "Energy", source}`.
+- `Scenario`: the show it saves, the loops its rules may not make, the way a variable reads its source, the timelines its cues hold and its presets' fades are pxs-core's (`core::scenario`). The format is the same. **Breaking:** `Variable` derives from `core::scenario::Reading`, so its mapping is written first: `{{.mapping = true, .inputHigh = 127}, 0, "Energy", source}`.
 - Art-Net timecode (ArtTimeCode): a clock of the Timecode page can read it, on the port and the card of an Art-Net output (`Devices::timecodeReceived`, `dmx::Monitor::timecodeReceived`). A clock whose input is a DMX output that was removed says so, it does not become a generator.
 - sACN universe synchronization: the universes of a console that synchronizes them change together. `dmx::Monitor` holds the levels until the Sync packet, joins the groups those packets come on, and logs each one. Such a console was not heard at all.
 - Scenario: a variable connected to nothing is set by hand ("Set value" in the variables, or "Simulate input…" in the score) or by a rule, and its value is enough to hold a cue, from 0.5 up. It used to wait for the heartbeat of a source it does not have. A variable with a source still needs it. `Scenario::connected()`.
@@ -33,6 +33,7 @@ application must write to build against it is listed under **Breaking**, with wh
 - The controls web page names no application ("Remote control").
 
 ### Fixed
+- Cue list: dragging several selected cues moves them all, not the current one only.
 - Devices: when several endpoints name the same MIDI port, all of them are connected again once it is plugged back in, not the first only.
 - Scenario: a show of more than 10,000 rules or presets opens again: it was saved, then refused.
 - Device manager: plugging or unplugging a MIDI port or a sound card no longer closes the open list of timecode outputs, nor loses the name or the start being typed, on the Timecode and Audio pages

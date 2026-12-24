@@ -85,6 +85,8 @@ public:
     void fillStepColumn(bool fill);
     void rebuild(); // Refresh the steps and their available targets.
     void inspectStep(int row);
+    // The selected cues, together and in their order, before the row `target` (what a drop does)
+    void moveSelection(int target);
     QWidget *stepInspector(int row, QWidget *parent);
     void setInspectorSink(std::function<void(QWidget *)> sink) { m_inspectorSink = std::move(sink); }
 

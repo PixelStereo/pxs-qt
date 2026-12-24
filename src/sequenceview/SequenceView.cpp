@@ -41,6 +41,9 @@
 
 #include <cmath>
 #include <map>
+#include <iterator>
+#include <set>
+#include <vector>
 
 namespace pxs::sequenceview {
 
@@ -978,6 +981,35 @@ QWidget *SequenceView::stepInspector(int row, QWidget *parent)
     return panel;
 }
 
+void SequenceView::moveSelection(int target)
+{
+    std::set<int> rows;
+    for (const auto &index : m_table->selectionModel()->selectedRows()) rows.insert(index.row());
+    auto after = sequence();
+    const int count = int(after.steps.size());
+    if (rows.empty() || *rows.rbegin() >= count) return;
+    target = std::clamp(target, 0, count);
+    std::vector<Sequencer::Step> steps, moved;
+    int first = 0;
+    for (int row = 0; row < count; ++row) {
+        auto &step = after.steps[size_t(row)];
+        if (rows.contains(row)) {
+            moved.push_back(std::move(step));
+            continue;
+        }
+        steps.push_back(std::move(step));
+        if (row < target) ++first;
+    }
+    const int size = int(moved.size());
+    if (*rows.begin() == first && *rows.rbegin() == first + size - 1) return; // where they are already
+    steps.insert(steps.begin() + first, std::make_move_iterator(moved.begin()), std::make_move_iterator(moved.end()));
+    after.steps = std::move(steps);
+    apply(after, size > 1 ? QStringLiteral("Move Steps") : QStringLiteral("Move Step"));
+    m_table->selectRow(first);
+    const auto *model = m_table->model();
+    m_table->selectionModel()->select({model->index(first, 0), model->index(first + size - 1, 0)}, QItemSelectionModel::Select | QItemSelectionModel::Rows);
+}
+
 bool SequenceView::eventFilter(QObject *o, QEvent *e)
 {
     if (m_table && o == m_table->viewport()) {
@@ -1044,19 +1076,7 @@ bool SequenceView::eventFilter(QObject *o, QEvent *e)
                     d->acceptProposedAction();
                     return true;
                 }
-                const int fromRow = m_table->currentRow();
-                if (fromRow >= 0 && fromRow < m_table->rowCount() && target != fromRow && target != fromRow + 1) {
-                    Sequencer::Sequence s = sequence();
-                    if (fromRow < int(s.steps.size())) {
-                        Sequencer::Step st = s.steps[size_t(fromRow)];
-                        s.steps.erase(s.steps.begin() + fromRow);
-                        if (target > fromRow) --target;
-                        target = std::clamp(target, 0, int(s.steps.size()));
-                        s.steps.insert(s.steps.begin() + target, st);
-                        apply(s, QStringLiteral("Move Step"));
-                        m_table->selectRow(target);
-                    }
-                }
+                moveSelection(target);
                 d->setDropAction(Qt::CopyAction);
                 d->accept();
                 return true;
