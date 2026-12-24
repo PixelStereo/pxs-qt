@@ -6,6 +6,7 @@ application must write to build against it is listed under **Breaking**, with wh
 ## Unreleased
 
 ### Added
+- `SliderField` rests on pxs-core's `ui::Slider` (its bar style): same functions, same gestures. `SurfaceWidget::setWheelEnabled(false)` lets the wheel scroll what holds the widget.
 - pxs-core's new widgets (`pxs/ui/play.h`: range slider, angle, jog wheel, steps, pads, piano, tap tempo, hold button; `GradientEditor`) through `pxs::coreui`; the color picker answers a gradient too. `SurfaceWidget::add` takes a control already made. `examples/gallery.cpp` shows every widget.
 - **Breaking:** `pxs::RangeKnob` and `pxs::widgets::XYPad` are gone, they doubled pxs-core's: `coreui::KnobWidget` and `coreui::ControlWidget<ui::XYPad>`. `FadeBar` follows the application's theme.
 - `Scenario`: the show it saves, the loops its rules may not make, the way a variable reads its source, the timelines its cues hold and its presets' fades are pxs-core's (`core::scenario`). The format is the same. **Breaking:** `Variable` derives from `core::scenario::Reading`, so its mapping is written first: `{{.mapping = true, .inputHigh = 127}, 0, "Energy", source}`.

@@ -304,6 +304,7 @@ bool SurfaceWidget::event(QEvent *e)
 
 void SurfaceWidget::wheelEvent(QWheelEvent *e)
 {
+    if (!m_wheel) return e->ignore();
     const QPoint d = e->angleDelta(); // Shift turns it sideways on some systems
     const double steps = (d.y() != 0 ? d.y() : d.x()) / 120.;
     if (steps == 0 || !m_surface.wheel(at(e->position()), steps, modifiers(e->modifiers()))) return e->ignore();
