@@ -175,10 +175,17 @@ inline constexpr char kScriptA[] = R"JS(
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   let pin = new URLSearchParams(location.search).get('pin') || sessionStorage.getItem('pxs-pin') || '', needPin = true;
   let graphHist = {}, filterCat = null, busyAt = 0, ws = null, opened = false, failures = 0, controls = [], sizes = {}, inspectorMode = 'always', nameParts = 2, sharedPage = false, sel = new Set(), values = {}, byId = {}, pageId = -1, editing = false, busy = 0, again = false, sheetId = 0;
-  const active = new Set(), sendAt = {}, tiles = {};
+  const active = new Set(), sendAt = {}, late = {}, tiles = {};
+  setInterval(() => { if (active.size) send({ t: 'hb', ids: [...active].map(String) }); }, 1000); // a hand that rests on a control: it is not let go
   const state = (text, cls) => { const s = $('#state'); s.textContent = text; s.className = cls || ''; };
   const send = obj => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); };
-  const throttled = (key, fn) => { const now = performance.now(); if (now - (sendAt[key] || 0) > 33) { sendAt[key] = now; fn(); return true; } return false; };
+  // At most 30 a second for each thing a hand moves. The last one goes too, 33 ms after the one before: a hand may stop there without letting
+  // go. settle() drops the one that waits: the end of the gesture says where it ended
+  const settle = key => { clearTimeout(late[key]); delete late[key]; };
+  const throttled = (key, fn) => {
+    const go = () => { settle(key); sendAt[key] = performance.now(); fn(); }, wait = 33 - performance.now() + (sendAt[key] || -33);
+    settle(key); if (wait > 0) late[key] = setTimeout(go, wait); else go();
+  };
   // The decimals that write a number exactly, as pxs::ui::Number has them; 4 for what no short decimal writes (a third)
   const decimals = x => { for (let d = 0, k = 1; d <= 9; d++, k *= 10) if (Math.abs(x * k - Math.round(x * k)) <= 1e-12 * Math.max(1, Math.abs(x * k))) return d; return 4; };
   const fmt = (c, v) => Number(v).toFixed(Math.max(decimals(c.step || 0.01), decimals(c.min || 0))) + (c.unit || ''); // the grid starts at min
@@ -352,7 +359,7 @@ inline constexpr char kScriptB[] = R"JS(
     if (c.kind === 'color') {
       const p = el('input'); p.type = 'color';
       p.addEventListener('input', () => { io.begin(); throttled(c.id, () => send({ t: 'color', id: c.id, rgb: unhex(p.value) })); });
-      p.addEventListener('change', () => { send({ t: 'color', id: c.id, rgb: unhex(p.value) }); io.end(); });
+      p.addEventListener('change', () => { settle(c.id); send({ t: 'color', id: c.id, rgb: unhex(p.value) }); io.end(); });
       return { el: p, set: v => { if (!active.has(c.id)) p.value = hex(v); } };
     }
     if (c.kind === 'pad') {
@@ -361,7 +368,7 @@ inline constexpr char kScriptB[] = R"JS(
       const at = p => { const r = pad.getBoundingClientRect(); return [c.min + clamp((p.x - r.left) / r.width, 0, 1) * span, c.min + clamp(1 - (p.y - r.top) / r.height, 0, 1) * span]; };
       const ph = physOf(c), move = p => { const v = at(p); values[c.id] = v; if (!ph) draw(v); throttled(c.id, () => send({ t: 'point', id: c.id, xy: v })); };
       let down = false;
-      press(pad, { down: p => { down = true; active.add(c.id); move(p); }, move, up: p => { down = false; active.delete(c.id); send({ t: 'point', id: c.id, xy: at(p) }); send({ t: 'rel', id: c.id }); } });
+      press(pad, { down: p => { down = true; active.add(c.id); move(p); }, move, up: p => { down = false; active.delete(c.id); settle(c.id); send({ t: 'point', id: c.id, xy: at(p) }); send({ t: 'rel', id: c.id }); } });
       return { el: pad, set: v => { if (!down || ph) draw(v); } };
     }
     if (c.kind === 'adsr') return adsr(c, io);
@@ -566,9 +573,9 @@ inline constexpr char kScriptC2[] = R"JS(
     if (c.kind !== 'group' && c.kind !== 'toggle') {
       const bd = el('div', 'bd');
       const kindMsg = (v, h) => c.kind === 'adsr' ? { t: 'adsr', id: c.id, v } : c.kind === 'multi' ? { t: 'multi', id: c.id, v } : c.kind === 'points' ? { t: 'points', id: c.id, v, h } : { t: 'set', id: c.id, v };
-      const io = { begin: () => active.add(c.id), input: (v, h) => { values[c.id] = v; if (val) val.textContent = fmt(c, v); if (c.kind === 'button') send(kindMsg(v, h)); else throttled(c.id, () => send(kindMsg(v, h))); }, // a press is an event: each one goes, however close
-        letGo: (v, i) => { send(kindMsg(v, [i])); send({ t: 'rel', id: c.id, i }); }, // one ball let go: the others go on
-        end: () => { active.delete(c.id); if (c.kind !== 'points') { if (c.kind !== 'button') send(kindMsg(values[c.id])); send({ t: 'rel', id: c.id }); } } };
+      const io = { begin: () => active.add(c.id), input: (v, h) => { values[c.id] = v; if (val) val.textContent = fmt(c, v); if (c.kind === 'button') send(kindMsg(v, h)); else throttled(c.id + (h ? '/' + h : ''), () => send(kindMsg(v, h))); }, // a press is an event: each one goes, however close
+        letGo: (v, i) => { settle(c.id + '/' + i); send(kindMsg(v, [i])); send({ t: 'rel', id: c.id, i }); }, // one ball let go: the others go on
+        end: () => { active.delete(c.id); settle(c.id); if (c.kind !== 'points') { if (c.kind !== 'button') send(kindMsg(values[c.id])); send({ t: 'rel', id: c.id }); } } };
       t.api = widget(c, io); t.val = val; bd.appendChild(t.api.el); face.appendChild(bd);
     } else if (c.kind === 'toggle') {
       const bd = el('div', 'bd'), io = { begin() {}, input: v => send({ t: 'set', id: c.id, v }), end() {} };

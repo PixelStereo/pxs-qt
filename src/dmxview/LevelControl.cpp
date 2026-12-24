@@ -176,7 +176,8 @@ void LevelControl::wheelEvent(QWheelEvent *event) {
     return;
   }
 
-  wheelRemainder += event->angleDelta().y() / 120.0;
+  const QPoint turned = event->angleDelta(); // Shift turns it sideways on macOS
+  wheelRemainder += (turned.y() ? turned.y() : turned.x()) / 120.0;
   int steps = int(wheelRemainder);
   wheelRemainder -= steps;
   int increment = event->modifiers().testFlag(Qt::ShiftModifier) ? 1 : 4;

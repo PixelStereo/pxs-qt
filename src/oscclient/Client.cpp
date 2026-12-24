@@ -58,7 +58,9 @@ void Client::refresh() { m_core.refresh(); }
 
 bool Client::write(const QString &path, const core::ValueList &values)
 {
-    return m_core.write(convert::toUtf8(path), values);
+    if (!m_core.write(convert::toUtf8(path), values)) return false;
+    emit written(path);
+    return true;
 }
 
 } // namespace pxs::oscquery

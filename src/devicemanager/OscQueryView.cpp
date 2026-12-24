@@ -152,6 +152,10 @@ OscQueryView::OscQueryView(Context &context, const QString &host, quint16 port, 
                 m_dirty[path] = v;
                 if (context.remoteReceived) context.remoteReceived(m_label, path, v);
             });
+    // A cue, a rule, another view of the same device: a server that is polled tells nothing of what it was sent
+    connect(m_client.get(), &pxs::oscquery::Client::written, this, [this](const QString &path) {
+        if (isVisible()) readAgain(path);
+    });
     m_timer.setInterval(33);
     connect(&m_timer, &QTimer::timeout, this, [this] { flush(); });
     if (!client) m_client->open(host, port);
@@ -284,7 +288,14 @@ QWidget *OscQueryView::editorAt(const QString &path) const { return m_editors.va
 void OscQueryView::showEvent(QShowEvent *)
 {
     if (m_pending) fill();
+    else
+        for (auto it = m_items.constBegin(); it != m_items.constEnd(); ++it) readAgain(it.key()); // what changed while it was hidden
     m_timer.start();
+}
+
+void OscQueryView::readAgain(const QString &path)
+{
+    if (const auto *node = m_client->tree().find(pxs::convert::toUtf8(path))) m_dirty[path] = pxs::convert::toJsonArray(node->value);
 }
 
 void OscQueryView::hideEvent(QHideEvent *)

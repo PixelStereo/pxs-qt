@@ -73,8 +73,7 @@ private:
     double m_min = 0, m_max = 1, m_def = 0, m_skew = 1, m_value = 0, m_spread = 0;
     int m_dial = 56;
     bool m_hasSpread = false, m_whole = false, m_drag = false, m_dragSpread = false;
-    QPointF m_press;
-    double m_pressNorm = 0, m_pressSpread = 0;
+    double m_lastY = 0, m_dragged = 0; // of the drag: the cursor, and where the value or the spread stands on the dial before it is rounded
 };
 
 } // namespace pxs

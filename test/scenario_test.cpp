@@ -104,6 +104,13 @@ private slots:
     void aRuleOrAPresetEditedKeepsTheOthers();
     void aMissingHoldIsKept();
     void aPanelGoneUnderItsDialogCancelsIt();
+    void aKeyEditedWhilePlayingKeepsWhereTheTrackStarted();
+    void aRuleWithoutItsTimelineIsNotKept();
+    void aTimelineARuleNoLongerUsesLeavesItAlone();
+    void theGraphZoomsOnlyWithTheWheel();
+    void aRuleMovedInTheGraphStaysSelected();
+    void aRelayShowsWhatHoldsIt();
+    void aCueKeepsAReleaseItsFieldsRound();
     void aCrossingLaunchesOnce();
     void aRelayFeedsAVariableThenADevice();
     void aFeedbackLoopIsRefused();
@@ -627,6 +634,170 @@ void ScenarioTest::aPresetFadesAndReportsWhatItWrote()
     QTRY_VERIFY(s.value(out) > 0 && s.value(out) < 10);
     QTRY_COMPARE(s.value(out), 0.);
     QVERIFY(!s.scenario.fadingPresets());
+}
+
+// "From its current value" is read when the timeline starts: the editor's copy, older, does not know it
+void ScenarioTest::aKeyEditedWhilePlayingKeepsWhereTheTrackStarted()
+{
+    Show s;
+    const Address out{2, "/out"};
+    auto track = ramp(out, 0, 0.6, 100);
+    track.keys[0].isCurrentValue = true;
+    const auto id = s.timeline("A", 100, {track});
+    s.scenario.simulate(out, 0.5);
+    auto edited = *s.scenario.animation(id); // as the editor read it
+    s.scenario.transport(id, Action::Play);
+    QVERIFY(s.value(out) >= 0.5);
+    edited.tracks[0].keys[1].v = 0.7;
+    s.scenario.setAnimation(id, edited);
+    s.scenario.transport(id, Action::Seek, 1);
+    QVERIFY2(s.value(out) >= 0.5 && s.value(out) < 0.51, qPrintable(QString::number(s.value(out))));
+    // Another target has no such value
+    edited.tracks[0].path = "/other";
+    s.scenario.setAnimation(id, edited);
+    s.scenario.transport(id, Action::Seek, 1);
+    QVERIFY(s.value({2, "/other"}) < 0.1);
+}
+
+// A document that names a timeline it has not is refused: the show must not come to hold such a rule (undone after the timeline went)
+void ScenarioTest::aRuleWithoutItsTimelineIsNotKept()
+{
+    Show s;
+    const auto a = s.timeline("A", 1);
+    auto waits = launch(a);
+    waits.onlyWhile = 77;
+    s.scenario.setTriggers({launch(77), launch(a), waits});
+    QCOMPARE(s.scenario.triggers().size(), 1);
+    QCOMPARE(s.events("Missing timeline"), 2);
+    Show other;
+    QVERIFY(other.scenario.fromJson(s.scenario.toJson()));
+}
+
+void ScenarioTest::aTimelineARuleNoLongerUsesLeavesItAlone()
+{
+    Show s;
+    const auto a = s.timeline("A", 1), gone = s.timeline("Gone", 1);
+    auto parallel = launch(a); // it replaced the other one before
+    parallel.other = gone;
+    s.scenario.setTriggers({parallel});
+    s.scenario.removeTimeline(gone);
+    QCOMPARE(s.scenario.triggers().size(), 1);
+    Show other;
+    QVERIFY(other.scenario.fromJson(s.scenario.toJson()));
+}
+
+void ScenarioTest::theGraphZoomsOnlyWithTheWheel()
+{
+    Show s;
+    s.timeline("A", 1);
+    std::unique_ptr<QWidget> graph(s.scenario.graphView(nullptr));
+    graph->resize(1200, 500);
+    graph->show();
+    auto *view = graph->findChild<QGraphicsView *>();
+    QCoreApplication::processEvents();
+    const auto wheel = [&](QPoint delta) {
+        const double before = view->transform().m11();
+        const auto at = view->viewport()->rect().center();
+        QWheelEvent event(at, view->viewport()->mapToGlobal(at), {}, delta, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(view->viewport(), &event);
+        return view->transform().m11() / before;
+    };
+    QCOMPARE(wheel({120, 0}), 1.); // sideways
+    QCOMPARE(wheel({0, 0}), 1.);   // a trackpad's gesture that starts or ends
+    QVERIFY(wheel({0, -120}) < 0.9);
+    QVERIFY(wheel({0, 120}) > 1.1);
+    const double small = wheel({0, 4}); // a trackpad: many small steps
+    QVERIFY(small > 1 && small < 1.02);
+}
+
+void ScenarioTest::aRuleMovedInTheGraphStaysSelected()
+{
+    Show s;
+    s.scenario.setTriggers({launch(s.timeline("A", 1))});
+    std::unique_ptr<QWidget> graph(s.scenario.graphView(nullptr));
+    graph->resize(1200, 500);
+    graph->show();
+    auto *view = graph->findChild<QGraphicsView *>();
+    QPushButton *edit = nullptr;
+    for (auto *button : graph->findChildren<QPushButton *>())
+        if (button->text() == "Edit rule") edit = button;
+    QVERIFY(view && edit);
+    QCoreApplication::processEvents();
+    const auto rule = [&]() -> QGraphicsItem * {
+        for (auto *item : view->scene()->items())
+            if (auto *text = dynamic_cast<QGraphicsSimpleTextItem *>(item); text && text->text() == "rule") return text->parentItem();
+        return nullptr;
+    };
+    const QPoint at = view->mapFromScene(rule()->sceneBoundingRect().center());
+    QTest::mousePress(view->viewport(), Qt::LeftButton, {}, at);
+    QTest::mouseMove(view->viewport(), at + QPoint(30, 20));
+    QTest::mouseRelease(view->viewport(), Qt::LeftButton, {}, at + QPoint(30, 20));
+    QVERIFY(s.scenario.triggers().first().graphPosition.has_value());
+    QCoreApplication::processEvents();
+    QVERIFY(rule()->isSelected() && edit->isEnabled());
+    s.scenario.setTriggers({}); // gone: nothing takes its place
+    QCoreApplication::processEvents();
+    QVERIFY(!edit->isEnabled());
+}
+
+// "Only while playing" holds a relay too: hidden, a relay stayed silent and nothing said why
+void ScenarioTest::aRelayShowsWhatHoldsIt()
+{
+    Show s;
+    auto relay = launch(0);
+    relay.target = {2, "/out"};
+    relay.onlyWhile = s.timeline("A", 1);
+    s.scenario.setTriggers({relay});
+    bool shown = false;
+    QTimer::singleShot(0, this, [&] {
+        auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+        if (!dialog) return;
+        for (auto *label : dialog->findChildren<QLabel *>())
+            if (label->text() == "Only while playing") shown = label->isVisible() && label->buddy() && label->buddy()->isVisible();
+        dialog->reject();
+    });
+    s.scenario.editRule(nullptr, 0);
+    QVERIFY(shown);
+}
+
+// The release fades in 0.025 s, which its field cannot say (0.05 at least): another property edited must not change it
+void ScenarioTest::aCueKeepsAReleaseItsFieldsRound()
+{
+    Show s;
+    Sequencer::Sequence sequence;
+    auto &step = sequence.steps.emplace_back();
+    step.section = "Intro";
+    step.control.release = {core::sequence::CueRelease::Mode::Fade, 0.025, 0};
+    s.scenario.sequencer().add(sequence);
+    s.scenario.sequencer().setCurrent(0);
+    const std::unique_ptr<QWidget> view(s.scenario.scoreView(false));
+    view->resize(800, 500);
+    view->show();
+    auto *tree = view->findChild<QTreeWidget *>();
+    QVERIFY(tree && tree->topLevelItemCount());
+    auto *item = tree->topLevelItem(0);
+    while (item->childCount()) item = item->child(0);
+    tree->setCurrentItem(item);
+    const auto buttons = view->findChildren<QPushButton *>();
+    const auto properties = std::ranges::find_if(buttons, [](auto *b) { return b->text().startsWith("Properties"); });
+    QVERIFY(properties != buttons.end());
+    bool opened = false;
+    QTimer::singleShot(0, this, [&] {
+        auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+        if (!dialog) return;
+        for (auto *field : dialog->findChildren<QLineEdit *>())
+            if (field->text() == "Intro") {
+                field->selectAll();
+                QTest::keyClicks(field, "Verse");
+                opened = true;
+            }
+        dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+    });
+    (*properties)->click();
+    QVERIFY(opened);
+    const auto now = s.scenario.sequencer().sequence(0).steps[0];
+    QCOMPARE(QString::fromStdString(now.section), "Verse");
+    QCOMPARE(now.control.release.seconds, 0.025);
 }
 
 void ScenarioTest::removingATimelineClearsItsReferences()

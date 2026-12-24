@@ -21,6 +21,7 @@
 #include <QVariantList>
 
 #include <functional>
+#include <optional>
 #include <string>
 
 namespace pxs::convert {
@@ -28,6 +29,9 @@ namespace pxs::convert {
 // A Qt string as UTF-8, and back. Back keeps a leading U+FEFF (QString::fromUtf8 alone drops it).
 std::string toUtf8(const QString &s);
 QString fromUtf8(const std::string &s);
+
+// A number as somebody types it, with a decimal point or a comma; nothing when it is no finite number.
+std::optional<double> numberTyped(const QString &text);
 
 // bool, int (and the smaller integers), unsigned int and the larger integers (an int64), float, double, QString, QByteArray (a blob) and
 // an invalid QVariant (Nil) are converted; anything else is Nil. A QVariantList is not a Value: use toValues for the arguments of a

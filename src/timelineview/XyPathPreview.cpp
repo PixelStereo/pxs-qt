@@ -5,7 +5,7 @@
 namespace pxs::timelineview {
 
 // ---------------------------------------------------------------------------
-// CurveLane
+// XyPathPreview
 
 XyPathPreview::XyPathPreview(QWidget *parent) : QWidget(parent)
 {

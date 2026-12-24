@@ -273,6 +273,7 @@ public:
 
     std::function<void(const QColor &)> onEdited;
     int hue() const { return m_hue; }
+    double saturation() const { return m_s; }
 
     // Saturation and value are given, not read back from a color: black and white have none of their own.
     void setHsv(int hue, double saturation, double value, int alpha)
@@ -572,6 +573,7 @@ ColorPicker::ColorPicker(bool withAlpha, QWidget *parent) : QWidget(parent), m_w
     m_wheel = new HueWheelWidget;
     m_wheel->onEdited = [this](const QColor &c) {
         m_hue = m_wheel->hue();
+        m_hsvSaturation = m_wheel->saturation(); // black does not say it
         editColor(c);
     };
     wheelLayout->addWidget(m_wheel, 0, Qt::AlignHCenter);
@@ -704,9 +706,9 @@ void ColorPicker::editColor(const QColor &color)
     if (!color.isValid()) return;
     QColor c = color.toRgb();
     if (!m_withAlpha) c.setAlpha(255);
-    // Saturation is undefined in black and white: keep the one that was chosen
-    if (m_view != HSL || (c.lightnessF() > 0 && c.lightnessF() < 1)) m_hslSaturation = c.hslSaturationF();
-    if (m_view != HSV || c.valueF() > 0) m_hsvSaturation = c.hsvSaturationF();
+    // Saturation is undefined in black (and in white for HSL), whatever view led there: keep the one that was chosen
+    if (c.lightnessF() > 0 && c.lightnessF() < 1) m_hslSaturation = c.hslSaturationF();
+    if (c.valueF() > 0) m_hsvSaturation = c.hsvSaturationF();
     if (m_color == c) { updateControls(); return; }
     m_color = c;
     if (c.hsvSaturation() > 0 && c.hsvHue() >= 0) m_hue = c.hsvHue();

@@ -25,6 +25,7 @@
 #include <QLabel>
 #include <QMenu>
 #include <QMouseEvent>
+#include <QPointer>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QTimer>
@@ -128,7 +129,8 @@ public:
 protected:
     void mouseDoubleClickEvent(QMouseEvent *event) override
     {
-        if (event->button() == Qt::LeftButton && name->geometry().contains(event->position().toPoint()) && rename) rename();
+        if (event->button() == Qt::LeftButton && name->geometry().contains(event->position().toPoint()) && rename)
+            QTimer::singleShot(0, this, rename); // it waits for a dialog, and the card may go meanwhile
         else ChainCard::mouseDoubleClickEvent(event);
     }
 };
@@ -516,9 +518,11 @@ void FilterEditor::addCard(int index)
     });
     card->rename = [this, index] {
         if (index >= int(filters.size())) return;
+        const auto asked = filters[size_t(index)];
         bool ok = false;
-        const QString text = QInputDialog::getText(this, "Rename Filter", "Name (empty: its type)", QLineEdit::Normal, QString::fromStdString(filters[size_t(index)].name), &ok);
-        if (ok) renameFilter(index, text.trimmed());
+        const QPointer<FilterEditor> guard(this);
+        const QString text = QInputDialog::getText(this, "Rename Filter", "Name (empty: its type)", QLineEdit::Normal, QString::fromStdString(asked.name), &ok);
+        if (guard && ok && index < int(filters.size()) && filters[size_t(index)] == asked) renameFilter(index, text.trimmed()); // still this one
     };
     const auto &stage = filters[size_t(index)];
     auto *body = static_cast<QVBoxLayout *>(card->body->layout());

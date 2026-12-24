@@ -232,6 +232,8 @@ private:
     void checkHolds();
     bool armed(const Trigger &) const;
     using Values = std::map<OutputKey, double>;
+    bool complete(const Trigger &rule) const;
+    void forgetUnused(Trigger &rule) const;
     void dropReferences(const std::function<bool(const Address &)> &gone, quint64 timeline = 0);
     void syncGraph();
     void seedGraph();

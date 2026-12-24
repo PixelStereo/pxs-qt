@@ -57,6 +57,7 @@ private:
     int m_page = 0, m_seen = 0;
     bool m_pending = false;
     static constexpr int pageSize = 128;
+    void readAgain(const QString &path); // its value in the tree, at the next flush
     void flush();
     void furnish(); // gives its widgets to every row on screen that has none yet
     void furnish(QTreeWidgetItem *item);

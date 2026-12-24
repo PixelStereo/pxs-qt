@@ -1,5 +1,6 @@
 // A page of the manager: the list of what there is of a kind, with + and −, and beside it the page of the selected row. The page of a row
-// stays as it is (with what is being typed in it) until another row is chosen, an undo changes what it shows, or its signature changes.
+// stays as it is (with what is being typed in it) until another row is chosen, an undo changes what it shows, or its signature changes. A
+// port plugged in or pulled out waits for what is open or being typed.
 #pragma once
 #include <pxs/devicemanager/Context.h>
 
@@ -33,7 +34,7 @@ public:
 
     quint64 current() const;
     void select(quint64 id);
-    void refresh(); // the list from the devices; the page of the row when its signature changed
+    void refresh(); // the list from the devices; the page of the row when its signature changed, or what it is offered
     void remake();  // the page of the row, again
 
     // What the + and the − do
@@ -51,6 +52,9 @@ protected:
     virtual void destroy(quint64 id) = 0;   // one step to undo
     virtual QWidget *inspect(quint64 id) = 0;
     virtual QString signature(quint64) const { return {}; }
+    // What the machine offers it: its ports, its sound cards. The page is made again for that too, but not while something is open or being
+    // typed in it
+    virtual QString offered(quint64) const { return {}; }
     virtual bool removable(quint64) const { return true; }
 
     // A name field that follows the name while it is not typed in
@@ -66,13 +70,14 @@ protected:
 
 private:
     void build();
+    bool busy() const; // a popup opened from the page, or words being typed in it
     bool m_remaking = false, m_again = false;
     rows::List *m_list = nullptr;
     QVBoxLayout *m_inspector = nullptr;
     QPushButton *m_remove = nullptr, *m_add = nullptr;
     QPointer<QWidget> m_page;
     quint64 m_shown = 0;
-    QString m_signature;
+    QString m_signature, m_offered;
     std::vector<Row> m_rows;
 };
 

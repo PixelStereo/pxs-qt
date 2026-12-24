@@ -132,10 +132,8 @@ void TrackRow::build()
     ++r;
     connect(m_axis, qOverload<int>(&QComboBox::activated), this, [this](int axis) {
         m_axisIndex = axis;
-        const bool preview = m_ed->laneView(m_i).xyPreview;
-        m_ed->laneView(m_i) = {};
+        m_ed->laneView(m_i).wholeRange();
         m_ed->laneView(m_i).axis = axis;
-        m_ed->laneView(m_i).xyPreview = preview;
         fill();
         m_ed->poll();
     });

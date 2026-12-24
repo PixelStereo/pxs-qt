@@ -118,7 +118,7 @@ protected:
             event->ignore();
             return;
         }
-        m_seconds = qBound(8.0, m_seconds * (event->angleDelta().y() > 0 ? 0.8 : 1.25), 90.0);
+        m_seconds = qBound(8.0, m_seconds * std::pow(1.25, -event->angleDelta().y() / 120.0), 90.0); // sideways: as it is
         event->accept();
         update();
     }

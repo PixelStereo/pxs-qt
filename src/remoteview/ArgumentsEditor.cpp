@@ -270,10 +270,14 @@ QWidget *ArgumentsEditor::editor(int index)
         });
         m_show.push_back([this, combo, index, tag] {
             int at = -1;
-            for (int i = 0; i < combo->count(); ++i) {
-                const QString item = combo->itemData(i).toString();
-                if (number(tag) ? item.toDouble() == m_held.at(index).toDouble() : item == m_held.at(index).toString()) at = i;
-            }
+            const QJsonValue held = m_held.at(index);
+            const auto shown = [&](const QString &item) {
+                if (!number(tag)) return item == held.toString();
+                // An 'f' comes back in single precision: 0.7 is then 0.699999988
+                return tag == QLatin1Char('f') ? float(item.toDouble()) == float(held.toDouble()) : item.toDouble() == held.toDouble();
+            };
+            for (int i = 0; i < combo->count(); ++i)
+                if (shown(combo->itemData(i).toString())) at = i;
             combo->setCurrentIndex(at);
         });
         return combo;

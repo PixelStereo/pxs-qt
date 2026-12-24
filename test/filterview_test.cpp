@@ -7,6 +7,7 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QContextMenuEvent>
+#include <QInputDialog>
 #include <QTimer>
 #include <QLineEdit>
 #include <QMenu>
@@ -503,6 +504,40 @@ static void emptiedUnderItsMenu()
     CHECK(asked == 1 && editor.selection().empty());
 }
 
+// The filters change (an undo, another target) while the name of one is typed: it is not given to the one that took its place. Still there, it takes it
+static void anotherFilterUnderTheName()
+{
+    using pxs::core::interaction::Stage;
+    for (const bool replaced : {true, false}) {
+        FilterEditor editor;
+        editor.resize(320, 480);
+        editor.show();
+        editor.setSignal(measure(), {Stage::made(InteractionFilter::Clamp)});
+        bool asked = false;
+        QTimer timer;
+        QObject::connect(&timer, &QTimer::timeout, &editor, [&] {
+            auto *dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            timer.stop();
+            asked = true;
+            if (replaced) editor.setSignal(measure(), {Stage::made(InteractionFilter::Hold)});
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete); // the card goes for good
+            dialog->setTextValue(QStringLiteral("Calm"));
+            dialog->accept();
+        });
+        timer.start(10);
+        auto *name = editor.findChild<QLabel *>(QStringLiteral("filterName0"));
+        CHECK(name);
+        if (!name) return;
+        QWidget *card = name->parentWidget();
+        const QPointF at = name->geometry().center();
+        QMouseEvent twice(QEvent::MouseButtonDblClick, at, card->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(card, &twice);
+        for (int i = 0; i < 300 && !asked; ++i) QTest::qWait(10);
+        CHECK(asked && editor.chain().size() == 1 && editor.chain().front().name == (replaced ? "" : "Calm"));
+    }
+}
+
 int main(int argc, char **argv)
 {
     qputenv("QT_QPA_PLATFORM", "offscreen");
@@ -520,6 +555,7 @@ int main(int argc, char **argv)
     selectCopyPaste();
     goneUnderItsMenu();
     emptiedUnderItsMenu();
+    anotherFilterUnderTheName();
     // The envelope without a mouse: Space picks a point, an arrow moves it
     {
         pxs::curveview::AdsrCurve curve;

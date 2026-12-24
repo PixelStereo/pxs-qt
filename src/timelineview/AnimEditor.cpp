@@ -710,7 +710,7 @@ void AnimEditor::fitView()
     m_t1 = b + pad;
     // Values: each lane from its lowest key to its highest (a wave: its swing)
     for (size_t k = 0; k < m_edit.tracks.size() && k < m_rows.size(); ++k) {
-        const pxs::core::animation::Track &t = m_edit.tracks[k];
+        const pxs::core::animation::Track &t = m_rows[k]->editedTrack(); // of an XY track, the axis shown
         double lo = std::numeric_limits<double>::infinity(), hi = -lo;
         if (t.oscillating) {
             lo = t.oscillator.center - std::abs(t.oscillator.amplitude);
@@ -725,7 +725,7 @@ void AnimEditor::fitView()
         LaneView &lv = laneView(int(k));
         const auto [flo, fhi] = m_rows[k]->fullRange();
         if (!std::isfinite(lo) || !std::isfinite(hi)) {
-            lv = LaneView();
+            lv.wholeRange();
             continue;
         }
         double span = (hi - lo) * 1.15;
@@ -744,7 +744,7 @@ void AnimEditor::resetView()
 {
     m_t0 = 0;
     m_t1 = std::max(0.05, m_edit.duration);
-    for (LaneView &lv : m_laneViews) lv = LaneView();
+    for (LaneView &lv : m_laneViews) lv.wholeRange();
     if (m_zoomY) {
         const QSignalBlocker b(m_zoomY);
         m_zoomY->setValue(0);

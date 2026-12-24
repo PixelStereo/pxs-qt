@@ -1,5 +1,7 @@
 #include "pxs/Convert.h"
 
+#include <cmath>
+
 #include <QJsonDocument>
 #include <QMetaType>
 
@@ -18,6 +20,13 @@ QString fromUtf8(const std::string &s)
     QString out(qsizetype(bom), QChar(0xFEFF));
     out += QString::fromUtf8(s.data() + bom * 3, qsizetype(s.size() - bom * 3));
     return out;
+}
+
+std::optional<double> numberTyped(const QString &text)
+{
+    bool ok = false;
+    const double value = QString(text).replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&ok); // toDouble() trims it
+    return ok && std::isfinite(value) ? std::optional(value) : std::nullopt;
 }
 
 core::Value toValue(const QVariant &v)

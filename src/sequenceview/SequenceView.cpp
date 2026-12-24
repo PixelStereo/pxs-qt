@@ -1,4 +1,5 @@
 #include <QMessageBox>
+#include <pxs/Convert.h>
 #include <pxs/core/sequence/simplify.h>
 #include <pxs/LibraryRail.h>
 #include <pxs/StepClipboard.h>
@@ -58,6 +59,7 @@ const QColor kPostWait(86, 156, 230);
 const QStringList kActions = {QStringLiteral("Play"), QStringLiteral("Pause"),     QStringLiteral("Stop"), QStringLiteral("Rewind"),
                               QStringLiteral("Seek"), QStringLiteral("Loop mode"), QStringLiteral("Speed")};
 
+constexpr int kCellDecimals = 2, kFieldDecimals = 3; // the times in the list, and in the inspector
 constexpr int kFractionRole = Qt::UserRole + 1; // how far a time of a step on its way is: 0..1 (absent: not on its way)
 
 // Where a step on its way is in each of its times: -1 not there yet, 0..1 on the way, 1 over
@@ -73,6 +75,13 @@ Phases phasesOf(const Sequencer::Run &r)
     const double at = r.continueAt();
     if (at >= 0 && r.fired && r.elapsed >= at - r.postWait) ph.post = frac(r.elapsed - (at - r.postWait), r.postWait);
     return ph;
+}
+
+// A time as a field with this many decimals shows it: what differs only beyond them was not edited
+bool sameShown(double a, double b, int decimals)
+{
+    const double scale = std::pow(10.0, decimals);
+    return std::round(a * scale) == std::round(b * scale);
 }
 
 // The times as numbers to edit, and as bars that fill while a step is on its way; Then as a badge, GO or AUTO
@@ -91,20 +100,26 @@ public:
             return QStyledItemDelegate::createEditor(parent, opt, idx);
         auto *box = new QDoubleSpinBox(parent);
         box->setRange(0, 3600);
-        box->setDecimals(2);
+        box->setDecimals(kCellDecimals);
         box->setSingleStep(0.1);
         box->setButtonSymbols(QAbstractSpinBox::NoButtons);
         return box;
     }
+    // The view gives the value again each time a cell is marked, many times a second in a step on its way: what is typed stays
     void setEditorData(QWidget *e, const QModelIndex &idx) const override
     {
+        const QVariant value = idx.data(Qt::EditRole);
+        const auto *line = qobject_cast<QLineEdit *>(e) ? qobject_cast<QLineEdit *>(e) : e->findChild<QLineEdit *>();
+        if (e->property("given") == value || (line && line->isModified())) return;
+        e->setProperty("given", value);
         if (auto *box = qobject_cast<QDoubleSpinBox *>(e)) box->setValue(idx.data(Qt::EditRole).toDouble());
         else QStyledItemDelegate::setEditorData(e, idx);
     }
     void setModelData(QWidget *e, QAbstractItemModel *m, const QModelIndex &idx) const override
     {
-        if (auto *box = qobject_cast<QDoubleSpinBox *>(e)) m->setData(idx, box->value(), Qt::EditRole);
-        else QStyledItemDelegate::setModelData(e, m, idx);
+        const auto *box = qobject_cast<QDoubleSpinBox *>(e);
+        if (!box) QStyledItemDelegate::setModelData(e, m, idx);
+        else if (!sameShown(box->value(), idx.data(Qt::EditRole).toDouble(), kCellDecimals)) m->setData(idx, box->value(), Qt::EditRole);
     }
     void paint(QPainter *p, const QStyleOptionViewItem &opt, const QModelIndex &idx) const override
     {
@@ -636,8 +651,9 @@ void SequenceView::store()
     if (m_stale && !editingCell()) rebuild();
 }
 
-void SequenceView::apply(const Sequencer::Sequence &after, const QString &text)
+void SequenceView::apply(Sequencer::Sequence after, const QString &text)
 {
+    core::sequence::normalizeFolders(after); // a cue put, moved or taken may leave a folder in two
     const Sequencer::Sequence before = sequence();
     std::vector<std::string> a, b; // as the document writes them: what a step says, not what the list holds of it while it plays
     for (const auto &st : before.steps) a.push_back(core::sequence::toJson(st));
@@ -703,10 +719,9 @@ double parseTimecode(const QString &text)
     if (text.trimmed().isEmpty() || parts.size() > 3) return -1;
     double elapsed = 0;
     for (const auto &part : parts) {
-        bool ok = false;
-        const double seconds = QString(part).replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&ok);
-        if (!ok || !std::isfinite(seconds) || seconds < 0) return -1;
-        elapsed = elapsed * 60 + seconds;
+        const auto seconds = convert::numberTyped(part);
+        if (!seconds || *seconds < 0) return -1;
+        elapsed = elapsed * 60 + *seconds;
     }
     return elapsed <= 1e9 ? elapsed : -1;
 }
@@ -754,7 +769,7 @@ QWidget *SequenceView::stepInspector(int row, QWidget *parent)
     form->addRow(QCoreApplication::translate("pxs", "Timecode"), timecode);
     const auto waitField = [form](const QString &label, double value) {
         auto *field = new QDoubleSpinBox;
-        field->setDecimals(3);
+        field->setDecimals(kFieldDecimals);
         field->setRange(0, 3600);
         field->setValue(value);
         form->addRow(label, field);
@@ -858,7 +873,7 @@ QWidget *SequenceView::stepInspector(int row, QWidget *parent)
         form->addRow(QCoreApplication::translate("pxs", "Preset"), new QLabel(QString::fromStdString(preset.name)));
         auto *fade = new QDoubleSpinBox;
         fade->setObjectName(QStringLiteral("stepFade"));
-        fade->setDecimals(3);
+        fade->setDecimals(kFieldDecimals);
         fade->setRange(-0.001, 3600);
         fade->setSingleStep(0.1);
         fade->setSpecialValueText(QCoreApplication::translate("pxs", "Inherit (%1 s)").arg(preset.fade));
@@ -936,11 +951,14 @@ QWidget *SequenceView::stepInspector(int row, QWidget *parent)
         if (timecode->isEnabled()) {
             const double at = parseTimecode(timecode->text());
             if (at < 0 && !timecode->text().trimmed().isEmpty()) { timecode->setFocus(); return; }
-            found->at = at;
+            if (timecode->text() != timecodeText(found->at)) found->at = at;
         }
+        const auto time = [](double &held, double shown) {
+            if (!sameShown(held, shown, kFieldDecimals)) held = shown;
+        };
         found->description = description->text().toStdString();
-        found->preWait = pre->value();
-        found->postWait = post->value();
+        time(found->preWait, pre->value());
+        time(found->postWait, post->value());
         found->next = follow->currentIndex() ? Sequencer::Continue::AutoFollow : Sequencer::Continue::Wait;
         if (found->action == core::timeline::Action::LoopMode && step->action == found->action) {
             found->loop = step->loop;
@@ -948,7 +966,10 @@ QWidget *SequenceView::stepInspector(int row, QWidget *parent)
         }
         if (found->actions.size() == step->actions.size()) found->actions = step->actions;
         if (found->preset == step->preset && found->snapshot == step->snapshot) {
+            double seconds = found->fade.seconds;
+            time(seconds, step->fade.seconds);
             found->fade = step->fade;
+            found->fade.seconds = seconds;
             found->presetOverrides = step->presetOverrides;
         }
         apply(after, QStringLiteral("Edit Step"));

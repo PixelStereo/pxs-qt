@@ -1,3 +1,4 @@
+#include <pxs/Convert.h>
 #include <pxs/devicemanager/Addresses.h>
 
 #include <QAbstractItemView>
@@ -42,11 +43,9 @@ midi::Kind messageFrom(const QString &name)
 QString rangeText(double v) { return QString::number(v, 'g', QLocale::FloatingPointShortest); }
 
 // NaN when it is no number, which apply() refuses
-double rangeValue(QString text)
+double rangeValue(const QString &text)
 {
-    bool ok = false;
-    const double v = text.replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&ok);
-    return ok ? v : std::numeric_limits<double>::quiet_NaN();
+    return convert::numberTyped(text).value_or(std::numeric_limits<double>::quiet_NaN());
 }
 
 QStringList columns(Kind kind)
@@ -135,19 +134,23 @@ void Addresses::addRow()
     const Device *d = m_context.devices.find(m_device);
     if (!d || !d->manual) return;
     const int row = m_table->rowCount();
+    const char *const prefix = d->kind == Kind::Osc    ? "/value/"
+                               : d->kind == Kind::Dmx  ? "/circuit/"
+                               : d->kind == Kind::Midi ? "/cc/"
+                                                       : nullptr;
+    if (!prefix) return;
+    int number = row + 1; // the next one that is not taken: a row may have been removed before the last
+    const auto taken = [&] {
+        for (int r = 0; r < row; ++r)
+            if (m_table->item(r, 0) && m_table->item(r, 0)->text().trimmed() == QLatin1String(prefix) + QString::number(number))
+                return true;
+        return false;
+    };
+    while (taken()) ++number;
     pxs::core::device::Address a;
-    switch (d->kind) {
-    case Kind::Osc: a.path = "/value/" + std::to_string(row + 1); break;
-    case Kind::Dmx:
-        a.path = "/circuit/" + std::to_string(row + 1);
-        a.channel = row + 1;
-        break;
-    case Kind::Midi:
-        a.path = "/cc/" + std::to_string(row + 1);
-        a.number = std::min(row + 1, 127);
-        break;
-    default: return;
-    }
+    a.path = prefix + std::to_string(number);
+    if (d->kind == Kind::Dmx) a.channel = number;
+    if (d->kind == Kind::Midi) a.number = std::min(number, 127);
     m_table->insertRow(row);
     const QStringList values = cells(d->kind, a);
     for (int c = 0; c < values.size(); ++c) {

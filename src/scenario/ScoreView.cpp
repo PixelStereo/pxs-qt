@@ -335,6 +335,10 @@ class Score final : public QWidget {
         };
         connect(mode, &QComboBox::currentIndexChanged, &dialog, fields);
         fields();
+        const auto chosen = [=] {
+            return Release{Release::Mode(mode->currentIndex()), seconds->value(), preset->currentData().toULongLong()};
+        };
+        const Release offered = chosen(); // as the fields can show it: rounded, without a preset that is gone
         auto weight = choice(tr("Timeline weight"), step.control.weight);
         auto depth = new QSpinBox;
         depth->setRange(0,100);
@@ -356,13 +360,13 @@ class Score final : public QWidget {
         const auto gate = hold->currentData().toULongLong();
         const auto mod = weight->currentData().toULongLong();
         const auto old = step.control;
-        const Release release{Release::Mode(mode->currentIndex()), seconds->value(), preset->currentData().toULongLong()};
+        const Release release = chosen();
         for (int i = row; i < last->value(); ++i) {
             auto &cue = sequence.steps[std::size_t(i)];
             if (section->isModified()) cue.section = section->text().trimmed().toStdString();
             if (group->isModified()) cue.group = group->text().trimmed().toStdString();
             if (scene->isModified()) cue.scene = scene->text().trimmed().toStdString();
-            if (release != initial) cue.control.release = release;
+            if (release != offered) cue.control.release = release;
             if (mod != old.weight) cue.control.weight = mod;
             if (depth->value() != qRound(old.depth * 100)) cue.control.depth = depth->value()/100.;
         }

@@ -5,6 +5,7 @@
 #include <QJsonDocument>
 #include <QScopedValueRollback>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 
@@ -52,7 +53,9 @@ void Scenario::setAnimation(quint64 id, const Animation &definition)
     if (found == m_animations.end()) return;
     auto &live = found->second;
     live.name = definition.name;
-    live.tracks = definition.tracks;
+    auto tracks = definition.tracks;
+    anim::keepCaptured(tracks, live.tracks);
+    live.tracks = std::move(tracks);
     live.duration = definition.duration;
     live.speed = definition.speed;
     if (live.loop != definition.loop || live.repeat != definition.repeat)
@@ -95,14 +98,25 @@ void Scenario::removeTimeline(quint64 id)
     emit changed();
 }
 
+// The timelines a rule names are all there
+bool Scenario::complete(const Trigger &rule) const
+{
+    return std::ranges::all_of(std::array{rule.timeline, rule.other, rule.onlyWhile, rule.completed},
+                               [this](quint64 id) { return !id || animation(id); });
+}
+
+// The other timeline of a rule that launches in parallel, or launches nothing, is only what it was before: it may go
+void Scenario::forgetUnused(Trigger &rule) const
+{
+    if ((rule.mode == Trigger::Mode::Parallel || !rule.timeline) && !animation(rule.other)) rule.other = 0;
+}
+
 // Clears what refers to an address, or to a timeline, that is no longer there: a rule or a preset's entry goes, a track or a cue stays
 // without its target
 void Scenario::dropReferences(const std::function<bool(const Address &)> &gone, quint64 timeline)
 {
-    m_triggers.removeIf([&](const Trigger &r) {
-        return gone(r.source) || gone(r.target) || (timeline && (r.timeline == timeline || r.other == timeline
-            || r.onlyWhile == timeline || r.completed == timeline));
-    });
+    for (auto &rule : m_triggers) forgetUnused(rule);
+    m_triggers.removeIf([&](const Trigger &r) { return gone(r.source) || gone(r.target) || !complete(r); });
     // At once: what follows writes values, and the graph numbers the rules as they are here
     syncGraph();
     for (auto &item : m_presets)
@@ -153,6 +167,13 @@ void Scenario::setTriggers(QList<Trigger> triggers)
         note(tr("Rules"), tr("Change rejected · automatic feedback loop"));
         return;
     }
+    // One that names a timeline that went since (an edit undone after it) is not taken back: the show could not be opened again
+    for (auto &rule : triggers) forgetUnused(rule);
+    triggers.removeIf([this](const Trigger &rule) {
+        if (complete(rule)) return false;
+        note(rule.name, tr("Rule removed · Missing timeline"));
+        return true;
+    });
     m_triggers = std::move(triggers);
     syncGraph();
     emit changed();

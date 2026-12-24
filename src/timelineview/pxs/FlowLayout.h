@@ -51,6 +51,7 @@ private:
         const QRect area = rect.adjusted(m.left(), m.top(), -m.right(), -m.bottom());
         int x = area.x(), y = area.y(), rowHeight = 0;
         for (QLayoutItem *item : m_items) {
+            if (item->isEmpty()) continue; // hidden
             const QSize hint = item->sizeHint();
             // Too wide for the row: start a new one, unless it is the first item of the row
             if (x > area.x() && x + hint.width() > area.right() + 1) {
@@ -63,7 +64,7 @@ private:
             x += width + spacing();
             rowHeight = qMax(rowHeight, hint.height());
         }
-        return y + rowHeight - rect.y() + m.bottom() + m.top();
+        return y + rowHeight - rect.y() + m.bottom();
     }
 
     QList<QLayoutItem *> m_items;

@@ -140,6 +140,7 @@ void ColorLane::editColor(int key, double time)
         auto it = std::lower_bound(m_track.keys.begin(), m_track.keys.end(), time, [](const pxs::core::timeline::Key &k, double t) { return k.t < t; });
         key = int(it - m_track.keys.begin());
         m_track.keys.insert(it, added);
+        if (key == 0 && m_track.keys.size() > 1) m_track.keys[1].isCurrentValue = false; // only a first key
     }
     m_track.keys[size_t(key)].rgb = {color.redF(), color.greenF(), color.blueF()};
     m_track.keys[size_t(key)].isCurrentValue = false; // choosing an explicit color returns to a fixed key
@@ -209,9 +210,10 @@ void ColorLane::keyPressEvent(QKeyEvent *e)
 }
 void ColorLane::wheelEvent(QWheelEvent *e)
 {
-    const double steps = (e->angleDelta().y() ? e->angleDelta().y() : e->angleDelta().x()) / 120.0;
+    const QPoint a = e->angleDelta();
+    const double steps = (a.y() ? a.y() : a.x()) / 120.0;
     if (e->modifiers() & Qt::ControlModifier) emit zoomTime(std::pow(1.2, steps), tOf(e->position().x()));
-    else if ((e->modifiers() & Qt::ShiftModifier) || e->angleDelta().x()) emit panTime(-steps * .1 * (m_t1 - m_t0));
+    else if ((e->modifiers() & Qt::ShiftModifier) || std::abs(a.x()) > std::abs(a.y())) emit panTime(-steps * .1 * (m_t1 - m_t0));
     else { e->ignore(); return; }
     e->accept();
 }

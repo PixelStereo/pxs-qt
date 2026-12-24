@@ -22,6 +22,7 @@
 
 #include <cstdio>
 #include <functional>
+#include <memory>
 
 using namespace pxs;
 
@@ -124,6 +125,79 @@ void editsAndChangesFromElsewhere()
     }
 }
 
+// A cue on its way marks its own cells many times a second: what is typed in one of them stays
+void typingInACueThatPlays()
+{
+    for (const int column : {0, 1}) {
+        Three t;
+        auto s = t.seq.sequence(0);
+        s.steps[0].preWait = 10;
+        t.seq.setSequence(0, s);
+        t.seq.go();
+        t.seq.advance(1);
+        t.table->editItem(t.table->item(0, column));
+        auto *cell = t.table->viewport()->findChild<QLineEdit *>();
+        check(cell, "a cell of the cue that plays is edited");
+        if (!cell) return;
+        cell->selectAll();
+        QTest::keyClicks(cell, "12");
+        t.seq.advance(1);
+        QTest::qWait(120);
+        check(cell->text() == "12", "what is typed stays while the cue is on its way");
+        QTest::keyClick(cell, Qt::Key_Return);
+        QTest::qWait(20);
+        const auto &step = t.seq.sequence(0).steps[0];
+        check(column ? step.preWait == 12 : step.description == "12", "and it is taken");
+    }
+}
+
+// Times finer than what a field shows: opening a cell, or applying another field of the inspector, does not round them
+void timesAreNotRounded()
+{
+    Three t;
+    auto s = t.seq.sequence(0);
+    s.clockParam = "/clock";
+    s.steps[0].preWait = 0.125;
+    s.steps[0].postWait = 1.0 / 3;
+    s.steps[0].at = 12.0 + 1.0 / 30;
+    t.seq.setSequence(0, s);
+    t.table->editItem(t.table->item(0, 1));
+    if (auto *cell = t.table->viewport()->findChild<QLineEdit *>()) QTest::keyClick(cell, Qt::Key_Return);
+    QTest::qWait(20);
+    check(t.seq.sequence(0).steps[0].preWait == 0.125, "a cell opened and left keeps its time");
+    std::unique_ptr<QWidget> panel;
+    t.view->setInspectorSink([&](QWidget *details) { panel.reset(details); });
+    t.view->inspectStep(0);
+    panel->findChild<QLineEdit *>()->setText("renamed");
+    panel->findChild<QPushButton *>(QStringLiteral("applyStep"))->click();
+    const auto &step = t.seq.sequence(0).steps[0];
+    check(step.description == "renamed" && step.preWait == 0.125 && step.postWait == 1.0 / 3 && step.at == 12.0 + 1.0 / 30,
+          "a name applied from the inspector leaves the times");
+}
+
+// A cue put between two cues of a folder leaves two folders, each its own
+void aFolderCutInTwo()
+{
+    Three t;
+    auto s = t.seq.sequence(0);
+    s.steps[0].folder = s.steps[1].folder = 4;
+    t.seq.setSequence(0, s);
+    QMimeData drag;
+    drag.setData("application/x-pxs-timeline", QByteArray("6"));
+#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
+    const QPointF at(10, t.table->rowViewportPosition(1) + 2);
+#else
+    const QPoint at(10, t.table->rowViewportPosition(1) + 2);
+#endif
+    QDragEnterEvent enter(at, Qt::CopyAction, &drag, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(t.table->viewport(), &enter);
+    QDropEvent drop(at, Qt::CopyAction, &drag, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(t.table->viewport(), &drop);
+    const auto &steps = t.seq.sequence(0).steps;
+    check(steps.size() == 4 && steps[1].timeline == 6 && steps[0].folder && steps[2].folder && steps[0].folder != steps[2].folder,
+          "the two halves of a folder are no longer the same one");
+}
+
 // Delete is for the cue list when it has the focus, and takes all the cues selected
 void deleteKey()
 {
@@ -218,6 +292,9 @@ void menuOfAGroupMadeAgain()
     for (auto *action : menu.actions())
         if (action->text() == QLatin1String("Rename Group")) action->trigger();
     check(list.currentItem() == list.topLevelItem(0) && list.viewport()->findChild<QLineEdit *>(), "Rename opens the name of the group, on its new row");
+    const QString name = tree[0].name;
+    list.topLevelItem(0)->setText(0, QStringLiteral("  "));
+    check(tree[0].name == name && list.topLevelItem(0)->text(0) == name, "an emptied name is not taken, and the row says the one it keeps");
 }
 
 } // namespace
@@ -342,6 +419,9 @@ int main(int argc, char **argv)
     check(seq.next() == 0, "loadAsNext sets next to 0");
 
     editsAndChangesFromElsewhere();
+    typingInACueThatPlays();
+    timesAreNotRounded();
+    aFolderCutInTwo();
     deleteKey();
     menuOfACueThatMoves();
     menuOfAGroupMadeAgain();

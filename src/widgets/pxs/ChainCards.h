@@ -44,7 +44,6 @@ protected:
 private:
     friend class ChainCardList;
     ChainCardList *list{};
-    QListWidgetItem *item{};
     QLabel *grip;
     QVBoxLayout *column;
     QPoint pressed{-1, -1};
@@ -72,6 +71,7 @@ private:
     friend class ChainCard;
     ChainCard *sourceCard(const QDropEvent *) const;
     int insertionRow(int y) const;
+    int rowOf(const ChainCard *card) const; // -1: taken out of the list, about to go
     void requestMove(ChainCard *, int to);
     int dropRow{-1};
 };

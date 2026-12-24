@@ -39,6 +39,7 @@ TargetChooser::TargetChooser(QWidget *parent) : QWidget(parent)
     connect(m_tabs, &QWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
         const int index = m_tabs->tabAt(pos);
         if (index < 0) return;
+        const QString label = m_tabs->tabText(index);
         QMenu menu;
         if (m_build) {
             auto *add = menu.addMenu(QCoreApplication::translate("pxs", "Add Target"));
@@ -46,7 +47,9 @@ TargetChooser::TargetChooser(QWidget *parent) : QWidget(parent)
             if (add->isEmpty()) add->addAction(QCoreApplication::translate("pxs", "No available targets"))->setEnabled(false);
         }
         if (m_removableFrom >= 0 && index >= m_removableFrom)
-            menu.addAction(QCoreApplication::translate("pxs", "Remove Target"), this, [this, index] { emit removeRequested(index); });
+            menu.addAction(QCoreApplication::translate("pxs", "Remove Target"), this, [this, index, label] {
+                if (m_tabs->tabText(index) == label) emit removeRequested(index); // the tabs may be others by now
+            });
         menu.exec(m_tabs->mapToGlobal(pos));
     });
 }

@@ -25,6 +25,7 @@ protected:
     std::vector<Row> list() const override;
     QWidget *inspect(quint64 id) override;
     QString signature(quint64 id) const override;
+    QString offered(quint64 id) const override;
     QString outputState(quint64 id, const pxs::core::device::Patch &patch) const override;
 
 private:
@@ -43,6 +44,7 @@ protected:
     void destroy(quint64 id) override;
     QWidget *inspect(quint64 id) override;
     QString signature(quint64 id) const override;
+    QString offered(quint64 id) const override;
     bool removable(quint64 id) const override; // not while something is connected to it
 
 private:

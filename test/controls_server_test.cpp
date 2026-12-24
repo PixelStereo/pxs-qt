@@ -258,6 +258,8 @@ int main(int argc, char **argv)
         require(!server.start(0, "ab"), "a code of two letters is refused");
         require(server.start(0, "secret1", "127.0.0.1"), "the server starts on the loopback");
         const quint16 port = server.port();
+        require(server.urls() == QStringList{QStringLiteral("http://127.0.0.1:%1/control").arg(port)},
+                "on one address, that one alone is told");
 
         { // the page and what it is allowed to run
             Client c;

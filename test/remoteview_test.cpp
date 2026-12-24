@@ -21,6 +21,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeyEvent>
+#include <QLabel>
 #include <QPushButton>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -44,10 +45,14 @@ template <typename F> static bool pump(F done, int ms = 4000)
 static const char *kTree = R"({"FULL_PATH": "/", "CONTENTS": {
  "level":  {"FULL_PATH": "/level",  "TYPE": "f", "ACCESS": 3, "VALUE": [0.5], "RANGE": [{"MIN": 0, "MAX": 1}]},
  "free":   {"FULL_PATH": "/free",   "TYPE": "i", "ACCESS": 3, "VALUE": [4]},
+ "heat":   {"FULL_PATH": "/heat",   "TYPE": "f", "ACCESS": 1, "VALUE": [21.5]},
+ "frames": {"FULL_PATH": "/frames", "TYPE": "i", "ACCESS": 1, "VALUE": [12345678]},
+ "pitch":  {"FULL_PATH": "/pitch",  "TYPE": "f", "ACCESS": 3, "VALUE": [880], "DEFAULT_VALUE": [440]},
  "on":     {"FULL_PATH": "/on",     "TYPE": "T", "ACCESS": 3, "VALUE": [true]},
  "name":   {"FULL_PATH": "/name",   "TYPE": "s", "ACCESS": 3, "VALUE": ["a"]},
  "go":     {"FULL_PATH": "/go",     "TYPE": "N", "ACCESS": 2},
  "mode":   {"FULL_PATH": "/mode",   "TYPE": "i", "ACCESS": 3, "VALUE": [2], "RANGE": [{"VALS": [1, 2, 5]}]},
+ "gain":   {"FULL_PATH": "/gain",   "TYPE": "f", "ACCESS": 3, "VALUE": [0.1], "RANGE": [{"VALS": [0.1, 0.25, 0.7]}]},
  "tint":   {"FULL_PATH": "/tint",   "TYPE": "r", "ACCESS": 3, "VALUE": ["#FF000080"]},
  "rgb":    {"FULL_PATH": "/rgb",    "TYPE": "fff", "ACCESS": 3, "VALUE": [0, 1, 0], "EXTENDED_TYPE": ["color.rgb.r", "color.rgb.g", "color.rgb.b"]},
  "point":  {"FULL_PATH": "/point",  "TYPE": "ff", "ACCESS": 3, "VALUE": [0, 0], "RANGE": [{"MIN": -1, "MAX": 1}, {"MIN": -1, "MAX": 1}]},
@@ -186,6 +191,23 @@ int main(int argc, char **argv)
         const auto m = received();
         CHECK(m.types == "i" && m.args.value(0).toInt() == 1000);
     }
+    { // no range announced: what is read is shown as it is, and a reset gives the device's own default
+        const auto readout = [&](const QString &path) {
+            auto e = editorOf(path);
+            auto *label = e->findChild<QLabel *>(QStringLiteral("readout"));
+            return label ? label->text() : QString();
+        };
+        CHECK(readout("/heat") == "21.5");
+        CHECK(readout("/frames") == "12345678");
+        auto e = editorOf("/pitch");
+        auto *reset = e->findChild<QPushButton *>();
+        CHECK(reset);
+        if (reset) reset->click();
+        const auto m = received();
+        CHECK(m.types == "f" && m.args.value(0).toDouble() == 440);
+        auto *box = e->findChild<QDoubleSpinBox *>();
+        CHECK(box && box->value() == 440);
+    }
     {
         auto e = editorOf("/on");
         auto *check = e->findChild<QCheckBox *>();
@@ -218,6 +240,16 @@ int main(int argc, char **argv)
         if (combo) emit combo->activated(2);
         const auto m = received();
         CHECK(m.types == "i" && m.args.value(0).toInt() == 5);
+    }
+    { // the device says a choice back in single precision: 0.7 is still 0.7
+        auto e = editorOf("/gain");
+        auto *combo = e->findChild<QComboBox *>();
+        CHECK(combo && combo->count() == 3 && combo->currentIndex() == 0);
+        if (combo) emit combo->activated(2);
+        CHECK(received().types == "f");
+        echo("/gain");
+        e->refresh();
+        CHECK(combo && combo->currentIndex() == 2);
     }
     {
         auto e = editorOf("/tint");

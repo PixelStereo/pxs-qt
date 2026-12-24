@@ -39,6 +39,7 @@ AppMenu::AppMenu(const AppMenuConfig &config, QMenuBar *bar, QWidget *window)
     m_file->addAction(tr("New"), QKeySequence::New, this, &AppMenu::newRequested);
     m_file->addAction(tr("Open…"), QKeySequence::Open, this, &AppMenu::openRequested);
     m_recent = m_file->addMenu(tr("Open Recent"));
+    m_recent->setToolTipsVisible(true); // the whole path: two files may have the same name
     m_close = m_file->addAction(tr("Close"), QKeySequence::Close, this, &AppMenu::closeRequested);
     m_save = m_file->addAction(tr("Save"), QKeySequence::Save, this, &AppMenu::saveRequested);
     m_saveAs = m_file->addAction(tr("Save As…"), QKeySequence::SaveAs, this, &AppMenu::saveAsRequested);
@@ -88,7 +89,10 @@ void AppMenu::rebuildRecent()
     m_recent->clear();
     const QStringList list = recentFiles();
     for (const QString &path : list) {
-        m_recent->addAction(QFileInfo(path).fileName(), this, [this, path] { emit openRecentRequested(path); })->setToolTip(path);
+        m_recent
+            ->addAction(QFileInfo(path).fileName().replace(QLatin1Char('&'), QLatin1String("&&")), this,
+                        [this, path] { emit openRecentRequested(path); })
+            ->setToolTip(path);
     }
     m_recent->setEnabled(!list.isEmpty());
     if (!list.isEmpty()) {

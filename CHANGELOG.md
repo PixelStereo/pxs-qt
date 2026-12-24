@@ -12,6 +12,7 @@ application must write to build against it is listed under **Breaking**, with wh
 - Scenario presets have stable ids, shows are validated before they replace the current one (format version 2 only), inputs are queued and replayed in order, automatic feedback loops are rejected; clipboard and undo stay with their sequence document; an update waits for the window to agree to close.
 - `pxs::coreui` (`pxs/SurfaceWidget.h`, `pxs/UiPainter.h`): the Qt host of pxs-core's shared widgets (`pxs::ui`). `SurfaceWidget`, `ControlWidget<T>` and `KnobWidget` give them mouse, touch, wheel and keyboard, text entry, menus and the color picker.
 - `pxs::coreui` draws a disabled widget's controls disabled, and writes numbers with the user's decimal mark.
+- The controls page says every second which controls a hand holds: one with a physics is no longer let go after 4 s under a finger that rests.
 
 ### Changed
 - Scenario: "Simulation" becomes "Outputs on" (`setOutputsEnabled()`, `outputsEnabled()`, `outputsChanged()`, and `switchOutputs()` for a button, which asks first while the show plays). With the outputs off, the show runs the same: real inputs are heard, and a hold needs the heartbeat of its source; only a value put in by hand lasts. Switching no longer stops the show nor forgets the values, and `simulate()` no longer turns the outputs off. A new or loaded show, and a replay, have their outputs off, as before. `setSimulation()`, `simulation()` and `simulationChanged()` are gone: write `setOutputsEnabled(!on)`, `!outputsEnabled()`, `outputsChanged()`.
@@ -30,6 +31,43 @@ application must write to build against it is listed under **Breaking**, with wh
 - The controls web page names no application ("Remote control").
 
 ### Fixed
+- Device manager: plugging or unplugging a MIDI port or a sound card no longer closes the open list of timecode outputs, nor loses the name or the start being typed, on the Timecode and Audio pages
+- Cues: splitting a group keeps its scene, its section, the variables that hold it and its release, which were lost; and Simplify Against Previous Cue is not offered after a cue that a variable may hold back
+- Timecode: a clock whose input is taken away while it runs no longer jumps to the last frame of that input, nor takes its rate
+- Remote view: a read-only value without a range is shown as it is, where it was held between 0 and 1, and a large whole number has all its digits; "Reset" of a value without a range gives the default the device announces, where it sent 1 at most
+- Open Recent: the whole path of a file is shown in its tooltip
+- Cue list: a name or a time typed in a cue that plays stays while it is typed: the cue's progress took it back twenty times a second
+- Cue list: a time finer than its field (a third of a second, a frame of timecode) is no longer rounded by opening its cell, nor by applying another field of the inspector
+- Cue list: a cue put or moved in the middle of a folder leaves two folders, where both halves stayed the same one
+- Presets: the preset chosen stays chosen when one before it is removed
+- DMX fixtures: one whose output was removed keeps its patch, shown as "Removed output": Apply took it to the first output there was, or dropped the patch
+- OSCQuery: a choice among numbers with decimals stays shown once the device has sent it back
+- Filters: the filters may change while the name of one is typed (an undo, another target): no crash, and the name is not given to the one that took its place. A card dragged while its list was made again is no longer looked for in the list it left
+- Timeline: Fit and All keep the axis shown of an XY track, and its path; Fit frames the axis shown. A key put before the one that starts from the current value leaves it an ordinary key
+- Devices: a MIDI device called as its port no longer has the port's id: the show saved with them was refused when it was opened, and removing the device left it there. An OSCQuery server added by its address goes for good when it is removed, its connection with it. The same for every server found on the network and its device; a remembered device follows its server when that one's id changed
+- Controls page: a hand that stops on a fader, a pad or a colour without letting go sends where it stopped (up to 33 ms of the movement were kept until it let go), and two fingers on a pad of several points both send theirs
+- `widgets`: Shift is ten times finer than the cursor however the drag goes; a range closed on one value opens again by both ends; the color wheel keeps its saturation in black.
+- Libraries: a group whose name was emptied shows the name it keeps.
+- Controls page: when it listens on one address, that one alone is told, an IPv6 address between brackets.
+- Envelope: a point no longer follows the mouse when the button was released while the window was hidden.
+- Filters: "Remove Target", chosen after the targets changed under the open menu, no longer removes another one.
+- Open Recent: a file whose name has an "&" shows it.
+- DMX view: with "active only", the selection stays on its channels when others appear or go; a level could be set on another channel.
+- DMX view: Shift and the wheel change a level on a Mac, where Shift turns the wheel sideways.
+- Scenario: a key edited while its timeline plays keeps where the track started from; a timeline that a rule no longer uses is left alone, and a rule whose timeline is gone is not kept.
+- Scenario: in the graph, a rule that is moved stays selected, and only the wheel zooms; a relay says what holds it.
+- Scenario: OK in the properties of a cue keeps a release that its field shows rounded.
+- Device manager: a MIDI port that appears no longer closes and opens again all the others.
+- Device manager: a value of an OSCQuery device written from elsewhere in the application is shown (`oscquery::Client::written`).
+- Device manager: the log keeps the lines being read when new ones come; they slid away under the eyes.
+- Device manager: a new address takes a number that is free; after one was removed, it could take the name of another, and Apply refused the table.
+- Device manager: the clip mark of an audio meter stays its time.
+- A number is typed with a point or a comma everywhere (`convert::numberTyped`). In an event of a timeline, "0,5" was sent as 0; in a preset, it was refused without a word.
+- Timelines: a wheel turned mostly up or down over an event or a color lane scrolls the tracks, as over a curve; it moved the time.
+- `FlowLayout`: a hidden widget takes no room, and the height is no longer too large by the top margin.
+- Devices: the application no longer lists itself among the devices of the network when its name was taken and it announced itself under another one.
+- Devices: a message that removes the device or the endpoint it came by no longer deletes the socket it is being read from; a device edited while the devices are refreshed neither.
+- Devices: "New address…" and the search of a parameter do nothing when their panel went meanwhile; Enter takes the parameter that was typed, not the one shown before the search caught up.
 - What goes away and comes back is taken again, without anybody asking: an OSCQuery server that restarts (it stayed "failed" after a single error), a MIDI controller unplugged then plugged in, or plugged in after the show was opened, an OSC host that has no address yet, and a DMX output or input whose network card is not there yet. Looked for every two seconds; `Devices::changed` is emitted only when something came or went.
 - Timecode: a MIDI port or a sound card unplugged then plugged in again is sent to again. `TimecodeRouter::AudioDevice::connected()`: an application's own device may say when it is gone.
 - Scenario: a right click in the graph, the cue strip or the trace no longer acts as a left click (it could connect two nodes, open a timeline, or change the selection).

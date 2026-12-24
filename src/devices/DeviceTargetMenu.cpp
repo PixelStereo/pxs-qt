@@ -13,6 +13,7 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QListView>
+#include <QPointer>
 #include <QSortFilterProxyModel>
 #include <QStringListModel>
 #include <QVBoxLayout>
@@ -186,11 +187,12 @@ void addDeviceParameters(QMenu *menu, const Devices &devices, QObject *context,
             if (!sub->isEmpty()) sub->addSeparator();
             const QString title = device->kind == Kind::Osc ? QStringLiteral("New address…") : QStringLiteral("New message…");
             const Devices *registry = &devices;
-            auto *action = sub->addAction(title, context, [registry, id, select, declare] {
+            auto *action = sub->addAction(title, context, [registry, id, select, declare, asking = QPointer<QObject>(context)] {
                 const Device *current = registry->find(id);
                 if (!current) return;
                 const auto address = askAddress(*current, QApplication::activeWindow());
-                if (!address || !declare(id, *address)) return;
+                // Who asked may be gone: while the dialog was open, or as the declared address remakes the views
+                if (!address || !asking || !declare(id, *address) || !asking) return;
                 for (const ParamInfo &p : registry->params(id))
                     if (p.path == address->path) {
                         select(id, p);
@@ -204,43 +206,49 @@ void addDeviceParameters(QMenu *menu, const Devices &devices, QObject *context,
         if (device->kind == Kind::OscQuery && params.size() > 128) {
             // Search a model on demand instead of creating thousands of native menu actions.
             sub->addAction(QCoreApplication::translate("Devices", "Search parameters…"), context,
-                           [snapshot, select, id, selectedDevice, selectedPath] {
-                const Popup<QDialog> popup(QApplication::activeWindow());
-                QDialog &dialog = *popup;
-                dialog.setWindowTitle(QCoreApplication::translate("Devices", "Choose a parameter"));
-                auto *layout = new QVBoxLayout(&dialog);
-                auto *search = new QLineEdit;
-                search->setPlaceholderText(QCoreApplication::translate("Devices", "Filter addresses"));
-                auto *list = new QListView;
-                list->setUniformItemSizes(true);
-                QStringList paths;
-                for (const auto &p : *snapshot) paths.append(text(p.path));
-                auto *model = new QStringListModel(paths, &dialog);
-                auto *filter = new QSortFilterProxyModel(&dialog);
-                filter->setSourceModel(model);
-                filter->setFilterCaseSensitivity(Qt::CaseInsensitive);
-                list->setModel(filter);
-                list->setEditTriggers(QAbstractItemView::NoEditTriggers);
-                if (selectedDevice == id) list->setCurrentIndex(filter->index(int(paths.indexOf(selectedPath)), 0));
-                auto *debounce = new QTimer(&dialog);
-                debounce->setSingleShot(true);
-                QObject::connect(search, &QLineEdit::textChanged, &dialog, [=] { debounce->start(120); });
-                QObject::connect(debounce, &QTimer::timeout, &dialog, [=] {
-                    filter->setFilterFixedString(search->text());
-                    list->setCurrentIndex(filter->index(0, 0));
-                });
-                auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-                QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-                QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-                QObject::connect(list, &QListView::activated, &dialog, &QDialog::accept);
-                layout->addWidget(search);
-                layout->addWidget(list);
-                layout->addWidget(buttons);
-                dialog.resize(520, 460);
-                if (dialog.exec() != QDialog::Accepted) return;
-                const int row = filter->mapToSource(list->currentIndex()).row();
-                if (row >= 0) select(id, snapshot->at(std::size_t(row)));
-            });
+                           [snapshot, select, id, selectedDevice, selectedPath, asking = QPointer<QObject>(context)] {
+                               const Popup<QDialog> popup(QApplication::activeWindow());
+                               QDialog &dialog = *popup;
+                               dialog.setWindowTitle(QCoreApplication::translate("Devices", "Choose a parameter"));
+                               auto *layout = new QVBoxLayout(&dialog);
+                               auto *search = new QLineEdit;
+                               search->setPlaceholderText(QCoreApplication::translate("Devices", "Filter addresses"));
+                               auto *list = new QListView;
+                               list->setUniformItemSizes(true);
+                               QStringList paths;
+                               for (const auto &p : *snapshot) paths.append(text(p.path));
+                               auto *model = new QStringListModel(paths, &dialog);
+                               auto *filter = new QSortFilterProxyModel(&dialog);
+                               filter->setSourceModel(model);
+                               filter->setFilterCaseSensitivity(Qt::CaseInsensitive);
+                               list->setModel(filter);
+                               list->setEditTriggers(QAbstractItemView::NoEditTriggers);
+                               if (selectedDevice == id) list->setCurrentIndex(filter->index(int(paths.indexOf(selectedPath)), 0));
+                               auto *debounce = new QTimer(&dialog);
+                               debounce->setSingleShot(true);
+                               QObject::connect(search, &QLineEdit::textChanged, &dialog, [=] { debounce->start(120); });
+                               const auto apply = [=] {
+                                   debounce->stop();
+                                   filter->setFilterFixedString(search->text());
+                                   list->setCurrentIndex(filter->index(0, 0));
+                               };
+                               QObject::connect(debounce, &QTimer::timeout, &dialog, apply);
+                               auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+                               QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, [&dialog, debounce, apply] {
+                                   if (debounce->isActive())
+                                       apply(); // Return right after the last letter: what is typed, not what the list showed before
+                                   dialog.accept();
+                               });
+                               QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+                               QObject::connect(list, &QListView::activated, &dialog, &QDialog::accept);
+                               layout->addWidget(search);
+                               layout->addWidget(list);
+                               layout->addWidget(buttons);
+                               dialog.resize(520, 460);
+                               if (dialog.exec() != QDialog::Accepted || !asking) return;
+                               const int row = filter->mapToSource(list->currentIndex()).row();
+                               if (row >= 0) select(id, snapshot->at(std::size_t(row)));
+                           });
             continue;
         }
         if (params.empty()) {

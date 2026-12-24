@@ -1,7 +1,10 @@
 #include <QCoreApplication>
 #include <pxs/Theme.h>
+#include <pxs/Convert.h>
 #include <pxs/Popup.h>
 #include "TimelineInternal.h"
+
+#include <optional>
 
 namespace pxs::timelineview {
 
@@ -105,7 +108,7 @@ void EventLane::paintEvent(QPaintEvent *)
         p.setBrush(selected ? pxs::current().text : kEventFlag());
         p.drawPolygon(QPolygonF({QPointF(x, 6), QPointF(x + 14, 12), QPointF(x, 18)}));
         if (valued()) { // what it sets, beside its pennant
-            p.setPen(selected ? pxs::current().text : pxs::current().text);
+            p.setPen(pxs::current().text);
             p.drawText(QPointF(x + 17, 16), valueText(int(i)));
         }
         if (selected) {
@@ -192,12 +195,51 @@ void EventLane::keyPressEvent(QKeyEvent *e)
 }
 void EventLane::wheelEvent(QWheelEvent *e)
 {
-    const double steps = (e->angleDelta().y() ? e->angleDelta().y() : e->angleDelta().x()) / 120.0;
+    const QPoint a = e->angleDelta();
+    const double steps = (a.y() ? a.y() : a.x()) / 120.0;
     if (e->modifiers() & Qt::ControlModifier) emit zoomTime(std::pow(1.2, steps), tOf(e->position().x()));
-    else if ((e->modifiers() & Qt::ShiftModifier) || e->angleDelta().x()) emit panTime(-steps * .1 * (m_t1 - m_t0));
+    else if ((e->modifiers() & Qt::ShiftModifier) || std::abs(a.x()) > std::abs(a.y())) emit panTime(-steps * .1 * (m_t1 - m_t0));
     else { e->ignore(); return; }
     e->accept();
 }
+namespace {
+// A row of the dialog as the argument it is; nothing when its number does not read as one. Left empty, a number is 0
+std::optional<pxs::core::Value> argumentTyped(int type, const QString &text)
+{
+    using pxs::core::Value;
+    const QString word = text.trimmed();
+    const auto real = [&] { return word.isEmpty() ? std::optional(0.0) : pxs::convert::numberTyped(word); };
+    bool ok = true;
+    switch (type) {
+    case 0: {
+        const auto v = real();
+        return v ? std::optional(Value(float(*v))) : std::nullopt;
+    }
+    case 1: {
+        const auto v = real();
+        return v ? std::optional(Value(*v)) : std::nullopt;
+    }
+    case 2: {
+        const int v = word.isEmpty() ? 0 : word.toInt(&ok);
+        return ok ? std::optional(Value(v)) : std::nullopt;
+    }
+    case 3: {
+        const auto v = word.isEmpty() ? 0 : word.toLongLong(&ok);
+        return ok ? std::optional(Value(std::int64_t(v))) : std::nullopt;
+    }
+    case 4: return Value(text.toStdString());
+    case 5: {
+        const QByteArray bytes = QByteArray::fromBase64(text.toLatin1());
+        return Value(pxs::core::Blob(bytes.cbegin(), bytes.cend()));
+    }
+    default: {
+        const QString on = word.toLower();
+        return Value(on == QLatin1String("1") || on == QLatin1String("true") || on == QLatin1String("on"));
+    }
+    }
+}
+} // namespace
+
 // The typed arguments a flag sends, one row each: a type, its text. With none, the flag sends its number
 void EventLane::editArguments(int key)
 {
@@ -260,34 +302,26 @@ void EventLane::editArguments(int key)
     QObject::connect(add, &QPushButton::clicked, &dialog, [addRow] { addRow(0, {}); });
     layout->addWidget(add);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    std::vector<pxs::core::Value> args;
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, [&dialog, &args, fields] {
+        args.clear();
+        for (const Row &r : *fields) {
+            if (r.removed) continue;
+            auto value = argumentTyped(r.type->currentIndex(), r.text->text());
+            if (!value) { // no such number: back to it, rather than sending 0 in its place
+                r.text->setFocus();
+                r.text->selectAll();
+                return;
+            }
+            args.push_back(std::move(*value));
+        }
+        dialog.accept();
+    });
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     layout->addWidget(buttons);
 
     const QPointer<EventLane> guard(this);
     if (dialog.exec() != QDialog::Accepted || !guard || key >= int(m_track.keys.size())) return;
-    std::vector<pxs::core::Value> args;
-    for (const Row &r : *fields) {
-        if (r.removed) continue;
-        const QString text = r.text->text();
-        switch (r.type->currentIndex()) {
-        case 0: args.emplace_back(float(text.toDouble())); break;
-        case 1: args.emplace_back(text.toDouble()); break;
-        case 2: args.emplace_back(text.toInt()); break;
-        case 3: args.emplace_back(std::int64_t(text.toLongLong())); break;
-        case 4: args.emplace_back(text.toStdString()); break;
-        case 5: {
-            const QByteArray bytes = QByteArray::fromBase64(text.toLatin1());
-            args.emplace_back(pxs::core::Blob(bytes.cbegin(), bytes.cend()));
-            break;
-        }
-        default: {
-            const QString word = text.trimmed().toLower();
-            args.emplace_back(word == QLatin1String("1") || word == QLatin1String("true") || word == QLatin1String("on"));
-            break;
-        }
-        }
-    }
     m_track.keys[size_t(key)].args = std::move(args);
     update();
     emit edited(m_track, 0);

@@ -119,10 +119,8 @@ void TimecodeOutputsPage::setOutput(quint64 id, const Endpoint &to, bool on, int
     refresh();
 }
 
-QString TimecodeOutputsPage::signature(quint64 id) const
+QString TimecodeOutputsPage::offered(quint64) const
 {
-    const Device *d = m_context.devices.find(id);
-    if (!d) return {};
     QStringList parts;
     for (const bool inputs : {true, false}) {
         for (const Endpoint &e : midiPorts(inputs)) parts << qs(e.key());

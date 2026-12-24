@@ -147,9 +147,11 @@ void CurveLane::panValueWindow(double dv)
 
 static bool startsFromCurrent(const pxs::core::animation::Track &t) { return !t.oscillating && !t.keys.empty() && t.keys.front().isCurrentValue; }
 
+// The keys in the order of their times; only the first one may start from the current value
 static void sortKeys(std::vector<pxs::core::timeline::Key> &keys)
 {
     std::stable_sort(keys.begin(), keys.end(), [](const pxs::core::timeline::Key &a, const pxs::core::timeline::Key &b) { return a.t < b.t; });
+    for (size_t k = 1; k < keys.size(); ++k) keys[k].isCurrentValue = false;
 }
 
 void CurveLane::setTrack(const pxs::core::animation::Track &t, double duration, double lo, double hi)
@@ -646,7 +648,6 @@ void CurveLane::mouseMoveEvent(QMouseEvent *e)
             if (!unique.empty() && std::abs(unique.back().t - k.t) < 1e-6) unique.back() = k;
             else unique.push_back(k);
         }
-        for (size_t k = 1; k < unique.size(); ++k) unique[k].isCurrentValue = false; // only a first key
         m_track.keys = unique;
         update();
         emitEdited(m_gesture);
@@ -829,7 +830,6 @@ void CurveLane::contextMenuEvent(QContextMenuEvent *e)
             m_selection.clear(); // the keys after the new one move by one
             m_track.keys.push_back(pxs::core::timeline::Key{t, m_current(), 3});
             sortKeys(m_track.keys);
-            for (size_t n = 1; n < m_track.keys.size(); ++n) m_track.keys[n].isCurrentValue = false;
             update();
             emitEdited();
         });

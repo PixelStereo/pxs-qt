@@ -221,6 +221,7 @@ protected:
     }
     void mouseMoveEvent(QMouseEvent *e) override
     {
+        if (m_drag >= 0 && !e->buttons().testFlag(Qt::LeftButton)) release(); // let go while it was hidden: nobody told
         if (m_drag < 0) {
             const int over = nearest(e->position());
             if (over != m_over) {

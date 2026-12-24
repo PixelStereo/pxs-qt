@@ -384,6 +384,9 @@ void ChannelGrid::apply()
         // disappears from the filtered view
         const QSignalBlocker blocker(m_grid->selectionModel());
         m_grid->setUpdatesEnabled(false);
+        QVector<int> chosen; // the channels selected, not their cells: those hold other channels from here on
+        for (const auto &index : m_grid->selectionModel()->selectedIndexes())
+            if (index.data(channelRole).isValid()) chosen << index.data(channelRole).toInt() - 1;
         m_visible = shown;
         m_columns = displayColumns;
         m_grid->setColumnCount(m_columns);
@@ -408,6 +411,13 @@ void ChannelGrid::apply()
         }
         m_paintedInput.fill(-2);
         m_paintedOutput.fill(-2);
+        QItemSelection kept;
+        for (const int channel : std::as_const(chosen))
+            if (const int position = int(m_visible.indexOf(channel)); position >= 0) {
+                const QModelIndex cell = m_grid->model()->index(position / m_columns, position % m_columns);
+                kept.select(cell, cell);
+            }
+        m_grid->selectionModel()->select(kept, QItemSelectionModel::ClearAndSelect);
         syncSelection();
         m_grid->setUpdatesEnabled(true);
     }

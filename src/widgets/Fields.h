@@ -78,7 +78,8 @@ protected:
 private:
     QRectF bar() const;
     pxs::core::tree::DisplayRange displayRange() const { return {m_min, m_max, m_displayScale}; }
-    double valueAt(double x) const;
+    double positionOf(double v) const; // along the bar, 0 to 1; past its ends for a typed value on a linear scale
+    double valueOf(double position) const;
     void apply(double v, bool finished);
     class QDoubleSpinBox *m_spin;
     double m_value = 0, m_min = 0, m_max = 1, m_origin = 0;
@@ -86,7 +87,7 @@ private:
     int m_ticks = 0;
     int m_readoutWidth = 0;
     bool m_drag = false, m_numberOnly = false, m_mutedFill = false;
-    double m_pressX = 0, m_pressValue = 0;
+    double m_lastX = 0, m_position = 0; // of the drag: the cursor, and where the value stands before it is rounded
     std::vector<double> m_snaps;
     QGradientStops m_gradient;
 };
@@ -124,7 +125,8 @@ private:
     double xOf(double v) const;
     class QDoubleSpinBox *m_loSpin, *m_hiSpin;
     double m_lo = 0, m_hi = 1, m_min = 0, m_max = 1;
-    int m_drag = 0; // 0 none, 1 low, 2 high
+    int m_drag = 0; // 0 none, 1 low, 2 high, 3 either: both ends are there, the way the cursor goes tells which
+    double m_pressX = 0;
 };
 
 class NumberBox : public QDoubleSpinBox

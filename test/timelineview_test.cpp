@@ -1,4 +1,5 @@
 // The timeline editor, on a host of its own: it shows what the host holds, and what it edits goes back to the host
+#include <pxs/FlowLayout.h>
 #include <pxs/TimelineEditor.h>
 
 #include <QApplication>
@@ -16,6 +17,8 @@
 #include <QSpinBox>
 #include <QPushButton>
 #include <QDialog>
+#include <QDialogButtonBox>
+#include <QHBoxLayout>
 #include <QTimer>
 
 #include <cstdio>
@@ -195,6 +198,90 @@ static void keysGoneWhileTheMenuIsOpen()
     }
 }
 
+// Two fingers never go quite straight: what goes mostly up or down scrolls the tracks, on every kind of lane
+static void aSlantedWheelScrollsTheTracks()
+{
+    CurveLane curve;
+    ColorLane colors;
+    EventLane events;
+    int pans = 0;
+    const auto panned = [&] { ++pans; };
+    QObject::connect(&curve, &CurveLane::panTime, &curve, panned);
+    QObject::connect(&colors, &ColorLane::panTime, &colors, panned);
+    QObject::connect(&events, &EventLane::panTime, &events, panned);
+    for (QWidget *lane : {static_cast<QWidget *>(&curve), static_cast<QWidget *>(&colors), static_cast<QWidget *>(&events)}) {
+        lane->resize(600, 120);
+        const auto turn = [&](QPoint delta) {
+            QWheelEvent wheel(QPointF(300, 60), QPointF(300, 60), QPoint(), delta, Qt::NoButton, Qt::NoModifier, Qt::ScrollUpdate, false);
+            QApplication::sendEvent(lane, &wheel);
+            return wheel.isAccepted();
+        };
+        pans = 0;
+        CHECK(!turn({3, 40}) && pans == 0);
+        CHECK(turn({40, 0}) && pans == 1);
+    }
+}
+
+// The arguments of a flag: a decimal comma is one, and what is no number is not sent as 0
+static void anArgumentTyped()
+{
+    EventLane lane;
+    pxs::core::animation::Track track;
+    track.mode = pxs::core::animation::Mode::Events;
+    track.keys = {pxs::core::timeline::Key{1, 0, 0}};
+    track.keys.front().args = {pxs::core::Value(1.f)};
+    lane.setTrack(track, 4);
+    lane.setView(0, 4);
+    lane.resize(600, 120);
+    lane.show();
+    std::vector<pxs::core::ValueList> sent;
+    QObject::connect(&lane, &EventLane::edited, &lane, [&](const pxs::core::animation::Track &t) { sent.push_back(t.keys.front().args); });
+    const QPoint at(CurveLane::kMargin + (600 - 2 * CurveLane::kMargin) / 4, 40);
+    QContextMenuEvent ask(QContextMenuEvent::Mouse, at, lane.mapToGlobal(at));
+    QApplication::sendEvent(&lane, &ask);
+    QAction *arguments = nullptr;
+    for (QAction *action : lane.findChildren<QAction *>())
+        if (action->text() == QStringLiteral("Arguments…")) arguments = action;
+    CHECK(arguments);
+    if (!arguments) return;
+    QTimer::singleShot(0, &lane, [] {
+        QWidget *dialog = QApplication::activeModalWidget();
+        CHECK(dialog);
+        if (!dialog) return;
+        auto *field = dialog->findChild<QLineEdit *>();
+        auto *ok = dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);
+        field->setText(QStringLiteral("fast"));
+        ok->click();
+        CHECK(dialog->isVisible());
+        field->setText(QStringLiteral("0,5"));
+        ok->click();
+        CHECK(!dialog->isVisible());
+        if (dialog->isVisible()) dialog->close();
+    });
+    arguments->trigger();
+    CHECK(sent.size() == 1 && sent[0].size() == 1 && sent[0][0] == pxs::core::Value(0.5f));
+}
+
+// A row that wraps takes the height of its rows, and a hidden widget no room at all
+static void theFlowOfARow()
+{
+    QWidget row;
+    auto *flow = new pxs::FlowLayout(&row, 6);
+    flow->setContentsMargins(10, 10, 10, 10);
+    std::vector<QWidget *> widgets;
+    for (int i = 0; i < 3; ++i) {
+        widgets.push_back(new QWidget);
+        widgets.back()->setFixedSize(50, 20);
+        flow->addWidget(widgets.back());
+    }
+    widgets[1]->hide();
+    row.resize(200, 40);
+    row.show();
+    QApplication::processEvents();
+    CHECK(flow->heightForWidth(200) == 40 && flow->heightForWidth(70) == 66);
+    CHECK(widgets[0]->x() == 10 && widgets[2]->x() == 66);
+}
+
 // Two quick right clicks on a key ask for its menu: only the left button deletes it with a double click
 static void onlyTheLeftButtonDeletesAKey()
 {
@@ -253,6 +340,61 @@ static void colorKeyGoneWhilePicking()
     }
     CHECK(opened);
     CHECK(edits == 0);
+}
+
+// Fit and All change what is seen of the axis shown, not the axis: once the rows are made again (an undo, another duration), it is still this one
+static void theAxisShownStaysAfterAFit(pxs::core::animation::Host &host)
+{
+    pxs::core::animation::Animation timeline;
+    timeline.id = 1;
+    pxs::core::animation::Track point;
+    point.name = "point";
+    point.path = "position";
+    point.axes = {named("x"), named("y")};
+    timeline.tracks = {point};
+    CHECK(timeline.tracks.front().isPoint());
+    for (const auto *button : {"Fit", "All"}) {
+        Editor editor(&host, &timeline);
+        editor.resize(900, 400);
+        editor.show();
+        editor.reload();
+        QApplication::processEvents();
+        const auto axis = [&editor] {
+            QComboBox *shown = nullptr;
+            for (auto *box : editor.findChildren<QComboBox *>(QStringLiteral("xyAnimationAxis")))
+                if (box->isVisibleTo(&editor)) shown = box;
+            return shown;
+        };
+        CHECK(axis());
+        if (!axis()) return;
+        axis()->setCurrentIndex(1);
+        emit axis()->activated(1);
+        for (auto *b : editor.findChildren<QPushButton *>())
+            if (b->text() == QLatin1String(button)) b->click();
+        timeline.duration += 1;
+        editor.reload();
+        QApplication::processEvents();
+        CHECK(axis() && axis()->currentIndex() == 1);
+    }
+}
+
+// A key put before the one that starts from the current value: that one is not the first any more, and says so
+static void onlyTheFirstKeyStartsFromTheCurrentValue()
+{
+    auto track = named("t");
+    track.keys.front().t = 1;
+    track.keys.front().isCurrentValue = true;
+    CurveLane curve;
+    curve.setTrack(track, 4, 0, 10);
+    curve.setView(0, 4, 0, 10);
+    curve.resize(600, 120);
+    curve.show();
+    pxs::core::animation::Track edited;
+    QObject::connect(&curve, &CurveLane::edited, &curve, [&](const pxs::core::animation::Track &t, int) { edited = t; });
+    const QPointF at(CurveLane::kMargin + 20, 60);
+    QMouseEvent press(QEvent::MouseButtonPress, at, curve.mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(&curve, &press);
+    CHECK(edited.keys.size() == 3 && !edited.keys[0].isCurrentValue && !edited.keys[1].isCurrentValue);
 }
 
 // 12 passes typed: they are not 1 pass on the way there, which would end what plays
@@ -536,7 +678,12 @@ int main(int argc, char **argv)
     nameTypedWhileTheRowGoes(host);
     keysGoneWhileTheMenuIsOpen();
     onlyTheLeftButtonDeletesAKey();
+    aSlantedWheelScrollsTheTracks();
+    anArgumentTyped();
+    theFlowOfARow();
     passesTypedAreTakenWhole(host);
+    theAxisShownStaysAfterAFit(host);
+    onlyTheFirstKeyStartsFromTheCurrentValue();
 
     if (failures) std::fprintf(stderr, "timelineview: %d check(s) failed\n", failures);
     else std::printf("timelineview: ok\n");

@@ -1,4 +1,5 @@
 #include <QCoreApplication>
+#include <pxs/Convert.h>
 #include <pxs/Theme.h>
 #include <pxs/Popup.h>
 #include "pxs/PresetView.h"
@@ -238,10 +239,9 @@ void addParameterEditors(QTreeWidget &tree, QTreeWidgetItem &item, const std::st
                     QJsonArray args;
                     if (scalar.isString()) args.append(edit->text());
                     else if (scalar.isDouble()) {
-                        bool ok = false;
-                        const double parsed = text.toDouble(&ok);
-                        if (!ok || !std::isfinite(parsed)) return;
-                        args.append(parsed);
+                        const auto parsed = convert::numberTyped(text);
+                        if (!parsed) return;
+                        args.append(*parsed);
                     } else if (scalar.isBool()) {
                         if (text != QStringLiteral("true") && text != QStringLiteral("false")) return;
                         args.append(text == QStringLiteral("true"));
@@ -251,10 +251,9 @@ void addParameterEditors(QTreeWidget &tree, QTreeWidgetItem &item, const std::st
                 }
             } else if (text.isEmpty()) target.erase(path);
             else {
-                bool ok = false;
-                const double seconds = text.toDouble(&ok);
-                if (!ok || !(seconds >= 0 && seconds <= 3600)) return;
-                target[path] = seconds;
+                const auto seconds = convert::numberTyped(text);
+                if (!seconds || *seconds < 0 || *seconds > 3600) return;
+                target[path] = *seconds;
             }
             changed();
         });
@@ -714,7 +713,8 @@ void PresetView::selectPreset(int index)
 
 void PresetView::refreshPresetsList()
 {
-    const int current = m_presetList->currentRow();
+    const int row = m_presetList->currentRow();
+    const auto id = m_presetList->currentItem() ? m_presetList->currentItem()->data(Qt::UserRole).toByteArray().toStdString() : std::string();
     m_presetList->clear();
     for (size_t i = 0; i < m_library.size(); ++i) {
         const auto &p = m_library.presets()[i];
@@ -724,8 +724,9 @@ void PresetView::refreshPresetsList()
         item->setData(Qt::UserRole, QByteArray::fromStdString(p.id));
         m_presetList->addItem(item);
     }
-    if (current >= 0 && current < m_presetList->count()) m_presetList->setCurrentRow(current);
-    else if (m_presetList->count() > 0) m_presetList->setCurrentRow(0);
+    // The same preset, wherever it is now; gone, the one that took its row
+    const int kept = id.empty() ? -1 : indexOf(id);
+    if (m_presetList->count() > 0) m_presetList->setCurrentRow(kept >= 0 ? kept : std::clamp(row, 0, m_presetList->count() - 1));
     else showPresetDetails(-1);
 }
 

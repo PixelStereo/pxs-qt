@@ -127,13 +127,13 @@ int main(int argc, char **argv)
     // The sender: Art-Net unicast to the loopback, at its rate, with its own sequence; partial frames; state
     {
         QUdpSocket receiver;
-        CHECK(receiver.bind(QHostAddress::LocalHost, 46464));
+        CHECK(receiver.bind(QHostAddress::LocalHost, 0));
         Output o = Output::defaults(Protocol::ArtNet);
         o.id = 1;
         o.delivery = Delivery::Unicast;
         o.destinations = {"127.0.0.1"};
         o.interfaceAddress = "127.0.0.1";
-        o.port = 46464;
+        o.port = receiver.localPort();
         o.rate = 20;
         Sender sender;
         sender.follow({o});
@@ -186,13 +186,13 @@ int main(int argc, char **argv)
     // sACN: the identity, the per-channel priorities of the channels that are ours, and the end of the stream
     {
         QUdpSocket receiver;
-        CHECK(receiver.bind(QHostAddress::LocalHost, 46465));
+        CHECK(receiver.bind(QHostAddress::LocalHost, 0));
         Output o = Output::defaults(Protocol::Sacn);
         o.id = 5;
         o.delivery = Delivery::Unicast;
         o.destinations = {"127.0.0.1"};
         o.interfaceAddress = "127.0.0.1";
-        o.port = 46465;
+        o.port = receiver.localPort();
         o.rate = 10;
         o.priority = 120;
         o.sourceName = "Test console";
@@ -293,13 +293,13 @@ int main(int argc, char **argv)
     // A new identity set while the stream runs is the one that goes out, and the one that is known as ours
     {
         QUdpSocket receiver;
-        CHECK(receiver.bind(QHostAddress::LocalHost, 46466));
+        CHECK(receiver.bind(QHostAddress::LocalHost, 0));
         Output o = Output::defaults(Protocol::Sacn);
         o.id = 6;
         o.delivery = Delivery::Unicast;
         o.destinations = {"127.0.0.1"};
         o.interfaceAddress = "127.0.0.1";
-        o.port = 46466;
+        o.port = receiver.localPort();
         o.rate = 20;
         Sender sender;
         QByteArray levels(512, 0);

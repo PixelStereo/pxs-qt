@@ -43,9 +43,9 @@ inline constexpr int kCaption = 11, kBody = 13, kTitle = 15, kHeading = 21, kDis
 // Palette from this one.
 Palette graphite();
 
-// A softer version of the accent for filled sliders and signal meters.
 // The same colour, seen through
 inline QColor alpha(QColor colour, int opacity) { colour.setAlpha(opacity); return colour; }
+// A softer version of the accent for filled sliders and signal meters.
 QColor signalColor(const QColor &accent);
 QColor textOnFill(const Palette &palette);
 

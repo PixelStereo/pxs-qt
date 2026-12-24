@@ -96,7 +96,7 @@ private:
     void refresh();      // the step played, the one on standby, the times of the steps on their way
     void scheduleInspectorUpdate();
     void store();        // the rows, as edited, to the sequence (an undo step)
-    void apply(const Sequencer::Sequence &after, const QString &text);
+    void apply(Sequencer::Sequence after, const QString &text);
     bool editingCell() const; // a cell's editor has the keyboard: the rows are not made again under it
     bool typing() const; // a step being edited: Space and Escape are not GO and Stop all
 

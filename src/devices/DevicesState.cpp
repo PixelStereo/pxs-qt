@@ -17,7 +17,9 @@
 #include <algorithm>
 #include <cmath>
 #include <tuple>
+#include <map>
 #include <type_traits>
+#include <utility>
 #include "DevicesInternal.h"
 #include "Transports.h"
 #include "DmxBoard.h"
@@ -57,18 +59,21 @@ bool Devices::fromJson(const QJsonObject &json)
     m_receivers->clear();
     m_board->levels.clearLevels();
     m_memory->midi.clear();
+    std::map<std::uint64_t, std::uint64_t> moved; // the ids of the file, and those they have here
     for (const auto &entry : json.value("remembered_endpoints").toArray()) {
         auto endpoint = core::endpointFromJson(QJsonDocument(entry.toObject()).toJson(QJsonDocument::Compact).toStdString());
         if (!endpoint || endpoint->kind != Kind::OscQuery || endpoint->name.empty()) continue;
         endpoint->manual = false;
-        endpoint->id = 0; // the registry restores its id by the discovery name
-        m_registry.put(std::move(*endpoint));
+        const auto was = std::exchange(endpoint->id, 0); // the registry restores its id by the discovery name
+        moved[was] = m_registry.put(std::move(*endpoint));
     }
     for (const auto &entry : json.value("remembered_devices").toArray()) {
         auto device = core::fromJson(QJsonDocument(entry.toObject()).toJson(QJsonDocument::Compact).toStdString());
         if (!device || device->kind != Kind::OscQuery || device->name.empty() || announced(text(device->name))) continue;
         device->manual = false;
         device->id = 0;
+        for (Patch &p : device->patches)
+            if (const auto to = moved.find(p.endpoint); to != moved.end()) p.endpoint = to->second;
         m_registry.put(std::move(*device));
     }
     std::vector<pxs::dmx::Output> outputs;

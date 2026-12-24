@@ -154,6 +154,7 @@ int main(int argc, char **argv)
     QMenu *openRecent = nullptr;
     for (QAction *a : menu.fileMenu()->actions()) if (a->text() == "Open Recent") openRecent = a->menu();
     CHECK(openRecent && openRecent->actions().at(0)->text() == "a.pxs");
+    CHECK(openRecent->toolTipsVisible() && openRecent->actions().at(0)->toolTip() == first);
     openRecent->actions().at(1)->trigger();
     CHECK(recent.count() == 1 && recent.at(0).at(0).toString() == second);
     menu.clearRecentFiles();
