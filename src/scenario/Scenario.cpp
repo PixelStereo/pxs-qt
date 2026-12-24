@@ -14,12 +14,6 @@ namespace tl = core::timeline;
 namespace anim = core::animation;
 namespace logic = core::scenario;
 
-namespace {
-logic::Address coreAddress(const Address &address)
-{
-    return {address.device, address.path.toStdString()};
-}
-}
 
 Scenario::Scenario(devicemanager::Context &context, QObject *parent)
     : QObject(parent), m_context(context), m_seq(*this)
@@ -667,13 +661,8 @@ bool Scenario::armed(const Trigger &rule) const
 
 void Scenario::syncGraph()
 {
-    std::vector<logic::Rule> rules;
-    rules.reserve(size_t(m_triggers.size()));
-    for (const auto &t : m_triggers)
-        rules.push_back({coreAddress(t.source), coreAddress(t.target), t.timeline, t.other, t.onlyWhile,
-                         t.completed, t.threshold, t.debounce, t.mode, t.retrigger, t.edge});
     // An identical rule keeps its state: a launch waiting, its minimum interval
-    m_graph.setRules(std::move(rules));
+    m_graph.setRules(coreRules(m_triggers));
     seedGraph();
 }
 
@@ -800,16 +789,11 @@ void Scenario::input(const Address &source, double value, logic::Time time, bool
     for (const auto &variable : variables) {
         if (source != variable.source) continue;
         const Address destination{VariableHolder, QString::number(variable.id)};
-        double mapped = value;
-        if (variable.mapping) {
-            double ratio = (value - variable.inputLow) / (variable.inputHigh - variable.inputLow);
-            if (variable.clamp) ratio = qBound(0.0, ratio, 1.0);
-            mapped = std::lerp(variable.outputLow, variable.outputHigh, ratio);
-        }
-        if (!std::isfinite(mapped)) continue;
+        const auto mapped = variable.read(value);
+        if (!mapped) continue;
         m_received[variable.id] = {time, lasting};
-        if (variable.smoothing && this->value(destination)) m_variableTargets[variable.id] = mapped;
-        else evaluate(destination, mapped);
+        if (variable.smoothing && this->value(destination)) m_variableTargets[variable.id] = *mapped;
+        else evaluate(destination, *mapped);
     }
 }
 
@@ -924,10 +908,9 @@ void Scenario::advanceTimelines(double dt, logic::Time time)
         const double goal = target->second;
         const auto last = value(destination).value_or(goal);
         const QScopedValueRollback cause(m_cause, m_nextCause++);
-        const double next = std::lerp(last, goal, -std::expm1(-1000 * dt / variable.smoothing));
-        const bool settled = std::abs(next - goal) <= 1e-8 * std::max(1.0, std::abs(goal));
-        if (settled) m_variableTargets.erase(target);
-        evaluate(destination, settled ? goal : next);
+        const double next = variable.approach(last, goal, dt);
+        if (next == goal) m_variableTargets.erase(target);
+        evaluate(destination, next);
     }
     const auto status = [this](auto id) { return state(id); };
     const auto send = [this](const auto &decision) { dispatch(decision); };

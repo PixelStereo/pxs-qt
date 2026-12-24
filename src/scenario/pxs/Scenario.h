@@ -28,20 +28,12 @@ struct Address {
 inline constexpr quint64 VariableHolder = (quint64(1) << 53) - 1;
 inline constexpr quint64 TimelineHolder = VariableHolder - 1;
 
-struct Variable {
+struct Variable : core::scenario::Reading {
     quint64 id = 0;
     QString name;
     Address source;
-    bool mapping = false;
-    bool clamp = true;
-    double inputLow = 0, inputHigh = 1, outputLow = 0, outputHigh = 1;
-    int smoothing = 0; // response time in milliseconds
     // The same input read the same way: what is known of one holds for the other, whatever their names and their smoothing
-    bool sameSignal(const Variable &o) const
-    {
-        return source == o.source && mapping == o.mapping && clamp == o.clamp && inputLow == o.inputLow && inputHigh == o.inputHigh
-            && outputLow == o.outputLow && outputHigh == o.outputHigh;
-    }
+    bool sameSignal(const Variable &o) const { return source == o.source && sameMapping(o); }
 };
 
 struct Trigger {

@@ -144,12 +144,11 @@ bool Scenario::fromJson(const QJsonObject &object, const std::function<bool()> &
         if (!id || id >= TimelineHolder - 1 || loaded.contains(id) ||
             std::ranges::find(variables, id, &Variable::id) != variables.end()) return false;
         next = std::max(next, id + 1);
-        Variable variable{id, v["name"].toString(), readAddress(v["source"]), v["mapping"].toBool(),
-            v["clamp"].toBool(), v["inputLow"].toDouble(), v["inputHigh"].toDouble(),
-            v["outputLow"].toDouble(), v["outputHigh"].toDouble(), v["smoothing"].toInt(-1)};
+        Variable variable{{v["mapping"].toBool(), v["clamp"].toBool(), v["inputLow"].toDouble(), v["inputHigh"].toDouble(),
+            v["outputLow"].toDouble(), v["outputHigh"].toDouble(), v["smoothing"].toInt(-1)},
+            id, v["name"].toString(), readAddress(v["source"])};
         if (variable.name.isEmpty() || variable.source.device >= TimelineHolder ||
-            (variable.mapping && variable.inputLow == variable.inputHigh) ||
-            variable.smoothing < 0 || variable.smoothing > 60000) return false;
+            !variable.valid()) return false;
         variables.append(std::move(variable));
     }
     logic::Session session;
