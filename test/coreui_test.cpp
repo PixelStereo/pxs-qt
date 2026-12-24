@@ -5,6 +5,7 @@
 #include <pxs/UiPainter.h>
 #include <pxs/ui/multi.h>
 
+#include <QWheelEvent>
 #include <QApplication>
 #include <QImage>
 #include <QLineEdit>
@@ -281,6 +282,24 @@ static void gallery(const QString &directory)
     CHECK(page.grab().save(directory + QStringLiteral("/gallery.png")));
 }
 
+// The wheel over a control turns it, unless the page asked for the wheel to scroll
+static void wheeling()
+{
+    coreui::ControlWidget<ui::Slider> w;
+    w.resize(300, 48);
+    w.show();
+    w.control().value.setValue(0.5);
+    const auto turn = [&w] {
+        QWheelEvent e({150, 24}, w.mapToGlobal(QPointF(150, 24)), {}, {0, 120}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(&w, &e);
+        return e.isAccepted();
+    };
+    CHECK(turn() && w.control().value.value() > 0.5);
+    w.control().value.setValue(0.5);
+    w.setWheelEnabled(false);
+    CHECK(!turn() && w.control().value.value() == 0.5);
+}
+
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
@@ -292,6 +311,7 @@ int main(int argc, char **argv)
     others();
     touching();
     disabled();
+    wheeling();
     if (argc > 1) gallery(QString::fromLocal8Bit(argv[1]));
     return failures == 0 ? 0 : 1;
 }

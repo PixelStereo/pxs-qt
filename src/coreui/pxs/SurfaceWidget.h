@@ -49,6 +49,8 @@ public:
     ui::Control *controlAt(QPointF p) const;
     // Instead of the application's palette
     void setTheme(const std::optional<ui::Theme> &theme);
+    // Off: the wheel scrolls what holds the widget, it changes no value (see ignoreWheelOnFields)
+    void setWheelEnabled(bool on) { m_wheel = on; }
     // The text entry over a control's textRect(), as a tap on its value opens it
     void type(ui::Control &control);
 
@@ -86,6 +88,7 @@ private:
     std::optional<ui::Theme> m_theme;
     QElapsedTimer m_clock;
     QTimer m_timer;
+    bool m_wheel = true;
     double m_ticked = 0;
     QPointer<QLineEdit> m_edit;
     ui::Control *m_typed = nullptr;

@@ -1,6 +1,7 @@
 #include "Fields.h"
 #include <pxs/Speed.h>
 #include <pxs/Theme.h>
+#include <pxs/UiPainter.h>
 
 #include <QAbstractSlider>
 #include <QApplication>
@@ -21,6 +22,10 @@ namespace pxs {
 namespace {
 QColor accentColor() { return QApplication::palette().color(QPalette::Link); }
 bool g_snapping = true;
+ui::Modifiers modifiersOf(const QMouseEvent *e)
+{
+    return {e->modifiers().testFlag(Qt::ShiftModifier), e->modifiers().testFlag(Qt::AltModifier)};
+}
 } // namespace
 
 namespace {
@@ -176,7 +181,7 @@ QSize IntBox::sizeHint() const
 
 namespace {
 constexpr int kFieldHeight = 20;
-const QColor kTick(255, 255, 255, 38), kBorder(0, 0, 0, 90);
+const QColor kBorder(0, 0, 0, 90);
 
 // Flat field at the end of a bar: the value, typed, with its unit and no spin buttons.
 QDoubleSpinBox *valueField(QWidget *parent, Qt::Alignment align = Qt::AlignRight)
@@ -204,11 +209,17 @@ SliderField::SliderField(QWidget *parent) : QWidget(parent)
     setFixedHeight(kFieldHeight);
     setFocusPolicy(Qt::StrongFocus);
     setCursor(Qt::SizeHorCursor);
+    m_bar.style = ui::Slider::Style::Bar;
+    m_bar.value.setRange(0, 1);
+    m_bar.onEdit = [this](ui::Edit e) {
+        if (e == ui::Edit::Update || e == ui::Edit::Cancel) edited();
+        if (e == ui::Edit::End || e == ui::Edit::Cancel) emit editingFinished(value());
+    };
     m_spin = valueField(this);
     m_spin->setRange(0, 1);
     connect(m_spin, &QDoubleSpinBox::valueChanged, this, [this](double v) {
-        if (std::abs(v - m_value) < 1e-12) return;
-        m_value = v;
+        if (std::abs(v - value()) < 1e-12) return;
+        m_bar.value.setValue(v);
         update();
         emit valueEdited(v);
         emit editingFinished(v);
@@ -227,38 +238,45 @@ template <class F> double quietly(QDoubleSpinBox *spin, F &&setUp)
 
 void SliderField::setRange(double min, double max)
 {
-    m_min = min;
-    m_max = std::max(max, min + 1e-9);
-    m_value = quietly(m_spin, [&] { m_spin->setRange(min, max); });
-    m_origin = std::clamp(m_origin, m_min, m_max);
+    const double v = quietly(m_spin, [&] { m_spin->setRange(min, max); });
+    m_bar.value.setRange(min, std::max(max, min + 1e-9));
+    m_bar.value.setValue(v);
     resizeEvent(nullptr);
-    update();
 }
 void SliderField::setTypedRange(double min, double max)
 {
-    m_value = quietly(m_spin, [&] { m_spin->setRange(min, max); });
+    const double v = quietly(m_spin, [&] { m_spin->setRange(min, max); });
+    m_bar.value.setLimits(min, max);
+    m_bar.value.setValue(v);
     resizeEvent(nullptr);
 }
 void SliderField::setDecimals(int d)
 {
-    m_value = quietly(m_spin, [&] { m_spin->setDecimals(d); });
+    m_bar.value.setValue(quietly(m_spin, [&] { m_spin->setDecimals(d); }));
+    m_bar.value.decimals = m_spin->decimals();
     resizeEvent(nullptr);
 }
 void SliderField::setSuffix(const QString &s) { m_spin->setSuffix(s); resizeEvent(nullptr); }
 void SliderField::setSingleStep(double s) { m_spin->setSingleStep(s); }
-void SliderField::setTicks(int n) { m_ticks = n; update(); }
+void SliderField::setTicks(int n) { m_bar.ticks = n; update(); }
 void SliderField::setSnaps(const std::vector<double> &v) { m_snaps = v; }
-void SliderField::setGradient(const QGradientStops &stops) { m_gradient = stops; update(); }
+void SliderField::setGradient(const QGradientStops &stops)
+{
+    m_bar.gradient.clear();
+    for (const auto &[at, c] : stops)
+        m_bar.gradient.emplace_back(at, ui::Color{static_cast<std::uint8_t>(c.red()), static_cast<std::uint8_t>(c.green()),
+                                                  static_cast<std::uint8_t>(c.blue()), static_cast<std::uint8_t>(c.alpha())});
+    update();
+}
 void SliderField::setMutedFill(bool on) { m_mutedFill = on; update(); }
-void SliderField::setOrigin(double v) { m_origin = std::clamp(v, m_min, m_max); update(); }
+void SliderField::setOrigin(double v) { m_bar.origin = v; update(); }
 
 void SliderField::setValue(double v)
 {
     v = std::clamp(v, m_spin->minimum(), m_spin->maximum());
-    if (std::abs(v - m_value) < 1e-12) return;
-    m_value = v;
-    QSignalBlocker b(m_spin);
-    m_spin->setValue(v);
+    if (std::abs(v - value()) < 1e-12) return;
+    m_bar.value.setValue(v);
+    quietly(m_spin, [&] { m_spin->setValue(v); });
     update();
 }
 
@@ -281,6 +299,7 @@ void SliderField::resizeEvent(QResizeEvent *)
         w = width();
     m_spin->setFixedHeight(height() - 2);
     m_spin->setGeometry(width() - w, 1, w, height() - 2);
+    m_bar.setBounds({0, 1, std::max(0., width() - w - 4.), height() - 2.});
     update();
 }
 
@@ -303,7 +322,7 @@ void SliderField::setNumberOnly(bool on)
 void SliderField::mouseDoubleClickEvent(QMouseEvent *)
 {
     if (!m_numberOnly || !isEnabled()) return;
-    m_drag = false;
+    m_sliding = false;
     m_spin->setAttribute(Qt::WA_TransparentForMouseEvents, false);
     m_spin->setFocus(Qt::MouseFocusReason);
     m_spin->selectAll();
@@ -311,131 +330,76 @@ void SliderField::mouseDoubleClickEvent(QMouseEvent *)
 
 int SliderField::decimals() const { return m_spin->decimals(); }
 
-QRectF SliderField::bar() const { if (m_numberOnly) return QRectF(); return QRectF(0, 1, width() - m_spin->width() - 4, height() - 2); }
-
 void SliderField::setCompact(bool on) { setFixedHeight(on ? kFieldHeight - 4 : kFieldHeight); }
 double SliderField::positionOf(double v) const
 {
-    const auto range = displayRange();
-    return range.logarithmic() ? range.toFraction(v) : (v - m_min) / (m_max - m_min);
+    const auto &range = m_bar.value.range;
+    return range.logarithmic() ? range.toFraction(v) : (v - range.min) / (range.max - range.min);
 }
 double SliderField::valueOf(double position) const
 {
-    const auto range = displayRange();
-    return range.logarithmic() ? range.fromFraction(position) : m_min + position * (m_max - m_min);
+    const auto &range = m_bar.value.range;
+    return range.logarithmic() ? range.fromFraction(position) : range.min + position * (range.max - range.min);
 }
 
-void SliderField::apply(double v, bool finished)
+void SliderField::edited()
 {
-    v = std::clamp(v, m_spin->minimum(), m_spin->maximum());
-    const double q = std::pow(10, m_spin->decimals());
-    v = std::round(v * q) / q;
-    if (std::abs(v - m_value) > 1e-12) {
-        m_value = v;
-        QSignalBlocker b(m_spin);
-        m_spin->setValue(v);
-        update();
-        emit valueEdited(v);
-    }
-    if (finished) emit editingFinished(m_value);
+    quietly(m_spin, [this] { m_spin->setValue(value()); });
+    update();
+    emit valueEdited(value());
 }
 
 void SliderField::paintEvent(QPaintEvent *)
 {
     if (m_numberOnly) return;
-    QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing);
-    const QRectF r = bar();
-    p.setPen(Qt::NoPen);
-    p.setBrush(pxs::current().dark);
-    p.drawRoundedRect(r, 3, 3);
-    const auto range = displayRange();
-    auto xOf = [&](double v) { return r.left() + range.toFraction(v) * r.width(); };
-    const double x0 = xOf(m_origin), xv = xOf(m_value);
-    if (!m_gradient.isEmpty()) {
-        // Color bar: the whole track shows the scale, and the value is a marker on it
-        QLinearGradient grad(r.topLeft(), r.topRight());
-        grad.setStops(m_gradient);
-        p.setBrush(grad);
-        p.setOpacity(isEnabled() ? 1.0 : 0.4);
-        p.drawRoundedRect(r, 3, 3);
-        p.setOpacity(1.0);
-    } else {
-        auto fill = m_mutedFill ? pxs::signalColor(accentColor()) : accentColor();
-        fill.setAlpha(isEnabled() ? 210 : 80);
-        p.setBrush(fill);
-        p.drawRoundedRect(QRectF(QPointF(std::min(x0, xv), r.top()), QPointF(std::max(x0, xv), r.bottom())), 3, 3);
-    }
-    if (m_ticks > 1) {
-        p.setPen(QPen(kTick, 1));
-        for (int i = 1; i < m_ticks; ++i) {
-            const double x = r.left() + r.width() * i / m_ticks;
-            p.drawLine(QPointF(x, r.top() + 3), QPointF(x, r.bottom() - 3));
-        }
-    }
-    if (!m_gradient.isEmpty()) {
-        p.setPen(QPen(pxs::current().shadow, 3));
-        p.drawLine(QPointF(xv, r.top() + 1), QPointF(xv, r.bottom() - 1));
-        p.setPen(QPen(pxs::current().text, 1.4));
-        p.drawLine(QPointF(xv, r.top() + 1), QPointF(xv, r.bottom() - 1));
-    }
-    p.setPen(QPen(kBorder, 1));
-    p.setBrush(Qt::NoBrush);
-    p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 3, 3);
-    if (hasFocus()) {
-        {
-        QColor c = accentColor();
-        c.setAlpha(140);
-        p.setPen(QPen(c, 1));
-    }
-        p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 3, 3);
-    }
+    const QColor accent = m_mutedFill ? pxs::signalColor(accentColor()) : accentColor();
+    ui::Theme theme = coreui::themeFrom(pxs::current());
+    theme.accent = {static_cast<std::uint8_t>(accent.red()), static_cast<std::uint8_t>(accent.green()), static_cast<std::uint8_t>(accent.blue()), 255};
+    m_bar.enabled = isEnabled();
+    m_bar.focused = hasFocus();
+    ui::DrawList commands;
+    m_bar.paint(theme, commands);
+    QPainter painter(this);
+    coreui::paint(painter, commands);
 }
+
+// The whole height of the widget is the bar's to the hand
+ui::Point SliderField::at(const QMouseEvent *e) const { return {e->position().x(), m_bar.bounds().center().y}; }
 
 void SliderField::mousePressEvent(QMouseEvent *e)
 {
+    if (e->button() != Qt::LeftButton || !isEnabled()) return;
     if (m_numberOnly) {
-        if (e->button() != Qt::LeftButton || !isEnabled()) return;
-        m_drag = true;
+        m_sliding = true;
         m_lastX = e->position().x();
-        m_position = positionOf(m_value);
+        m_position = positionOf(value());
         setFocus(Qt::MouseFocusReason);
         return;
     }
-    if (e->button() != Qt::LeftButton || !isEnabled() || e->position().x() > bar().right()) return;
-    m_drag = true;
-    setFocus(Qt::MouseFocusReason);
-    m_lastX = e->position().x();
-    m_position = std::clamp((m_lastX - bar().left()) / std::max(1.0, bar().width()), 0.0, 1.0);
-    apply(valueOf(m_position), false);
+    if (!m_bar.bounds().contains(at(e))) return;
+    setFocus(Qt::MouseFocusReason); // first: what was being typed is taken, then the hand's value replaces it
+    m_bar.enabled = true;
+    m_bar.snaps = g_snapping ? m_snaps : std::vector<double>{};
+    m_bar.press(at(e), modifiersOf(e));
 }
 void SliderField::mouseMoveEvent(QMouseEvent *e)
 {
-    if (!m_drag) return;
-    // From where the value is with Shift (speed()): each move counts for what it is, whenever the key goes down or up
-    const double by = speed(e->modifiers());
-    const double moved = (e->position().x() - m_lastX) * by;
-    m_lastX = e->position().x();
-    if (m_numberOnly) { // the whole range over 160 px
-        m_position += moved / 160.0;
-        return apply(valueOf(m_position), false);
+    if (m_sliding) { // the whole range over 160 px
+        m_position += (e->position().x() - m_lastX) * speed(e->modifiers()) / 160.0;
+        m_lastX = e->position().x();
+        if (m_bar.value.edit(valueOf(m_position))) edited();
+        return;
     }
-    const QRectF r = bar();
-    const double width = std::max(1.0, r.width());
-    m_position = std::clamp(by != 1 ? m_position + moved / width : (m_lastX - r.left()) / width, 0.0, 1.0);
-    if (by != 1) return apply(valueOf(m_position), false);
-    // Under the cursor, and the notable values catch it (magnetism), so they can be hit on a wide range
-    double best = valueOf(m_position);
-    if (g_snapping)
-        for (double snap : m_snaps)
-            if (snap >= m_min && snap <= m_max && std::abs(m_position - positionOf(snap)) < 0.012) best = snap;
-    apply(best, false);
+    m_bar.move(at(e), modifiersOf(e));
 }
 void SliderField::mouseReleaseEvent(QMouseEvent *e)
 {
-    if (!m_drag || e->button() != Qt::LeftButton) return;
-    m_drag = false;
-    emit editingFinished(m_value);
+    if (e->button() != Qt::LeftButton) return;
+    if (m_sliding) {
+        m_sliding = false;
+        emit editingFinished(value());
+    }
+    m_bar.release();
 }
 namespace {
 class WheelPassThrough : public QObject
@@ -613,7 +577,7 @@ void RangeField::mouseReleaseEvent(QMouseEvent *e)
 
 bool SliderField::isEditing() const
 {
-    return m_drag || m_spin->hasFocus() || [this] {
+    return isDragging() || m_spin->hasFocus() || [this] {
         const auto *edit = m_spin->findChild<QLineEdit *>();
         return edit && edit->hasFocus();
     }();

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <pxs/core/tree/display_range.h>
+#include <pxs/ui/controls.h>
 
 // The number fields of the Pixel Stereo applications:
 //   SliderField  one number, one control: a bar dragged, the value typed at its right end
@@ -33,7 +34,7 @@ class SliderField : public QWidget
 public:
     explicit SliderField(QWidget *parent = nullptr);
     void setRange(double min, double max);
-    void setDisplayScale(pxs::core::tree::DisplayScale scale) { m_displayScale = scale; update(); }
+    void setDisplayScale(pxs::core::tree::DisplayScale scale) { m_bar.value.range.scale = scale; update(); }
     // Widens what the field accepts beyond the bar: the bar covers the useful range, extreme values are typed
     void setTypedRange(double min, double max);
     void setDecimals(int d);
@@ -50,11 +51,11 @@ public:
     void setValue(double v);           // no signal
     void setCompact(bool on);          // a lower bar (the channels of a color)
     void setNumberOnly(bool on);       // no bar: the number alone, dragged sideways to change it, double-clicked to type
-    double value() const { return m_value; }
-    double minimum() const { return m_min; }
-    double maximum() const { return m_max; }
+    double value() const { return m_bar.value.value(); }
+    double minimum() const { return m_bar.value.range.min; }
+    double maximum() const { return m_bar.value.range.max; }
     int decimals() const;
-    bool isDragging() const { return m_drag; }
+    bool isDragging() const { return m_sliding || m_bar.isEditing(); }
     // Being dragged, or its number is being typed or dragged: a live value must not overwrite it meanwhile
     bool isEditing() const;
     void setSpecialValueText(const QString &text); // shown instead of the minimum (an "Auto", an "Off")
@@ -76,20 +77,18 @@ protected:
     void resizeEvent(QResizeEvent *e) override;
 
 private:
-    QRectF bar() const;
-    pxs::core::tree::DisplayRange displayRange() const { return {m_min, m_max, m_displayScale}; }
-    double positionOf(double v) const; // along the bar, 0 to 1; past its ends for a typed value on a linear scale
+    // Along the bar, 0 to 1; past its ends for a typed value on a linear scale: what a number alone is dragged through
+    double positionOf(double v) const;
     double valueOf(double position) const;
-    void apply(double v, bool finished);
+    void edited(); // by the hand: the number follows, and it is said
+    ui::Point at(const QMouseEvent *e) const;
+    ui::Slider m_bar; // the value, its range, the drag and the drawing are pxs-core's; the number beside it is Qt's
     class QDoubleSpinBox *m_spin;
-    double m_value = 0, m_min = 0, m_max = 1, m_origin = 0;
-    pxs::core::tree::DisplayScale m_displayScale = pxs::core::tree::DisplayScale::Linear;
-    int m_ticks = 0;
-    int m_readoutWidth = 0;
-    bool m_drag = false, m_numberOnly = false, m_mutedFill = false;
-    double m_lastX = 0, m_position = 0; // of the drag: the cursor, and where the value stands before it is rounded
     std::vector<double> m_snaps;
-    QGradientStops m_gradient;
+    int m_readoutWidth = 0;
+    bool m_numberOnly = false, m_mutedFill = false;
+    bool m_sliding = false; // the number alone, dragged
+    double m_lastX = 0, m_position = 0; // of that drag: the cursor, and where the value stands before it is rounded
 };
 
 // Two numbers on one bar: the chosen range is highlighted between two handles, with its bounds typed at
