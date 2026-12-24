@@ -111,7 +111,7 @@ void Receivers::syncDmx()
     for (const auto &[key, universes] : desired) {
         const auto [sacn, port, index] = key;
         if (!m_dmxReceivers.count(key)) {
-            auto monitor = std::make_unique<pxs::dmx::Monitor>();
+            auto monitor = std::make_unique<pxs::dmx::Monitor>(m_host.loop);
             monitor->setPorts(port, port);
             if (!monitor->start(QNetworkInterface::interfaceFromIndex(index), nullptr, !sacn, sacn)) continue;
             monitor->setOwnSource([this](const pxs::dmx::Frame &frame, const QHostAddress &from, quint16 sourcePort) {

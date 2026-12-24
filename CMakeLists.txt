@@ -282,7 +282,7 @@ target_link_libraries(pxs_dmx INTERFACE Qt6::Core pxs-core::dmx)
 add_library(pxs_dmxnet STATIC src/dmx/DmxNet.cpp src/dmx/pxs/DmxNet.h)
 add_library(pxs::dmxnet ALIAS pxs_dmxnet)
 set_target_properties(pxs_dmxnet PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
-target_link_libraries(pxs_dmxnet PUBLIC pxs::dmx pxs-core::timecode Qt6::Network)
+target_link_libraries(pxs_dmxnet PUBLIC pxs::dmx pxs-core::dmx_net Qt6::Network)
 
 # The DMX outputs of an application: settings, routing, and the Sender that streams the universes on a thread of its own. Art-Net and sACN.
 add_library(pxs_dmxout INTERFACE)
