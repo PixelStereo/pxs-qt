@@ -222,6 +222,35 @@ static void aSlantedWheelScrollsTheTracks()
     }
 }
 
+// A key added is the one selected, however many the lane already holds: Delete takes that one off again
+static void theKeyAddedIsSelected()
+{
+    EventLane lane;
+    pxs::core::animation::Track track;
+    track.mode = pxs::core::animation::Mode::Events;
+    lane.setTrack(track, 4);
+    lane.setView(0, 4);
+    lane.resize(600, 120);
+    lane.show();
+    QObject::connect(&lane, &EventLane::edited, &lane, [&](const pxs::core::animation::Track &t) { track = t; });
+    const auto mouse = [&lane](QEvent::Type type, double x, Qt::MouseButtons buttons) {
+        const QPointF at(x, 40);
+        QMouseEvent event(type, at, lane.mapToGlobal(at), Qt::LeftButton, buttons, Qt::NoModifier);
+        QApplication::sendEvent(&lane, &event);
+    };
+    for (std::size_t i = 0; i < 9; ++i) { // the vector of keys moves several times on the way
+        for (const double x : {40. + 50 * double(i), 60. + 50 * double(i)}) {
+            mouse(QEvent::MouseButtonPress, x, Qt::LeftButton);
+            mouse(QEvent::MouseButtonRelease, x, Qt::NoButton);
+        }
+        CHECK(track.keys.size() == i + 2);
+        const double kept = track.keys[i].t;
+        QKeyEvent remove(QEvent::KeyPress, Qt::Key_Delete, Qt::NoModifier);
+        QApplication::sendEvent(&lane, &remove);
+        CHECK(track.keys.size() == i + 1 && track.keys.back().t == kept);
+    }
+}
+
 // The arguments of a flag: a decimal comma is one, and what is no number is not sent as 0
 static void anArgumentTyped()
 {
@@ -679,6 +708,7 @@ int main(int argc, char **argv)
     keysGoneWhileTheMenuIsOpen();
     onlyTheLeftButtonDeletesAKey();
     aSlantedWheelScrollsTheTracks();
+    theKeyAddedIsSelected();
     anArgumentTyped();
     theFlowOfARow();
     passesTypedAreTakenWhole(host);

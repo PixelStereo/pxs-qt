@@ -63,7 +63,8 @@ void KeyLane::changed()
 int KeyLane::insertKey(const Key &key)
 {
     const auto at = std::lower_bound(m_track.keys.begin(), m_track.keys.end(), key.t, [](const Key &k, double t) { return k.t < t; });
-    return m_selected = int(m_track.keys.insert(at, key) - m_track.keys.begin());
+    const auto added = m_track.keys.insert(at, key); // before begin(): it may move them all
+    return m_selected = int(added - m_track.keys.begin());
 }
 
 void KeyLane::removeKey(int key)
