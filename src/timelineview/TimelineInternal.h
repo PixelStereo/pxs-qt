@@ -1,6 +1,7 @@
 #pragma once
 // What the files of the timeline editor share and nobody else sees: the colours, the helpers of numbers and times, the way a track is
 // compared. Not an interface: the editor is pxs/TimelineEditor.h.
+#include <pxs/CurveScale.h>
 #include <pxs/Theme.h>
 #include <pxs/TimelineEditor.h>
 #include <pxs/FlowLayout.h>
@@ -46,6 +47,9 @@ using namespace pxs;
 using namespace pxs::interaction;
 using namespace pxs::timeline;
 using pxs::ResetLabel;
+using curveview::num;
+using curveview::startsFromCurrent;
+using curveview::tickStep;
 
 inline QColor kCurve() { return pxs::current().link; }
 inline QColor kWave() { return pxs::current().warn; }
@@ -74,24 +78,6 @@ inline double playbackClockAt(const pxs::core::animation::Animation &a, double p
     if (a.loop != pxs::core::timeline::Loop::Once && position == (backwards ? 0.0 : a.duration) && clock > 0)
         clock = std::nextafter(clock, 0.0);
     return clock;
-}
-
-
-inline QString num(double v)
-{
-    return std::abs(v) >= 100 ? QString::number(v, 'f', 0) : QString::number(v, 'f', std::abs(v) >= 10 ? 1 : 2);
-}
-
-// A step between the ticks of the seconds, at least `px` pixels apart
-inline double tickStep(double duration, double width, double px)
-{
-    const double minimum = std::max(0.0, duration) * px / std::max(1.0, width);
-    for (double s : {0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0,
-                     1200.0, 1800.0, 3600.0, 7200.0, 14400.0, 21600.0, 43200.0, 86400.0})
-        if (s >= minimum) return s;
-    double step = 86400;
-    while (step < minimum && std::isfinite(step * 2)) step *= 2;
-    return step;
 }
 
 inline bool sameKeys(const std::vector<pxs::core::timeline::Key> &a, const std::vector<pxs::core::timeline::Key> &b)
@@ -159,7 +145,5 @@ inline bool canOverlay(const pxs::core::animation::Track &track)
 {
     return !track.color && !track.isEvents() && !track.isPoint();
 }
-
-inline bool startsFromCurrent(const pxs::core::animation::Track &t) { return !t.oscillating && !t.keys.empty() && t.keys.front().isCurrentValue; }
 
 } // namespace pxs::timelineview

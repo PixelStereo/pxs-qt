@@ -1,4 +1,5 @@
 #include <pxs/Theme.h>
+#include "NetworkCards.h"
 #include <pxs/devicemanager/DmxOutputs.h>
 
 #include <pxs/devicemanager/Ports.h>
@@ -13,7 +14,6 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
-#include <QNetworkInterface>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScrollArea>
@@ -355,22 +355,7 @@ void DmxOutputs::refreshForm()
     m_mode->setCurrentIndex(unicast ? 1 : 0);
     m_mode->setToolTip(art ? tr("Broadcast: to every node of the card's network; unicast: to the addresses given")
                            : tr("Multicast: each universe to its group (239.255.x.y); unicast: to the addresses given"));
-    // This machine's network cards (up, with an IPv4 address), and the one chosen if it is not here
-    m_interface->clear();
-    m_interface->addItem(tr("Any (the system's choice)"), QString());
-    for (const QNetworkInterface &i : QNetworkInterface::allInterfaces()) {
-        if (!(i.flags() & QNetworkInterface::IsUp)) continue;
-        for (const QNetworkAddressEntry &e : i.addressEntries())
-            if (e.ip().protocol() == QAbstractSocket::IPv4Protocol)
-                m_interface->addItem(QStringLiteral("%1 · %2").arg(i.humanReadableName(), e.ip().toString()), e.ip().toString());
-    }
-    const QString card = qs(o.interfaceAddress);
-    int at = m_interface->findData(card);
-    if (at < 0) {
-        m_interface->addItem(tr("%1 (not on this machine)").arg(card), card);
-        at = m_interface->count() - 1;
-    }
-    m_interface->setCurrentIndex(at);
+    listNetworkCards(*m_interface, tr("Any (the system's choice)"), qs(o.interfaceAddress));
     if (!same || !m_addresses->hasFocus()) m_addresses->setText(addressText(o));
     m_port->setValue(o.port);
     m_rate->setRange(1, int(o.maxRate()));

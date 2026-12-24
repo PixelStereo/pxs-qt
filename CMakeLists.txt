@@ -299,7 +299,7 @@ target_include_directories(pxs_dmxview PUBLIC src/dmxview)
 target_link_libraries(pxs_dmxview PUBLIC Qt6::Widgets)
 
 # Curves on screen: the keys of an animation track (click, drag, draw, easings, Bézier) and the ADSR envelope to take in the hand. Qt Widgets.
-add_library(pxs_curveview STATIC src/curveview/CurveLane.cpp src/curveview/pxs/CurveLane.h src/curveview/pxs/AdsrCurve.h)
+add_library(pxs_curveview STATIC src/curveview/CurveLane.cpp src/curveview/pxs/CurveLane.h src/curveview/pxs/CurveScale.h src/curveview/pxs/AdsrCurve.h)
 add_library(pxs::curveview ALIAS pxs_curveview)
 target_link_libraries(pxs_curveview PUBLIC pxs::theme)
 set_target_properties(pxs_curveview PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
