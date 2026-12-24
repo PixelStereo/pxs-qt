@@ -1,25 +1,14 @@
 // Devices: what comes in: the receivers of OSC, MIDI and DMX, and the routing of pxs-core over the devices.
-#include <pxs/Devices.h>
-
-#include <pxs/Client.h>
-#include <pxs/DmxNet.h>
-#include <pxs/Midi.h>
-#include <pxs/core/dmx/frame.h>
-
-#include <QHostInfo>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QNetworkInterface>
-#include <QTimer>
-
-#include <algorithm>
-#include <cmath>
-#include <tuple>
-#include <type_traits>
 #include "DevicesInternal.h"
 #include "Transports.h"
 #include "Receivers.h"
 #include "SendState.h"
+
+#include <pxs/core/dmx/frame.h>
+
+#include <QTimer>
+
+#include <utility>
 
 namespace pxs::devices {
 

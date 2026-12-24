@@ -1,25 +1,12 @@
 // Devices: what goes out: the DMX outputs, the sends of values and events.
-#include <pxs/Devices.h>
-
-#include <pxs/Client.h>
-#include <pxs/DmxNet.h>
-#include <pxs/Midi.h>
-#include <pxs/core/dmx/frame.h>
-#include <pxs/core/tree/osc_bridge.h>
-
-#include <QHostInfo>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QNetworkInterface>
-#include <QTimer>
-
-#include <algorithm>
-#include <cmath>
-#include <tuple>
-#include <type_traits>
 #include "DevicesInternal.h"
 #include "Transports.h"
 #include "SendState.h"
+
+#include <pxs/DmxNet.h>
+#include <pxs/core/tree/osc_bridge.h>
+
+#include <cmath>
 
 namespace pxs::devices {
 

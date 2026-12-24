@@ -1,27 +1,18 @@
 // Devices: the endpoints and how they are reached: discovery, OSCQuery clients, resolving, status.
-#include <pxs/Devices.h>
-
-#include <pxs/Client.h>
-#include <pxs/core/device/patching.h>
-#include <pxs/core/net/discovery.h>
-#include <pxs/DmxNet.h>
-#include <pxs/Midi.h>
-#include <pxs/core/dmx/frame.h>
-
-#include <QHostInfo>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QNetworkInterface>
-#include <QTimer>
-
-#include <algorithm>
-#include <cmath>
-#include <tuple>
-#include <type_traits>
 #include "DevicesInternal.h"
 #include "Transports.h"
 #include "Receivers.h"
 #include "SendState.h"
+
+#include <pxs/core/device/patching.h>
+#include <pxs/core/net/discovery.h>
+
+#include <QHostInfo>
+#include <QNetworkInterface>
+
+#include <algorithm>
+#include <tuple>
+#include <utility>
 
 namespace pxs::devices {
 
