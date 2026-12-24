@@ -84,8 +84,8 @@ QList<Scenario::Cause> Scenario::causes(const Sequencer::Step &step, bool curren
             return;
         }
         const auto name = QString::fromStdString(a->name);
-        const auto fade = m_fades.find(action.timeline);
-        const auto state = fade != m_fades.end() ? tr("Fading %1%").arg(qRound(100 * fade->second.gain(elapsed())))
+        const auto gain = m_holds.gain(action.timeline, elapsed());
+        const auto state = gain ? tr("Fading %1%").arg(qRound(100 * *gain))
             : a->state == tl::State::Playing ? tr("Playing") : a->state == tl::State::Paused ? tr("Paused") : tr("Stopped");
         const auto title = condition + " · " + name;
         bool any = false;

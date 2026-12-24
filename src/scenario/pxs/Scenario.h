@@ -3,7 +3,7 @@
 #include <pxs/devicemanager/Context.h>
 #include <pxs/core/animation/animation.h>
 #include <pxs/core/animation/host.h>
-#include <pxs/core/scenario/scenario.h>
+#include <pxs/core/scenario/runtime.h>
 #include <pxs/core/sequence/clock_follower.h>
 #include <QPointF>
 #include <pxs/SequenceView.h>
@@ -24,24 +24,15 @@ struct Address {
     bool operator==(const Address &) const = default;
 };
 
-// Track holders are serialized as exact JSON numbers.
-inline constexpr quint64 VariableHolder = (quint64(1) << 53) - 1;
-inline constexpr quint64 TimelineHolder = VariableHolder - 1;
+inline constexpr quint64 VariableHolder = core::scenario::kVariableHolder;
+inline constexpr quint64 TimelineHolder = core::scenario::kTimelineHolder;
 
-struct Variable {
+struct Variable : core::scenario::Reading {
     quint64 id = 0;
     QString name;
     Address source;
-    bool mapping = false;
-    bool clamp = true;
-    double inputLow = 0, inputHigh = 1, outputLow = 0, outputHigh = 1;
-    int smoothing = 0; // response time in milliseconds
     // The same input read the same way: what is known of one holds for the other, whatever their names and their smoothing
-    bool sameSignal(const Variable &o) const
-    {
-        return source == o.source && mapping == o.mapping && clamp == o.clamp && inputLow == o.inputLow && inputHigh == o.inputHigh
-            && outputLow == o.outputLow && outputHigh == o.outputHigh;
-    }
+    bool sameSignal(const Variable &o) const { return source == o.source && sameMapping(o); }
 };
 
 struct Trigger {
@@ -220,14 +211,9 @@ signals:
     void graphLayoutChanged();
 
 private:
-    std::map<quint64, core::sequence::CueControl> m_controls;
-    static constexpr qint64 HeartbeatMs = 750;
-    struct Reception { qint64 time; bool lasting; }; // lasting: by hand, or replayed
-    std::map<quint64, Reception> m_received;
+    core::scenario::Holds m_holds; // the timelines the cues play
+    core::scenario::VariableInputs m_inputsOf; // the variables that follow a source
     using OutputKey = std::pair<quint64, QString>;
-    using Fade = core::sequence::ReleaseFade<OutputKey>;
-    std::map<OutputKey, quint64> m_owners;
-    std::map<quint64, Fade> m_fades;
     void advanceFades();
     void checkHolds();
     bool armed(const Trigger &) const;
@@ -241,7 +227,6 @@ private:
     // The time of the input or of the step being played (a replay's is the recorded one), else the clock's
     core::scenario::Time now() const { return m_passTime.value_or(m_uptime.elapsed()); }
     void input(const Address &source, double value, core::scenario::Time time, bool lasting);
-    quint64 driver(const OutputKey &key);
     core::scenario::State state(core::scenario::Id id) const;
     void dispatch(const core::scenario::Decision &decision);
     void tick();
@@ -288,7 +273,6 @@ private:
     core::tree::NumericPresetPlayback<OutputKey> m_ramps;
     void advancePresets(bool finish = false);
     QList<Variable> m_variables;
-    std::map<quint64, double> m_variableTargets;
     struct DeferredWrite { Address address; double value; bool event; };
     QList<DeferredWrite> m_deferredWrites;
     std::set<OutputKey> m_evaluating;
@@ -300,8 +284,7 @@ private:
     struct Test { Address source; double value; Values before; };
     std::optional<Test> m_lastTest;
     std::optional<core::scenario::Time> m_passTime;
-    std::map<OutputKey, quint64> m_drivers; // see driver()
-    bool m_driversStale = true;
+    core::scenario::Drivers m_drivers;
     QTimer m_timer;
     QElapsedTimer m_clock, m_uptime;
     bool m_outputs = false;
