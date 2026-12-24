@@ -6,6 +6,8 @@ application must write to build against it is listed under **Breaking**, with wh
 ## Unreleased
 
 ### Added
+- pxs-core's new widgets (`pxs/ui/play.h`: range slider, angle, jog wheel, steps, pads, piano, tap tempo, hold button; `GradientEditor`) through `pxs::coreui`; the color picker answers a gradient too. `SurfaceWidget::add` takes a control already made. `examples/gallery.cpp` shows every widget.
+- **Breaking:** `pxs::RangeKnob` and `pxs::widgets::XYPad` are gone, they doubled pxs-core's: `coreui::KnobWidget` and `coreui::ControlWidget<ui::XYPad>`. `FadeBar` follows the application's theme.
 - `Scenario`: the show it saves, the loops its rules may not make, the way a variable reads its source, the timelines its cues hold and its presets' fades are pxs-core's (`core::scenario`). The format is the same. **Breaking:** `Variable` derives from `core::scenario::Reading`, so its mapping is written first: `{{.mapping = true, .inputHigh = 127}, 0, "Energy", source}`.
 - Art-Net timecode (ArtTimeCode): a clock of the Timecode page can read it, on the port and the card of an Art-Net output (`Devices::timecodeReceived`, `dmx::Monitor::timecodeReceived`). A clock whose input is a DMX output that was removed says so, it does not become a generator.
 - sACN universe synchronization: the universes of a console that synchronizes them change together. `dmx::Monitor` holds the levels until the Sync packet, joins the groups those packets come on, and logs each one. Such a console was not heard at all.

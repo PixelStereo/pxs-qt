@@ -39,16 +39,6 @@ Qt::CursorShape shape(ui::Cursor c)
     return Qt::ArrowCursor;
 }
 
-// What the text entry starts from
-QString textOf(const ui::Control &c)
-{
-    if (const auto *t = dynamic_cast<const ui::TextBox *>(&c)) return QString::fromStdString(t->text);
-    if (const auto *k = dynamic_cast<const ui::RangeKnob *>(&c)) return QString::fromStdString(k->value.text());
-    if (const auto *s = dynamic_cast<const ui::Slider *>(&c)) return QString::fromStdString(s->value.text());
-    if (const auto *s = dynamic_cast<const ui::Stepper *>(&c)) return QString::fromStdString(s->value.text());
-    return {};
-}
-
 } // namespace
 
 SurfaceWidget::SurfaceWidget(QWidget *parent) : QWidget(parent)
@@ -72,7 +62,7 @@ SurfaceWidget::SurfaceWidget(QWidget *parent) : QWidget(parent)
 
 SurfaceWidget::~SurfaceWidget() = default;
 
-void SurfaceWidget::adopt(std::unique_ptr<ui::Control> control)
+void SurfaceWidget::add(std::unique_ptr<ui::Control> control)
 {
     ui::Control *c = control.get();
     // after the event that asked: a menu or a dialog runs its own loop
@@ -115,14 +105,22 @@ void SurfaceWidget::answer(ui::Control &control, ui::Request request)
             });
         }
         popup->popup(mapToGlobal(QPointF(menu->bounds().x, menu->bounds().bottom()).toPoint()));
-    } else if (auto *swatch = dynamic_cast<ui::ColorSwatch *>(&control); swatch && request == ui::Request::ColorSheet) {
-        const ui::Rgb v = swatch->value;
-        const QPointer<SurfaceWidget> alive(this);
-        const QColor picked = ColorPicker::getColor(QColor::fromRgbF(static_cast<float>(v.r), static_cast<float>(v.g), static_cast<float>(v.b)), this, QString::fromStdString(swatch->label), {}, false);
-        if (!alive || !picked.isValid()) return;
-        swatch->choose({static_cast<double>(picked.redF()), static_cast<double>(picked.greenF()), static_cast<double>(picked.blueF())});
-        changed();
+    } else if (request == ui::Request::ColorSheet) {
+        if (auto *swatch = dynamic_cast<ui::ColorSwatch *>(&control)) sheet(*swatch, swatch->value, swatch->label);
+        else if (auto *gradient = dynamic_cast<ui::GradientEditor *>(&control))
+            sheet(*gradient, gradient->stops()[static_cast<std::size_t>(gradient->selected())].color, gradient->label);
     }
+}
+
+// The color picker, for what has a color to choose
+template <typename T> void SurfaceWidget::sheet(T &control, ui::Rgb now, const std::string &title)
+{
+    const QPointer<SurfaceWidget> alive(this);
+    const QColor picked = ColorPicker::getColor(QColor::fromRgbF(static_cast<float>(now.r), static_cast<float>(now.g), static_cast<float>(now.b)),
+                                                this, QString::fromStdString(title), {}, false);
+    if (!alive || !picked.isValid()) return;
+    control.choose({static_cast<double>(picked.redF()), static_cast<double>(picked.greenF()), static_cast<double>(picked.blueF())});
+    changed();
 }
 
 void SurfaceWidget::type(ui::Control &control)
@@ -131,7 +129,7 @@ void SurfaceWidget::type(ui::Control &control)
     const ui::Rect r = control.textRect();
     if (!control.enabled || control.readOnly || r.w <= 0) return;
     m_typed = &control;
-    m_edit = new QLineEdit(textOf(control), this);
+    m_edit = new QLineEdit(QString::fromStdString(control.entryText()), this);
     m_edit->setAlignment(Qt::AlignCenter);
     m_edit->setMaxLength(static_cast<int>(ui::TextBox::kMax));
     m_edit->setGeometry(QRectF(r.x, r.y, r.w, r.h).toAlignedRect().adjusted(0, -2, 0, 2));

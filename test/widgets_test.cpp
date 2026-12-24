@@ -6,7 +6,6 @@
 #include "ColorPicker.h"
 #include "Fields.h"
 #include "pxs/FoldBox.h"
-#include "pxs/RangeKnob.h"
 #include "pxs/ResetLabel.h"
 #include "pxs/RowWidgets.h"
 
@@ -147,38 +146,6 @@ int main(int argc, char **argv)
         CHECK(again.folded());
         QSettings().remove(QStringLiteral("fold/") + title);
     }
-    // A RangeKnob: a drag up raises the value, Alt + drag moves the spread, a double-click goes back to the default
-    {
-        pxs::RangeKnob knob(QStringLiteral("Position"));
-        knob.setRange(0, 1);
-        knob.setDefault(0.5);
-        knob.setSpreadEnabled(true);
-        knob.setValue(0.5);
-        knob.resize(knob.sizeHint());
-        knob.show();
-        app.processEvents();
-        double value = -1, spread = -1;
-        QObject::connect(&knob, &pxs::RangeKnob::valueEdited, [&](double v) { value = v; });
-        QObject::connect(&knob, &pxs::RangeKnob::spreadEdited, [&](double v) { spread = v; });
-        const QPointF on(knob.width() / 2., knob.height() / 2. - 4);
-        const auto send = [&](QEvent::Type type, QPointF at, Qt::KeyboardModifiers mods) {
-            QMouseEvent ev(type, at, knob.mapToGlobal(at), Qt::LeftButton, type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, mods);
-            QApplication::sendEvent(&knob, &ev);
-        };
-        send(QEvent::MouseButtonPress, on, Qt::NoModifier);
-        send(QEvent::MouseMove, on - QPointF(0, 30), Qt::NoModifier);
-        send(QEvent::MouseButtonRelease, on - QPointF(0, 30), Qt::NoModifier);
-        CHECK(value > 0.6 && qAbs(knob.value() - value) < 1e-9);
-        send(QEvent::MouseButtonPress, on, Qt::AltModifier);
-        send(QEvent::MouseMove, on - QPointF(0, 15), Qt::AltModifier);
-        send(QEvent::MouseButtonRelease, on - QPointF(0, 15), Qt::AltModifier);
-        CHECK(spread > 0.05 && qAbs(knob.spread() - spread) < 1e-9);
-        QMouseEvent dbl(QEvent::MouseButtonDblClick, on, knob.mapToGlobal(on), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
-        QApplication::sendEvent(&knob, &dbl);
-        CHECK(qAbs(knob.value() - 0.5) < 1e-9);
-        knob.setValue(7); // clamped, and silent
-        CHECK(knob.value() == 1.);
-    }
     ColorPicker picker(true);
     picker.setColor(QColor(10, 20, 30, 200));
     CHECK(picker.color() == QColor(10, 20, 30, 200)); // programmatic updates are exact and silent
@@ -304,13 +271,6 @@ int main(int argc, char **argv)
     }
     // Without a mouse: Tab reaches them, the keyboard works them
     {
-        pxs::widgets::XYPad pad;
-        CHECK(pad.focusPolicy() & Qt::TabFocus);
-        pad.setPosition(0.5, 0.5);
-        QKeyEvent right(QEvent::KeyPress, Qt::Key_Right, Qt::NoModifier), up(QEvent::KeyPress, Qt::Key_Up, Qt::ShiftModifier);
-        QApplication::sendEvent(&pad, &right);
-        QApplication::sendEvent(&pad, &up);
-        CHECK(std::abs(pad.x() - 0.51) < 1e-9 && std::abs(pad.y() - 0.6) < 1e-9);
         pxs::FoldBox fold(QStringLiteral("Keys"));
         CHECK(fold.focusPolicy() & Qt::TabFocus);
         fold.show();
@@ -333,21 +293,16 @@ int main(int argc, char **argv)
         RangeField span;
         span.setRange(0, 100);
         span.setValues(20, 80);
-        RangeKnob knob(QStringLiteral("Knob"));
-        knob.setRange(0, 100);
-        knob.setValue(80);
         int edits = 0;
         QObject::connect(&bar, &SliderField::valueEdited, [&] { ++edits; });
         QObject::connect(&bar, &SliderField::editingFinished, [&] { ++edits; });
         QObject::connect(&span, &RangeField::edited, [&] { ++edits; });
         QObject::connect(&span, &RangeField::editingFinished, [&] { ++edits; });
-        QObject::connect(&knob, &RangeKnob::valueEdited, [&] { ++edits; });
         bar.setDecimals(0);
         bar.setRange(0, 50);
         span.setRange(30, 50);
-        knob.setRange(0, 50);
         CHECK(edits == 0);
-        CHECK(bar.value() == 50 && span.low() == 30 && span.high() == 50 && knob.value() == 50);
+        CHECK(bar.value() == 50 && span.low() == 30 && span.high() == 50);
         // A low end typed past the high one stops there, and the field shows it
         span.setRange(0, 100);
         span.setValues(20, 60);
@@ -379,7 +334,7 @@ int main(int argc, char **argv)
         mouse(bar, QEvent::MouseMove, {at + 100, 10});
         CHECK(qAbs((bar.value() - from) / 100 * width - 100) < 1);
         mouse(bar, QEvent::MouseButtonRelease, {at + 100, 10});
-        // The number alone, and a knob: pressing Shift on the way does not take the value back
+        // The number alone: pressing Shift on the way does not take the value back
         bar.setNumberOnly(true);
         bar.setValue(20);
         mouse(bar, QEvent::MouseButtonPress, {50, 10});
@@ -391,19 +346,6 @@ int main(int argc, char **argv)
         mouse(bar, QEvent::MouseMove, {129, 10}, Qt::ShiftModifier); // 20 px back
         CHECK(qAbs(before - bar.value() - 12.5) < .1);
         mouse(bar, QEvent::MouseButtonRelease, {131, 10});
-        RangeKnob knob(QStringLiteral("Fine"));
-        knob.resize(knob.sizeHint());
-        knob.show();
-        knob.setValue(.2);
-        const QPointF dial = knob.rect().center();
-        mouse(knob, QEvent::MouseButtonPress, dial);
-        mouse(knob, QEvent::MouseMove, dial - QPointF(0, 75));
-        CHECK(qAbs(knob.value() - .7) < .01);
-        mouse(knob, QEvent::MouseMove, dial - QPointF(0, 76), slow);
-        CHECK(knob.value() > .7 && knob.value() < .71);
-        mouse(knob, QEvent::MouseMove, dial - QPointF(0, 70), Qt::ShiftModifier);
-        CHECK(qAbs(knob.value() - .3) < .02);
-        mouse(knob, QEvent::MouseButtonRelease, dial - QPointF(0, 76));
     }
     // A range closed on itself opens again by either side
     {

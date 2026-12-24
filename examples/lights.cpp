@@ -4,10 +4,9 @@
 #include <pxs/App.h>
 #include <pxs/Bind.h>
 #include <pxs/FoldBox.h>
-#include <pxs/RangeKnob.h>
 #include <pxs/ResetLabel.h>
+#include <pxs/SurfaceWidget.h>
 #include <pxs/Theme.h>
-#include <pxs/ValueFields.h>
 
 #include <ColorPicker.h>
 #include <SliderField.h>
@@ -73,12 +72,12 @@ int main(int argc, char **argv)
 
     // Values of the application's own, shown by pxs fields: the value tells the field, the field tells the value
     auto &size = core.number("/lamp/size", 0.6, 0.2, 1);
-    auto *dial = new pxs::RangeKnob;
-    dial->setRange(0.2, 1);
-    dial->setDefault(0.6);
+    auto *dial = new pxs::coreui::KnobWidget;
+    dial->control().value.setRange(0.2, 1);
+    dial->control().value.defaultValue = 0.6;
     dial->setValue(size.value());
     size.onChange([dial](double v) { dial->setValue(v); });
-    QObject::connect(dial, &pxs::RangeKnob::valueEdited, dial, [&](double v) { size = v; });
+    QObject::connect(dial, &pxs::coreui::KnobWidget::valueEdited, dial, [&](double v) { size = v; });
     add("Size", dial, [&] { set("/lamp/size", Value(0.6)); });
     auto &colour = core.text("/lamp/color", kWarm);
     auto *chip = new pxs::ColorChip(false);
@@ -88,12 +87,20 @@ int main(int argc, char **argv)
     add("Colour", chip, [&] { set("/lamp/color", Value(std::string(kWarm))); });
     auto &x = core.number("/lamp/x", 0.5, 0, 1);
     auto &y = core.number("/lamp/y", 0.5, 0, 1);
-    auto *pad = new pxs::widgets::XYPad;
-    pad->setMinimumHeight(100);
-    pad->setPosition(x.value(), y.value());
-    x.onChange([pad, &y](double v) { pad->setPosition(v, y.value()); });
-    y.onChange([pad, &x](double v) { pad->setPosition(x.value(), v); });
-    QObject::connect(pad, &pxs::widgets::XYPad::moved, pad, [&](double px, double py) { x = px; y = py; });
+    auto *pad = new pxs::coreui::ControlWidget<pxs::ui::XYPad>;
+    pad->setSizeHint({160, 100});
+    pxs::ui::XYPad &point = pad->control();
+    const auto show = [&x, &y, &point, pad] {
+        if (point.isEditing()) return;
+        point.x.setValue(x.value());
+        point.y.setValue(y.value());
+        pad->update();
+    };
+    point.x.defaultValue = point.y.defaultValue = 0.5;
+    show();
+    x.onChange([show](double) { show(); });
+    y.onChange([show](double) { show(); });
+    point.onEdit = [&](pxs::ui::Edit) { x = point.x.value(); y = point.y.value(); };
     add("Position", pad, [&] { set("/lamp/x", Value(0.5)); set("/lamp/y", Value(0.5)); });
 
     // Presets (every value at once, faded back) and an oscillator: a line of pxs each

@@ -1,14 +1,10 @@
 #include "pxs/ValueFields.h"
 
-#include <pxs/Speed.h>
-
 #include <QCheckBox>
 #include <QDateTimeEdit>
 #include <QHBoxLayout>
 #include <QLineEdit>
 #include <QKeyEvent>
-#include <QMouseEvent>
-#include <QPainter>
 #include <QRegularExpression>
 #include <QSignalBlocker>
 #include <QSpinBox>
@@ -17,73 +13,6 @@
 #include <cmath>
 
 namespace pxs::widgets {
-
-XYPad::XYPad(QWidget *parent) : QWidget(parent)
-{
-    setMinimumSize(80, 80);
-    setCursor(Qt::CrossCursor);
-    setFocusPolicy(Qt::StrongFocus);
-    setAccessibleName(tr("XY position"));
-}
-
-void XYPad::keyPressEvent(QKeyEvent *event)
-{
-    const double step = 0.01 * pxs::speed(event->modifiers());
-    double x = m_x, y = m_y;
-    switch (event->key()) {
-    case Qt::Key_Left: x -= step; break;
-    case Qt::Key_Right: x += step; break;
-    case Qt::Key_Up: y += step; break;
-    case Qt::Key_Down: y -= step; break;
-    default: QWidget::keyPressEvent(event); return;
-    }
-    setPosition(x, y);
-    emit moved(m_x, m_y);
-}
-
-void XYPad::setPosition(double x, double y)
-{
-    m_x = std::clamp(x, 0.0, 1.0);
-    m_y = std::clamp(y, 0.0, 1.0);
-    update();
-}
-
-QRectF XYPad::area() const { return QRectF(rect()).adjusted(7, 7, -7, -7); }
-
-void XYPad::paintEvent(QPaintEvent *)
-{
-    QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing);
-    p.setPen(hasFocus() ? QPen(palette().color(QPalette::Text), 2) : QPen(palette().color(QPalette::Mid), 1));
-    p.setBrush(palette().color(QPalette::Base));
-    p.drawRoundedRect(QRectF(rect()).adjusted(1, 1, -1, -1), 6, 6);
-    const QRectF in = area();
-    const QPointF at(in.left() + m_x * in.width(), in.bottom() - m_y * in.height());
-    p.drawLine(QPointF(at.x(), in.top()), QPointF(at.x(), in.bottom()));
-    p.drawLine(QPointF(in.left(), at.y()), QPointF(in.right(), at.y()));
-    p.setPen(Qt::NoPen);
-    p.setBrush(palette().color(isEnabled() ? QPalette::Highlight : QPalette::Mid));
-    p.drawEllipse(at, 6, 6);
-}
-
-void XYPad::drag(const QPointF &at)
-{
-    const QRectF in = area();
-    setPosition((at.x() - in.left()) / in.width(), (in.bottom() - at.y()) / in.height());
-    emit moved(m_x, m_y);
-}
-
-void XYPad::mousePressEvent(QMouseEvent *event)
-{
-    if (event->button() != Qt::LeftButton) return;
-    m_drag = true;
-    drag(event->position());
-}
-
-void XYPad::mouseMoveEvent(QMouseEvent *event)
-{
-    if (m_drag) drag(event->position());
-}
 
 TextField::TextField(int maxLength, QWidget *parent) : QPlainTextEdit(parent), m_maxLength(maxLength)
 {

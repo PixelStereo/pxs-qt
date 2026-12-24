@@ -12,6 +12,7 @@
 #include <QPointingDevice>
 #include <QPainter>
 #include <QTest>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include <cmath>
@@ -69,6 +70,40 @@ static void painting()
     const QImage text = rendered(words, {100, 40});
     for (int y = 0; y < 40; ++y)
         for (int x = 62; x < 100; ++x) CHECK(text.pixelColor(x, y) == off);
+}
+
+// A control made elsewhere, its colour chosen in the picker, and the point of a pad moved without a mouse
+static void given()
+{
+    SurfaceWidget w;
+    w.resize(200, 200);
+    auto made = std::make_unique<ui::GradientEditor>();
+    ui::GradientEditor *gradient = made.get();
+    gradient->setBounds({0, 0, 200, 60});
+    w.add(std::move(made));
+    CHECK(w.controlAt({100, 10}) == gradient);
+    w.show();
+    bool asked = false;
+    QTimer::singleShot(200, &w, [&asked] {
+        QWidget *dialog = QApplication::activeModalWidget();
+        asked = dialog != nullptr;
+        if (dialog) dialog->close();
+    });
+    gradient->onRequest(ui::Request::ColorSheet);
+    QTest::qWait(400);
+    CHECK(asked && gradient->stops().size() == 2); // closed without choosing: as it was
+
+    ControlWidget<ui::XYPad> pad;
+    CHECK(pad.focusPolicy() & Qt::TabFocus);
+    pad.resize(160, 160);
+    pad.control().x.setValue(0.5);
+    pad.control().y.setValue(0.5);
+    pad.show();
+    pad.surface().focusNext();
+    QTest::keyClick(&pad, Qt::Key_Right);
+    CHECK(pad.control().x.value() > 0.5 && pad.control().y.value() == 0.5);
+    QTest::keyClick(&pad, Qt::Key_Up);
+    CHECK(pad.control().y.value() > 0.5);
 }
 
 static void knob()
@@ -253,6 +288,7 @@ int main(int argc, char **argv)
     pxs::apply(app, pxs::graphite());
     painting();
     knob();
+    given();
     others();
     touching();
     disabled();

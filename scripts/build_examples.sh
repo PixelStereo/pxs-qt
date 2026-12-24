@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Builds the example applications of examples/ into build/examples, with MIDI (the bundled RtMidi).
-# Usage: scripts/build_examples.sh [run <lights|timecoder|devices>]
+# Usage: scripts/build_examples.sh [run <lights|gallery|timecoder|devices>]
 # Qt is found by CMake; elsewhere than Homebrew, say where it is: CMAKE_PREFIX_PATH=/path/to/Qt/6.x/<kit>
 # timecoder and devices need Qt Multimedia: without it they are left out.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 case "${1:-} ${2:-}" in
-    " " | "run lights" | "run timecoder" | "run devices") ;;
+    " " | "run lights" | "run gallery" | "run timecoder" | "run devices") ;;
     *) sed -n '2,5p' "$0" >&2; exit 2 ;;
 esac
 

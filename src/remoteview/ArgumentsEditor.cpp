@@ -3,6 +3,7 @@
 #include <ColorPicker.h>
 #include <Fields.h>
 #include <pxs/Convert.h>
+#include <pxs/SurfaceWidget.h>
 #include <pxs/ValueFields.h>
 
 #include <QApplication>
@@ -135,20 +136,40 @@ ArgumentsEditor::ArgumentsEditor(const core::oscquery::RemoteNode &node, std::fu
         };
         const bool point = !m_compact && numbers && count == 2 && bounded(rx) && bounded(ry);
         if (point) {
-            auto *pad = new pxs::widgets::XYPad;
-            pad->setFixedSize(pad->sizeHint());
+            auto *pad = new coreui::ControlWidget<ui::XYPad>;
+            ui::XYPad &xy = pad->control();
+            pad->setFixedSize(160, 160);
+            pad->setAccessibleName(tr("XY position"));
             pad->setEnabled(bool(m_write));
             v->addWidget(pad);
-            const double x0 = rx.value("MIN").toDouble(), x1 = rx.value("MAX").toDouble(), y0 = ry.value("MIN").toDouble(), y1 = ry.value("MAX").toDouble();
-            connect(pad, &pxs::widgets::XYPad::moved, this, [this, x0, x1, y0, y1](double x, double y) {
-                const auto at = [this](int k, double val) { return whole(m_tags[k]) ? std::round(val) : val; };
-                m_held[0] = at(0, x0 + x * (x1 - x0));
-                m_held[1] = at(1, y0 + y * (y1 - y0));
+            xy.x.setRange(rx.value("MIN").toDouble(), rx.value("MAX").toDouble());
+            xy.y.setRange(ry.value("MIN").toDouble(), ry.value("MAX").toDouble());
+            const auto start = [&node](ui::Number &n, std::size_t k) { // where a double-click takes it back
+                const QJsonValue at = k < node.defaultValue.size() ? convert::toJson(node.defaultValue[k]) : QJsonValue();
+                n.defaultValue = at.isDouble() ? at.toDouble() : (n.range.min + n.range.max) / 2;
+            };
+            start(xy.x, 0);
+            start(xy.y, 1);
+            const auto writes = [](ui::Number &n, QChar tag) {
+                n.whole = whole(tag);
+                n.rounded = false; // sent as it is, shown with three decimals
+                n.decimals = n.whole ? 0 : 3;
+            };
+            writes(xy.x, m_tags[0]);
+            writes(xy.y, m_tags[1]);
+            xy.onEdit = [this, &xy](ui::Edit) {
+                const double x = xy.x.value(), y = xy.y.value();
+                if (x == m_held.at(0).toDouble() && y == m_held.at(1).toDouble()) return; // a gesture that begins or ends
+                m_held[0] = x;
+                m_held[1] = y;
                 send();
                 showAll();
-            });
-            m_show.push_back([this, pad, x0, x1, y0, y1] {
-                if (!pad->isDragging()) pad->setPosition((m_held.at(0).toDouble() - x0) / (x1 - x0), (m_held.at(1).toDouble() - y0) / (y1 - y0));
+            };
+            m_show.push_back([this, pad, &xy] {
+                if (xy.isEditing()) return;
+                xy.x.setValue(m_held.at(0).toDouble());
+                xy.y.setValue(m_held.at(1).toDouble());
+                pad->update();
             });
         }
         QFormLayout *form = nullptr;

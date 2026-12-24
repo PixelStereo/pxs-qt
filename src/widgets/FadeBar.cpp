@@ -1,11 +1,12 @@
 #include <pxs/FadeBar.h>
 
-#include <algorithm>
-#ifdef PXS_WIDGETS_CORE_UI
+#include <pxs/Theme.h>
 #include <pxs/UiPainter.h>
 #include <pxs/ui/values.h>
+
 #include <QPainter>
-#endif
+
+#include <algorithm>
 
 namespace pxs {
 
@@ -25,22 +26,17 @@ void FadeBar::setProgress(double elapsed, double delay, double duration)
     update();
 }
 
-void FadeBar::paintEvent(QPaintEvent *event)
+void FadeBar::paintEvent(QPaintEvent *)
 {
-#ifdef PXS_WIDGETS_CORE_UI
-    Q_UNUSED(event)
     ui::FadeProgress state;
     state.delay = m_delay;
     state.duration = m_duration;
     state.elapsed = m_elapsed;
     state.setBounds({6, height() / 2. - 4, width() - 12., 8});
     ui::DrawList commands;
-    state.paint(ui::graphite(), commands);
+    state.paint(coreui::themeFrom(pxs::current()), commands);
     QPainter painter(this);
     coreui::paint(painter, commands);
-#else
-    QProgressBar::paintEvent(event);
-#endif
 }
 
 } // namespace pxs
