@@ -1,6 +1,7 @@
 #include "pxs/RangeKnob.h"
 
 #include "Fields.h"
+#include <pxs/Speed.h>
 #include <pxs/Theme.h>
 
 #include <QEvent>
@@ -15,6 +16,9 @@
 
 namespace pxs {
 namespace {
+// Alt alone: the spread. With Shift, it is the slow hand on the value
+bool spreads(Qt::KeyboardModifiers keys) { return keys.testFlag(Qt::AltModifier) && !keys.testFlag(Qt::ShiftModifier); }
+
 constexpr double pixelsForRange = 150.; // a drag of this many pixels crosses the whole dial
 // The dial runs from 225 degrees (lower left) clockwise 270 degrees to 315 (lower right); Qt counts in 1/16 degree, anticlockwise
 constexpr int startAngle = 225 * 16;
@@ -231,7 +235,7 @@ void RangeKnob::mousePressEvent(QMouseEvent *e)
         return;
     setFocus();
     m_drag = true;
-    m_dragSpread = m_hasSpread && (e->modifiers() & Qt::AltModifier);
+    m_dragSpread = m_hasSpread && spreads(e->modifiers());
     m_lastY = e->position().y();
     m_dragged = m_dragSpread ? m_spread : norm(m_value);
 }
@@ -241,8 +245,7 @@ void RangeKnob::mouseMoveEvent(QMouseEvent *e)
     if (!m_drag)
         return;
     // Each move counts for what it is: Shift, down or up on the way, does not take the value elsewhere
-    const double fine = (e->modifiers() & Qt::ShiftModifier) ? 0.1 : 1.;
-    m_dragged += (m_lastY - e->position().y()) / pixelsForRange * fine;
+    m_dragged = std::clamp(m_dragged + (m_lastY - e->position().y()) / pixelsForRange * speed(e->modifiers()), 0., 1.);
     m_lastY = e->position().y();
     if (m_dragSpread) editSpread(m_dragged);
     else editValue(fromNorm(m_dragged));
@@ -275,11 +278,11 @@ void RangeKnob::keyPressEvent(QKeyEvent *e)
         QWidget::keyPressEvent(e);
         return;
     }
-    const double step = (e->modifiers() & Qt::ShiftModifier) ? 0.002 : 0.02;
-    if (m_hasSpread && (e->modifiers() & Qt::AltModifier))
+    const double by = speed(e->modifiers()), step = 0.02 * by;
+    if (m_hasSpread && spreads(e->modifiers()))
         editSpread(m_spread + dir * step);
     else if (m_whole)
-        editValue(m_value + dir);
+        editValue(m_value + dir * std::max(1., by));
     else
         editValue(fromNorm(norm(m_value) + dir * step));
 }

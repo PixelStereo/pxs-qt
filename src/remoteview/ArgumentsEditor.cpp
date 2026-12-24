@@ -311,11 +311,7 @@ QWidget *ArgumentsEditor::editor(int index)
         box->setSuffix(unit);
         box->setKeyboardTracking(false);
         connect(box, &QDoubleSpinBox::valueChanged, this, [set](double v) { set(v); });
-        m_show.push_back([this, box, index] {
-            if (box->hasFocus()) return;
-            const QSignalBlocker block(box);
-            box->setValue(m_held.at(index).toDouble());
-        });
+        m_show.push_back([this, box, index] { box->showValue(m_held.at(index).toDouble()); });
         return box;
     }
     if (text(tag) || tag == QLatin1Char('c')) {

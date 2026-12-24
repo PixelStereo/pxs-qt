@@ -1,5 +1,7 @@
 #include "pxs/ValueFields.h"
 
+#include <pxs/Speed.h>
+
 #include <QCheckBox>
 #include <QDateTimeEdit>
 #include <QHBoxLayout>
@@ -26,7 +28,7 @@ XYPad::XYPad(QWidget *parent) : QWidget(parent)
 
 void XYPad::keyPressEvent(QKeyEvent *event)
 {
-    const double step = event->modifiers() & Qt::ShiftModifier ? 0.1 : 0.01;
+    const double step = 0.01 * pxs::speed(event->modifiers());
     double x = m_x, y = m_y;
     switch (event->key()) {
     case Qt::Key_Left: x -= step; break;

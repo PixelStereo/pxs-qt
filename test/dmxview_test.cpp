@@ -78,19 +78,19 @@ static void levelControl()
     QApplication::sendEvent(&control, &move);
     release(&control, QPoint(left, y));
     CHECK(control.value() == 0);
-    // The wheel: four steps, one with Shift
+    // The wheel: four steps, one with Alt+Shift, forty with Shift
     control.setValue(100);
     QWheelEvent coarse(QPointF(110, 50), QPointF(110, 50), QPoint(), QPoint(0, 120), Qt::NoButton, Qt::NoModifier, Qt::ScrollUpdate, false);
     QCoreApplication::sendEvent(&control, &coarse);
     CHECK(control.value() == 104);
-    QWheelEvent fine(QPointF(110, 50), QPointF(110, 50), QPoint(), QPoint(0, 120), Qt::NoButton, Qt::ShiftModifier, Qt::ScrollUpdate, false);
+    QWheelEvent fine(QPointF(110, 50), QPointF(110, 50), QPoint(), QPoint(0, 120), Qt::NoButton, Qt::ShiftModifier | Qt::AltModifier, Qt::ScrollUpdate, false);
     QCoreApplication::sendEvent(&control, &fine);
     CHECK(control.value() == 105);
     // macOS turns the wheel sideways while Shift is held
     QWheelEvent sideways(QPointF(110, 50), QPointF(110, 50), QPoint(), QPoint(120, 0), Qt::NoButton, Qt::ShiftModifier, Qt::ScrollUpdate,
                          false);
     QCoreApplication::sendEvent(&control, &sideways);
-    CHECK(control.value() == 106);
+    CHECK(control.value() == 145);
 }
 
 static ChannelGrid::State stateWith(std::initializer_list<std::pair<int, int>> received)
@@ -216,6 +216,16 @@ static void channelGrid()
     // A plain click goes back to one channel
     clickCell(0, 4);
     CHECK(view.selectedChannels() == QVector<int>({5}));
+
+    // A click on the level already shown holds it there: the channel followed the network
+    state.output[8] = char(255);
+    view.setState(state);
+    clickCell(0, 8);
+    CHECK(encoder->value() == 255 && !grid->item(0, 8)->data(Qt::UserRole + 2).toBool());
+    chosen.clear();
+    click(encoder, QPoint(encoder->width() - 34 - 8, encoder->height() - 14));
+    CHECK(chosen.size() == 1 && chosen[0].first == QVector<int>({9}) && chosen[0].second == 255);
+    CHECK(grid->item(0, 8)->data(Qt::UserRole + 2).toBool());
 
     // A closed editor still holds the current channel's output, so that it opens on it
     view.closeEditor();

@@ -182,6 +182,7 @@ ChannelGrid::ChannelGrid(QWidget *parent) : QWidget(parent)
     });
     connect(m_value, &QSpinBox::valueChanged, this, &ChannelGrid::choose);
     connect(m_encoder, &LevelControl::valueChanged, m_value, &QSpinBox::setValue);
+    connect(m_encoder, &LevelControl::picked, this, &ChannelGrid::choose);
     connect(m_encoder, &LevelControl::editRequested, this, [this] {
         m_value->setFocus();
         m_value->selectAll();

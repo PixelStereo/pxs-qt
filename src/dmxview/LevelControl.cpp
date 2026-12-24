@@ -1,3 +1,4 @@
+#include <pxs/Speed.h>
 #include <pxs/Theme.h>
 #include "pxs/LevelControl.h"
 
@@ -15,15 +16,15 @@ LevelControl::LevelControl(QWidget *parent) : QWidget(parent) {
   setObjectName("outputEncoder");
   setAccessibleName("Output level");
   setAccessibleDescription(
-      "Click or drag to set the output level. Hold Shift for fine adjustment. "
+      "Click or drag to set the output level. Hold Shift to go faster, Alt+Shift for fine adjustment. "
       "Arrow keys change by one; Page Up or Down by ten; Home sets zero; End "
       "sets full.");
   setFocusPolicy(Qt::StrongFocus);
   setFixedHeight(2 * rowHeight + rowGap + 8);
   setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
   setCursor(Qt::PointingHandCursor);
-  setToolTip("Click or drag the output bar · Scroll to adjust · Shift for fine "
-             "control · Double-click to type");
+  setToolTip("Click or drag the output bar · Scroll to adjust · Shift: faster, "
+             "Alt+Shift: finer · Double-click to type");
 }
 void LevelControl::setOutputVisible(bool visible) {
   if (visible == showOutput)
@@ -41,6 +42,12 @@ void LevelControl::setValue(int next) {
   level = next;
   update();
   emit valueChanged(level);
+}
+void LevelControl::pick(int next) {
+  if (qBound(0, next, 255) == level)
+    emit picked(level);
+  else
+    setValue(next);
 }
 void LevelControl::setNetwork(int next, int others) {
   next = next < 0 ? -1 : qMin(next, 255);
@@ -121,7 +128,7 @@ void LevelControl::mousePressEvent(QMouseEvent *event) {
     setFocus(Qt::MouseFocusReason);
     // A plain click puts the output where it lands; Shift moves it relatively.
     if (!event->modifiers().testFlag(Qt::ShiftModifier))
-      setValue(levelAt(dragX));
+      pick(levelAt(dragX));
     dragLevel = level;
     event->accept();
   } else
@@ -134,10 +141,10 @@ void LevelControl::mouseMoveEvent(QMouseEvent *event) {
   }
 
   if (dragging) {
-    if (event->modifiers().testFlag(Qt::ShiftModifier)) {
+    if (const double by = pxs::speed(event->modifiers()); by != 1) {
       const qreal perPixel = 255.0 / track(1).width();
       dragLevel = qBound(
-          0.0, dragLevel + (event->position().x() - dragX) * perPixel * 0.2,
+          0.0, dragLevel + (event->position().x() - dragX) * perPixel * by,
           255.0);
       dragX = event->position().x();
       setValue(qRound(dragLevel));
@@ -180,7 +187,7 @@ void LevelControl::wheelEvent(QWheelEvent *event) {
   wheelRemainder += (turned.y() ? turned.y() : turned.x()) / 120.0;
   int steps = int(wheelRemainder);
   wheelRemainder -= steps;
-  int increment = event->modifiers().testFlag(Qt::ShiftModifier) ? 1 : 4;
+  int increment = qMax(1, qRound(4 * pxs::speed(event->modifiers())));
   setValue(level + steps * increment);
   event->accept();
 }
@@ -193,23 +200,23 @@ void LevelControl::keyPressEvent(QKeyEvent *event) {
   switch (event->key()) {
   case Qt::Key_Up:
   case Qt::Key_Right:
-    setValue(level + 1);
+    pick(level + 1);
     break;
   case Qt::Key_Down:
   case Qt::Key_Left:
-    setValue(level - 1);
+    pick(level - 1);
     break;
   case Qt::Key_PageUp:
-    setValue(level + 10);
+    pick(level + 10);
     break;
   case Qt::Key_PageDown:
-    setValue(level - 10);
+    pick(level - 10);
     break;
   case Qt::Key_Home:
-    setValue(0);
+    pick(0);
     break;
   case Qt::Key_End:
-    setValue(255);
+    pick(255);
     break;
   default:
     QWidget::keyPressEvent(event);

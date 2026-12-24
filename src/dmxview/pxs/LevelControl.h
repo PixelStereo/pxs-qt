@@ -24,6 +24,8 @@ public slots:
   void setNetwork(int level, int others = -1);
 signals:
   void valueChanged(int value);
+  // The user chose the level already shown: nothing changes here, but it may not be held yet
+  void picked(int value);
   void editRequested();
 
 protected:
@@ -38,6 +40,7 @@ protected:
 private:
   QRectF track(int row) const;
   int levelAt(qreal x) const;
+  void pick(int next); // by the user
   int level = 0, net = -1, external = -1;
   qreal dragX = 0, dragLevel = 0, wheelRemainder = 0;
   bool dragging = false, showOutput = true;

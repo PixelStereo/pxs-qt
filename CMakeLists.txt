@@ -152,7 +152,7 @@ target_include_directories(pxs_params INTERFACE src/params)
 target_link_libraries(pxs_params INTERFACE pxs-core::tree pxs-core::feed pxs::convert Qt6::Core)
 
 # The look: colour tokens, dark palettes, the style sheet every application shares
-add_library(pxs_theme STATIC src/theme/Theme.cpp src/theme/pxs/Theme.h src/theme/pxs/Popup.h)
+add_library(pxs_theme STATIC src/theme/Theme.cpp src/theme/pxs/Theme.h src/theme/pxs/Popup.h src/theme/pxs/Speed.h)
 add_library(pxs::theme ALIAS pxs_theme)
 target_include_directories(pxs_theme PUBLIC src/theme)
 target_link_libraries(pxs_theme PUBLIC Qt6::Widgets)

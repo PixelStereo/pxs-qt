@@ -99,11 +99,7 @@ NodeEditor::NodeEditor(controls::ParameterSource &source, const core::oscquery::
             m_control.value = v;
             m_source.setNumber(0, m_control.boundParam, v);
         });
-        m_show = [this, box] {
-            if (box->hasFocus()) return;
-            const QSignalBlocker block(box);
-            box->setValue(m_source.value(0, m_control.boundParam).number().value_or(0.0));
-        };
+        m_show = [this, box] { box->showValue(m_source.value(0, m_control.boundParam).number().value_or(0.0)); };
     } else if (m_control.kind == Kind::Toggle) {
         auto *check = new QCheckBox;
         h->addWidget(check);
