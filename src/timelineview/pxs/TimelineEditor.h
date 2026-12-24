@@ -98,23 +98,24 @@ private:
     std::vector<std::array<double, 2>> m_samples;
 };
 
-// One RGB track: the strip uses exactly the same interpolation as playback.
-class ColorLane : public QWidget
+// A lane of keys told apart by their time alone: what the colour and the event lanes share. A click where there is none adds one, a key is
+// dragged in time between its neighbours, Delete removes the one selected, the wheel zooms and scrolls the time
+class KeyLane : public QWidget
 {
     Q_OBJECT
 public:
-    explicit ColorLane(QWidget *parent = nullptr);
-    void setTrack(const pxs::core::animation::Track &track, double duration);
     void setView(double t0, double t1);
     void setPlayhead(double position, bool shown);
-    void setLive(const std::array<double, 3> &rgb);
-    void setCurrentColor(std::function<std::array<double, 3>()> f) { m_current = std::move(f); }
 signals:
     void edited(const pxs::core::animation::Track &track, int gesture);
     void zoomTime(double factor, double anchor);
     void panTime(double seconds);
 protected:
-    void paintEvent(QPaintEvent *) override;
+    explicit KeyLane(QWidget *parent);
+    virtual void add(double time) = 0;     // a click where there is no key
+    virtual void activate(int key) = 0;    // a double-click on one
+    virtual void fillMenu(QMenu *menu, int key, double time) = 0; // key -1: on none
+
     void mousePressEvent(QMouseEvent *) override;
     void mouseMoveEvent(QMouseEvent *) override;
     void mouseReleaseEvent(QMouseEvent *) override;
@@ -122,20 +123,53 @@ protected:
     void contextMenuEvent(QContextMenuEvent *) override;
     void keyPressEvent(QKeyEvent *) override;
     void wheelEvent(QWheelEvent *) override;
-private:
+
     double xOf(double time) const;
     double tOf(double x) const;
     int keyAt(QPointF pos) const;
+    bool hasKey(int key) const { return key >= 0 && key < int(m_track.keys.size()); }
+    int insertKey(const pxs::core::timeline::Key &key); // where it is, and selected
+    void removeKey(int key);
+    void changed(); // by the user, at once
+    void addTimeAction(QMenu *menu, int key, const QString &title);
+    void drawScale(QPainter &p) const;
+    void drawPlayhead(QPainter &p) const;
+    void drawReadout(QPainter &p, const QString &text) const;
+
+    pxs::core::animation::Track m_track;
+    double m_duration = 4;
+    int m_selected = -1;
+
+private:
+    double before(int key) const; // the times a key stays between
+    double after(int key) const;
+    double m_t0 = 0, m_t1 = 4, m_playhead = 0, m_pressTime = 0;
+    bool m_shown = false, m_panning = false, m_add = false;
+    int m_drag = -1, m_gesture = 0;
+    QPointF m_press;
+
+protected:
+    void took(); // another track: what was selected or dragged may be gone
+};
+
+// One RGB track: the strip uses exactly the same interpolation as playback.
+class ColorLane : public KeyLane
+{
+    Q_OBJECT
+public:
+    explicit ColorLane(QWidget *parent = nullptr);
+    void setTrack(const pxs::core::animation::Track &track, double duration);
+    void setLive(const std::array<double, 3> &rgb);
+    void setCurrentColor(std::function<std::array<double, 3>()> f) { m_current = std::move(f); }
+protected:
+    void paintEvent(QPaintEvent *) override;
+    void add(double time) override { editColor(-1, time); }
+    void activate(int key) override { editColor(key); }
+    void fillMenu(QMenu *menu, int key, double time) override;
+private:
     pxs::core::animation::Track shown() const;
     void editColor(int key, double time = 0);
-    void removeKey(int key);
-    pxs::core::animation::Track m_track;
     std::array<double, 3> m_live = pxs::core::animation::Track().capturedRgb;
-    double m_duration = 4, m_t0 = 0, m_t1 = 4, m_playhead = 0;
-    bool m_shown = false, m_panning = false, m_add = false;
-    int m_selected = -1, m_drag = -1, m_gesture = 0;
-    QPointF m_press;
-    double m_pressTime = 0;
     std::function<std::array<double, 3>()> m_current;
 };
 
@@ -149,45 +183,24 @@ inline ParamInfo triggerTarget()
     return info;
 }
 
-class EventLane : public QWidget
+class EventLane : public KeyLane
 {
     Q_OBJECT
 public:
     explicit EventLane(QWidget *parent = nullptr);
     // `target`: what its flags drive — an action (fired), or a switch, a choice, a number (each flag sets its value)
     void setTrack(const pxs::core::animation::Track &track, double duration, const ParamInfo &target = triggerTarget());
-    void setView(double t0, double t1);
-    void setPlayhead(double position, bool shown);
     QString valueText(int key) const; // what a flag sets ("On", "add", "12.5"); empty: an action
-signals:
-    void edited(const pxs::core::animation::Track &track, int gesture);
-    void zoomTime(double factor, double anchor);
-    void panTime(double seconds);
 protected:
     void paintEvent(QPaintEvent *) override;
-    void mousePressEvent(QMouseEvent *) override;
-    void mouseMoveEvent(QMouseEvent *) override;
-    void mouseReleaseEvent(QMouseEvent *) override;
-    void mouseDoubleClickEvent(QMouseEvent *) override;
-    void contextMenuEvent(QContextMenuEvent *) override;
-    void keyPressEvent(QKeyEvent *) override;
-    void wheelEvent(QWheelEvent *) override;
+    void add(double time) override;
+    void activate(int key) override { removeKey(key); }
+    void fillMenu(QMenu *menu, int key, double time) override;
 private:
-    double xOf(double time) const;
-    double tOf(double x) const;
-    int keyAt(QPointF pos) const;
-    void addKey(double time);
-    void removeKey(int key);
     void setKeyValue(int key, double v);
     void editArguments(int key); // the typed arguments a flag sends (a dialog)
     bool valued() const { return m_target.type != ParamInfo::Type::Trigger; }
-    pxs::core::animation::Track m_track;
     ParamInfo m_target = triggerTarget();
-    double m_duration = 4, m_t0 = 0, m_t1 = 4, m_playhead = 0;
-    bool m_shown = false, m_panning = false, m_add = false;
-    int m_selected = -1, m_drag = -1, m_gesture = 0;
-    QPointF m_press;
-    double m_pressTime = 0;
 };
 
 // The name of a wave, of a key's curve

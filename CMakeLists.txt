@@ -241,7 +241,7 @@ target_link_libraries(pxs_sequence PUBLIC pxs-core::sequence pxs::params Qt6::Co
 # A sequence as a cue list on screen, for an application whose steps drive timelines (OSCQlock): GO, the step on standby, the times
 # of the steps on their way in their colours, undo steps. Qt Widgets
 add_library(pxs_sequenceview STATIC src/sequenceview/SequenceView.cpp src/sequenceview/StepClipboard.cpp src/sequenceview/LibraryRail.cpp src/sequenceview/SnapshotView.cpp
-    src/sequenceview/pxs/SequenceView.h src/sequenceview/pxs/StepClipboard.h src/sequenceview/pxs/LibraryRail.h src/sequenceview/pxs/LibraryTree.h src/sequenceview/pxs/SnapshotView.h)
+    src/sequenceview/pxs/DocumentEdit.h src/sequenceview/pxs/SequenceView.h src/sequenceview/pxs/StepClipboard.h src/sequenceview/pxs/LibraryRail.h src/sequenceview/pxs/LibraryTree.h src/sequenceview/pxs/SnapshotView.h)
 add_library(pxs::sequenceview ALIAS pxs_sequenceview)
 target_link_libraries(pxs_sequenceview PUBLIC pxs::theme)
 set_target_properties(pxs_sequenceview PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
@@ -316,7 +316,7 @@ target_link_libraries(pxs_filterview PUBLIC pxs::interaction pxs::widgets pxs::c
 
 # The editor of a timeline : its transport, its ruler and zoom, and a row per track (keys or a wave, colours, events, points,
 # filters), on what an application tells it through a Host. Qt Widgets.
-add_library(pxs_timelineview STATIC src/timelineview/AnimEditor.cpp src/timelineview/TrackRow.cpp src/timelineview/EventLane.cpp src/timelineview/ColorLane.cpp src/timelineview/TimeRuler.cpp src/timelineview/XyPathPreview.cpp src/timelineview/Menus.cpp src/timelineview/TimelineInternal.h src/timelineview/pxs/TimelineEditor.h)
+add_library(pxs_timelineview STATIC src/timelineview/AnimEditor.cpp src/timelineview/TrackRow.cpp src/timelineview/EventLane.cpp src/timelineview/ColorLane.cpp src/timelineview/KeyLane.cpp src/timelineview/TimeRuler.cpp src/timelineview/XyPathPreview.cpp src/timelineview/Menus.cpp src/timelineview/TimelineInternal.h src/timelineview/pxs/TimelineEditor.h)
 add_library(pxs::timelineview ALIAS pxs_timelineview)
 target_link_libraries(pxs_timelineview PUBLIC pxs::theme)
 set_target_properties(pxs_timelineview PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)

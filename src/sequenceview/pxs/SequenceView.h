@@ -5,9 +5,9 @@
 // follows), a double-click flips it. While a step is on its way, its times fill in their colours: the pre-wait yellow, the
 // action green, the post-wait blue. The step GO plays is framed in red, the one played is green. Edits are undo steps of the
 // application's stack. A step made of several actions (a group) is shown, not edited here.
+#include <pxs/DocumentEdit.h>
 #include <pxs/Sequencer.h>
 
-#include <QUndoCommand>
 #include <QPointer>
 #include <QWidget>
 
@@ -42,34 +42,17 @@ public:
 };
 
 // A sequence as it was edited: an undo step (the view pushes them; an application may too)
-class SetSequence : public QUndoCommand
+class SetSequence : public DocumentEdit<Sequencer::Sequence>
 {
 public:
     SetSequence(Sequencer &seq, int index, const Sequencer::Sequence &before, const Sequencer::Sequence &after, const QString &text, bool applied = false);
-    void redo() override;
-    void undo() override;
-
-private:
-    QPointer<Sequencer> m_seq;
-    quint64 m_revision;
-    quint64 m_id;
-    bool m_applied;
-    Sequencer::Sequence m_before, m_after;
 };
 
-class SetProfiles : public QUndoCommand
+class SetProfiles : public DocumentEdit<std::vector<Sequencer::TimingProfile>>
 {
 public:
     SetProfiles(Sequencer &seq, std::vector<Sequencer::TimingProfile> before,
                 std::vector<Sequencer::TimingProfile> after, const QString &text, bool applied = false);
-    void redo() override;
-    void undo() override;
-
-private:
-    QPointer<Sequencer> m_seq;
-    quint64 m_revision;
-    std::vector<Sequencer::TimingProfile> m_before, m_after;
-    bool m_applied;
 };
 
 void addSimplifyCueAction(QMenu &menu, const Sequencer::Sequence &sequence, int step, QObject *context,

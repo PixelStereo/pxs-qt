@@ -669,36 +669,17 @@ void SequenceView::apply(Sequencer::Sequence after, const QString &text)
 
 SetSequence::SetSequence(Sequencer &seq, int index, const Sequencer::Sequence &before,
                          const Sequencer::Sequence &after, const QString &text, bool applied)
-    : QUndoCommand(text), m_seq(&seq), m_revision(seq.documentRevision()), m_id(seq.sequenceId(index)), m_applied(applied), m_before(before), m_after(after)
+    : DocumentEdit(seq, before, after, [&seq, id = seq.sequenceId(index)](const Sequencer::Sequence &sequence) {
+          if (const int at = seq.indexOfSequence(id); at >= 0) seq.setSequence(at, sequence);
+      }, text, applied)
 {
-}
-
-void SetSequence::redo()
-{
-    if (std::exchange(m_applied, false) || !m_seq || m_seq->documentRevision() != m_revision) return;
-    const int index = m_seq->indexOfSequence(m_id);
-    if (index >= 0) m_seq->setSequence(index, m_after);
-}
-
-void SetSequence::undo()
-{
-    if (!m_seq || m_seq->documentRevision() != m_revision) return;
-    const int index = m_seq->indexOfSequence(m_id);
-    if (index >= 0) m_seq->setSequence(index, m_before);
 }
 
 SetProfiles::SetProfiles(Sequencer &seq, std::vector<Sequencer::TimingProfile> before,
                          std::vector<Sequencer::TimingProfile> after, const QString &text, bool applied)
-    : QUndoCommand(text), m_seq(&seq), m_revision(seq.documentRevision()), m_before(std::move(before)), m_after(std::move(after)), m_applied(applied)
+    : DocumentEdit(seq, std::move(before), std::move(after),
+                   [&seq](const std::vector<Sequencer::TimingProfile> &profiles) { seq.setProfiles(profiles); }, text, applied)
 {
-}
-void SetProfiles::redo()
-{
-    if (!std::exchange(m_applied, false) && m_seq && m_seq->documentRevision() == m_revision) m_seq->setProfiles(m_after);
-}
-void SetProfiles::undo()
-{
-    if (m_seq && m_seq->documentRevision() == m_revision) m_seq->setProfiles(m_before);
 }
 
 void addSimplifyCueAction(QMenu &menu, const Sequencer::Sequence &sequence, int step, QObject *context,

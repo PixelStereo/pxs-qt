@@ -1,5 +1,6 @@
 // The list of the timelines and the editor of the selected one.
 #include "ViewKit.h"
+#include <pxs/DocumentEdit.h>
 #include <pxs/Popup.h>
 #include <pxs/FlowLayout.h>
 #include <pxs/TimelineEditor.h>
@@ -101,24 +102,19 @@ protected:
     void store(const anim::Animation &before, const anim::Animation &after, const QString &text,
                const QString &mergeKey) override
     {
-        class Edit final : public QUndoCommand {
+        class Edit final : public sequenceview::DocumentEdit<anim::Animation> {
         public:
-            Edit(Scenario &model, anim::Animation original, anim::Animation replacement, const QString &text, const QString &merge)
-                : QUndoCommand(text), show(&model), revision(model.sequencer().documentRevision()), before(std::move(original)), after(std::move(replacement)), key(merge) {}
+            Edit(Scenario &show, const anim::Animation &before, const anim::Animation &after, const QString &text, const QString &merge)
+                : DocumentEdit(show.sequencer(), before, after, [&show](const anim::Animation &a) { show.setAnimation(a.id, a); }, text), key(merge) {}
             int id() const override { return key.isEmpty() ? -1 : 0x514c; }
             bool mergeWith(const QUndoCommand *command) override
             {
                 const auto *edit = dynamic_cast<const Edit *>(command);
-                if (!edit || edit->show != show || edit->revision != revision || edit->after.id != after.id || edit->key != key) return false;
-                after = edit->after;
+                if (!edit || !sameDocument(*edit) || edit->after().id != after().id || edit->key != key) return false;
+                setAfter(edit->after());
                 return true;
             }
-            void undo() override { if (show && show->sequencer().documentRevision() == revision) show->setAnimation(before.id, before); }
-            void redo() override { if (show && show->sequencer().documentRevision() == revision) show->setAnimation(after.id, after); }
         private:
-            QPointer<Scenario> show;
-            quint64 revision;
-            anim::Animation before, after;
             QString key;
         };
         if (m_undo) m_undo->push(new Edit(m_show, before, after, text, mergeKey));

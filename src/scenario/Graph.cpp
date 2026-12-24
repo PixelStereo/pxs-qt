@@ -1,3 +1,4 @@
+#include <pxs/DocumentEdit.h>
 #include <pxs/Scenario.h>
 #include <pxs/Theme.h>
 
@@ -244,18 +245,8 @@ private:
     void apply(QList<Trigger> rules, const QString &text)
     {
         if (!m_undo) { m_scenario.setTriggers(std::move(rules)); return; }
-        class Edit final : public QUndoCommand {
-        public:
-            Edit(Scenario &scenario, QList<Trigger> replacement, const QString &text)
-                : QUndoCommand(text), model(&scenario), revision(scenario.sequencer().documentRevision()), before(scenario.triggers()), after(std::move(replacement)) {}
-            void undo() override { if (model && model->sequencer().documentRevision() == revision) model->setTriggers(before); }
-            void redo() override { if (model && model->sequencer().documentRevision() == revision) model->setTriggers(after); }
-        private:
-            QPointer<Scenario> model;
-            quint64 revision;
-            QList<Trigger> before, after;
-        };
-        m_undo->push(new Edit(m_scenario, std::move(rules), text));
+        m_undo->push(new sequenceview::DocumentEdit<QList<Trigger>>(m_scenario.sequencer(), m_scenario.triggers(), std::move(rules),
+            [&scenario = m_scenario](const QList<Trigger> &triggers) { scenario.setTriggers(triggers); }, text));
     }
 
     void rebuild()
