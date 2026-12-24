@@ -23,6 +23,9 @@
 #include <cstdio>
 #include <functional>
 #include <memory>
+#include <set>
+#include <string>
+#include <vector>
 
 using namespace pxs;
 
@@ -223,6 +226,44 @@ void deleteKey()
 }
 
 // A cue's menu is about that cue, wherever it is by the time something is chosen
+// What a drop does, with one cue or several
+void movedCues()
+{
+    const auto names = [](Three &t) {
+        std::string all;
+        for (const auto &step : t.seq.sequence(0).steps) all += step.description + " ";
+        return all;
+    };
+    const auto select = [](Three &t, const std::vector<int> &rows) {
+        t.table->clearSelection();
+        for (const int row : rows) t.table->selectionModel()->select(t.table->model()->index(row, 0), QItemSelectionModel::Select | QItemSelectionModel::Rows);
+    };
+    const auto move = [](Three &t, int target) { t.view->moveSelection(target); };
+    const auto selected = [](Three &t) {
+        std::set<int> rows;
+        for (const auto &index : t.table->selectionModel()->selectedRows()) rows.insert(index.row());
+        return rows;
+    };
+    Three t;
+    select(t, {0, 1});
+    move(t, 3);
+    check(names(t) == "three one two ", "the selected cues move together, in their order");
+    check(selected(t) == std::set<int>{1, 2}, "and stay selected");
+    t.undo.undo();
+    check(names(t) == "one two three ", "one undo puts them all back");
+    select(t, {0, 2});
+    move(t, 1);
+    check(names(t) == "one three two ", "cues apart come together where they are dropped");
+    t.undo.undo();
+    const int edits = t.undo.index();
+    select(t, {0, 1});
+    for (const int target : {0, 1, 2}) move(t, target);
+    check(t.undo.index() == edits, "dropped where they are, they change nothing");
+    select(t, {2});
+    move(t, 0);
+    check(names(t) == "three one two ", "one cue alone moves as well");
+}
+
 void menuOfACueThatMoves()
 {
     const auto choose = [](Three &t, int row, const char *entry, const std::function<void()> &meanwhile) {
@@ -423,6 +464,7 @@ int main(int argc, char **argv)
     timesAreNotRounded();
     aFolderCutInTwo();
     deleteKey();
+    movedCues();
     menuOfACueThatMoves();
     menuOfAGroupMadeAgain();
 

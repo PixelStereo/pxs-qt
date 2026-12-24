@@ -1,3 +1,4 @@
+#include <pxs/Speed.h>
 #include <cmath>
 #include <QKeyEvent>
 #include <pxs/FoldBox.h>
@@ -14,6 +15,7 @@
 #include <QEnterEvent>
 #include <QDoubleSpinBox>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMouseEvent>
 #include <QScrollBar>
 #include <QSettings>
@@ -85,6 +87,26 @@ int main(int argc, char **argv)
         number.setValue(5);
         CHECK(qAbs(number.value() - 1) < 1e-9);
         CHECK(number.sizeHint().width() >= 36);
+        // It follows the value while the cursor is in it, but not over what is being typed; what was selected stays so
+        int said = 0;
+        QWidget host;
+        auto *live = new NumberBox(&host);
+        live->setRange(-1000, 1000);
+        live->setDecimals(1);
+        live->setKeyboardTracking(false);
+        host.show();
+        host.activateWindow();
+        live->setFocus();
+        app.processEvents();
+        auto *text = live->findChild<QLineEdit *>();
+        CHECK(live->hasFocus() && text);
+        QObject::connect(live, &QDoubleSpinBox::valueChanged, [&said] { ++said; });
+        live->selectAll();
+        live->showValue(12.5);
+        CHECK(live->value() == 12.5 && said == 0 && text->selectedText() == live->cleanText());
+        text->setText(QStringLiteral("7")); // typed, not sent yet
+        live->showValue(13);
+        CHECK(text->text() == QStringLiteral("7") && live->value() == 12.5);
         IntBox whole;
         whole.setRange(0, 10);
         whole.setValue(-4);
@@ -338,7 +360,10 @@ int main(int argc, char **argv)
         QMouseEvent e(type, at, w.mapToGlobal(at), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, held, keys);
         QApplication::sendEvent(&w, &e);
     };
-    // Shift: ten times finer than the cursor, however many moves the drag is made of. Without it again, the value is under the cursor
+    // Alt+Shift: ten times finer than the cursor, however many moves the drag is made of. Without it again, the value is under the cursor.
+    // Shift alone: ten times faster, as pxs-core's own controls
+    const Qt::KeyboardModifiers slow = Qt::ShiftModifier | Qt::AltModifier;
+    CHECK(pxs::speed(Qt::NoModifier) == 1 && pxs::speed(Qt::AltModifier) == 1 && pxs::speed(Qt::ShiftModifier) == 10 && pxs::speed(slow) == .1);
     {
         SliderField bar;
         bar.setRange(0, 100);
@@ -348,7 +373,7 @@ int main(int argc, char **argv)
         const double width = bar.width() - bar.findChild<QDoubleSpinBox *>()->width() - 4., at = std::round(width * .3);
         mouse(bar, QEvent::MouseButtonPress, {at, 10});
         const double from = bar.value();
-        for (int dx = 1; dx <= 100; ++dx) mouse(bar, QEvent::MouseMove, {at + dx, 10}, Qt::ShiftModifier);
+        for (int dx = 1; dx <= 100; ++dx) mouse(bar, QEvent::MouseMove, {at + dx, 10}, slow);
         const double moved = (bar.value() - from) / 100 * width; // in pixels of the bar
         CHECK(moved > 9 && moved < 11);
         mouse(bar, QEvent::MouseMove, {at + 100, 10});
@@ -360,8 +385,11 @@ int main(int argc, char **argv)
         mouse(bar, QEvent::MouseButtonPress, {50, 10});
         mouse(bar, QEvent::MouseMove, {130, 10}); // half of the range
         CHECK(qAbs(bar.value() - 70) < .1);
-        mouse(bar, QEvent::MouseMove, {131, 10}, Qt::ShiftModifier);
+        mouse(bar, QEvent::MouseMove, {131, 10}, slow);
         CHECK(bar.value() > 70 && bar.value() < 70.5);
+        const double before = bar.value();
+        mouse(bar, QEvent::MouseMove, {129, 10}, Qt::ShiftModifier); // 20 px back
+        CHECK(qAbs(before - bar.value() - 12.5) < .1);
         mouse(bar, QEvent::MouseButtonRelease, {131, 10});
         RangeKnob knob(QStringLiteral("Fine"));
         knob.resize(knob.sizeHint());
@@ -371,8 +399,10 @@ int main(int argc, char **argv)
         mouse(knob, QEvent::MouseButtonPress, dial);
         mouse(knob, QEvent::MouseMove, dial - QPointF(0, 75));
         CHECK(qAbs(knob.value() - .7) < .01);
-        mouse(knob, QEvent::MouseMove, dial - QPointF(0, 76), Qt::ShiftModifier);
+        mouse(knob, QEvent::MouseMove, dial - QPointF(0, 76), slow);
         CHECK(knob.value() > .7 && knob.value() < .71);
+        mouse(knob, QEvent::MouseMove, dial - QPointF(0, 70), Qt::ShiftModifier);
+        CHECK(qAbs(knob.value() - .3) < .02);
         mouse(knob, QEvent::MouseButtonRelease, dial - QPointF(0, 76));
     }
     // A range closed on itself opens again by either side

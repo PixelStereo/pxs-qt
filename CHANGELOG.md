@@ -6,7 +6,7 @@ application must write to build against it is listed under **Breaking**, with wh
 ## Unreleased
 
 ### Added
-- `Scenario`: the show it saves, the loops its rules may not make the way a variable reads its source, the timelines its cues hold and its presets' fades are pxs-core's (`core::scenario`). The format is the same. **Breaking:** `Variable` derives from `core::scenario::Reading`, so its mapping is written first: `{{.mapping = true, .inputHigh = 127}, 0, "Energy", source}`.
+- `Scenario`: the show it saves, the loops its rules may not make, the way a variable reads its source, the timelines its cues hold and its presets' fades are pxs-core's (`core::scenario`). The format is the same. **Breaking:** `Variable` derives from `core::scenario::Reading`, so its mapping is written first: `{{.mapping = true, .inputHigh = 127}, 0, "Energy", source}`.
 - Art-Net timecode (ArtTimeCode): a clock of the Timecode page can read it, on the port and the card of an Art-Net output (`Devices::timecodeReceived`, `dmx::Monitor::timecodeReceived`). A clock whose input is a DMX output that was removed says so, it does not become a generator.
 - sACN universe synchronization: the universes of a console that synchronizes them change together. `dmx::Monitor` holds the levels until the Sync packet, joins the groups those packets come on, and logs each one. Such a console was not heard at all.
 - Scenario: a variable connected to nothing is set by hand ("Set value" in the variables, or "Simulate input…" in the score) or by a rule, and its value is enough to hold a cue, from 0.5 up. It used to wait for the heartbeat of a source it does not have. A variable with a source still needs it. `Scenario::connected()`.
@@ -16,6 +16,11 @@ application must write to build against it is listed under **Breaking**, with wh
 - The controls page says every second which controls a hand holds: one with a physics is no longer let go after 4 s under a finger that rests.
 
 ### Changed
+- Shift makes a drag, the wheel and the arrows ten times faster in every control, Alt+Shift ten times finer, as in pxs-core's shared widgets (`pxs/Speed.h`). Shift used to be the finer one here.
+- A DMX level clicked where it already is is held. A number field follows its value while the cursor is in it, until one types.
+- Score: several cues selected are dragged together, one undo puts them back.
+- "Check show" is pxs-core's (`core::scenario::review`); `Scenario::document()` gives the show as it is saved.
+- `pxs/DocumentEdit.h`: the undo step of an edit of a show, one class for the views that each had theirs. `KeyLane` is what the colour and the event lanes share.
 - Devices: the DMX outputs, the levels and their universes, the message of an OSC event and "host:port" are pxs-core's (`device::DmxBoard`, `tree::toOscMessage`, `device::hostPort`), and so are their MIDI ports (`device::MidiPorts`) and what listens to DMX (`net::DmxReceiver`; `dmx::Monitor` takes the loop it runs on); OSC goes through its `net::UdpSocket`, IPv4 and IPv6 on one port. `pxs/Devices.h` no longer includes `<QUdpSocket>`: include it where you use it.
 - Scenario: "Simulation" becomes "Outputs on" (`setOutputsEnabled()`, `outputsEnabled()`, `outputsChanged()`, and `switchOutputs()` for a button, which asks first while the show plays). With the outputs off, the show runs the same: real inputs are heard, and a hold needs the heartbeat of its source; only a value put in by hand lasts. Switching no longer stops the show nor forgets the values, and `simulate()` no longer turns the outputs off. A new or loaded show, and a replay, have their outputs off, as before. `setSimulation()`, `simulation()` and `simulationChanged()` are gone: write `setOutputsEnabled(!on)`, `!outputsEnabled()`, `outputsChanged()`.
 - The JSON of an interaction's filter (`interactionStageToJson`, `interactionStageFromJson`) is pxs-core's own, no longer written a second time here.
@@ -33,6 +38,7 @@ application must write to build against it is listed under **Breaking**, with wh
 - The controls web page names no application ("Remote control").
 
 ### Fixed
+- Cue list: dragging several selected cues moves them all, not the current one only.
 - Devices: when several endpoints name the same MIDI port, all of them are connected again once it is plugged back in, not the first only.
 - Scenario: a show of more than 10,000 rules or presets opens again: it was saved, then refused.
 - Device manager: plugging or unplugging a MIDI port or a sound card no longer closes the open list of timecode outputs, nor loses the name or the start being typed, on the Timecode and Audio pages

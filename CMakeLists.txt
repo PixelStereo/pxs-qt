@@ -152,7 +152,7 @@ target_include_directories(pxs_params INTERFACE src/params)
 target_link_libraries(pxs_params INTERFACE pxs-core::tree pxs-core::feed pxs::convert Qt6::Core)
 
 # The look: colour tokens, dark palettes, the style sheet every application shares
-add_library(pxs_theme STATIC src/theme/Theme.cpp src/theme/pxs/Theme.h src/theme/pxs/Popup.h)
+add_library(pxs_theme STATIC src/theme/Theme.cpp src/theme/pxs/Theme.h src/theme/pxs/Popup.h src/theme/pxs/Speed.h)
 add_library(pxs::theme ALIAS pxs_theme)
 target_include_directories(pxs_theme PUBLIC src/theme)
 target_link_libraries(pxs_theme PUBLIC Qt6::Widgets)
@@ -241,7 +241,7 @@ target_link_libraries(pxs_sequence PUBLIC pxs-core::sequence pxs::params Qt6::Co
 # A sequence as a cue list on screen, for an application whose steps drive timelines (OSCQlock): GO, the step on standby, the times
 # of the steps on their way in their colours, undo steps. Qt Widgets
 add_library(pxs_sequenceview STATIC src/sequenceview/SequenceView.cpp src/sequenceview/StepClipboard.cpp src/sequenceview/LibraryRail.cpp src/sequenceview/SnapshotView.cpp
-    src/sequenceview/pxs/SequenceView.h src/sequenceview/pxs/StepClipboard.h src/sequenceview/pxs/LibraryRail.h src/sequenceview/pxs/LibraryTree.h src/sequenceview/pxs/SnapshotView.h)
+    src/sequenceview/pxs/DocumentEdit.h src/sequenceview/pxs/SequenceView.h src/sequenceview/pxs/StepClipboard.h src/sequenceview/pxs/LibraryRail.h src/sequenceview/pxs/LibraryTree.h src/sequenceview/pxs/SnapshotView.h)
 add_library(pxs::sequenceview ALIAS pxs_sequenceview)
 target_link_libraries(pxs_sequenceview PUBLIC pxs::theme)
 set_target_properties(pxs_sequenceview PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
@@ -299,7 +299,7 @@ target_include_directories(pxs_dmxview PUBLIC src/dmxview)
 target_link_libraries(pxs_dmxview PUBLIC Qt6::Widgets)
 
 # Curves on screen: the keys of an animation track (click, drag, draw, easings, Bézier) and the ADSR envelope to take in the hand. Qt Widgets.
-add_library(pxs_curveview STATIC src/curveview/CurveLane.cpp src/curveview/pxs/CurveLane.h src/curveview/pxs/AdsrCurve.h)
+add_library(pxs_curveview STATIC src/curveview/CurveLane.cpp src/curveview/pxs/CurveLane.h src/curveview/pxs/CurveScale.h src/curveview/pxs/AdsrCurve.h)
 add_library(pxs::curveview ALIAS pxs_curveview)
 target_link_libraries(pxs_curveview PUBLIC pxs::theme)
 set_target_properties(pxs_curveview PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
@@ -316,7 +316,7 @@ target_link_libraries(pxs_filterview PUBLIC pxs::interaction pxs::widgets pxs::c
 
 # The editor of a timeline : its transport, its ruler and zoom, and a row per track (keys or a wave, colours, events, points,
 # filters), on what an application tells it through a Host. Qt Widgets.
-add_library(pxs_timelineview STATIC src/timelineview/AnimEditor.cpp src/timelineview/TrackRow.cpp src/timelineview/EventLane.cpp src/timelineview/ColorLane.cpp src/timelineview/TimeRuler.cpp src/timelineview/XyPathPreview.cpp src/timelineview/Menus.cpp src/timelineview/TimelineInternal.h src/timelineview/pxs/TimelineEditor.h)
+add_library(pxs_timelineview STATIC src/timelineview/AnimEditor.cpp src/timelineview/TrackRow.cpp src/timelineview/EventLane.cpp src/timelineview/ColorLane.cpp src/timelineview/KeyLane.cpp src/timelineview/TimeRuler.cpp src/timelineview/XyPathPreview.cpp src/timelineview/Menus.cpp src/timelineview/TimelineInternal.h src/timelineview/pxs/TimelineEditor.h)
 add_library(pxs::timelineview ALIAS pxs_timelineview)
 target_link_libraries(pxs_timelineview PUBLIC pxs::theme)
 set_target_properties(pxs_timelineview PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)

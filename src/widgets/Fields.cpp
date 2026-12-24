@@ -1,4 +1,5 @@
 #include "Fields.h"
+#include <pxs/Speed.h>
 #include <pxs/Theme.h>
 
 #include <QAbstractSlider>
@@ -90,9 +91,7 @@ protected:
 private:
     void slide(double dx, Qt::KeyboardModifiers mods)
     {
-        double factor = 1.0;
-        if (mods & Qt::ShiftModifier) factor = 0.1;
-        if (mods & Qt::ControlModifier) factor = 10.0;
+        const double factor = speed(mods);
         if (auto *d = qobject_cast<QDoubleSpinBox *>(m_spin)) {
             m_carry += dx * d->singleStep() * factor;
             const double unit = std::pow(10.0, -d->decimals());
@@ -145,6 +144,15 @@ NumberBox::NumberBox(QWidget *parent) : QDoubleSpinBox(parent)
 {
     new NumberDrag(this, lineEdit());
     compactBox(this);
+}
+
+void NumberBox::showValue(double v)
+{
+    if (hasFocus() && text() != prefix() + textFromValue(value()) + suffix()) return; // typed, not sent yet
+    const bool selected = hasFocus() && lineEdit()->hasSelectedText();
+    const QSignalBlocker block(this);
+    setValue(v);
+    if (selected) selectAll();
 }
 
 QSize NumberBox::sizeHint() const
@@ -404,9 +412,9 @@ void SliderField::mousePressEvent(QMouseEvent *e)
 void SliderField::mouseMoveEvent(QMouseEvent *e)
 {
     if (!m_drag) return;
-    // From where the value is, ten times finer with Shift: each move counts for what it is, whenever the key goes down or up
-    const bool fine = e->modifiers() & Qt::ShiftModifier;
-    const double moved = (e->position().x() - m_lastX) * (fine ? 0.1 : 1.0);
+    // From where the value is with Shift (speed()): each move counts for what it is, whenever the key goes down or up
+    const double by = speed(e->modifiers());
+    const double moved = (e->position().x() - m_lastX) * by;
     m_lastX = e->position().x();
     if (m_numberOnly) { // the whole range over 160 px
         m_position += moved / 160.0;
@@ -414,8 +422,8 @@ void SliderField::mouseMoveEvent(QMouseEvent *e)
     }
     const QRectF r = bar();
     const double width = std::max(1.0, r.width());
-    m_position = std::clamp(fine ? m_position + moved / width : (m_lastX - r.left()) / width, 0.0, 1.0);
-    if (fine) return apply(valueOf(m_position), false);
+    m_position = std::clamp(by != 1 ? m_position + moved / width : (m_lastX - r.left()) / width, 0.0, 1.0);
+    if (by != 1) return apply(valueOf(m_position), false);
     // Under the cursor, and the notable values catch it (magnetism), so they can be hit on a wide range
     double best = valueOf(m_position);
     if (g_snapping)

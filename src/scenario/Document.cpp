@@ -13,7 +13,7 @@ namespace {
 Address qtAddress(const logic::Address &address) { return {address.device, QString::fromStdString(address.path)}; }
 } // namespace
 
-QJsonObject Scenario::toJson() const
+logic::Document Scenario::document() const
 {
     logic::Document d;
     d.timelines.insert(m_animations.begin(), m_animations.end());
@@ -38,8 +38,10 @@ QJsonObject Scenario::toJson() const
     d.session = m_session;
     d.sessionTimelines.insert(m_sessionBaseline.begin(), m_sessionBaseline.end());
     for (const auto &[key, value] : m_sessionInitialValues) d.sessionValues[{key.first, key.second.toStdString()}] = value;
-    return convert::jsonObjectFromText(logic::toJson(d));
+    return d;
 }
+
+QJsonObject Scenario::toJson() const { return convert::jsonObjectFromText(logic::toJson(document())); }
 
 bool Scenario::fromJson(const QJsonObject &object, const std::function<bool()> &prepare)
 {

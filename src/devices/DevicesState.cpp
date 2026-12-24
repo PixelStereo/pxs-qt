@@ -1,27 +1,16 @@
 // Devices: what is kept of them: JSON, the state to undo to, and the MIDI port of the application.
-#include <pxs/Devices.h>
-
-#include <pxs/Client.h>
-#include <pxs/DmxNet.h>
-#include <pxs/Midi.h>
-#include <pxs/core/dmx/frame.h>
-
-#include <QHostInfo>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QNetworkInterface>
-#include <QTimer>
-
-#include <algorithm>
-#include <cmath>
-#include <tuple>
-#include <map>
-#include <type_traits>
-#include <utility>
 #include "DevicesInternal.h"
 #include "Transports.h"
 #include "Receivers.h"
 #include "SendState.h"
+
+#include <pxs/DmxNet.h>
+
+#include <QJsonArray>
+#include <QJsonDocument>
+
+#include <map>
+#include <utility>
 
 namespace pxs::devices {
 

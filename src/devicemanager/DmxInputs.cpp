@@ -1,4 +1,5 @@
 #include <pxs/Theme.h>
+#include "NetworkCards.h"
 #include <pxs/devicemanager/DmxInputs.h>
 
 #include <pxs/devicemanager/ProtocolColor.h>
@@ -10,7 +11,6 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
-#include <QNetworkInterface>
 #include <QRegularExpression>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
@@ -184,20 +184,7 @@ void DmxInputs::refreshForm()
     m_updating = true;
     const QSignalBlocker b0(m_enabled), b1(m_interface), b2(m_mode);
     m_enabled->setChecked(in.enabled);
-    m_interface->clear();
-    m_interface->addItem(tr("Automatic (the first network card)"), QString());
-    for (const QNetworkInterface &i : QNetworkInterface::allInterfaces()) {
-        if (!(i.flags() & QNetworkInterface::IsUp)) continue;
-        for (const QNetworkAddressEntry &e : i.addressEntries())
-            if (e.ip().protocol() == QAbstractSocket::IPv4Protocol)
-                m_interface->addItem(QStringLiteral("%1 · %2").arg(i.humanReadableName(), e.ip().toString()), e.ip().toString());
-    }
-    int at = m_interface->findData(in.interfaceAddress);
-    if (at < 0) {
-        m_interface->addItem(tr("%1 (not on this machine)").arg(in.interfaceAddress), in.interfaceAddress);
-        at = m_interface->count() - 1;
-    }
-    m_interface->setCurrentIndex(at);
+    listNetworkCards(*m_interface, tr("Automatic (the first network card)"), in.interfaceAddress);
     m_mode->setCurrentIndex(in.mode == pxs::dmx::MergeMode::LTP ? 1 : 0);
     if (!m_universes->hasFocus()) m_universes->setText(in.universes);
     m_layout->setRowVisible(m_universes, in.sacn);

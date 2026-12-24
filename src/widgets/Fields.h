@@ -133,6 +133,8 @@ class NumberBox : public QDoubleSpinBox
 {
 public:
     explicit NumberBox(QWidget *parent = nullptr);
+    // The value as it is now, edited by nobody (no signal). What is being typed stays, and what was selected to be typed over
+    void showValue(double v);
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override { return sizeHint(); }
 };

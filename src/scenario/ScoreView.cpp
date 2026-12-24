@@ -222,45 +222,20 @@ class Score final : public QWidget {
     }
     void check() {
         QStringList messages;
-        QSet<QString> scenes;
-        QSet<quint64> variables;
-        for (const auto &v : show.variables()) variables.insert(v.id);
-        for (const auto &sequence : seq.document().sequences) {
-            int row = 0;
-            for (const auto &step : sequence.steps) {
-                const auto where = QString::fromStdString(sequence.name) + " · " + QString::number(++row) + "   ";
-                if (!step.scene.empty()) scenes.insert(QString::fromStdString(step.scene));
-                auto verify = [&](quint64 id) {
-                    if (id && !variables.contains(id)) messages << where + tr("Missing variable #%1").arg(id);
-                };
-                for (auto id : step.control.holds) verify(id);
-                verify(step.control.weight);
-                if (step.control.release.mode == core::sequence::CueRelease::Mode::Preset && !show.hasPreset(step.control.release.snapshot))
-                    messages << where + tr("Missing release preset");
-                std::set<std::pair<quint64, std::string>> writes;
-                bool plays = false;
-                auto inspect = [&](const Sequencer::Step &action) {
-                    if (action.timeline) {
-                        auto a = show.animation(action.timeline);
-                        if (!a) messages << where + tr("Missing timeline");
-                        else if (action.action == tl::Action::Play) {
-                            plays = true;
-                            for (const auto &track : a->tracks)
-                                if (track.holder && !writes.emplace(track.holder, track.path).second)
-                                    messages << where + tr("Shared target · %1").arg(QString::fromStdString(track.path));
-                        }
-                    } else if (action.preset && !show.hasPreset(action.preset)) messages << where + tr("Missing preset");
-                    else if (!action.preset && !action.sequence) messages << where + tr("No action");
-                };
-                if (step.actions.empty()) inspect(step);
-                else for (const auto &action : step.actions) inspect(action);
-                if (!plays && step.control.weight) messages << where + tr("Weight requires a timeline Play action");
+        for (const auto &issue : core::scenario::review(show.document())) {
+            const auto name = QString::fromStdString(issue.of), text = QString::fromStdString(issue.text);
+            const auto where = issue.cue ? name + " · " + QString::number(issue.cue) + "   " : name + " · ";
+            using Kind = core::scenario::Issue::Kind;
+            switch (issue.kind) {
+            case Kind::MissingVariable: messages << where + tr("Missing variable #%1").arg(issue.id); break;
+            case Kind::MissingReleasePreset: messages << where + tr("Missing release preset"); break;
+            case Kind::MissingTimeline: messages << where + tr("Missing timeline"); break;
+            case Kind::MissingPreset: messages << where + tr("Missing preset"); break;
+            case Kind::SharedTarget: messages << where + tr("Shared target · %1").arg(text); break;
+            case Kind::NoAction: messages << where + tr("No action"); break;
+            case Kind::WeightWithoutPlay: messages << where + tr("Weight requires a timeline Play action"); break;
+            case Kind::UnusedScene: messages << where + tr("Unused scene %1").arg(text); break;
             }
-        }
-        for (const auto &rule : show.triggers()) {
-            if (!rule.scene.isEmpty() && !scenes.contains(rule.scene)) messages << rule.name + tr(" · Unused scene ") + rule.scene;
-            for (auto id : {rule.timeline, rule.other, rule.onlyWhile, rule.completed})
-                if (id && !show.animation(id)) messages << rule.name + tr(" · Missing timeline");
         }
         const Popup<QMessageBox> popup(this);
         QMessageBox &report = *popup;

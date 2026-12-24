@@ -62,7 +62,7 @@ void EventLog::append(int channel, const QString &message, const QStringList &so
     if (!wants(channel, sources)) return;
     if (nowMs < 0) nowMs = QDateTime::currentMSecsSinceEpoch();
     const QString line = sources.isEmpty() ? message : sources.join(QStringLiteral(", ")) + QStringLiteral(" · ") + message;
-    m_journal.append(channel, line, nowMs, [](const QString &, const QString &) { return false; });
+    m_journal.append(channel, line, nowMs);
 }
 
 } // namespace pxs::devicemanager

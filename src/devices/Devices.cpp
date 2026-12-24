@@ -1,25 +1,11 @@
 // Devices: the registry of devices, what they are patched to, and their parameters and values.
-#include <pxs/Devices.h>
-
-#include <pxs/Client.h>
-#include <pxs/DmxNet.h>
-#include <pxs/Midi.h>
-#include <pxs/core/dmx/frame.h>
-
-#include <QHostInfo>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QNetworkInterface>
-#include <QTimer>
-
-#include <algorithm>
-#include <cmath>
-#include <tuple>
-#include <type_traits>
 #include "DevicesInternal.h"
 #include "Transports.h"
 #include "Receivers.h"
 #include "SendState.h"
+
+#include <algorithm>
+#include <utility>
 
 namespace pxs::devices {
 
