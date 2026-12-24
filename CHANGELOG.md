@@ -16,6 +16,11 @@ application must write to build against it is listed under **Breaking**, with wh
 - The controls page says every second which controls a hand holds: one with a physics is no longer let go after 4 s under a finger that rests.
 
 ### Changed
+- Shift makes a drag, the wheel and the arrows ten times faster in every control, Alt+Shift ten times finer, as in pxs-core's shared widgets (`pxs/Speed.h`). Shift used to be the finer one here.
+- A DMX level clicked where it already is is held. A number field follows its value while the cursor is in it, until one types.
+- Score: several cues selected are dragged together, one undo puts them back.
+- "Check show" is pxs-core's (`core::scenario::review`); `Scenario::document()` gives the show as it is saved.
+- `pxs/DocumentEdit.h`: the undo step of an edit of a show, one class for the views that each had theirs. `KeyLane` is what the colour and the event lanes share.
 - Devices: the DMX outputs, the levels and their universes, the message of an OSC event and "host:port" are pxs-core's (`device::DmxBoard`, `tree::toOscMessage`, `device::hostPort`), and so are their MIDI ports (`device::MidiPorts`) and what listens to DMX (`net::DmxReceiver`; `dmx::Monitor` takes the loop it runs on); OSC goes through its `net::UdpSocket`, IPv4 and IPv6 on one port. `pxs/Devices.h` no longer includes `<QUdpSocket>`: include it where you use it.
 - Scenario: "Simulation" becomes "Outputs on" (`setOutputsEnabled()`, `outputsEnabled()`, `outputsChanged()`, and `switchOutputs()` for a button, which asks first while the show plays). With the outputs off, the show runs the same: real inputs are heard, and a hold needs the heartbeat of its source; only a value put in by hand lasts. Switching no longer stops the show nor forgets the values, and `simulate()` no longer turns the outputs off. A new or loaded show, and a replay, have their outputs off, as before. `setSimulation()`, `simulation()` and `simulationChanged()` are gone: write `setOutputsEnabled(!on)`, `!outputsEnabled()`, `outputsChanged()`.
 - The JSON of an interaction's filter (`interactionStageToJson`, `interactionStageFromJson`) is pxs-core's own, no longer written a second time here.

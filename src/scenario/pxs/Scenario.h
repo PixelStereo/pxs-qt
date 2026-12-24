@@ -3,6 +3,7 @@
 #include <pxs/devicemanager/Context.h>
 #include <pxs/core/animation/animation.h>
 #include <pxs/core/animation/host.h>
+#include <pxs/core/scenario/document.h>
 #include <pxs/core/scenario/runtime.h>
 #include <pxs/core/sequence/clock_follower.h>
 #include <QPointF>
@@ -150,6 +151,7 @@ public:
     bool playing() const; // a timeline, a preset's fade or a cue is on its way
     bool recall(int index);
     void transport(quint64 id, core::timeline::Action action, double value = 0);
+    core::scenario::Document document() const; // the show as it is saved
     QJsonObject toJson() const;
     bool fromJson(const QJsonObject &object, const std::function<bool()> &prepare = {});
 
