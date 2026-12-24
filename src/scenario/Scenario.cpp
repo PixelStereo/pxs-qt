@@ -373,8 +373,8 @@ void Scenario::checkHolds()
                 note(tr("Hold released"), tr("Paused · restore input and press Play"));
                 continue;
             }
-            m_holds.fade(id, elapsed(), [this](const logic::Address &a) {
-                const auto found = m_values.find({a.device, QString::fromStdString(a.path)});
+            m_holds.fade(id, elapsed(), [this](const logic::Address &held) {
+                const auto found = m_values.find({held.device, QString::fromStdString(held.path)});
                 return found == m_values.end() ? std::nullopt : std::optional(found->second);
             });
             note(tr("Hold released"), tr("Fading to zero · %1 s").arg(release.seconds));
