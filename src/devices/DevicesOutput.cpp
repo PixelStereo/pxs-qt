@@ -125,6 +125,15 @@ bool Devices::sendTo(quint64 endpoint, const QString &path, char type, double va
     return true;
 }
 
+bool Devices::sendMidi(quint64 endpoint, const std::vector<pxs::core::midi::Bytes> &messages)
+{
+    const Endpoint *e = endpointAt(endpoint);
+    if (!e || e->kind != Kind::Midi || m_mute.muted(Kind::Midi) || !endpointOnline(endpoint, Direction::Out)) return false;
+    for (const auto &message : messages) m_transports->midi.send(*e, message);
+    ++m_sent;
+    return true;
+}
+
 bool Devices::sendEvent(quint64 id, const QString &path, const std::vector<pxs::core::Value> &args)
 {
     const Device *d = m_registry.findDevice(id);

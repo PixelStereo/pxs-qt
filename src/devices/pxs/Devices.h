@@ -175,6 +175,8 @@ public:
     bool send(quint64 id, const QString &path, double value, bool always = false);
     // To an OSC endpoint, at any path, as `type` says (f, d, i, h, T): the address does not need to be declared
     bool sendTo(quint64 endpoint, const QString &path, char type, double value);
+    // MIDI messages to one port, as they are; false: it is not open, or MIDI is muted
+    bool sendMidi(quint64 endpoint, const std::vector<pxs::core::midi::Bytes> &messages);
     // A discrete event to a device's address: its typed arguments, as they are (a string, a blob, three floats, an integer, a float…),
     // sent each time, never scaled nor held back because it is the same. OSC and OSCQuery only; false otherwise, or when it cannot be sent
     bool sendEvent(quint64 id, const QString &path, const std::vector<pxs::core::Value> &args);

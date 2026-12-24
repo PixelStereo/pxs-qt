@@ -2,8 +2,6 @@
 
 #include <pxs/Midi.h>
 
-#include <QSet>
-
 namespace pxs::devicemanager {
 
 Router::Router(dev::Devices &devices, QObject *parent) : QObject(parent), m_devices(devices)
@@ -18,12 +16,11 @@ void Router::setMuted(Kind kind, bool on)
 {
     if (muted(kind) == on) return;
     if (kind == Kind::Midi && on) {
-        // A note started is ended before its port is let go: nothing would release it afterwards
+        // A note started is ended first: nothing would release it afterwards
         for (const auto &note : m_sounding.releaseAll()) {
-            if (const auto out = m_outputs.value(qs(note.port))) out->send(note.bytes);
-            if (sentMidi) sentMidi(qs(note.port), note.bytes);
+            const auto port = m_ports.find(note.port);
+            if (port != m_ports.end() && m_devices.sendMidi(port->second, {note.bytes}) && sentMidi) sentMidi(qs(note.port), note.bytes);
         }
-        m_outputs.clear();
     }
     m_devices.setMuted(kind, on); // tells everyone, through muteChanged
 }
@@ -59,46 +56,12 @@ Router::Result Router::sendOsc(quint64 device, const QString &path, double value
     return r;
 }
 
-std::shared_ptr<pxs::midi::Output> Router::output(const Endpoint &port, QString *name, QString *error)
+QString Router::portName(const Endpoint &port)
 {
-    const bool isVirtual = port.isVirtual();
-    QString wanted = isVirtual ? qs(pxs::core::device::virtualPortName(port, Direction::Out)) : qs(port.midiPort);
-    if (wanted.isEmpty()) {
-        const auto names = pxs::midi::outputNames();
-        if (!names.empty()) wanted = qs(names.front());
-    }
-    if (name) *name = wanted;
-    if (wanted.isEmpty()) {
-        if (error) *error = tr("No MIDI output on this machine");
-        return {};
-    }
-    if (auto held = m_outputs.value(wanted)) return held; // asked for once: opening takes the lock of the ports
-    std::shared_ptr<pxs::midi::Output> out;
-    std::string why;
-    if (isVirtual) {
-        out = pxs::midi::virtualOutput(wanted.toStdString(), &why);
-    } else {
-        auto opened = std::make_shared<pxs::midi::Output>();
-        if (opened->open(wanted.toStdString(), &why)) out = std::move(opened);
-    }
-    if (!out && error) *error = qs(why);
-    if (out) m_outputs.insert(wanted, out);
-    return out;
-}
-
-Router::Result Router::sendMidiTo(const Endpoint &port, const std::vector<std::vector<uint8_t>> &messages)
-{
-    if (muted(Kind::Midi) || muted(port.kind)) return {0, tr("MIDI is muted")};
-    const Endpoint copy = port; // opening a port may run the event loop, and the endpoint may go meanwhile
-    QString name, error;
-    const auto out = output(copy, &name, &error);
-    if (!out) return {0, error.isEmpty() ? tr("%1 cannot be opened").arg(name) : error};
-    for (const auto &bytes : messages) {
-        out->send(bytes);
-        m_sounding.sent(ss(name), bytes);
-        if (sentMidi) sentMidi(name, bytes);
-    }
-    return {1, QString()};
+    if (port.isVirtual()) return qs(pxs::core::device::virtualPortName(port, Direction::Out));
+    if (!port.midiPort.empty()) return qs(port.midiPort);
+    const auto names = pxs::midi::outputNames(); // the first one
+    return names.empty() ? tr("No MIDI output on this machine") : qs(names.front());
 }
 
 Router::Result Router::sendMidi(quint64 device, const std::vector<std::vector<uint8_t>> &messages)
@@ -109,32 +72,30 @@ Router::Result Router::sendMidi(quint64 device, const std::vector<std::vector<ui
     const auto plan = pxs::core::device::route(m_devices.store(), m_devices.mute(), device);
     if (!plan.ok()) return {0, refusal(plan.refusal, QStringLiteral("MIDI"), qs(d->name))};
     for (const auto &target : plan.targets) {
-        const Result one = sendMidiTo(target.endpoint, messages);
-        r.sent += one.sent;
-        if (!one.problem.isEmpty()) r.problem = one.problem;
+        const QString name = portName(target.endpoint);
+        if (!m_devices.sendMidi(target.patch.endpoint, messages)) {
+            r.problem = QStringLiteral("%1: %2").arg(name, m_devices.endpointStatus(target.patch.endpoint));
+            continue;
+        }
+        ++r.sent;
+        m_ports[ss(name)] = target.patch.endpoint;
+        for (const auto &bytes : messages) {
+            m_sounding.sent(ss(name), bytes);
+            if (sentMidi) sentMidi(name, bytes);
+        }
     }
     return r;
 }
 
-// Kept: the application's own ports that are still patched, and those of the machine that are patched and there. One pulled out is let go,
-// so that it is opened again once it is back: the handle held would send nowhere
 void Router::prune()
 {
-    if (m_outputs.isEmpty()) return;
-    QSet<QString> own, machine;
-    const QStringList present = pxs::midi::qtNames(pxs::midi::outputNames());
-    for (const Endpoint *e : m_devices.endpoints()) {
-        if (e->kind != Kind::Midi) continue;
-        if (e->isVirtual()) own.insert(qs(pxs::core::device::virtualPortName(*e, Direction::Out)));
-        else machine.insert(e->midiPort.empty() ? present.value(0) : qs(e->midiPort));
-    }
-    for (auto it = m_outputs.begin(); it != m_outputs.end();) {
-        if (own.contains(it.key()) || (machine.contains(it.key()) && present.contains(it.key()))) {
+    for (auto it = m_ports.begin(); it != m_ports.end();) {
+        if (const Endpoint *e = m_devices.endpoint(it->second); e && m_devices.endpointOnline(it->second, Direction::Out) && ss(portName(*e)) == it->first) {
             ++it;
             continue;
         }
-        m_sounding.forget(ss(it.key()));
-        it = m_outputs.erase(it);
+        m_sounding.forget(it->first);
+        it = m_ports.erase(it);
     }
 }
 
