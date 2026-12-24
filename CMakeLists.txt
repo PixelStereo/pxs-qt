@@ -31,7 +31,7 @@ add_library(pxs_devices STATIC src/devices/Devices.cpp src/devices/DevicesReceiv
 add_library(pxs::devices ALIAS pxs_devices)
 set_target_properties(pxs_devices PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_devices PUBLIC src/devices)
-target_link_libraries(pxs_devices PUBLIC pxs-core::device pxs-core::net pxs-core::timecode pxs::params pxs::dmxout Qt6::Core Qt6::Network PRIVATE pxs::oscclient pxs::midi pxs::dmxnet pxs-core::osc pxs-core::dmx pxs-core::tree_osc)
+target_link_libraries(pxs_devices PUBLIC pxs-core::device pxs-core::net pxs-core::timecode pxs::params pxs::dmxout Qt6::Core Qt6::Network PRIVATE pxs::oscclient pxs::midi pxs::dmxnet pxs-core::osc pxs-core::dmx pxs-core::tree_osc pxs-core::device_midi)
 
 # SMPTE timecode values, LTC audio encoding and decoding, and MIDI timecode messages.
 add_library(pxs_timecode STATIC

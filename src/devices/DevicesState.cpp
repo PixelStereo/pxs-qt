@@ -178,13 +178,6 @@ quint64 Devices::applicationMidiDevice() const
     return 0;
 }
 
-void Devices::pruneMidi()
-{
-    std::set<QString> used;
-    for (const Endpoint *e : endpointList())
-        if (e->kind == Kind::Midi) used.insert(midiKey(*e));
-    m_transports->keepMidi(used);
-}
-
+void Devices::pruneMidi() { m_transports->midi.keep(endpointList()); }
 
 } // namespace pxs::devices

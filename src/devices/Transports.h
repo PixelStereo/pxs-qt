@@ -3,6 +3,7 @@
 // carry values), the sockets OSC is sent from and the MIDI ports that are open. Devices connects them; this holds them
 #include "DevicesInternal.h"
 
+#include <pxs/core/device/midi_ports.h>
 #include <pxs/core/net/udp.h>
 
 namespace pxs::devices {
@@ -20,7 +21,7 @@ struct Link {
 class Transports
 {
 public:
-    explicit Transports(pxs::core::net::Loop &loop) : m_udp(loop) { m_udp.open({.broadcast = true}); }
+    explicit Transports(pxs::core::net::Loop &loop) : midi(loop.poster()), m_udp(loop) { m_udp.open({.broadcast = true}); }
 
     Link &link(quint64 endpoint) // made if there is none
     {
@@ -46,25 +47,12 @@ public:
     }
     bool sends(quint16 port) const { return m_udp.isOpen() && port == m_udp.local().port; }
 
-    std::map<QString, std::shared_ptr<pxs::midi::Output>> midi;           // by midiKey
-    std::map<QString, std::shared_ptr<pxs::midi::SharedInput>> virtualIn; // the virtual endpoints' inputs, by midiKey
+    core::MidiPorts midi; // its inputs are the Receivers'
 
-    void closeMidi(const QString &key)
-    {
-        midi.erase(key);
-        virtualIn.erase(key);
-    }
-    // The ports no endpoint uses are closed (a virtual one is gone for others)
-    void keepMidi(const std::set<QString> &used)
-    {
-        for (auto it = midi.begin(); it != midi.end();) it = used.count(it->first) ? std::next(it) : midi.erase(it);
-        for (auto it = virtualIn.begin(); it != virtualIn.end();) it = used.count(it->first) ? std::next(it) : virtualIn.erase(it);
-    }
     void clear()
     {
         m_links.clear();
         midi.clear();
-        virtualIn.clear();
     }
 
 private:

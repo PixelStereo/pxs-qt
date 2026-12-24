@@ -15,7 +15,7 @@ application must write to build against it is listed under **Breaking**, with wh
 - The controls page says every second which controls a hand holds: one with a physics is no longer let go after 4 s under a finger that rests.
 
 ### Changed
-- Devices: the DMX outputs, the levels and their universes, the message of an OSC event and "host:port" are pxs-core's (`device::DmxBoard`, `tree::toOscMessage`, `device::hostPort`); OSC goes through its `net::UdpSocket`, IPv4 and IPv6 on one port. `pxs/Devices.h` no longer includes `<QUdpSocket>`: include it where you use it.
+- Devices: the DMX outputs, the levels and their universes, the message of an OSC event and "host:port" are pxs-core's (`device::DmxBoard`, `tree::toOscMessage`, `device::hostPort`), and so are their MIDI ports (`device::MidiPorts`); OSC goes through its `net::UdpSocket`, IPv4 and IPv6 on one port. `pxs/Devices.h` no longer includes `<QUdpSocket>`: include it where you use it.
 - Scenario: "Simulation" becomes "Outputs on" (`setOutputsEnabled()`, `outputsEnabled()`, `outputsChanged()`, and `switchOutputs()` for a button, which asks first while the show plays). With the outputs off, the show runs the same: real inputs are heard, and a hold needs the heartbeat of its source; only a value put in by hand lasts. Switching no longer stops the show nor forgets the values, and `simulate()` no longer turns the outputs off. A new or loaded show, and a replay, have their outputs off, as before. `setSimulation()`, `simulation()` and `simulationChanged()` are gone: write `setOutputsEnabled(!on)`, `!outputsEnabled()`, `outputsChanged()`.
 - The JSON of an interaction's filter (`interactionStageToJson`, `interactionStageFromJson`) is pxs-core's own, no longer written a second time here.
 - The Log page is a table with filters (protocol, in and out, each device), `EventLog`, `LogModel` and `LogPage`, taken from the
@@ -32,6 +32,7 @@ application must write to build against it is listed under **Breaking**, with wh
 - The controls web page names no application ("Remote control").
 
 ### Fixed
+- Devices: when several endpoints name the same MIDI port, all of them are connected again once it is plugged back in, not the first only.
 - Scenario: a show of more than 10,000 rules or presets opens again: it was saved, then refused.
 - Device manager: plugging or unplugging a MIDI port or a sound card no longer closes the open list of timecode outputs, nor loses the name or the start being typed, on the Timecode and Audio pages
 - Cues: splitting a group keeps its scene, its section, the variables that hold it and its release, which were lost; and Simplify Against Previous Cue is not offered after a cue that a variable may hold back

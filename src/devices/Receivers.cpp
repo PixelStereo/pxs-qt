@@ -15,35 +15,30 @@ namespace pxs::devices {
 Receivers::Receivers(Host host) : m_host(std::move(host))
 {
     m_inputs.received = [this](std::uint64_t device, const std::string &path, double value) { emit received(device, text(path), value); };
+    m_host.midi.received = [this](std::uint64_t endpoint, const pxs::core::midi::Message &message) { m_inputs.receiveMidi(endpoint, message); };
+    m_host.midi.closed = [this](std::uint64_t endpoint) { m_inputs.portClosed(endpoint); };
 }
 
-void Receivers::closeMidi(quint64 endpoint)
+Receivers::~Receivers()
 {
-    m_midiReceivers.erase(endpoint);
-    m_inputs.portClosed(endpoint);
+    m_host.midi.listen({});
+    m_host.midi.received = nullptr;
+    m_host.midi.closed = nullptr;
 }
 
 bool Receivers::lookAgain()
 {
-    // A port of the machine is known by its name: the application's own are not in the list
-    const auto hardware = [](const auto &entry) { return !pxs::midi::isOwnPort(entry.second->port->name()); };
-    std::vector<quint64> gone;
-    if (std::any_of(m_midiReceivers.begin(), m_midiReceivers.end(), hardware)) {
-        const auto names = pxs::midi::inputNames();
-        for (const auto &entry : m_midiReceivers)
-            if (hardware(entry) && std::find(names.begin(), names.end(), entry.second->port->name()) == names.end()) gone.push_back(entry.first);
-    }
-    for (const quint64 endpoint : gone) closeMidi(endpoint);
+    const bool gone = m_host.midi.dropUnplugged();
     const auto dmx = m_dmxReceiverOf;
-    const auto count = [this] { return m_midiReceivers.size() + m_oscReceivers.size() + m_dmxReceivers.size(); };
+    const auto count = [this] { return m_host.midi.inputs() + m_oscReceivers.size() + m_dmxReceivers.size(); };
     const auto before = count();
     sync();
-    return !gone.empty() || before != count() || dmx != m_dmxReceiverOf;
+    return gone || before != count() || dmx != m_dmxReceiverOf;
 }
 
 void Receivers::clear()
 {
-    m_midiReceivers.clear();
+    m_host.midi.listen({});
     m_oscReceivers.clear();
     m_dmxReceivers.clear();
     m_dmxReceiverOf.clear();
@@ -59,13 +54,13 @@ bool Receivers::hasDmx(quint64 endpoint) const
 
 void Receivers::sync()
 {
-    std::map<quint64, QString> midi;
+    std::vector<Endpoint> midi; // one endpoint, once for each device: listen() takes it as one
     std::set<quint16> osc;
     for (const Device *d : m_host.registry.devices()) {
         for (const Patch &p : d->patches) {
             const Endpoint *e = m_host.endpoint(p.endpoint);
             if (p.direction != Direction::In || !e || e->kind != d->kind) continue;
-            if (e->kind == Kind::Midi) midi.emplace(e->id, midiKey(*e));
+            if (e->kind == Kind::Midi) midi.push_back(*e);
             if (e->kind == Kind::Osc && e->port && e->port != m_host.ownOscPort()) osc.insert(e->port);
         }
     }
@@ -80,37 +75,7 @@ void Receivers::sync()
         m_oscReceivers.emplace(port, std::move(socket));
     }
 
-    for (auto it = m_midiReceivers.begin(); it != m_midiReceivers.end();) {
-        const auto desired = midi.find(it->first);
-        if (desired != midi.end() && desired->second == it->second->key) ++it;
-        else {
-            m_inputs.portClosed(it->first);
-            it = m_midiReceivers.erase(it);
-        }
-    }
-    for (const auto &[id, key] : midi) {
-        if (m_midiReceivers.count(id)) continue;
-        auto receiver = std::make_unique<MidiReceiver>();
-        receiver->key = key;
-        const auto callback = [this, endpointId = id, lifetime = std::weak_ptr<int>(receiver->lifetime)](const uint8_t *data, size_t size) {
-            pxs::core::midi::Message message;
-            if (!pxs::core::midi::parse(data, size, message)) return;
-            QMetaObject::invokeMethod(this, [this, endpointId, message, lifetime] {
-                if (!lifetime.expired()) m_inputs.receiveMidi(endpointId, message);
-            }, Qt::QueuedConnection);
-        };
-        const Endpoint *e = m_host.endpoint(id);
-        if (e->isVirtual()) {
-            const auto port = m_host.virtualInputs.find(key);
-            if (port == m_host.virtualInputs.end() || !port->second) continue;
-            receiver->port = port->second;
-        } else {
-            receiver->port = pxs::midi::openInput(key.toStdString(), nullptr);
-        }
-        if (!receiver->port) continue;
-        receiver->subscription = receiver->port->listen(callback);
-        m_midiReceivers.emplace(id, std::move(receiver));
-    }
+    m_host.midi.listen(midi);
     syncDmx();
 }
 

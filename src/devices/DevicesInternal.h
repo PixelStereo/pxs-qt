@@ -50,9 +50,6 @@ inline void collect(const RemoteNode &node, const std::string &category, std::ve
     }
 }
 
-// The port an endpoint opens: a port of the machine by its name, or a virtual one by its endpoint's name
-inline QString midiKey(const Endpoint &e) { return e.isVirtual() ? QStringLiteral("@virtual:") + text(e.name) : text(e.midiPort); }
-
 inline bool patchedOn(const Device &device, std::uint64_t endpoint)
 {
     return std::any_of(device.patches.begin(), device.patches.end(), [endpoint](const Patch &p) { return p.endpoint == endpoint; });

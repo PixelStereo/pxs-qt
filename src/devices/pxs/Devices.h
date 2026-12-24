@@ -49,14 +49,6 @@ class Discovery;
 class Loop;
 } // namespace pxs::core::net
 
-namespace pxs::core::midi {
-class Output;
-class SharedInput;
-}
-namespace pxs::midi {
-using pxs::core::midi::Output;
-using pxs::core::midi::SharedInput;
-}
 namespace pxs::dmx { class Monitor; }
 
 namespace pxs::devices {
@@ -226,7 +218,7 @@ private:
     // `again`: it failed before, and why stays said until it is known better
     void openClient(quint64 endpoint, bool again = false);
     void resolve(quint64 endpoint, bool again = false);
-    bool openMidi(quint64 endpoint); // the output of a port of the machine
+    void openMidi(quint64 endpoint);
     void lookAgain();
     void connectEndpoint(quint64 endpoint); // its transport, as it is now
     void found(const pxs::core::mdns::Device &device);

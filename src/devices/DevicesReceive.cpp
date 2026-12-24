@@ -54,7 +54,7 @@ Devices::Devices(pxs::core::net::Loop &loop, const QString &selfName, quint16 se
 {
     m_transports = std::make_unique<Transports>(m_loop);
     m_receivers = std::make_unique<Receivers>(Receivers::Host{
-        m_loop, m_registry, m_transports->virtualIn, [this](quint64 id) { return endpointAt(id); }, [this]() -> const auto & { return m_board.outputs(); },
+        m_loop, m_registry, m_transports->midi, [this](quint64 id) { return endpointAt(id); }, [this]() -> const auto & { return m_board.outputs(); },
         [this] { return m_selfOscPort; }, [this](quint16 port) { return m_transports->sends(port); },
         [this](const pxs::dmx::Frame &frame, const QHostAddress &from, quint16 port) { return ownsDmxFrame(frame, from, port); }});
     connect(m_receivers.get(), &Receivers::received, this, &Devices::received, Qt::DirectConnection);

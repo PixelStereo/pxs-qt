@@ -92,14 +92,7 @@ bool Devices::send(quint64 id, const QString &path, double value, bool always)
         for (const quint64 endpoint : online) {
             const Endpoint *e = endpointAt(endpoint);
             if (!e) continue;
-            const auto &port = m_transports->midi.at(midiKey(*e));
-            if (message.size() == 6) {
-                port->send({message.begin(), message.begin() + 3});
-                port->send({message.begin() + 3, message.end()});
-            } else if (!message.empty()) {
-                port->send(message);
-            }
-            done = true;
+            done = m_transports->midi.send(*e, message) || done;
         }
         last = message;
     } else {

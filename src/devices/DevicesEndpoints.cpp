@@ -214,44 +214,19 @@ void Devices::connectEndpoint(quint64 endpoint)
     case Kind::Dmx: break;
     case Kind::Audio: break; // opened by the timecode that is sent on it
     case Kind::Timecode: break; // a device, not an endpoint
-    case Kind::Midi: {
-        if (!l.error.isEmpty()) break;
-        if (!pxs::midi::available()) {
-            l.error = QStringLiteral("Built without MIDI");
-            break;
-        }
-        if (!e->isVirtual()) {
-            openMidi(endpoint);
-            break;
-        }
-        // Both made: others see the input and the output whatever is patched on them
-        const QString key = midiKey(*e);
-        std::string err;
-        auto &out = m_transports->midi[key];
-        if (!out) out = pxs::midi::virtualOutput(core::virtualPortName(*e, Direction::Out), &err);
-        auto &in = m_transports->virtualIn[key];
-        if (!in && out) in = pxs::midi::virtualInput(core::virtualPortName(*e, Direction::In), &err);
-        if (!out || !in) l.error = err.empty() ? QStringLiteral("Cannot make the virtual MIDI ports") : text(err);
+    case Kind::Midi:
+        if (l.error.isEmpty()) openMidi(endpoint);
         break;
-    }
     }
 }
 
-bool Devices::openMidi(quint64 endpoint)
+void Devices::openMidi(quint64 endpoint)
 {
     const Endpoint *e = endpointAt(endpoint);
-    if (!e) return false;
-    const QString key = midiKey(*e);
-    auto port = m_transports->midi[key];
-    std::string why;
-    if (!port) {
-        port = std::make_shared<pxs::midi::Output>();
-        if (!port->open(key.toStdString(), &why)) port.reset();
-        if (!endpointAt(endpoint)) return false; // removed while it opened
-        m_transports->midi[key] = port;
-    }
-    m_transports->link(endpoint).error = port ? QString() : why.empty() ? QStringLiteral("Cannot open the MIDI port") : text(why);
-    return bool(port);
+    if (!e) return;
+    const std::string why = m_transports->midi.open(*e);
+    if (endpointAt(endpoint)) m_transports->link(endpoint).error = text(why);
+    else pruneMidi(); // removed while it opened
 }
 
 void Devices::lookAgain()
@@ -267,14 +242,18 @@ void Devices::lookAgain()
             if (l->client && l->client->state() == Client::State::Failed) openClient(id, true);
         } else if (e->kind == Kind::Osc) {
             if (!l->address && !l->looking && e->validate().empty()) resolve(id, true);
-        } else if (e->kind == Kind::Midi && !e->isVirtual() && pxs::midi::available()) {
-            auto &port = m_transports->midi[midiKey(*e)];
-            const bool had = bool(port);
-            if (had && port->connected()) continue;
-            port.reset(); // closed before it is opened again
-            const bool opened = openMidi(id);
-            if (opened) m_memory->forgetEndpoint(m_registry, id); // it has been told nothing
-            news = news || had || opened;
+        } else if (e->kind == Kind::Midi && m_transports->midi.available()) {
+            const auto port = m_transports->midi.look(*e);
+            if (!endpointAt(id)) { // removed while it opened
+                pruneMidi();
+                continue;
+            }
+            // Several endpoints may name the port: each one is told, not only the first that looked
+            Link &link = m_transports->link(id);
+            const bool was = link.error.isEmpty(), is = port.error.empty();
+            link.error = text(port.error);
+            if (port.back || (is && !was)) m_memory->forgetEndpoint(m_registry, id); // it has been told nothing
+            news = news || port.news || is != was;
         }
     }
     if (news) emit changed();
@@ -323,10 +302,7 @@ bool Devices::endpointOnline(quint64 id, Direction direction) const
     switch (e->kind) {
     case Kind::OscQuery: return l && l->ready;
     case Kind::Osc: return l && l->address && l->error.isEmpty();
-    case Kind::Midi: {
-        const auto port = m_transports->midi.find(midiKey(*e));
-        return l && l->error.isEmpty() && port != m_transports->midi.end() && port->second;
-    }
+    case Kind::Midi: return l && l->error.isEmpty() && m_transports->midi.isOpen(*e);
     case Kind::Dmx: return e->validate().empty();
     case Kind::Audio: return false; // not opened yet
     case Kind::Timecode: return false;
@@ -417,7 +393,7 @@ void Devices::refreshEndpoint(quint64 id)
 {
     if (const Endpoint *e = endpointAt(id); e && e->kind == Kind::Midi) { // opened again
         m_receivers->closeMidi(id);
-        m_transports->closeMidi(midiKey(*e));
+        m_transports->midi.close(*e);
     }
     connectEndpoint(id);
     emit changed();
