@@ -45,7 +45,7 @@ QJsonObject Devices::toJson() const
     json["remembered_devices"] = devices;
     json["remembered_endpoints"] = endpoints;
     QJsonArray outputs;
-    for (const pxs::dmx::Output &o : m_board->outputs()) outputs.append(o.toJson());
+    for (const pxs::dmx::Output &o : m_board->outputs()) outputs.append(pxs::dmx::outputToJson(o));
     json["dmx_outputs"] = outputs;
     if (m_appMidiMade) json["application_midi"] = true; // made once: kept as the show left them
     return json;
@@ -77,7 +77,7 @@ bool Devices::fromJson(const QJsonObject &json)
         m_registry.put(std::move(*device));
     }
     std::vector<pxs::dmx::Output> outputs;
-    for (const auto &entry : json.value("dmx_outputs").toArray()) outputs.push_back(pxs::dmx::Output::fromJson(entry.toObject()));
+    for (const auto &entry : json.value("dmx_outputs").toArray()) outputs.push_back(pxs::dmx::outputFromJson(entry.toObject()));
     m_board->install(outputs, nextDmxOutputId());
     m_appMidiMade = json.value("application_midi").toBool();
     ensureApplicationMidi(); // a show that never had them gets them

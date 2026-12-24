@@ -533,7 +533,7 @@ Manager::Page log(Context &context, DmxPage &dmx, Timecodes &timecodes)
 QJsonObject save(const Context &context, const DmxPage &dmx, const Timecodes &timecodes)
 {
     QJsonArray outputs, inputs;
-    for (const auto &o : dmx.outputs()) outputs << o.toJson();
+    for (const auto &o : dmx.outputs()) outputs << pxs::dmx::outputToJson(o);
     for (const auto &i : dmx.inputs()) inputs << i.toJson();
     return {{"timecodes", timecodes.toJson()}, {"devices", context.devices.toJson()}, {"outputs", outputs}, {"inputs", inputs}};
 }
@@ -544,7 +544,7 @@ void load(const QJsonObject &json, Context &context, DmxPage &dmx, Timecodes &ti
     timecodes.fromJson(json["timecodes"].toObject()); // before the devices
     context.devices.fromJson(json["devices"].toObject());
     QList<pxs::dmx::Output> outputs;
-    for (const auto &o : json["outputs"].toArray()) outputs << pxs::dmx::Output::fromJson(o.toObject());
+    for (const auto &o : json["outputs"].toArray()) outputs << pxs::dmx::outputFromJson(o.toObject());
     dmx.setOutputs(outputs);
     const QJsonArray in = json["inputs"].toArray();
     if (in.size() == 2) dmx.setInputs({DmxInput::fromJson(in[0].toObject(), false), DmxInput::fromJson(in[1].toObject(), true)});

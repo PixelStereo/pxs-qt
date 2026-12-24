@@ -142,7 +142,7 @@ public:
     // The host's sender, used to identify looped-back DMX. The sender must outlive reception.
     void setDmxSender(const pxs::dmx::Sender *sender) { m_dmxSender = sender; }
     // A frame heard that the host's own sender sent (looped back on the network): false without a sender
-    bool ownsDmxFrame(const pxs::dmx::Frame &frame, const QHostAddress &from, quint16 port) const { return m_dmxSender && m_dmxSender->ownsFrame(frame, from, port); }
+    bool ownsDmxFrame(const pxs::dmx::Frame &frame, const QHostAddress &from, quint16 port) const { return m_dmxSender && pxs::dmx::ownsFrame(*m_dmxSender, frame, from, port); }
     pxs::dmx::OutputState dmxOutputState(quint64 output) const { return m_dmxState ? m_dmxState(output) : pxs::dmx::OutputState{}; }
     static constexpr quint64 kDmxEndpointBase = quint64(1) << 32;
     static quint64 dmxEndpointOf(quint64 output) { return kDmxEndpointBase + output; }
@@ -200,7 +200,7 @@ public:
     // The MIDI message last sent for a device's address
     pxs::core::midi::Bytes midiOutput(quint64 id, const QString &path) const;
     // The levels of every (DMX output, application universe) that a fixture is patched on: 512 bytes each
-    pxs::dmx::AppUniverses dmxUniverses() const;
+    pxs::dmx::Universes dmxUniverses() const;
 
     // What was made by hand, devices and endpoints by their ids: an undo step keeps two of them. The DMX outputs are apart (setDmxOutputs)
     struct State {

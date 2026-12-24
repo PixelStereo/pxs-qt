@@ -258,7 +258,7 @@ static void fixtures()
 {
     dev::Devices devices(pxs::testing::testLoop(), QStringLiteral("DeviceManagerTest"));
     pxs::dmx::Output output;
-    output.name = QStringLiteral("Art-Net 1");
+    output.name = "Art-Net 1";
     devices.setDmxOutputs({output});
     Context context(devices, QStringLiteral("DeviceManagerTest"));
     FixturePage page(context);
@@ -301,7 +301,7 @@ static void fixtures()
 
     // Its output was removed: Apply keeps the patch as it was, and does not take the fixture to another output
     pxs::dmx::Output other;
-    other.name = QStringLiteral("Art-Net 2");
+    other.name = "Art-Net 2";
     const auto outputs = devices.dmxOutputs();
     const auto patches = devices.find(id)->patches;
     devices.setDmxOutputs({other});
@@ -516,7 +516,8 @@ static void dmxPageWithoutSender()
     const int steps = context.history.stack().count();
     devices.setDmxOutputs({});
     CHECK(list->count() == 0 && context.history.stack().count() == steps);
-    pxs::dmx::Output loaded = pxs::dmx::Output::defaults(pxs::dmx::Protocol::Sacn);
+    pxs::dmx::Output loaded;
+    loaded.protocol = pxs::dmx::Protocol::Sacn;
     loaded.id = 7;
     loaded.name = "Loaded";
     devices.setDmxOutputs({loaded});
@@ -601,7 +602,7 @@ static void dmxOutputs()
     addresses->setText("2.0.0.10, 2.0.0.11 ; 2.0.0.12");
     emit addresses->editingFinished();
     latest = qvariant_cast<QList<Output>>(changed.last().at(0));
-    CHECK(latest[0].delivery == Delivery::Unicast && latest[0].destinations == QStringList({"2.0.0.10", "2.0.0.11", "2.0.0.12"}));
+    CHECK(latest[0].delivery == Delivery::Unicast && latest[0].destinations == std::vector<std::string>({"2.0.0.10", "2.0.0.11", "2.0.0.12"}));
     CHECK(!problem->isVisibleTo(&form));
     addresses->setText("not an address");
     emit addresses->editingFinished();
@@ -644,7 +645,7 @@ static void dmxOutputs()
     quint64 packets = 0;
     outputs.setStateSource([&](quint64) {
         OutputState s;
-        s.level = OutputState::Ok;
+        s.level = OutputState::Level::Ok;
         s.packets = packets;
         return s;
     });
@@ -653,8 +654,8 @@ static void dmxOutputs()
     CHECK(list->item(0)->data(Qt::UserRole + 2).toString().contains("Sending · 42 packets"));
     outputs.setStateSource([](quint64) {
         OutputState s;
-        s.level = OutputState::Error;
-        s.text = "Cannot send from 10.0.0.9";
+        s.level = OutputState::Level::Error;
+        s.error = "Cannot send from 10.0.0.9";
         return s;
     });
     outputs.setOutputs(latest);

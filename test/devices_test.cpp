@@ -85,9 +85,9 @@ static void oscOverIpv6()
 // A DMX output as the application makes it: its id is the endpoint's
 static pxs::dmx::Output dmxOutput(quint64 id, const QString &name)
 {
-    pxs::dmx::Output o = pxs::dmx::Output::defaults(pxs::dmx::Protocol::ArtNet);
+    pxs::dmx::Output o;
     o.id = id;
-    o.name = name;
+    o.name = name.toStdString();
     return o;
 }
 
@@ -297,7 +297,7 @@ static void dmxDevices()
     const auto universes = devices.dmxUniverses();
     CHECK(universes.count({7, 2}) && universes.at({7, 2}).size() == 512);
     if (universes.count({7, 2})) {
-        const QByteArray u = universes.at({7, 2});
+        const auto &u = universes.at({7, 2});
         CHECK(quint8(u[100]) == 255 && quint8(u[101]) == 128 && quint8(u[102]) == 0 && quint8(u[99]) == 0);
     }
     QCoreApplication::processEvents(); // what was sent is said on the next turn
@@ -383,13 +383,13 @@ static void saved()
     CHECK(a != 0 && b != 0);
     pxs::dmx::Output stage;
     stage.id = 3;
-    stage.name = QStringLiteral("Stage");
+    stage.name = "Stage";
     one.setDmxOutputs({stage});
     const QJsonObject json = one.toJson();
 
     Devices two(pxs::testing::testLoop());
     CHECK(two.fromJson(json));
-    CHECK(two.dmxOutputs().size() == 1 && two.dmxOutputs()[0].id == 3 && two.dmxOutputs()[0].name == QStringLiteral("Stage")); // saved with the devices
+    CHECK(two.dmxOutputs().size() == 1 && two.dmxOutputs()[0].id == 3 && two.dmxOutputs()[0].name == "Stage"); // saved with the devices
     CHECK(two.find(b) && two.find(b)->name == "Synth" && two.find(b)->addresses.size() == 1);
     CHECK(two.find(b) && two.find(b)->addresses[0].number == 36 && two.find(b)->addresses[0].midiChannel == 3);
     CHECK(two.endpoint(midiPort) && two.endpoint(midiPort)->kind == Kind::Midi);
@@ -654,12 +654,13 @@ static void dmxReceive(pxs::dmx::Protocol protocol)
     const bool sacn = protocol == Protocol::Sacn;
     QUdpSocket probe;
     CHECK(probe.bind(QHostAddress::LocalHost, 0));
-    auto output = Output::defaults(protocol);
+    Output output;
+    output.protocol = protocol;
     output.id = 1;
     output.port = probe.localPort();
     output.delivery = Delivery::Unicast;
-    output.interfaceAddress = QStringLiteral("127.0.0.1");
-    output.destinations = {QStringLiteral("127.0.0.1")};
+    output.interfaceAddress = "127.0.0.1";
+    output.destinations = {"127.0.0.1"};
     probe.close();
     Sender own;
     Devices devices(pxs::testing::testLoop());
@@ -681,9 +682,9 @@ static void dmxReceive(pxs::dmx::Protocol protocol)
         CHECK(device == id && path == "/position" && value == 0x1234);
         ++updates;
     });
-    const int universe = output.wireUniverse(3);
-    own.follow({output});
-    own.submit({{{output.id, universe}, QByteArray(channelCount, char(255))}});
+    const int universe = output.wireUniverse(3).value();
+    own.setOutputs({output});
+    own.submit({{{output.id, 3}, pxs::core::dmx::Bytes(size_t(channelCount), 255)}});
     pump([&] { return own.state(output.id).packets > 0; }, 2500);
     CHECK(own.state(output.id).packets > 0);
     Frame frame;
