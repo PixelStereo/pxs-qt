@@ -54,7 +54,7 @@ void Scenario::setAnimation(quint64 id, const Animation &definition)
     live.speed = definition.speed;
     if (live.loop != definition.loop || live.repeat != definition.repeat)
         live.setLoop(definition.loop, definition.repeat);
-    m_driversStale = true;
+    m_drivers.changed();
     emit changed();
 }
 
@@ -124,7 +124,7 @@ void Scenario::dropReferences(const std::function<bool(const Address &)> &gone, 
             track.path.clear();
         }
     }
-    m_driversStale = true;
+    m_drivers.changed();
     for (int index = 0; index < m_seq.count(); ++index) {
         auto sequence = m_seq.sequence(index);
         bool edited = false;
@@ -183,8 +183,7 @@ void Scenario::saveVariable(Variable variable)
     else *found = variable;
     if (!sameSignal) {
         m_values.erase({VariableHolder, QString::number(variable.id)});
-        m_received.erase(variable.id);
-        m_variableTargets.erase(variable.id);
+        m_inputsOf.forget(variable.id);
         checkHolds();
     }
     syncGraph();
@@ -194,8 +193,7 @@ void Scenario::saveVariable(Variable variable)
 void Scenario::removeVariable(quint64 id)
 {
     if (!m_variables.removeIf([id](const Variable &v) { return v.id == id; })) return;
-    m_received.erase(id);
-    m_variableTargets.erase(id);
+    m_inputsOf.forget(id);
     dropReferences([address = Address{VariableHolder, QString::number(id)}](const Address &a) { return a == address; });
     checkHolds();
     syncGraph();
@@ -335,8 +333,7 @@ core::sequence::CueControl::Assessment Scenario::assess(const core::sequence::Cu
     return control.assess([this](quint64 id) { return value({VariableHolder, QString::number(id)}); },
         [this](quint64 id) {
             if (!connected(id)) return true; // no source, so no heartbeat to lose: its value is what was put in it
-            auto seen = m_received.find(id);
-            return seen != m_received.end() && (seen->second.lasting || m_uptime.elapsed() - seen->second.time <= HeartbeatMs);
+            return m_inputsOf.fresh(id, m_uptime.elapsed());
         });
 }
 
@@ -432,7 +429,7 @@ void Scenario::controlTimeline(std::uint64_t id, tl::Action action, double value
     auto &a = found->second;
     const auto previous = a.state;
     m_player.control(a, action, value, loop, repeat, *this);
-    if (previous != a.state) m_driversStale = true;
+    if (previous != a.state) m_drivers.changed();
     const bool playing = a.state == tl::State::Playing;
     const double seconds = a.speed > 0 ? a.passDuration() / a.speed : 0;
     const int passes = a.loop == tl::Loop::Once ? 1 : a.repeat;
@@ -490,8 +487,7 @@ void Scenario::stopAll(Sequencer &sequencer)
 
 std::string Preset::key(const Address &target)
 {
-    const auto path = target.path.toStdString();
-    return "/" + std::to_string(target.device) + (path.starts_with('/') ? "" : "/") + path;
+    return logic::presetKey(coreAddress(target));
 }
 
 void Preset::syncValues()
@@ -548,12 +544,6 @@ const core::tree::Preset *Scenario::preset(quint64 id) const
     return hasPreset(id) ? &m_presets.at(presetIndex(id)).timing : nullptr;
 }
 
-// Timeline transport commands are events: they keep their delay but never fade.
-static bool isCommand(const Address &target)
-{
-    return target.device == TimelineHolder && !target.path.endsWith("/seek") && !target.path.endsWith("/speed");
-}
-
 double Scenario::presetDuration(std::uint64_t id, const Sequencer::StepFade &fade,
                                 const core::tree::Preset &overrides) const
 {
@@ -561,10 +551,9 @@ double Scenario::presetDuration(std::uint64_t id, const Sequencer::StepFade &fad
     const auto &item = m_presets.at(presetIndex(id));
     const auto plan = item.timing.resolved(overrides, fade.seconds, fade.curve);
     double result = 0;
-    for (const auto &entry : item.entries) {
-        const auto key = Preset::key(entry.target);
-        result = std::max(result, plan.delayAt(key) + (isCommand(entry.target) ? 0 : plan.timeAt(key)));
-    }
+    for (const auto &entry : item.entries)
+        if (const auto ramp = logic::presetRamp({coreAddress(entry.target), entry.value}, plan, overrides))
+            result = std::max(result, ramp->delay + ramp->duration);
     return result;
 }
 
@@ -576,18 +565,9 @@ bool Scenario::recallPreset(std::uint64_t id, const Sequencer::StepFade &fade, c
     const auto recall = m_ramps.begin(plan.name, elapsed());
     int accepted = 0;
     for (const auto &entry : item.entries) {
-        const auto key = Preset::key(entry.target);
-        core::tree::PresetRamp ramp;
-        ramp.target = entry.value;
-        if (overrides.values.contains(key)) {
-            const auto goal = overrides.scalar(key);
-            if (!goal) continue;
-            ramp.target = *goal;
-        }
-        ramp.delay = plan.delayAt(key);
-        ramp.duration = isCommand(entry.target) ? 0 : plan.timeAt(key);
-        ramp.curve = plan.curveAt(key);
-        if (m_ramps.schedule(recall, {entry.target.device, entry.target.path}, ramp,
+        const auto ramp = logic::presetRamp({coreAddress(entry.target), entry.value}, plan, overrides);
+        if (!ramp) continue;
+        if (m_ramps.schedule(recall, {entry.target.device, entry.target.path}, *ramp,
                 [this](const OutputKey &k) { return value({k.first, k.second}); },
                 [this](const OutputKey &k, double v, bool done) { return output({k.first, k.second}, v, done); }))
             ++accepted;
@@ -675,7 +655,7 @@ void Scenario::seedGraph()
 void Scenario::restart(Values values)
 {
     stopAll(m_seq);
-    m_variableTargets.clear();
+    m_inputsOf.stopAll();
     m_values = std::move(values);
     m_graph.reset();
     seedGraph();
@@ -789,11 +769,8 @@ void Scenario::input(const Address &source, double value, logic::Time time, bool
     for (const auto &variable : variables) {
         if (source != variable.source) continue;
         const Address destination{VariableHolder, QString::number(variable.id)};
-        const auto mapped = variable.read(value);
-        if (!mapped) continue;
-        m_received[variable.id] = {time, lasting};
-        if (variable.smoothing && this->value(destination)) m_variableTargets[variable.id] = *mapped;
-        else evaluate(destination, *mapped);
+        if (const auto now = m_inputsOf.input(variable.id, variable, value, time, lasting, this->value(destination).has_value()))
+            evaluate(destination, *now);
     }
 }
 
@@ -890,7 +867,7 @@ void Scenario::advanceTimelines(double dt, logic::Time time)
         const QScopedValueRollback writing(m_writing, id);
         m_player.advance(animation, dt, *this);
         if (animation.state == tl::State::Stopped) {
-            m_driversStale = true;
+            m_drivers.changed();
             m_controls.erase(id);
             std::erase_if(m_owners, [id](const auto &item) { return item.second == id; });
             completed.append(id);
@@ -902,15 +879,11 @@ void Scenario::advanceTimelines(double dt, logic::Time time)
         output(write.address, write.value, write.event);
     const auto variables = m_variables;
     for (const auto &variable : variables) {
-        const auto target = m_variableTargets.find(variable.id);
-        if (target == m_variableTargets.end()) continue;
+        if (!m_inputsOf.moving(variable.id)) continue;
         const Address destination{VariableHolder, QString::number(variable.id)};
-        const double goal = target->second;
-        const auto last = value(destination).value_or(goal);
+        const auto next = m_inputsOf.advance(variable.id, variable, value(destination), dt);
         const QScopedValueRollback cause(m_cause, m_nextCause++);
-        const double next = variable.approach(last, goal, dt);
-        if (next == goal) m_variableTargets.erase(target);
-        evaluate(destination, next);
+        evaluate(destination, *next);
     }
     const auto status = [this](auto id) { return state(id); };
     const auto send = [this](const auto &decision) { dispatch(decision); };
@@ -969,25 +942,6 @@ void Scenario::publishTimelineSignals()
     }
 }
 
-// The timeline that drives an address: of those playing, the last one (0: none). Kept between the changes of the timelines, as every value
-// written asks for it
-quint64 Scenario::driver(const OutputKey &key)
-{
-    if (std::exchange(m_driversStale, false)) {
-        m_drivers.clear();
-        for (const auto &[id, a] : m_animations) {
-            if (a.state != tl::State::Playing) continue;
-            for (const auto &track : a.tracks) {
-                if (!track.enabled || track.isEvents() || !track.holder || track.path.empty()) continue;
-                if (!track.oscillating && track.keys.empty() && !track.isPoint()) continue;
-                for (const auto &path : track.drivenPaths()) m_drivers[{track.holder, QString::fromStdString(path)}] = id;
-            }
-        }
-    }
-    const auto found = m_drivers.find(key);
-    return found == m_drivers.end() ? 0 : found->second;
-}
-
 bool Scenario::output(Address address, double value, bool event)
 {
     if (!address.device || address.path.isEmpty() || !std::isfinite(value)) return false;
@@ -998,7 +952,7 @@ bool Scenario::output(Address address, double value, bool event)
     if (address.device == VariableHolder) {
         if (std::ranges::find(m_variables, address.path.toULongLong(), &Variable::id) == m_variables.end()
             || m_evaluating.contains({address.device, address.path})) return false;
-        m_variableTargets.erase(address.path.toULongLong());
+        m_inputsOf.stop(address.path.toULongLong());
         evaluate(address, value);
         return true;
     }
@@ -1018,7 +972,7 @@ bool Scenario::output(Address address, double value, bool event)
     const OutputKey key{address.device, address.path};
     if (m_writing && !event) {
         // A later track owner wins without alternating packets each frame.
-        if (const auto winner = driver(key); winner > m_writing) {
+        if (const quint64 winner = m_drivers.of(coreAddress(address), m_animations); winner > m_writing) {
             if (m_conflicts.size() >= 4096) m_conflicts.erase(m_conflicts.begin());
             if (m_conflicts.emplace(address.device, address.path, winner).second)
                 note(addressName(address), tr("Shared target · priority to %1")

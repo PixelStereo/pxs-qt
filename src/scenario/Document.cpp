@@ -27,8 +27,9 @@ QJsonObject Scenario::toJson() const
     }
     for (const auto &v : m_variables) d.variables.push_back({v, v.id, v.name.toStdString(), coreAddress(v.source)});
     for (const auto &p : m_presets) {
-        auto &preset = d.presets.emplace_back(p.id, p.name.toStdString(), p.scope, std::vector<logic::CaptureScope::Entry>{}, p.timing);
+        logic::Document::Preset preset{p.id, p.name.toStdString(), p.scope, {}, p.timing};
         for (const auto &entry : p.entries) preset.entries.push_back({coreAddress(entry.target), entry.value});
+        d.presets.push_back(std::move(preset));
     }
     d.current = m_current;
     d.nextId = m_next;
@@ -57,7 +58,7 @@ bool Scenario::fromJson(const QJsonObject &object, const std::function<bool()> &
     for (const auto &[id, at] : d->positions) m_positions[id] = {at.x, at.y};
     m_animations.clear();
     for (auto &[id, animation] : d->timelines) m_animations.emplace(id, std::move(animation));
-    m_driversStale = true;
+    m_drivers.changed();
     m_player.clear();
     m_next = d->nextId;
     m_current = d->current;
@@ -77,7 +78,7 @@ bool Scenario::fromJson(const QJsonObject &object, const std::function<bool()> &
     m_lastPreset.clear();
     m_variables.clear();
     for (const auto &v : d->variables) m_variables.append({v, v.id, QString::fromStdString(v.name), qtAddress(v.source)});
-    m_received.clear();
+    m_inputsOf.clear();
     m_controls.clear();
     syncGraph();
     m_conflicts.clear();

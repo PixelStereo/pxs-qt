@@ -3,7 +3,7 @@
 #include <pxs/devicemanager/Context.h>
 #include <pxs/core/animation/animation.h>
 #include <pxs/core/animation/host.h>
-#include <pxs/core/scenario/document.h>
+#include <pxs/core/scenario/runtime.h>
 #include <pxs/core/sequence/clock_follower.h>
 #include <QPointF>
 #include <pxs/SequenceView.h>
@@ -212,9 +212,7 @@ signals:
 
 private:
     std::map<quint64, core::sequence::CueControl> m_controls;
-    static constexpr qint64 HeartbeatMs = 750;
-    struct Reception { qint64 time; bool lasting; }; // lasting: by hand, or replayed
-    std::map<quint64, Reception> m_received;
+    core::scenario::VariableInputs m_inputsOf; // the variables that follow a source
     using OutputKey = std::pair<quint64, QString>;
     using Fade = core::sequence::ReleaseFade<OutputKey>;
     std::map<OutputKey, quint64> m_owners;
@@ -232,7 +230,6 @@ private:
     // The time of the input or of the step being played (a replay's is the recorded one), else the clock's
     core::scenario::Time now() const { return m_passTime.value_or(m_uptime.elapsed()); }
     void input(const Address &source, double value, core::scenario::Time time, bool lasting);
-    quint64 driver(const OutputKey &key);
     core::scenario::State state(core::scenario::Id id) const;
     void dispatch(const core::scenario::Decision &decision);
     void tick();
@@ -279,7 +276,6 @@ private:
     core::tree::NumericPresetPlayback<OutputKey> m_ramps;
     void advancePresets(bool finish = false);
     QList<Variable> m_variables;
-    std::map<quint64, double> m_variableTargets;
     struct DeferredWrite { Address address; double value; bool event; };
     QList<DeferredWrite> m_deferredWrites;
     std::set<OutputKey> m_evaluating;
@@ -291,8 +287,7 @@ private:
     struct Test { Address source; double value; Values before; };
     std::optional<Test> m_lastTest;
     std::optional<core::scenario::Time> m_passTime;
-    std::map<OutputKey, quint64> m_drivers; // see driver()
-    bool m_driversStale = true;
+    core::scenario::Drivers m_drivers;
     QTimer m_timer;
     QElapsedTimer m_clock, m_uptime;
     bool m_outputs = false;
