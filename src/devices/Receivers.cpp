@@ -5,10 +5,7 @@
 #include <pxs/Midi.h>
 #include <pxs/core/dmx/frame.h>
 
-#include <QNetworkDatagram>
 #include <QNetworkInterface>
-#include <QPointer>
-#include <QTimer>
 
 #include <algorithm>
 #include <tuple>
@@ -18,35 +15,30 @@ namespace pxs::devices {
 Receivers::Receivers(Host host) : m_host(std::move(host))
 {
     m_inputs.received = [this](std::uint64_t device, const std::string &path, double value) { emit received(device, text(path), value); };
+    m_host.midi.received = [this](std::uint64_t endpoint, const pxs::core::midi::Message &message) { m_inputs.receiveMidi(endpoint, message); };
+    m_host.midi.closed = [this](std::uint64_t endpoint) { m_inputs.portClosed(endpoint); };
 }
 
-void Receivers::closeMidi(quint64 endpoint)
+Receivers::~Receivers()
 {
-    m_midiReceivers.erase(endpoint);
-    m_inputs.portClosed(endpoint);
+    m_host.midi.listen({});
+    m_host.midi.received = nullptr;
+    m_host.midi.closed = nullptr;
 }
 
 bool Receivers::lookAgain()
 {
-    // A port of the machine is known by its name: the application's own are not in the list
-    const auto hardware = [](const auto &entry) { return !pxs::midi::isOwnPort(entry.second->port->name()); };
-    std::vector<quint64> gone;
-    if (std::any_of(m_midiReceivers.begin(), m_midiReceivers.end(), hardware)) {
-        const auto names = pxs::midi::inputNames();
-        for (const auto &entry : m_midiReceivers)
-            if (hardware(entry) && std::find(names.begin(), names.end(), entry.second->port->name()) == names.end()) gone.push_back(entry.first);
-    }
-    for (const quint64 endpoint : gone) closeMidi(endpoint);
+    const bool gone = m_host.midi.dropUnplugged();
     const auto dmx = m_dmxReceiverOf;
-    const auto count = [this] { return m_midiReceivers.size() + m_oscReceivers.size() + m_dmxReceivers.size(); };
+    const auto count = [this] { return m_host.midi.inputs() + m_oscReceivers.size() + m_dmxReceivers.size(); };
     const auto before = count();
     sync();
-    return !gone.empty() || before != count() || dmx != m_dmxReceiverOf;
+    return gone || before != count() || dmx != m_dmxReceiverOf;
 }
 
 void Receivers::clear()
 {
-    m_midiReceivers.clear();
+    m_host.midi.listen({});
     m_oscReceivers.clear();
     m_dmxReceivers.clear();
     m_dmxReceiverOf.clear();
@@ -62,13 +54,13 @@ bool Receivers::hasDmx(quint64 endpoint) const
 
 void Receivers::sync()
 {
-    std::map<quint64, QString> midi;
+    std::vector<Endpoint> midi; // one endpoint, once for each device: listen() takes it as one
     std::set<quint16> osc;
     for (const Device *d : m_host.registry.devices()) {
         for (const Patch &p : d->patches) {
             const Endpoint *e = m_host.endpoint(p.endpoint);
             if (p.direction != Direction::In || !e || e->kind != d->kind) continue;
-            if (e->kind == Kind::Midi) midi.emplace(e->id, midiKey(*e));
+            if (e->kind == Kind::Midi) midi.push_back(*e);
             if (e->kind == Kind::Osc && e->port && e->port != m_host.ownOscPort()) osc.insert(e->port);
         }
     }
@@ -77,45 +69,13 @@ void Receivers::sync()
         it = osc.count(it->first) ? std::next(it) : m_oscReceivers.erase(it);
     for (const auto port : osc) {
         if (m_oscReceivers.count(port)) continue;
-        OscSocket socket(new QUdpSocket(this)); // a child too, for one that is to be deleted later when this goes
-        if (!socket->bind(QHostAddress::Any, port, QUdpSocket::DontShareAddress)) continue;
-        connect(socket.get(), &QUdpSocket::readyRead, this, [this, port] {
-            if (const auto it = m_oscReceivers.find(port); it != m_oscReceivers.end()) receiveOsc(*it->second);
-        });
+        auto socket = std::make_unique<pxs::core::net::UdpSocket>(m_host.loop);
+        if (!socket->open({.port = port})) continue;
+        socket->received = [this, port](const std::uint8_t *data, std::size_t size, const pxs::core::net::Address &from) { receiveOsc(port, data, size, from); };
         m_oscReceivers.emplace(port, std::move(socket));
     }
 
-    for (auto it = m_midiReceivers.begin(); it != m_midiReceivers.end();) {
-        const auto desired = midi.find(it->first);
-        if (desired != midi.end() && desired->second == it->second->key) ++it;
-        else {
-            m_inputs.portClosed(it->first);
-            it = m_midiReceivers.erase(it);
-        }
-    }
-    for (const auto &[id, key] : midi) {
-        if (m_midiReceivers.count(id)) continue;
-        auto receiver = std::make_unique<MidiReceiver>();
-        receiver->key = key;
-        const auto callback = [this, endpointId = id, lifetime = std::weak_ptr<int>(receiver->lifetime)](const uint8_t *data, size_t size) {
-            pxs::core::midi::Message message;
-            if (!pxs::core::midi::parse(data, size, message)) return;
-            QMetaObject::invokeMethod(this, [this, endpointId, message, lifetime] {
-                if (!lifetime.expired()) m_inputs.receiveMidi(endpointId, message);
-            }, Qt::QueuedConnection);
-        };
-        const Endpoint *e = m_host.endpoint(id);
-        if (e->isVirtual()) {
-            const auto port = m_host.virtualInputs.find(key);
-            if (port == m_host.virtualInputs.end() || !port->second) continue;
-            receiver->port = port->second;
-        } else {
-            receiver->port = pxs::midi::openInput(key.toStdString(), nullptr);
-        }
-        if (!receiver->port) continue;
-        receiver->subscription = receiver->port->listen(callback);
-        m_midiReceivers.emplace(id, std::move(receiver));
-    }
+    m_host.midi.listen(midi);
     syncDmx();
 }
 
@@ -151,7 +111,7 @@ void Receivers::syncDmx()
     for (const auto &[key, universes] : desired) {
         const auto [sacn, port, index] = key;
         if (!m_dmxReceivers.count(key)) {
-            auto monitor = std::make_unique<pxs::dmx::Monitor>();
+            auto monitor = std::make_unique<pxs::dmx::Monitor>(m_host.loop);
             monitor->setPorts(port, port);
             if (!monitor->start(QNetworkInterface::interfaceFromIndex(index), nullptr, !sacn, sacn)) continue;
             monitor->setOwnSource([this](const pxs::dmx::Frame &frame, const QHostAddress &from, quint16 sourcePort) {
@@ -199,24 +159,16 @@ void Receivers::receiveDmx(const DmxReceiverKey &key, int universe)
                         });
 }
 
-void Receivers::receiveOsc(QUdpSocket &socket)
+void Receivers::receiveOsc(quint16 port, const std::uint8_t *data, std::size_t size, const pxs::core::net::Address &from)
 {
-    const auto port = socket.localPort();
+    if (m_host.sentFrom(from.port)) { // ours, if it comes from this computer
+        const QHostAddress address = from.v6 ? QHostAddress(from.v6->bytes.data()) : QHostAddress(from.ip);
+        const auto own = QNetworkInterface::allAddresses();
+        // Without the card of a link-local address, which the two do not name alike
+        if (address.isLoopback() || std::any_of(own.begin(), own.end(), [&](QHostAddress a) { a.setScopeId({}); return a == address; })) return;
+    }
     std::vector<pxs::core::osc::Message> messages;
-    int budget = 32;
-    while (socket.hasPendingDatagrams() && budget--) {
-        const auto datagram = socket.receiveDatagram();
-        const QByteArray data = datagram.data();
-        if (m_host.sentFrom(quint16(datagram.senderPort())) &&
-            (datagram.senderAddress().isLoopback() || QNetworkInterface::allAddresses().contains(datagram.senderAddress())))
-            continue;
-        pxs::core::osc::decode(reinterpret_cast<const uint8_t *>(data.constData()), size_t(data.size()), messages);
-    }
-    if (socket.hasPendingDatagrams()) {
-        QTimer::singleShot(0, this, [this, pending = QPointer<QUdpSocket>(&socket)] {
-            if (pending) receiveOsc(*pending);
-        });
-    }
+    pxs::core::osc::decode(data, size, messages);
     for (const auto &message : messages) m_inputs.receiveOsc(port, message);
 }
 

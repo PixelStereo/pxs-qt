@@ -82,6 +82,52 @@ static void oscOverIpv6()
     CHECK(got.size() == 1 && got[0].address == "/six");
 }
 
+// An OSC input hears IPv4 and IPv6 on its port, and not what these devices send themselves. What hears it may close the port
+static void oscInput()
+{
+    Devices devices(pxs::testing::testLoop(), QStringLiteral("Test"));
+    quint16 port = 0;
+    {
+        QUdpSocket probe;
+        if (!probe.bind(QHostAddress::AnyIPv4, 0)) return;
+        port = probe.localPort();
+    }
+    pxs::core::device::Endpoint in = *pxs::core::device::defaultEndpoint(Kind::Osc);
+    in.host = "127.0.0.1";
+    in.port = port;
+    const quint64 endpoint = devices.addEndpoint(in);
+    Device desk;
+    desk.kind = Kind::Osc;
+    desk.name = "Desk";
+    desk.patches = {pxs::core::device::Patch{endpoint, Direction::In}};
+    const quint64 id = devices.add(desk);
+    CHECK(id && devices.endpointOnline(endpoint, Direction::In));
+
+    std::vector<double> heard;
+    QObject::connect(&devices, &Devices::received, &devices, [&](quint64 device, const QString &path, double value) {
+        if (device == id && path == "/in") heard.push_back(value);
+        if (value == 9) devices.remove(id);
+    });
+    const auto packet = [](double value) {
+        const auto data = pxs::core::osc::encode(pxs::core::device::oscMessage("/in", 'f', value));
+        return QByteArray(reinterpret_cast<const char *>(data.data()), qsizetype(data.size()));
+    };
+    QUdpSocket v4, v6;
+    CHECK(v4.bind(QHostAddress::LocalHost, 0));
+    const bool ipv6 = v6.bind(QHostAddress::LocalHostIPv6, 0);
+    CHECK(devices.sendTo(endpoint, "/in", 'f', 1)); // our own: not heard
+    CHECK(v4.writeDatagram(packet(4), QHostAddress::LocalHost, port) > 0);
+    pump([&] { return !heard.empty(); });
+    if (ipv6) CHECK(v6.writeDatagram(packet(6), QHostAddress::LocalHostIPv6, port) > 0);
+    pump([&] { return heard.size() >= (ipv6 ? 2U : 1U); });
+    CHECK(heard == (ipv6 ? std::vector<double>{4, 6} : std::vector<double>{4}));
+    v4.writeDatagram(packet(9), QHostAddress::LocalHost, port);
+    v4.writeDatagram(packet(10), QHostAddress::LocalHost, port);
+    pump([&] { return !devices.find(id); });
+    pump([] { return false; }, 100);
+    CHECK(heard.back() == 9 && !devices.endpointOnline(endpoint, Direction::In));
+}
+
 // A DMX output as the application makes it: its id is the endpoint's
 static pxs::dmx::Output dmxOutput(quint64 id, const QString &name)
 {
@@ -1203,6 +1249,7 @@ int main(int argc, char **argv)
     declareAddress();
     oscDevices();
     oscOverIpv6();
+    oscInput();
     dmxDevices();
     oscResendAfterEndpointMove();
     deletedOutputIdIsNotReused();

@@ -5,13 +5,12 @@
 #include <pxs/DmxNet.h>
 #include <pxs/Midi.h>
 #include <pxs/core/dmx/frame.h>
+#include <pxs/core/tree/osc_bridge.h>
 
 #include <QHostInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QNetworkDatagram>
 #include <QNetworkInterface>
-#include <QPointer>
 #include <QTimer>
 
 #include <algorithm>
@@ -20,22 +19,17 @@
 #include <type_traits>
 #include "DevicesInternal.h"
 #include "Transports.h"
-#include "DmxBoard.h"
 #include "SendState.h"
 
 namespace pxs::devices {
 
-pxs::dmx::Universes Devices::dmxUniverses() const
-{
-    m_board->compute();
-    return m_board->universes();
-}
+pxs::dmx::Universes Devices::dmxUniverses() const { return m_board.universes(); }
 
-const std::vector<pxs::dmx::Output> &Devices::dmxOutputs() const { return m_board->outputs(); }
+const std::vector<pxs::dmx::Output> &Devices::dmxOutputs() const { return m_board.outputs(); }
 
 void Devices::setDmxOutputs(const std::vector<pxs::dmx::Output> &outputs)
 {
-    m_board->install(outputs, nextDmxOutputId());
+    m_board.setOutputs(outputs, m_registry);
     rebuildDmx();
     emit outputsChanged();
     emit changed();
@@ -43,8 +37,7 @@ void Devices::setDmxOutputs(const std::vector<pxs::dmx::Output> &outputs)
 
 void Devices::rebuildDmx()
 {
-    m_board->configure(m_registry);
-    m_board->compute();
+    m_board.configure(m_registry);
     sayDmx();
 }
 
@@ -52,31 +45,22 @@ void Devices::rebuildDmx()
 // value sent made a frame cost the square of the circuits
 void Devices::rebuildDmxLater()
 {
-    m_board->markStale();
     if (m_dmxQueued) return;
     m_dmxQueued = true;
     QMetaObject::invokeMethod(
         this,
         [this] {
             m_dmxQueued = false;
-            m_board->compute();
             sayDmx();
         },
         Qt::QueuedConnection);
 }
 
-quint64 Devices::nextDmxOutputId() const
-{
-    // Past the outputs there have been, and those a patch still names
-    quint64 highest = m_board->highestId();
-    for (const Device *d : m_registry.devices())
-        for (const Patch &p : d->patches) highest = std::max(highest, outputOf(p.endpoint));
-    return highest + 1;
-}
+quint64 Devices::nextDmxOutputId() const { return m_board.nextOutputId(m_registry); }
 
 void Devices::sayDmx()
 {
-    if (m_board->takeChanged()) emit dmxChanged();
+    if (m_board.takeChanged()) emit dmxChanged();
 }
 
 bool Devices::send(quint64 id, const QString &path, double value, bool always)
@@ -85,7 +69,7 @@ bool Devices::send(quint64 id, const QString &path, double value, bool always)
     if (!d || !std::isfinite(value)) return false;
     const std::string p = utf8(path);
     if (d->kind == Kind::Dmx) {
-        if (!m_board->levels.send(id, p, value)) return false;
+        if (!m_board.send(id, p, value)) return false;
         rebuildDmxLater();
         return true;
     }
@@ -108,14 +92,7 @@ bool Devices::send(quint64 id, const QString &path, double value, bool always)
         for (const quint64 endpoint : online) {
             const Endpoint *e = endpointAt(endpoint);
             if (!e) continue;
-            const auto &port = m_transports->midi.at(midiKey(*e));
-            if (message.size() == 6) {
-                port->send({message.begin(), message.begin() + 3});
-                port->send({message.begin() + 3, message.end()});
-            } else if (!message.empty()) {
-                port->send(message);
-            }
-            done = true;
+            done = m_transports->midi.send(*e, message) || done;
         }
         last = message;
     } else {
@@ -129,10 +106,7 @@ bool Devices::send(quint64 id, const QString &path, double value, bool always)
                 done = l->client->write(path, {arg}) || done;
             } else if (d->kind == Kind::Osc) {
                 if (!address || !e) return false;
-                done = m_transports->udpFor(m_transports->linkOf(endpoint)->address)
-                               .writeDatagram(bytes(pxs::core::osc::encode(core::oscMessage(*address, value))), m_transports->linkOf(endpoint)->address,
-                                              e->port) > 0 ||
-                       done;
+                done = m_transports->sendOsc(endpoint, e->port, core::oscMessage(*address, value)) || done;
             }
         }
     }
@@ -146,40 +120,19 @@ bool Devices::sendTo(quint64 endpoint, const QString &path, char type, double va
 {
     const Endpoint *e = endpointAt(endpoint);
     if (!e || e->kind != Kind::Osc || m_mute.muted(Kind::Osc) || !endpointOnline(endpoint, Direction::Out) || !std::isfinite(value)) return false;
-    if (m_transports->udpFor(m_transports->linkOf(endpoint)->address)
-            .writeDatagram(bytes(pxs::core::osc::encode(core::oscMessage(utf8(path), type, value))), m_transports->linkOf(endpoint)->address, e->port) <=
-        0)
-        return false;
+    if (!m_transports->sendOsc(endpoint, e->port, core::oscMessage(utf8(path), type, value))) return false;
     ++m_sent;
     return true;
 }
 
-namespace {
-
-// One typed value as OSC arguments: a vector is its floats, one each
-pxs::core::osc::Message eventMessage(const std::string &address, const std::vector<pxs::core::Value> &args)
+bool Devices::sendMidi(quint64 endpoint, const std::vector<pxs::core::midi::Bytes> &messages)
 {
-    pxs::core::osc::Message m;
-    m.address = address;
-    const auto add = [&m](char tag, pxs::core::osc::Value v) { m.types += tag; m.args.push_back(std::move(v)); };
-    const auto floats = [&add](const auto &vec) { for (const float f : vec) add('f', f); };
-    for (const pxs::core::Value &a : args) {
-        if (a.isNil()) add('N', std::monostate{});
-        else if (const auto *b = a.get<bool>()) add(*b ? 'T' : 'F', *b);
-        else if (const auto *i = a.get<std::int32_t>()) add('i', *i);
-        else if (const auto *h = a.get<std::int64_t>()) add('h', *h);
-        else if (const auto *f = a.get<float>()) add('f', *f);
-        else if (const auto *d = a.get<double>()) add('d', *d);
-        else if (const auto *s = a.get<std::string>()) add('s', *s);
-        else if (const auto *blob = a.get<pxs::core::Blob>()) add('b', *blob);
-        else if (const auto *v2 = a.get<pxs::core::Vec2>()) floats(*v2);
-        else if (const auto *v3 = a.get<pxs::core::Vec3>()) floats(*v3);
-        else if (const auto *v4 = a.get<pxs::core::Vec4>()) floats(*v4);
-    }
-    return m;
+    const Endpoint *e = endpointAt(endpoint);
+    if (!e || e->kind != Kind::Midi || m_mute.muted(Kind::Midi) || !endpointOnline(endpoint, Direction::Out)) return false;
+    for (const auto &message : messages) m_transports->midi.send(*e, message);
+    ++m_sent;
+    return true;
 }
-
-} // namespace
 
 bool Devices::sendEvent(quint64 id, const QString &path, const std::vector<pxs::core::Value> &args)
 {
@@ -199,10 +152,7 @@ bool Devices::sendEvent(quint64 id, const QString &path, const std::vector<pxs::
         } else {
             const Endpoint *e = endpointAt(endpoint);
             if (!e) continue;
-            done = m_transports->udpFor(m_transports->linkOf(endpoint)->address)
-                           .writeDatagram(bytes(pxs::core::osc::encode(eventMessage(utf8(path), args))), m_transports->linkOf(endpoint)->address,
-                                          e->port) > 0 ||
-                   done;
+            done = m_transports->sendOsc(endpoint, e->port, pxs::core::tree::toOscMessage(utf8(path), args)) || done;
         }
     }
     if (done) ++m_sent;

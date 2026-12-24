@@ -75,7 +75,7 @@ private:
     void follow(); // the outputs of the devices, when someone else changed them
     Context &m_context;
     pxs::dmx::Sender *m_sender = nullptr; // none: the host sends its own DMX
-    pxs::dmx::Monitor m_monitor[2]; // Art-Net, sACN: one per input, each on its own network card
+    pxs::dmx::Monitor m_monitor[2]{pxs::dmx::Monitor(m_context.devices.loop()), pxs::dmx::Monitor(m_context.devices.loop())}; // Art-Net, sACN: one per input, each on its own network card
     DmxOutputs *m_panel = nullptr;
     DmxInputs *m_in = nullptr;
     QStackedWidget *m_forms = nullptr;

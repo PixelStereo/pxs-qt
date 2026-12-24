@@ -720,8 +720,16 @@ static void heldNotes()
     Context context(devices, QStringLiteral("DeviceManagerTest"));
     std::vector<std::vector<uint8_t>> sent;
     context.router.sentMidi = [&](const QString &, const std::vector<uint8_t> &m) { sent.push_back(m); };
-    const auto r = context.router.sendMidiTo(ports::virtualMidi(QStringLiteral("DeviceManagerTest Notes")), {{0x92, 60, 100}, {0x92, 61, 100}, {0x82, 61, 0}});
-    if (!r.sent) return; // no MIDI system here (a CI container)
+    Device device;
+    device.kind = Kind::Midi;
+    device.name = "Notes";
+    device.patches = {Patch{devices.addEndpoint(ports::virtualMidi(QStringLiteral("DeviceManagerTest Notes"))), Direction::Out, 1, 1, 1}};
+    const quint64 id = devices.add(device);
+    const auto r = context.router.sendMidi(id, {{0x92, 60, 100}, {0x92, 61, 100}, {0x82, 61, 0}});
+    if (!r.sent) { // no MIDI system here (a CI container): it is said
+        CHECK(!r.problem.isEmpty() && sent.empty());
+        return;
+    }
     context.router.setMuted(Kind::Midi, true);
     CHECK(sent.size() == 4 && sent.back() == (std::vector<uint8_t>{0x82, 60, 0}));
 }

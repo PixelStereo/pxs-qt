@@ -9,9 +9,7 @@
 #include <QHostInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QNetworkDatagram>
 #include <QNetworkInterface>
-#include <QPointer>
 #include <QTimer>
 
 #include <algorithm>
@@ -20,7 +18,6 @@
 #include <type_traits>
 #include "DevicesInternal.h"
 #include "Transports.h"
-#include "DmxBoard.h"
 #include "Receivers.h"
 #include "SendState.h"
 
@@ -55,10 +52,9 @@ void Devices::setMuted(Kind kind, bool muted)
 Devices::Devices(pxs::core::net::Loop &loop, const QString &selfName, quint16 selfPort, QObject *parent)
     : QObject(parent), m_loop(loop), m_selfName(selfName), m_selfPort(selfPort), m_store(std::make_unique<DevicesStore>(*this))
 {
-    m_board = std::make_unique<DmxBoard>();
-    m_transports = std::make_unique<Transports>();
+    m_transports = std::make_unique<Transports>(m_loop);
     m_receivers = std::make_unique<Receivers>(Receivers::Host{
-        m_registry, m_transports->virtualIn, [this](quint64 id) { return endpointAt(id); }, [this]() -> const auto & { return m_board->outputs(); },
+        m_loop, m_registry, m_transports->midi, [this](quint64 id) { return endpointAt(id); }, [this]() -> const auto & { return m_board.outputs(); },
         [this] { return m_selfOscPort; }, [this](quint16 port) { return m_transports->sends(port); },
         [this](const pxs::dmx::Frame &frame, const QHostAddress &from, quint16 port) { return ownsDmxFrame(frame, from, port); }});
     connect(m_receivers.get(), &Receivers::received, this, &Devices::received, Qt::DirectConnection);

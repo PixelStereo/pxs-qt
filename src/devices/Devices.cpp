@@ -9,9 +9,7 @@
 #include <QHostInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QNetworkDatagram>
 #include <QNetworkInterface>
-#include <QPointer>
 #include <QTimer>
 
 #include <algorithm>
@@ -20,7 +18,6 @@
 #include <type_traits>
 #include "DevicesInternal.h"
 #include "Transports.h"
-#include "DmxBoard.h"
 #include "Receivers.h"
 #include "SendState.h"
 
@@ -291,7 +288,7 @@ bool Devices::value(quint64 id, const QString &path, double *v) const
         }
     }
     if (d->kind == Kind::Dmx) {
-        if (const auto level = m_board->levels.value(id, utf8(path))) {
+        if (const auto level = m_board.value(id, utf8(path))) {
             *v = *level;
             return true;
         }
@@ -306,22 +303,7 @@ bool Devices::value(quint64 id, const QString &path, double *v) const
     return false;
 }
 
-std::optional<int> Devices::dmxLevel(quint64 id, const QString &path) const
-{
-    const Device *device = m_registry.findDevice(id);
-    const Patch *out = device ? firstOut(*device) : nullptr;
-    if (!out || device->kind != Kind::Dmx) return std::nullopt;
-    const Address *address = m_board->levels.address(id, utf8(path));
-    if (!address) return std::nullopt;
-    const Patch &patch = *out;
-    const auto [channel, width] = core::dmxChannels(*device, patch, *address);
-    m_board->compute();
-    const auto &universes = m_board->universes();
-    const auto universe = universes.find({outputOf(patch.endpoint), patch.universe});
-    if (!channel || universe == universes.end() || int(universe->second.size()) < channel - 1 + width) return std::nullopt;
-    const auto at = [&](int index) { return int(universe->second.at(size_t(index))); };
-    return width == 2 ? (at(channel - 1) << 8) | at(channel) : at(channel - 1);
-}
+std::optional<int> Devices::dmxLevel(quint64 id, const QString &path) const { return m_board.level(m_registry, id, utf8(path)); }
 
 pxs::core::midi::Bytes Devices::midiOutput(quint64 id, const QString &path) const
 {

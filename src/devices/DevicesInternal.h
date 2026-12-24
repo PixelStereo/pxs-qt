@@ -12,7 +12,6 @@
 #include <QHostInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QNetworkDatagram>
 #include <QNetworkInterface>
 
 #include <algorithm>
@@ -25,8 +24,6 @@ using RemoteNode = pxs::core::oscquery::RemoteNode;
 
 inline std::string utf8(const QString &s) { return s.toUtf8().toStdString(); }
 inline QString text(const std::string &s) { return QString::fromUtf8(s.data(), qsizetype(s.size())); }
-
-inline QByteArray bytes(const std::vector<std::uint8_t> &b) { return QByteArray(reinterpret_cast<const char *>(b.data()), qsizetype(b.size())); }
 
 inline QJsonObject parsed(const std::string &json) { return QJsonDocument::fromJson(QByteArray::fromStdString(json)).object(); }
 
@@ -52,9 +49,6 @@ inline void collect(const RemoteNode &node, const std::string &category, std::ve
         collect(child, category.empty() ? child.name : category + " › " + child.name, out);
     }
 }
-
-// The port an endpoint opens: a port of the machine by its name, or a virtual one by its endpoint's name
-inline QString midiKey(const Endpoint &e) { return e.isVirtual() ? QStringLiteral("@virtual:") + text(e.name) : text(e.midiPort); }
 
 inline bool patchedOn(const Device &device, std::uint64_t endpoint)
 {

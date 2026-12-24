@@ -41,12 +41,13 @@ static quint8 at(const QByteArray &v, int channel) { return quint8(v[channel - 1
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
+    pxs::core::net::Loop loop;
     const QHostAddress a("10.0.0.1"), b("10.0.0.2");
     const QByteArray cidA(16, 'a'), cidB(16, 'b');
 
     // HTP: the highest level of each channel among the sources of a universe
     {
-        Monitor m;
+        Monitor m(loop);
         CHECK(m.ingest(artnet(0, 1, levels({{1, 100}, {2, 10}})), a, 6454, false));
         CHECK(m.ingest(artnet(0, 1, levels({{1, 50}, {2, 200}})), b, 6454, false));
         bool live = false;
@@ -61,7 +62,7 @@ int main(int argc, char **argv)
 
     // LTP: the last source to change a channel wins, whatever the levels
     {
-        Monitor m;
+        Monitor m(loop);
         m.ingest(artnet(0, 1, levels({{1, 200}})), a, 6454, false);
         m.ingest(artnet(0, 1, levels({{1, 10}})), b, 6454, false); // b changes channel 1 after a did
         CHECK(at(m.merged(false, 0, MergeMode::LTP, false), 1) == 10);
@@ -71,7 +72,7 @@ int main(int argc, char **argv)
 
     // sACN: only the sources of the highest priority count, then the merge applies to them
     {
-        Monitor m;
+        Monitor m(loop);
         m.ingest(sacn(5, 100, cidA, 1, levels({{1, 255}})), a, 5568, true);
         m.ingest(sacn(5, 150, cidB, 1, levels({{1, 20}})), b, 5568, true);
         CHECK(at(m.merged(true, 5, MergeMode::HTP, false), 1) == 20);
@@ -82,7 +83,7 @@ int main(int argc, char **argv)
 
     // Sequence: an old packet is dropped and counted; a source that stops is forgotten; garbage is counted
     {
-        Monitor m;
+        Monitor m(loop);
         QStringList lines;
         QObject::connect(&m, &Monitor::logged, [&](const QString &line) { lines << line; });
         CHECK(m.ingest(sacn(1, 100, cidA, 10, levels({{1, 5}})), a, 5568, true));
@@ -99,7 +100,7 @@ int main(int argc, char **argv)
 
     // sACN synchronization: the universes change together, when the Sync packet comes, and are told then
     {
-        Monitor m;
+        Monitor m(loop);
         QList<int> told;
         QStringList lines;
         QObject::connect(&m, &Monitor::frameReceived, [&](bool, int universe) { told << universe; });
@@ -128,7 +129,7 @@ int main(int argc, char **argv)
     // Art-Net's timecode: told, for the master stream; each datagram has its line
     {
         namespace tc = pxs::core::timecode;
-        Monitor m;
+        Monitor m(loop);
         QStringList times, lines;
         QObject::connect(&m, &Monitor::timecodeReceived, [&](const tc::Timecode &t) { times << QString::fromStdString(t.toString()); });
         QObject::connect(&m, &Monitor::logged, [&](const QString &line) { lines << line; });
@@ -140,7 +141,7 @@ int main(int argc, char **argv)
 
     // A source that is not heard any more is not live: the merge goes quiet, the stream is still listed
     {
-        Monitor m;
+        Monitor m(loop);
         m.ingest(artnet(0, 1, levels({{1, 9}})), a, 6454, false);
         CHECK(!m.merged(false, 0, MergeMode::HTP, false).isEmpty());
         QThread::msleep(Monitor::staleMs + 100);
@@ -151,7 +152,7 @@ int main(int argc, char **argv)
     // The application's own frames are told by its CID (sACN) and left out of the external merge
     {
         Transmitter t;
-        Monitor m;
+        Monitor m(loop);
         m.setTransmitter(&t);
         m.setOwnLabel("Test output");
         m.ingest(sacn(2, 100, t.cid(), 1, levels({{1, 80}})), a, 5568, true);
@@ -169,7 +170,7 @@ int main(int argc, char **argv)
 
     // An application with its own sACN sender names its CID: its streams are its own (and Art-Net ones, which it cannot tell, are not)
     {
-        Monitor m;
+        Monitor m(loop);
         m.setOwnCid(cidA);
         m.setOwnLabel("Console output");
         m.ingest(sacn(3, 100, cidA, 1, levels({{1, 70}})), a, 5568, true);
@@ -187,7 +188,7 @@ int main(int argc, char **argv)
 
     // The number of sources is bounded
     {
-        Monitor m;
+        Monitor m(loop);
         for (int i = 0; i < Monitor::maxStreams + 10; ++i) {
             QByteArray cid(16, 0);
             cid[0] = char(i & 255);
@@ -207,7 +208,7 @@ int main(int argc, char **argv)
         } else {
             Transmitter t;
             t.setPorts(46454, 45568);
-            Monitor m;
+            Monitor m(loop);
             m.setPorts(46454, 45568);
             m.setTransmitter(&t);
             QString error;
@@ -218,8 +219,7 @@ int main(int argc, char **argv)
             f.values = toBytes(levels({{7, 42}}));
             CHECK(t.send(f, QHostAddress::LocalHost, &error));
             for (int i = 0; i < 100 && m.streams().empty(); ++i) {
-                QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
-                QThread::msleep(5);
+                loop.runOnce(20);
             }
             CHECK(m.streams().size() == 1);
             if (!m.streams().empty()) {
