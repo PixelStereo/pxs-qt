@@ -14,6 +14,12 @@ namespace tl = core::timeline;
 namespace anim = core::animation;
 namespace logic = core::scenario;
 
+namespace {
+constexpr qsizetype kInputLimit = 4096;
+// A burst of unrelated inputs must not crowd out the signal that releases a held cue.
+// Keep a bounded reserve in the same FIFO: a release must precede the next high value.
+constexpr qsizetype kVariableReserve = 64;
+}
 
 Scenario::Scenario(devicemanager::Context &context, QObject *parent)
     : QObject(parent), m_context(context), m_seq(*this)
@@ -714,7 +720,8 @@ void Scenario::stopReplay()
 void Scenario::receive(Address source, double value)
 {
     if (m_replaying || !std::isfinite(value)) return;
-    if (m_inputs.size() >= 4096) {
+    if (m_inputs.size() >= kInputLimit && (m_inputs.size() >= kInputLimit + kVariableReserve
+        || !std::ranges::any_of(m_variables, [&](const Variable &v) { return v.source == source; }))) {
         m_overflow = true;
         return;
     }
@@ -726,7 +733,7 @@ void Scenario::drainInputs()
 {
     const QScopedValueRollback draining(m_draining, true);
     // Do not process a feedback loop indefinitely in one event-loop turn.
-    for (int i = 0; i < 4096 && !m_inputs.isEmpty(); ++i) {
+    for (qsizetype i = 0; i < kInputLimit + kVariableReserve && !m_inputs.isEmpty(); ++i) {
         const auto next = m_inputs.takeFirst();
         if (!m_replaying) input(next.source, next.value, next.time, false);
     }
