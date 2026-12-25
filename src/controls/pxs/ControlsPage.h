@@ -728,8 +728,10 @@ inline constexpr char kScriptD[] = R"JS(
       r.value = Math.round(from(p[key]) * 1000); const say = () => { h.textContent = Number(p[key]).toFixed(hi > 50 ? 0 : 2); };
       r.oninput = () => { p[key] = Number(to(Number(r.value) / 1000).toFixed(3)); say(); save(Object.assign({}, p)); }; say(); box.appendChild(r); box.appendChild(h); };
     const build = () => { box.textContent = '';
+      if (p.mode > 0) { const l = el('label', 'chk'), cb = el('input'); cb.type = 'checkbox'; cb.checked = !!p.home; l.appendChild(cb); l.appendChild(document.createTextNode(' Goes back to its default when let go')); box.appendChild(l);
+        cb.onchange = () => { p.home = cb.checked; save(Object.assign({}, p)); }; }
       if (p.mode === 1) knob('Speed', 'rate', 0.5, 60, true);
-      if (p.mode === 2) { knob('Attraction to the finger', 'attraction', 0, 400, true); knob('Tension (pulls back to where the finger was; 0: thrown)', 'tension', 0, 400, true); knob('Friction', 'friction', 0, 30, true); knob('Wall bounce', 'wall', 0, 1, false); } };
+      if (p.mode === 2) { knob('Attraction to the finger', 'attraction', 0, 400, true); knob('Tension (pulls back once let go; 0: thrown)', 'tension', 0, 400, true); knob('Friction', 'friction', 0, 30, true); knob('Wall bounce', 'wall', 0, 1, false); } };
     mode.onchange = () => { p.mode = Number(mode.value); build(); save(Object.assign({}, p)); }; build();
     if (widget) { // a slider on each setting, to play it from the page
       host.appendChild(el('label', '', 'Widgets for these settings'));
