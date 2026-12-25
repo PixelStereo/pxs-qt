@@ -36,7 +36,7 @@ protected:
     QLabel *name;
     QWidget *body;
 
-    bool eventFilter(QObject *, QEvent *) override;
+    void keyPressEvent(QKeyEvent *) override;
     void mousePressEvent(QMouseEvent *) override;
     void mouseMoveEvent(QMouseEvent *) override;
     void mouseReleaseEvent(QMouseEvent *) override;
@@ -44,7 +44,6 @@ protected:
 private:
     friend class ChainCardList;
     ChainCardList *list{};
-    QLabel *grip;
     QVBoxLayout *column;
     QPoint pressed{-1, -1};
     bool clickPending{false};
