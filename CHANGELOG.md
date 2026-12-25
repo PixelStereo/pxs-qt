@@ -19,6 +19,7 @@ application must write to build against it is listed under **Breaking**, with wh
 - The controls page says every second which controls a hand holds: one with a physics is no longer let go after 4 s under a finger that rests.
 
 ### Changed
+- Effect and filter cards have no "⋮⋮" grip: any part of a card that is not a control drags it, and Up and Down move the card that has the keyboard focus.
 - Shift makes a drag, the wheel and the arrows ten times faster in every control, Alt+Shift ten times finer, as in pxs-core's shared widgets (`pxs/Speed.h`). Shift used to be the finer one here.
 - A DMX level clicked where it already is is held. A number field follows its value while the cursor is in it, until one types.
 - Score: several cues selected are dragged together, one undo puts them back.

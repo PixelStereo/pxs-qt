@@ -138,12 +138,13 @@ static void reorder()
     QObject::connect(&editor, &FilterEditor::chainChanged, [&](const FilterChain &c, bool) { last = c; });
     editor.setSignal(measure(), chain);
     auto *list = editor.findChild<QListWidget *>();
-    // Both mouse and keyboard move the stage through the shared handle.
+    // Both mouse and keyboard move the stage by its card.
     for (int row = 0; row < 2; ++row) {
-        auto *grip = list->itemWidget(list->item(row))->findChild<QLabel *>("chainGrip");
-        CHECK(grip);
-        if (!grip) return;
-        QTest::keyClick(grip, Qt::Key_Down);
+        auto *target = list->itemWidget(list->item(row));
+        CHECK(target);
+        if (!target) return;
+        target->setFocus();
+        QTest::keyClick(target, Qt::Key_Down);
         QTest::qWait(20);
     }
     CHECK(last.size() == 3 && last[2].kind == InteractionFilter::Average && last[0].kind == InteractionFilter::Hold);
