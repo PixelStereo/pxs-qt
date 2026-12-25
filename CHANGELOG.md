@@ -6,6 +6,8 @@ application must write to build against it is listed under **Breaking**, with wh
 ## Unreleased
 
 ### Added
+- `ui::XYPad::swing` of pxs-core, through `pxs::coreui`: with `spring`, a pad let go of swings back to its default. The gallery's stick has it.
+- The remote page: a control with a physics may go back to its default when it is let go (`Physics::home`).
 - `SliderField` rests on pxs-core's `ui::Slider` (its bar style): same functions, same gestures. `SurfaceWidget::setWheelEnabled(false)` lets the wheel scroll what holds the widget.
 - pxs-core's new widgets (`pxs/ui/play.h`: range slider, angle, jog wheel, steps, pads, piano, tap tempo, hold button; `GradientEditor`) through `pxs::coreui`; the color picker answers a gradient too. `SurfaceWidget::add` takes a control already made. `examples/gallery.cpp` shows every widget.
 - **Breaking:** `pxs::RangeKnob` and `pxs::widgets::XYPad` are gone, they doubled pxs-core's: `coreui::KnobWidget` and `coreui::ControlWidget<ui::XYPad>`. `FadeBar` follows the application's theme.
@@ -19,6 +21,7 @@ application must write to build against it is listed under **Breaking**, with wh
 - The controls page says every second which controls a hand holds: one with a physics is no longer let go after 4 s under a finger that rests.
 
 ### Changed
+- Effect and filter cards have no "⋮⋮" grip: any part of a card that is not a control drags it, and Up and Down move the card that has the keyboard focus.
 - Shift makes a drag, the wheel and the arrows ten times faster in every control, Alt+Shift ten times finer, as in pxs-core's shared widgets (`pxs/Speed.h`). Shift used to be the finer one here.
 - A DMX level clicked where it already is is held. A number field follows its value while the cursor is in it, until one types.
 - Score: several cues selected are dragged together, one undo puts them back.

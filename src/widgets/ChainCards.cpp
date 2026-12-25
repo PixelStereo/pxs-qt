@@ -34,14 +34,8 @@ ChainCard::ChainCard(const QString &title)
     column->setContentsMargins(sideMargin, pxs::tokens::kSpaceXs, sideMargin, pxs::tokens::kSpaceXs);
     column->setSpacing(pxs::tokens::kSpaceXs);
     auto *header = new QHBoxLayout;
-    grip = new QLabel(QStringLiteral("⋮⋮"));
-    grip->setObjectName("chainGrip");
-    grip->setCursor(Qt::OpenHandCursor);
-    grip->setFocusPolicy(Qt::StrongFocus);
-    grip->setAccessibleName(tr("Reorder %1").arg(title));
-    grip->setToolTip(tr("Drag to reorder, or press Up and Down when focused"));
-    grip->installEventFilter(this);
-    header->addWidget(grip);
+    setFocusPolicy(Qt::TabFocus); // keyboard reordering: Up and Down while the card itself has focus
+    setAccessibleName(tr("Reorder %1").arg(title));
     fold = new QToolButton;
     fold->setAutoRaise(true);
     fold->setCheckable(true);
@@ -110,17 +104,15 @@ QProgressBar *ChainCard::addMeter(const QString &meterName, const QString &toolt
     return meter;
 }
 
-bool ChainCard::eventFilter(QObject *watched, QEvent *event)
+void ChainCard::keyPressEvent(QKeyEvent *event)
 {
-    if (watched != grip) return QWidget::eventFilter(watched, event);
-    if (event->type() == QEvent::KeyPress && list) {
-        const auto key = static_cast<QKeyEvent *>(event)->key();
-        if (key == Qt::Key_Up || key == Qt::Key_Down) {
-            list->requestMove(this, list->rowOf(this) + (key == Qt::Key_Up ? -1 : 1));
-            return true;
-        }
+    const auto key = event->key();
+    if (list && window()->focusWidget() == this && (key == Qt::Key_Up || key == Qt::Key_Down)) {
+        list->requestMove(this, list->rowOf(this) + (key == Qt::Key_Up ? -1 : 1));
+        event->accept();
+        return;
     }
-    return QWidget::eventFilter(watched, event);
+    QWidget::keyPressEvent(event);
 }
 
 void ChainCard::setSelected(bool selected)
@@ -147,7 +139,7 @@ void ChainCard::mousePressEvent(QMouseEvent *event)
     clickPending = event->button() == Qt::LeftButton;
     pressed = {-1, -1};
     if (event->button() == Qt::LeftButton) {
-        if (grip->geometry().contains(at) || name->geometry().contains(at)) pressed = at;
+        pressed = at; // any press the controls leave unhandled can start a drag
         event->accept(); // the release tells it was a click
         return;
     }
@@ -273,13 +265,13 @@ void ChainCardList::requestMove(ChainCard *card, int to)
 {
     const int from = rowOf(card);
     if (from < 0 || to < 0 || to >= count() || to == from) return;
-    const bool hadFocus = card->grip->hasFocus();
+    const bool hadFocus = card->window()->focusWidget() == card;
     // Let the drag finish before the host replaces its widgets.
     QTimer::singleShot(0, card, [this, from, to, hadFocus] {
         const QPointer<ChainCardList> active(this);
         if (moveCard) moveCard(from, to);
         if (active && hadFocus && to < count())
-            if (auto *moved = dynamic_cast<ChainCard *>(itemWidget(item(to)))) moved->grip->setFocus();
+            if (auto *moved = dynamic_cast<ChainCard *>(itemWidget(item(to)))) moved->setFocus();
     });
 }
 

@@ -165,9 +165,10 @@ private slots:
         QVERIFY(!field(0)->isVisible());
 
         for (int row = 2; row > 0; --row) {
-            auto *grip = card(row)->findChild<QLabel *>("chainGrip");
-            QVERIFY(grip);
-            QTest::keyClick(grip, Qt::Key_Up);
+            auto *target = card(row);
+            QVERIFY(target);
+            target->setFocus();
+            QTest::keyClick(target, Qt::Key_Up);
             QTRY_COMPARE(host.names.at(row - 1), QStringLiteral("Third"));
         }
         QCOMPARE(host.names, (QStringList{"Third", "First", "Second"}));
