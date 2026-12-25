@@ -44,6 +44,7 @@ application must write to build against it is listed under **Breaking**, with wh
 - The controls web page names no application ("Remote control").
 
 ### Fixed
+- `Scenario`: a burst that fills the queue of inputs no longer loses those of the variables (64 more places, in the same order): a held cue is released.
 - Cue list: dragging several selected cues moves them all, not the current one only.
 - Devices: when several endpoints name the same MIDI port, all of them are connected again once it is plugged back in, not the first only.
 - Scenario: a show of more than 10,000 rules or presets opens again: it was saved, then refused.
