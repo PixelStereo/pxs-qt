@@ -122,6 +122,8 @@ private slots:
     void losingAHoldFadesToZero();
     void renamingAHoldKeepsItsCue();
     void anInputQueuedDuringAWriteDoesNotEndTheRecording();
+    void aFullQueueKeepsTheReleaseAndTheReturnInOrder();
+    void theVariableReserveIsBounded();
     void aCurrentValueKeyStartsFromTheDevice();
     void aCueWaitsForItsHold();
     void realInputsPlayWithTheOutputsOff();
@@ -335,6 +337,52 @@ void ScenarioTest::anInputQueuedDuringAWriteDoesNotEndTheRecording()
     QTRY_COMPARE(s.value({1, "/queued"}), 1.);
     QVERIFY(s.scenario.recording());
     QCOMPARE(s.scenario.recordedSamples(), 2);
+}
+
+void ScenarioTest::aFullQueueKeepsTheReleaseAndTheReturnInOrder()
+{
+    Show s;
+    const auto id = s.timeline("Held", 10);
+    core::sequence::Step step;
+    step.timeline = id;
+    step.control.holds[2] = s.variable("hold", kSensor);
+    emit s.devices.received(kSensor.device, kSensor.path, 1);
+    s.scenario.startRecording();
+    // The frame is emitted during a write, so all of these are queued before the next tick.
+    const auto burst = connect(&s.scenario, &Scenario::frame, this, [&] {
+        for (int i = 0; i < 4096; ++i) emit s.devices.received(2, "/level", i);
+        emit s.devices.received(2, "/unrelated", 1);
+        emit s.devices.received(kSensor.device, kSensor.path, 0);
+        emit s.devices.received(kSensor.device, kSensor.path, 1);
+    });
+    s.scenario.cueTimeline(step);
+    disconnect(burst);
+    QCOMPARE(s.state(id), State::Playing);
+    QTRY_COMPARE(s.scenario.recordedSamples(), 4098);
+    QCOMPARE(s.value({2, "/level"}), 4095.);
+    QVERIFY(!s.scenario.value({2, "/unrelated"}));
+    QCOMPARE(s.value(variableAddress(step.control.holds[2])), 1.);
+    QCOMPARE(s.state(id), State::Stopped);
+    QCOMPARE(s.scenario.runs().size(), 1);
+    QCOMPARE(s.events("Input buffer full"), 1);
+}
+
+void ScenarioTest::theVariableReserveIsBounded()
+{
+    Show s;
+    const auto id = s.timeline("A", 10);
+    const auto variable = s.variable("level", kSensor);
+    s.scenario.startRecording();
+    const auto burst = connect(&s.scenario, &Scenario::frame, this, [&] {
+        for (int i = 0; i < 4200; ++i) emit s.devices.received(kSensor.device, kSensor.path, i);
+    });
+    s.scenario.transport(id, Action::Play);
+    disconnect(burst);
+    QTRY_COMPARE(s.events("Input buffer full"), 1);
+    QCOMPARE(s.scenario.recordedSamples(), 4096 + 64);
+    QCOMPARE(s.value(variableAddress(variable)), 4159.);
+    emit s.devices.received(kSensor.device, kSensor.path, 0);
+    QCOMPARE(s.value(variableAddress(variable)), 0.);
 }
 
 void ScenarioTest::aCurrentValueKeyStartsFromTheDevice()
