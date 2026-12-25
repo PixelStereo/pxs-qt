@@ -5,6 +5,12 @@ application must write to build against it is listed under **Breaking**, with wh
 
 ## Unreleased
 
+### Breaking
+- DMX universes have the protocol's own numbers everywhere (pxs-core): Art-Net from 0, sACN from 1. Stop adding or taking one; a saved Art-Net patch means one universe higher.
+
+### Changed
+- The DMX page shows Output, Input or Both, following what is selected. A host that sends its own DMX gives `DmxPage::sent`.
+
 ### Added
 - `ui::XYPad::swing` of pxs-core, through `pxs::coreui`: with `spring`, a pad let go of swings back to its default. The gallery's stick has it.
 - The remote page: a control with a physics may go back to its default when it is let go (`Physics::home`).

@@ -8,6 +8,7 @@
 #include <QBitArray>
 #include <QByteArray>
 #include <QPointer>
+#include <QString>
 #include <QVector>
 #include <QWidget>
 #include <array>
@@ -37,6 +38,8 @@ public:
         QByteArray output;     // 512 levels this application sends
         QBitArray overridden;  // 512: the channels whose output is set here (the others follow the network)
         bool following = true; // the channels not set here follow the network
+        QString label;         // what the levels of `received` are, when not what was received
+        QString empty;         // said when there are none
     };
     void setState(const State &state);
 
