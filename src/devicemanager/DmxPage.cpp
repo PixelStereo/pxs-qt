@@ -2,6 +2,7 @@
 
 #include <pxs/devicemanager/SideFrame.h>
 
+#include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QHBoxLayout>
@@ -55,13 +56,34 @@ void DmxPage::build()
     // What is looked at: the universe, as the network numbers it (Art-Net from 0, sACN from 1) of the protocol of what is selected
     auto *bar = new QHBoxLayout;
     m_universe = new QSpinBox;
+    m_universe->setObjectName(QStringLiteral("dmxUniverse"));
     m_universe->setPrefix(tr("Universe "));
     m_universe->setRange(0, 32767);
     m_activeOnly = new QCheckBox(tr("Active channels only"));
     auto *releaseAll = new QPushButton(tr("Release overrides"));
     releaseAll->setVisible(m_sender != nullptr);
     releaseAll->setToolTip(tr("Every channel set here by hand follows the network again"));
-    for (QWidget *w : std::initializer_list<QWidget *>{m_universe, m_activeOnly, releaseAll}) bar->addWidget(w);
+    bar->addWidget(m_universe);
+    m_view = new QButtonGroup(this);
+    const struct { View view; QString text, name, tip; } views[] = {
+        {Sent, tr("Output"), QStringLiteral("dmxViewOutput"), tr("What this application sends")},
+        {Received, tr("Input"), QStringLiteral("dmxViewInput"), tr("What the network carries, as the inputs hear it")},
+        {Both, tr("Both"), QStringLiteral("dmxViewBoth"), tr("The highest of what is sent and what is heard, channel by channel")}};
+    for (const auto &view : views) {
+        auto *button = new QPushButton(view.text);
+        button->setObjectName(view.name);
+        button->setToolTip(view.tip);
+        button->setCheckable(true);
+        m_view->addButton(button, view.view);
+        bar->addWidget(button);
+    }
+    m_view->button(Received)->setChecked(true);
+    connect(m_view, &QButtonGroup::idClicked, this, [this] {
+        m_autoSelect = false;
+        show_();
+    });
+    bar->addWidget(m_activeOnly);
+    bar->addWidget(releaseAll);
     bar->addStretch(1);
     m_signal = new QLabel;
     bar->addWidget(m_signal);
@@ -101,6 +123,7 @@ void DmxPage::build()
         const int protocol = item->data(Qt::UserRole).toInt(), net = item->data(Qt::UserRole + 1).toInt();
         m_autoSelect = false;
         m_in->select(protocol);
+        setView(Received);
         setProtocol(protocol);
         { const QSignalBlocker block(m_universe); m_universe->setValue(net); }
         show_();
@@ -111,6 +134,7 @@ void DmxPage::build()
         m_autoSelect = false;
         m_panel->clearSelection();
         m_forms->setCurrentIndex(1);
+        setView(Received);
         show_();
     });
     connect(m_panel, &DmxOutputs::selectionChanged, this, [this](int row) {
@@ -118,6 +142,7 @@ void DmxPage::build()
         m_autoSelect = false;
         m_in->clearSelection();
         m_forms->setCurrentIndex(0);
+        setView(Sent);
         show_();
     });
     connect(m_in, &DmxInputs::inputsChanged, this, [this](const QList<DmxInput> &list, const QString &what) {
@@ -209,7 +234,15 @@ void DmxPage::selectOutput(quint64 id)
 {
     auto *list = m_panel->side()->findChild<QListWidget *>(QStringLiteral("dmxOutputs"));
     for (int i = 0; list && i < m_outputs.size(); ++i)
-        if (m_outputs[i].id == id) list->setCurrentRow(i);
+        if (m_outputs[i].id == id) {
+            list->setCurrentRow(i);
+            // Said again when it already was the current row: its list tells nothing then
+            m_autoSelect = false;
+            m_in->clearSelection();
+            m_forms->setCurrentIndex(0);
+            setView(Sent);
+            show_();
+        }
 }
 
 void DmxPage::setOutputs(const QList<pxs::dmx::Output> &outputs)
@@ -293,9 +326,11 @@ void DmxPage::checkInterfaces()
 
 void DmxPage::setProtocol(int protocol)
 {
-    m_shownProtocol = protocol;
     const QSignalBlocker block(m_universe);
+    if (m_shownProtocol >= 0) m_universeOf[m_shownProtocol] = m_universe->value(); // each protocol keeps the one looked at
+    m_shownProtocol = protocol;
     m_universe->setRange(protocol ? 1 : 0, protocol ? 63999 : 32767);
+    m_universe->setValue(m_universeOf[protocol]);
 }
 
 // What is looked at follows what is selected: an input, or an output, each of a protocol
@@ -369,6 +404,7 @@ void DmxPage::submit()
         pxs::core::dmx::Bytes own(512, 0);
         for (int i = 0; i < 512; ++i) own[size_t(i)] = layer.held.testBit(i) ? 1 : 0;
         for (const auto &o : m_outputs) {
+            if (!o.wireUniverse(u)) continue; // Art-Net's universe 0 is none of sACN's
             frame[{o.id, u}].assign(layer.levels.cbegin(), layer.levels.cend());
             owned[{o.id, u}] = own;
         }
@@ -377,7 +413,29 @@ void DmxPage::submit()
     m_sender->submit(std::move(frame), std::move(owned));
 }
 
-int DmxPage::universe() const { return m_viewProtocol == 0 ? m_universe->value() + 1 : m_universe->value(); }
+int DmxPage::universe() const { return m_universe->value(); }
+
+void DmxPage::setView(View view) { m_view->button(view)->setChecked(true); }
+
+const pxs::dmx::Output *DmxPage::viewedOutput() const
+{
+    const int selected = m_panel->selectedProtocol() == m_viewProtocol && m_in->selected() < 0 ? 1 : 0;
+    if (selected) {
+        const auto *list = m_panel->side()->findChild<QListWidget *>(QStringLiteral("dmxOutputs"));
+        if (list && list->currentRow() >= 0 && list->currentRow() < m_outputs.size()) return &m_outputs[list->currentRow()];
+    }
+    for (const auto &o : m_outputs)
+        if (o.enabled && int(o.sacn()) == m_viewProtocol) return &o;
+    return nullptr;
+}
+
+QByteArray DmxPage::sentLevels(const pxs::dmx::Output &output) const
+{
+    if (!output.enabled || m_context.router.muted(Kind::Dmx)) return {};
+    if (!m_sender) return sent ? sent(output.id, universe()) : QByteArray();
+    const Layer layer = merged(universe());
+    return layer.held.count(true) && output.wireUniverse(universe()) ? layer.levels : QByteArray();
+}
 QString DmxPage::netKey() const { return QStringLiteral("%1/%2").arg(m_viewProtocol).arg(m_universe->value()); }
 
 void DmxPage::show_()
@@ -466,10 +524,43 @@ void DmxPage::show_()
     state.output = layer.levels;
     state.overridden = layer.held;
     state.following = true;
+    const View view = View(m_view->checkedId());
+    const pxs::dmx::Output *output = viewedOutput();
+    const QByteArray ours = output ? sentLevels(*output) : QByteArray();
+    if (view == Sent) {
+        state.received = ours;
+        state.others.clear();
+        state.label = tr("Sent");
+        state.empty = tr("Nothing is sent on this universe.");
+    } else if (view == Both) {
+        // The others as they are now: neither what this application sends back, nor levels held from before
+        const QByteArray now = input.enabled && state.others.size() == 512 ? state.others : QByteArray();
+        QByteArray highest = ours.size() == 512 ? ours : now;
+        if (ours.size() == 512 && now.size() == 512)
+            for (int i = 0; i < 512; ++i)
+                if (quint8(now[i]) > quint8(highest[i])) highest[i] = now[i];
+        state.received = highest;
+        state.label = tr("Highest of both");
+        state.empty = tr("Nothing is sent or received on this universe.");
+    }
     m_grid->setState(state);
     live = live && input.enabled;
     const bool has = state.received.size() == 512;
-    m_signal->setText(live ? tr("● Live input") : has ? tr("○ Stale input") : tr("○ No signal"));
+    QString sending = tr("○ No output");
+    if (output) {
+        const auto s = m_sender ? m_sender->state(output->id) : m_context.devices.dmxOutputState(output->id);
+        using Level = pxs::dmx::Sender::State::Level;
+        if (s.level == Level::Error) sending = tr("○ Output error");
+        else if (s.level == Level::Ok && ours.size() == 512) sending = tr("● Sending · %1").arg(QString::fromStdString(output->name));
+        else if (s.level == Level::Ok) sending = tr("● Sending · nothing on universe %1").arg(universe());
+        else sending = tr("○ Not sending");
+    }
+    const QString hearing = live ? tr("● Live input") : m_held.contains(current) ? tr("○ Stale input") : tr("○ No signal");
+    m_signal->setText(view == Sent ? sending : view == Received ? hearing : sending + QStringLiteral("   ") + hearing);
+    if (view == Sent) { // the inputs' hints are not about what is sent
+        m_diag->setText(output ? QString() : tr("Add a DMX output to send."));
+        return;
+    }
     QString hint = m_error[sacn ? 1 : 0];
     if (hint.isEmpty() && !input.enabled) hint = tr("This input is off: switch it on to hear the network.");
     else if (hint.isEmpty()) {

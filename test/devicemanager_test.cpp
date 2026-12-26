@@ -548,6 +548,30 @@ static void dmxPageWithoutSender()
     set[0].enabled = false;
     page.setInputs(set);
     CHECK(edited.size() == 1 && !page.inputs()[0].enabled);
+
+    // The view follows the selection; Output shows what the host says it sends, on the protocol's own universe (Art-Net's from 0)
+    pxs::dmx::Output sending;
+    sending.id = 7;
+    sending.name = "Node";
+    page.setOutputs({sending});
+    page.sent = [](quint64 output, int universe) {
+        QByteArray levels(512, 0);
+        levels[0] = levels[1] = char(200);
+        return output == 7 && universe == 0 ? levels : QByteArray();
+    };
+    page.selectOutput(7);
+    auto *grid = page.findChild<pxs::dmx::ChannelGrid *>();
+    auto *asOutput = page.findChild<QPushButton *>(QStringLiteral("dmxViewOutput"));
+    auto *asInput = page.findChild<QPushButton *>(QStringLiteral("dmxViewInput"));
+    auto *asBoth = page.findChild<QPushButton *>(QStringLiteral("dmxViewBoth"));
+    CHECK(grid && asOutput && asInput && asBoth);
+    if (!(grid && asOutput && asInput && asBoth)) return;
+    pump([&] { return grid->activeCount() == 2; }, 1000);
+    CHECK(asOutput->isChecked() && grid->activeCount() == 2);
+    asInput->click();
+    CHECK(grid->activeCount() == 0);
+    asBoth->click();
+    CHECK(grid->activeCount() == 2); // the inputs are off: nothing held adds to it
 }
 
 // The DMX outputs: a list and the settings of the selected one; each edit is told with what it did, and a run of edits of one setting merges

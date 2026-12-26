@@ -208,6 +208,7 @@ void ChannelGrid::choose(int level)
 
 void ChannelGrid::setState(const State &state)
 {
+    if (state.label != m_state.label) m_paintedInput.fill(-2); // the tooltips say it
     m_state = state;
     apply();
 }
@@ -422,7 +423,8 @@ void ChannelGrid::apply()
         syncSelection();
         m_grid->setUpdatesEnabled(true);
     }
-    m_empty->setText(hasInput ? "No channels above zero in this universe." : "Waiting for received DMX data.");
+    m_empty->setText(hasInput ? QStringLiteral("No channels above zero in this universe.")
+                              : m_state.empty.isEmpty() ? QStringLiteral("Waiting for received DMX data.") : m_state.empty);
     m_stack->setCurrentWidget(shown.isEmpty() ? static_cast<QWidget *>(m_empty) : static_cast<QWidget *>(m_grid));
     for (int position = 0; position < shown.size(); ++position) {
         const int i = shown[position];
@@ -442,10 +444,11 @@ void ChannelGrid::apply()
             item->setForeground(gray < 128 ? QColor(Qt::white) : QColor(Qt::black)); // theme: data, the ink over a level shown as grey
         }
         if (m_paintedInput[size_t(i)] != receivedValue || m_paintedOutput[size_t(i)] != outState)
-            item->setToolTip(QString("Channel %1\nReceived: %2\nOutput: %3")
+            item->setToolTip(QString("Channel %1\n%2: %3\nSet here: %4")
                                  .arg(i + 1)
+                                 .arg(m_state.label.isEmpty() ? QStringLiteral("Received") : m_state.label)
                                  .arg(receivedValue < 0 ? QString("No data") : QString::number(receivedValue))
-                                 .arg(out));
+                                 .arg(overridden ? QString::number(out) : QStringLiteral("—")));
         m_paintedInput[size_t(i)] = receivedValue;
         m_paintedOutput[size_t(i)] = outState;
     }
