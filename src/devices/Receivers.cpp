@@ -138,9 +138,9 @@ bool Receivers::dmxOnline(const Patch &patch) const
     const auto source = m_dmxReceiverOf.find(patch.endpoint);
     if (source == m_dmxReceiverOf.end()) return false;
     const auto monitor = m_dmxReceivers.find(source->second);
-    if (monitor == m_dmxReceivers.end() || !monitor->second->listening() || patch.universe < 1) return false;
-    if (!std::get<0>(source->second)) return patch.universe <= 32768;
-    return patch.universe <= 63999 && (!m_dmxMulticastInputs.count(patch.endpoint) || monitor->second->listensToUniverse(patch.universe));
+    if (monitor == m_dmxReceivers.end() || !monitor->second->listening() || patch.universe < 0) return false;
+    if (!std::get<0>(source->second)) return patch.universe <= 32767;
+    return patch.universe >= 1 && patch.universe <= 63999 && (!m_dmxMulticastInputs.count(patch.endpoint) || monitor->second->listensToUniverse(patch.universe));
 }
 
 void Receivers::receiveDmx(const DmxReceiverKey &key, int universe)
@@ -151,8 +151,7 @@ void Receivers::receiveDmx(const DmxReceiverKey &key, int universe)
     monitor->second->prune();
     const auto levels = monitor->second->merged(sacn, universe, pxs::dmx::MergeMode::HTP, true);
     if (levels.isEmpty()) return;
-    // Application numbering: sACN's universes from 1, Art-Net's from 0
-    m_inputs.receiveDmx(universe + (sacn ? 0 : 1), reinterpret_cast<const std::uint8_t *>(levels.constData()), std::size_t(levels.size()),
+    m_inputs.receiveDmx(universe, reinterpret_cast<const std::uint8_t *>(levels.constData()), std::size_t(levels.size()),
                         [this, &key](const Patch &p) {
                             const auto source = m_dmxReceiverOf.find(p.endpoint);
                             return source != m_dmxReceiverOf.end() && source->second == key && dmxOnline(p);

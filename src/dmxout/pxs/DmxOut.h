@@ -2,8 +2,7 @@
 // The DMX outputs of an application, Art-Net and sACN, are pxs-core's: what an output is (its settings, checked and saved as JSON:
 // pxs/core/dmx/output.h) and what streams them on a thread of its own (pxs/core/net/dmx_sender.h). Here are the names an application uses
 // and what takes a Qt value.
-// Universes are numbered from 1 everywhere in the application, as on the consoles; only the packets have the protocol's numbering
-// (Art-Net from 0).
+// Universes have the protocol's own numbers everywhere: Art-Net from 0, sACN from 1.
 #include <pxs/Dmx.h>
 #include <pxs/core/net/dmx_sender.h>
 

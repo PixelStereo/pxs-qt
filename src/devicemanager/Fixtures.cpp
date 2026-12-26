@@ -134,8 +134,15 @@ public:
         if (at >= 0) output->setCurrentIndex(at);
         absent::follow(output);
         auto *universe = new QSpinBox;
-        universe->setRange(1, pxs::core::device::kMaxUniverse);
+        const auto range = [this, output, universe] { // the protocol's own numbers: Art-Net from 0, sACN from 1
+            const quint64 id = dev::Devices::outputOf(output->currentData().toULongLong());
+            bool sacn = false;
+            for (const auto &o : m_context.devices.dmxOutputs()) sacn = sacn || (o.id == id && o.sacn());
+            universe->setRange(sacn ? 1 : 0, sacn ? 63999 : 32767);
+        };
+        range();
         universe->setValue(patch.universe);
+        QObject::connect(output, &QComboBox::currentIndexChanged, universe, range);
         auto *start = new QSpinBox;
         start->setRange(1, pxs::core::device::kChannelCount);
         start->setValue(patch.start);

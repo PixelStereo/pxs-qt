@@ -17,6 +17,7 @@
 #include <map>
 #include <functional>
 
+class QButtonGroup;
 class QCheckBox;
 class QComboBox;
 class QLabel;
@@ -48,6 +49,9 @@ public:
     void flush();
     int level(int universe, int channel) const; // what is sent there; -1: nothing is
 
+    // A host that sends its own DMX says what is on an output's universe (512 levels; empty: nothing is), for the Output and Both views
+    std::function<QByteArray(quint64 output, int universe)> sent;
+
     std::function<void(const QString &line)> heard; // what the monitor says, for the host's log
 
 signals:
@@ -60,6 +64,10 @@ private:
     };
     Layer merged(int universe) const;
     void submit();
+    enum View { Sent, Received, Both };
+    const pxs::dmx::Output *viewedOutput() const; // the selected one, else the first that is on, of the protocol on screen
+    QByteArray sentLevels(const pxs::dmx::Output &output) const;
+    void setView(View view);
     void show_();
     void startInput(int row);                  // (re)starts what an input hears: 0 Art-Net, 1 sACN
     void joinGroups();                         // the universes the sACN input joins
@@ -68,7 +76,7 @@ private:
     void setProtocol(int protocol);
     int viewProtocol();                        // the protocol of what is selected: an input, or an output
     pxs::dmx::Monitor &monitor(bool sacn) { return m_monitor[sacn ? 1 : 0]; }
-    int universe() const; // the universe on screen as the application numbers it (Art-Net's wire number plus one)
+    int universe() const; // the universe on screen (the protocol's number)
     QString netKey() const;
 
     void build();
@@ -86,11 +94,13 @@ private:
     bool m_touched = false, m_setting = false;
     QSpinBox *m_universe = nullptr;
     QCheckBox *m_activeOnly = nullptr;
+    QButtonGroup *m_view = nullptr; // the ids are View's
     QLabel *m_signal = nullptr, *m_diag = nullptr;
     QListWidget *m_sources = nullptr;
     QString m_error[2];
     int m_listening[2] = {-1, -1}; // the network card each input hears on (its index); -1: none
     int m_viewProtocol = 0, m_shownProtocol = -1;
+    int m_universeOf[2] = {0, 1}; // the universe last looked at: Art-Net, sACN
     bool m_autoSelect = true, m_inShow = false;
     QMap<QString, QByteArray> m_held;
 };

@@ -34,7 +34,7 @@ int main(int argc, char **argv)
         CHECK(outputFromJson(QJsonObject{{"rate", 500}, {"priority", 900}}).rate == 44);
     }
 
-    // Universe 1 of the application is Art-Net's 0 and sACN's 1; the frames heard are the sender's, and nobody else's
+    // A universe goes out with its own number; the frames heard are the sender's, and nobody else's
     for (const Protocol protocol : {Protocol::ArtNet, Protocol::Sacn}) {
         QUdpSocket receiver;
         CHECK(receiver.bind(QHostAddress::LocalHost, 0));
@@ -53,7 +53,7 @@ int main(int argc, char **argv)
             if (!receiver.waitForReadyRead(50)) continue;
             const QNetworkDatagram d = receiver.receiveDatagram();
             Frame f;
-            CHECK(decodeFrame(d.data(), o.sacn(), f) && f.universe == (o.sacn() ? 1 : 0) && f.values[0] == 200);
+            CHECK(decodeFrame(d.data(), o.sacn(), f) && f.universe == 1 && f.values[0] == 200);
             heard = true;
             owned = ownsFrame(sender, f, d.senderAddress(), quint16(d.senderPort()));
             CHECK(!ownsFrame(other, f, d.senderAddress(), quint16(d.senderPort())));
