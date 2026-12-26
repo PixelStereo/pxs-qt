@@ -69,12 +69,12 @@ void DmxPage::build()
         {Sent, tr("Output"), QStringLiteral("dmxViewOutput"), tr("What this application sends")},
         {Received, tr("Input"), QStringLiteral("dmxViewInput"), tr("What the network carries, as the inputs hear it")},
         {Both, tr("Both"), QStringLiteral("dmxViewBoth"), tr("The highest of what is sent and what is heard, channel by channel")}};
-    for (const auto &v : views) {
-        auto *button = new QPushButton(v.text);
-        button->setObjectName(v.name);
-        button->setToolTip(v.tip);
+    for (const auto &view : views) {
+        auto *button = new QPushButton(view.text);
+        button->setObjectName(view.name);
+        button->setToolTip(view.tip);
         button->setCheckable(true);
-        m_view->addButton(button, v.view);
+        m_view->addButton(button, view.view);
         bar->addWidget(button);
     }
     m_view->button(Received)->setChecked(true);
