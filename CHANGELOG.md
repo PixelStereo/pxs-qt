@@ -10,6 +10,7 @@ application must write to build against it is listed under **Breaking**, with wh
 - `SequenceView::seconds` is `pxs::secondsText` (`pxs/TimeText.h`, target `pxs::sequence`).
 
 ### Changed
+- `tools/make_icons.cpp`: the icons of an application (iconset, PNG, ICO) from its painted logo. It was Krumb's and Qlock's.
 - The DMX page shows Output, Input or Both, following what is selected. A host that sends its own DMX gives `DmxPage::sent`.
 
 ### Added
