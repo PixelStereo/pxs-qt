@@ -1149,10 +1149,16 @@ static void valuesAreReadWhenTheyAreWanted()
     CHECK(answers == 2 && missing.size() == 1 && missing.begin()->second == "/nothing");
     read({}); // at once
     CHECK(answers == 3 && missing.empty());
+    const quint64 gone = devices.addOscQuery("localhost", console.server.httpPort());
+    pump([&] { return devices.online(gone); });
+    devices.readValues({{gone, "/level0"}}, [&](const std::set<Devices::Parameter> &none) { ++answers; missing = none; });
+    devices.remove(gone); // while it is asked
+    pump([&] { return answers == 4; }, 5000);
+    CHECK(answers == 4 && missing.size() == 1);
     console.server.stop();
     pump([&] { return !devices.online(id); }, 9000);
     read({{id, "/level0"}});
-    CHECK(answers == 4 && missing.size() == 1);
+    CHECK(answers == 5 && missing.size() == 1);
 }
 
 // The output changes its protocol under a fixture: said, and the fixture is still edited

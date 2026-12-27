@@ -326,15 +326,24 @@ void Devices::readValues(const std::vector<Parameter> &wanted, std::function<voi
     }
     struct Answers {
         std::set<Parameter> missing;
-        std::size_t left = 0;
+        std::map<quint64, QStringList> waiting;
         std::function<void(const std::set<Parameter> &)> done;
     };
     if (devices.empty()) return done(unreachable);
-    const auto answers = std::make_shared<Answers>(Answers{std::move(unreachable), devices.size(), std::move(done)});
+    const auto answers = std::make_shared<Answers>(Answers{std::move(unreachable), {}, std::move(done)});
+    for (const auto &[id, asked] : devices) answers->waiting.emplace(id, asked.paths);
+    // A device removed meanwhile takes its connection with it, and its answer
+    QTimer::singleShot(3000, this, [answers] {
+        if (answers->waiting.empty()) return;
+        for (const auto &[device, paths] : std::exchange(answers->waiting, {}))
+            for (const auto &path : paths) answers->missing.insert({device, path});
+        answers->done(answers->missing);
+    });
     for (const auto &[id, asked] : devices)
         asked.client->readValues(asked.paths, [answers, device = id](const QSet<QString> &missing) {
+            if (!answers->waiting.erase(device)) return; // too late
             for (const auto &path : missing) answers->missing.insert({device, path});
-            if (--answers->left == 0) answers->done(answers->missing);
+            if (answers->waiting.empty()) answers->done(answers->missing);
         });
 }
 
