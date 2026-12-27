@@ -51,20 +51,26 @@ target_link_libraries(pxs_devicesview PUBLIC pxs::devices Qt6::Widgets pxs::widg
 
 # The device manager: a rail of pages (OSC, OSCQuery, MIDI, DMX, and the host's own), the same in every application. Qt Widgets.
 # Every change of the user is one step of the history; what is sent goes through the router, which knows what is muted.
+# The ring of lines a Log page shows (EventLog.h), on its own: an engine writes in it without linking a widget. Qt Core only.
+add_library(pxs_eventlog STATIC src/devicemanager/EventLog.cpp src/devicemanager/pxs/devicemanager/EventLog.h)
+add_library(pxs::eventlog ALIAS pxs_eventlog)
+set_target_properties(pxs_eventlog PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(pxs_eventlog PUBLIC src/devicemanager)
+target_link_libraries(pxs_eventlog PUBLIC pxs-core::feed Qt6::Core)
+
 add_library(pxs_devicemanager STATIC
     src/devicemanager/Ports.cpp src/devicemanager/History.cpp src/devicemanager/Router.cpp src/devicemanager/Connections.cpp
     src/devicemanager/ListPage.cpp src/devicemanager/Pages.cpp src/devicemanager/OscQueryView.cpp src/devicemanager/Manager.cpp
     src/devicemanager/TimecodeOutputsPage.cpp src/devicemanager/DmxPage.cpp src/devicemanager/DmxOutputs.cpp src/devicemanager/DmxInputs.cpp
     src/devicemanager/Addresses.cpp src/devicemanager/Fixtures.cpp src/devicemanager/PortsPage.cpp
     src/devicemanager/StandardPages.cpp src/devicemanager/pxs/devicemanager/StandardPages.h
-    src/devicemanager/EventLog.cpp src/devicemanager/pxs/devicemanager/EventLog.h
     src/devicemanager/LogPage.cpp src/devicemanager/LogMachine.cpp src/devicemanager/pxs/devicemanager/LogPage.h
     src/devicemanager/pxs/devicemanager/Absent.h src/devicemanager/pxs/devicemanager/Addresses.h src/devicemanager/pxs/devicemanager/Fixtures.h src/devicemanager/pxs/devicemanager/PortsPage.h src/devicemanager/pxs/devicemanager/Connections.h src/devicemanager/pxs/devicemanager/Context.h src/devicemanager/pxs/devicemanager/DmxInputs.h src/devicemanager/pxs/devicemanager/DmxOutputs.h src/devicemanager/pxs/devicemanager/DmxPage.h src/devicemanager/pxs/devicemanager/History.h src/devicemanager/pxs/devicemanager/IconRail.h src/devicemanager/pxs/devicemanager/ListPage.h src/devicemanager/pxs/devicemanager/Manager.h src/devicemanager/pxs/devicemanager/OscQueryView.h src/devicemanager/pxs/devicemanager/Pages.h src/devicemanager/pxs/devicemanager/Ports.h src/devicemanager/pxs/devicemanager/ProtocolColor.h src/devicemanager/pxs/devicemanager/RailIcons.h 
     src/devicemanager/pxs/devicemanager/Router.h src/devicemanager/pxs/devicemanager/RowList.h src/devicemanager/pxs/devicemanager/SideFrame.h src/devicemanager/pxs/devicemanager/TimecodeOutputsPage.h)
 add_library(pxs::devicemanager ALIAS pxs_devicemanager)
 set_target_properties(pxs_devicemanager PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_devicemanager PUBLIC src/devicemanager)
-target_link_libraries(pxs_devicemanager PUBLIC pxs::devices pxs::oscclient pxs::remoteview pxs::midi pxs::controls pxs::dmxout
+target_link_libraries(pxs_devicemanager PUBLIC pxs::eventlog pxs::devices pxs::oscclient pxs::remoteview pxs::midi pxs::controls pxs::dmxout
     pxs::dmxnet pxs::dmxview pxs::theme pxs::widgets Qt6::Widgets Qt6::Network)
 
 # The timecode and audio pages of the device manager: the clocks (MTC on MIDI ports, LTC on audio outputs, what an application adds, NDI for one),
@@ -228,7 +234,7 @@ target_link_libraries(pxs_interaction PUBLIC Qt6::Core pxs-core::timeline pxs-co
 # Sequences, the cue lists of a show: ordered steps that recall a snapshot or a preset or drive a timeline, played by GO,
 # with their waits, follows, groups, tracking and clocks. All of that is pxs-core's (pxs-core::sequence): this is its Qt face, with the
 # signals of its changes and the timer that moves its time (Sequencer.h), and the musical clock with the application's change feed (BeatClock.h)
-add_library(pxs_sequence STATIC src/sequence/Sequencer.cpp src/sequence/BeatClock.cpp src/sequence/pxs/Sequencer.h src/sequence/pxs/BeatClock.h)
+add_library(pxs_sequence STATIC src/sequence/Sequencer.cpp src/sequence/BeatClock.cpp src/sequence/TimeText.cpp src/sequence/pxs/TimeText.h src/sequence/pxs/Sequencer.h src/sequence/pxs/BeatClock.h)
 add_library(pxs::sequence ALIAS pxs_sequence)
 set_target_properties(pxs_sequence PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pxs_sequence PUBLIC src/sequence)

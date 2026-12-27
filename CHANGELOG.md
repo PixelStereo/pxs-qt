@@ -7,11 +7,14 @@ application must write to build against it is listed under **Breaking**, with wh
 
 ### Breaking
 - DMX universes have the protocol's own numbers everywhere (pxs-core): Art-Net from 0, sACN from 1. Stop adding or taking one; a saved Art-Net patch means one universe higher.
+- `SequenceView::seconds` is `pxs::secondsText` (`pxs/TimeText.h`, target `pxs::sequence`).
 
 ### Changed
 - The DMX page shows Output, Input or Both, following what is selected. A host that sends its own DMX gives `DmxPage::sent`.
 
 ### Added
+- For an engine without widgets: `pxs::eventlog` (the `EventLog` of the Log page), `timeline::AnimationPlayback` in `<Anim.h>`, and `pxs::secondsText`.
+- `test/BrowserClient.h`: the HTTP and WebSocket client of the controls server's test, for the applications that serve pages of their own.
 - `ui::XYPad::swing` of pxs-core, through `pxs::coreui`: with `spring`, a pad let go of swings back to its default. The gallery's stick has it.
 - The remote page: a control with a physics may go back to its default when it is let go (`Physics::home`).
 - `SliderField` rests on pxs-core's `ui::Slider` (its bar style): same functions, same gestures. `SurfaceWidget::setWheelEnabled(false)` lets the wheel scroll what holds the widget.

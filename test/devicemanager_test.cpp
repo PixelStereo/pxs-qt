@@ -1139,6 +1139,33 @@ static void logFilters()
     popup->close();
 }
 
+// The lines and the rows: the same message twice is two lines, a hidden channel is not recorded, and the rows follow the ring by adding at the
+// end and removing at the start, without ever starting over
+static void logRows()
+{
+    EventLog log(8);
+    for (int k = 0; k < 8; ++k) log.append(EventLog::OscOut, QStringLiteral("/same"), {}, 1000);
+    CHECK(log.entries().size() == 8);
+    log.setWanted(EventLog::Keyboard, false);
+    const quint64 before = log.generation();
+    log.append(EventLog::Keyboard, QStringLiteral("Space = 1"), {}, 1000);
+    CHECK(log.generation() == before);
+    LogModel model;
+    CHECK(model.update(log.entries()) && model.rowCount() == 8);
+    int inserted = 0, removed = 0, resets = 0;
+    QObject::connect(&model, &QAbstractItemModel::rowsInserted, &model, [&](const QModelIndex &, int a, int b) { inserted += b - a + 1; });
+    QObject::connect(&model, &QAbstractItemModel::rowsRemoved, &model, [&](const QModelIndex &, int a, int b) { removed += b - a + 1; });
+    QObject::connect(&model, &QAbstractItemModel::modelReset, &model, [&] { ++resets; });
+    log.append(EventLog::OscOut, QStringLiteral("/same"), {}, 1100);
+    log.append(EventLog::OscIn, QStringLiteral("/new"), {}, 1200);
+    CHECK(model.update(log.entries()) && inserted == 2 && removed == 2 && model.rowCount() == 8);
+    CHECK(model.data(model.index(6, 2), Qt::DisplayRole).toString() == QLatin1String("/same"));
+    CHECK(model.data(model.index(7, 2), Qt::DisplayRole).toString() == QLatin1String("/new"));
+    log.clear();
+    model.update(log.entries());
+    CHECK(model.rowCount() == 0 && resets == 0);
+}
+
 // Read further up while messages come: the line at the top stays there as the oldest ones leave, until it leaves too
 static void logReadWhileItRuns()
 {
@@ -1219,6 +1246,7 @@ int main(int argc, char **argv)
     manager();
     std::printf(failures ? "%d failure(s)\n" : "devicemanager: ok\n", failures);
     logFilters();
+    logRows();
     logReadWhileItRuns();
     aPortMoreClosesNoOther();
     return failures ? 1 : 0;
