@@ -1,6 +1,7 @@
 // The cue list on screen (pxs/SequenceView.h): its rows from a sequence, an edit as an undo step, GO from the view, a step on its way
 #include <pxs/LibraryTree.h>
 #include <pxs/SequenceView.h>
+#include <pxs/TimeText.h>
 
 #include <QApplication>
 #include <QComboBox>
@@ -374,8 +375,9 @@ int main(int argc, char **argv)
     check(table && table->rowCount() == 1, "a row for the step");
     auto *timeline = qobject_cast<QComboBox *>(table->cellWidget(0, 3));
     check(timeline && timeline->currentText() == QLatin1String("Intro") && timeline->count() == 3, "its timeline among the host's");
-    check(table->item(0, 1)->data(Qt::EditRole).toDouble() == 1.0 && pxs::sequenceview::SequenceView::seconds(1) == QLatin1String("1.0") &&
-              pxs::sequenceview::SequenceView::seconds(65) == QLatin1String("1:05.0"),
+    check(table->item(0, 1)->data(Qt::EditRole).toDouble() == 1.0 && pxs::secondsText(1) == QLatin1String("1.0") &&
+              pxs::secondsText(65) == QLatin1String("1:05.0") && pxs::secondsText(59.96) == QLatin1String("1:00.0") &&
+              pxs::secondsText(INFINITY) == QStringLiteral("\u221e"),
           "its pre-wait, as the list shows times");
 
     auto *header = table->horizontalHeader();

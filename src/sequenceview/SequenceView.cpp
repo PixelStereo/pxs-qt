@@ -4,6 +4,7 @@
 #include <pxs/LibraryRail.h>
 #include <pxs/StepClipboard.h>
 #include <pxs/core/sequence/edit.h>
+#include <pxs/TimeText.h>
 #include <QCoreApplication>
 #include <pxs/Theme.h>
 #include <pxs/Popup.h>
@@ -95,7 +96,7 @@ public:
 
     QString displayText(const QVariant &value, const QLocale &) const override
     {
-        return value.typeId() == QMetaType::Double ? SequenceView::seconds(value.toDouble()) : value.toString();
+        return value.typeId() == QMetaType::Double ? secondsText(value.toDouble()) : value.toString();
     }
     QWidget *createEditor(QWidget *parent, const QStyleOptionViewItem &opt, const QModelIndex &idx) const override
     {
@@ -168,15 +169,6 @@ QTableWidgetItem *timeItem(double v, bool editable = true)
 }
 
 } // namespace
-
-QString SequenceView::seconds(double t)
-{
-    if (!std::isfinite(t)) return QStringLiteral("∞");
-    t = std::max(0.0, t);
-    if (t < 60) return QString::number(t, 'f', 1);
-    const int m = int(t / 60);
-    return QStringLiteral("%1:%2").arg(m).arg(t - m * 60, 4, 'f', 1, QLatin1Char('0'));
-}
 
 SequenceView::SequenceView(Sequencer &sequencer, SequenceViewHost *host, QUndoStack *undo, QWidget *parent)
     : QWidget(parent), m_seq(sequencer), m_host(host), m_undo(undo)
@@ -616,7 +608,7 @@ void SequenceView::refresh()
     if (!phases.empty()) {
         const auto &r = runs.back();
         const char *phase = r.elapsed < r.preWait ? "pre-wait" : !std::isfinite(r.duration) || r.elapsed < r.preWait + r.duration ? "action" : "post-wait";
-        state = QStringLiteral("step %1 · %2 · %3").arg(r.step + 1).arg(QString::fromLatin1(phase), seconds(r.elapsed));
+        state = QStringLiteral("step %1 · %2 · %3").arg(r.step + 1).arg(QString::fromLatin1(phase), secondsText(r.elapsed));
     }
     m_state->setText(state);
 }

@@ -9,7 +9,9 @@
 #include <QString>
 #include <QStringList>
 
+#include <array>
 #include <optional>
+#include <vector>
 
 namespace pxs::timeline {
 
@@ -26,5 +28,19 @@ std::optional<core::animation::Track> trackFromJson(const QJsonObject &track, do
 QStringList waveKeys();
 QString loopKey(core::timeline::Loop loop);
 core::timeline::Loop loopFromKey(const QString &key); // an unknown one: Loop
+
+// Where a timeline is, for the editor (what it shows while it plays; its tracks and keys are the editor's own copy)
+struct AnimationPlayback {
+    quint64 id = 0;
+    QString name;
+    core::timeline::State state = core::timeline::State::Stopped;
+    core::timeline::Loop loop = core::timeline::Loop::Once;
+    double position = 0, duration = 0, clock = 0, played = 0, speed = 1, length = 0;
+    bool backwards = false;
+    int tracks = 0, pass = 1;
+    std::vector<double> captured;
+    std::vector<std::array<double, 3>> capturedRgb;
+    std::vector<std::array<double, 2>> capturedXy;
+};
 
 } // namespace pxs::timeline

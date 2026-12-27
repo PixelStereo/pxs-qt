@@ -73,9 +73,6 @@ public:
     QWidget *stepInspector(int row, QWidget *parent);
     void setInspectorSink(std::function<void(QWidget *)> sink) { m_inspectorSink = std::move(sink); }
 
-    // The time of a step as the list shows it: 2.5 under a minute, 1:05.0 beyond, ∞ endless
-    static QString seconds(double t);
-
 private:
     Sequencer::Sequence sequence() const;
     void refresh();      // the step played, the one on standby, the times of the steps on their way
