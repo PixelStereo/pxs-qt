@@ -54,6 +54,11 @@ application must write to build against it is listed under **Breaking**, with wh
 - The controls web page names no application ("Remote control").
 
 ### Fixed
+- Scenario: a timeline of more than 256 tracks, or a track of more than 4096 keys, is refused and said (`Scenario::tooLong`): the show was saved, then could never be opened again. The dialog of a parallel cue stops at 64 timelines, those past it were lost.
+- Scenario: a preset keeps what an OSCQuery device holds now, asked of it when it is captured (`Scenario::readValues`, `Devices::readValues`, `oscquery::Client::readValues`), not what it held when it was read; those that do not answer are counted as unavailable.
+- Devices: the same value asked again of an OSCQuery device is sent again, its operator may have moved it since: a cue played again had no effect. Only a value repeated without a pause (a timeline that rests on it) is held back. A MIDI message that no port took is not taken for sent.
+- Devices: a DMX universe that the protocol of its output does not have (0 in sACN, 32768 in Art-Net) is refused, and said for a fixture whose output changed its protocol.
+- Updates on Windows: the installer waits for the application to quit, installs over the installation that runs (this user's, or everybody's) and starts the new version. It closed the application for good, and could install a second copy.
 - `Scenario`: a burst that fills the queue of inputs no longer loses those of the variables (64 more places, in the same order): a held cue is released.
 - Cue list: dragging several selected cues moves them all, not the current one only.
 - Devices: when several endpoints name the same MIDI port, all of them are connected again once it is plugged back in, not the first only.

@@ -14,6 +14,7 @@
 #include <QPointer>
 #include <QProcess>
 #include <QProgressDialog>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QSysInfo>
 #include <QTemporaryDir>
@@ -121,6 +122,21 @@ fi
 rm -rf "$4"
 "$5" "$launch"
 )");
+}
+
+bool UpdateInstaller::installedForThisUser(const QStringList &userInstallations, const QString &appDir)
+{
+    const auto clean = [](const QString &dir) { return QDir::cleanPath(QString(dir).replace('\\', '/')); };
+    const QString here = clean(appDir);
+    for (const QString &folder : userInstallations)
+        if (!folder.isEmpty() && here.compare(clean(folder) + "/app", Qt::CaseInsensitive) == 0) return true;
+    return false;
+}
+
+QString UpdateInstaller::installerArguments(bool forThisUser, qint64 pid, const QString &executable)
+{
+    return QStringLiteral("/S %1 /PID=%2 /RESTART=\"%3\"")
+        .arg(forThisUser ? QStringLiteral("/CurrentUser") : QStringLiteral("/AllUsers"), QString::number(pid), QDir::toNativeSeparators(executable));
 }
 
 void UpdateInstaller::install(const ReleaseAsset &asset, QWidget *window)
@@ -269,7 +285,14 @@ void UpdateInstaller::finish(const QString &path)
 #elif defined(Q_OS_WIN)
     Q_UNUSED(pid) Q_UNUSED(writeScript)
     if (!closeForUpdate()) return stopped();
-    if (!QProcess::startDetached(path, {"/S"})) return fail(tr("the installer cannot be started"));
+    QSettings installed(QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall"), QSettings::NativeFormat);
+    QStringList mine;
+    for (const QString &product : installed.childGroups()) mine << installed.value(product + "/InstallLocation").toString();
+    QProcess installer;
+    installer.setProgram(path);
+    installer.setNativeArguments(installerArguments(installedForThisUser(mine, QCoreApplication::applicationDirPath()),
+                                                    QCoreApplication::applicationPid(), QCoreApplication::applicationFilePath()));
+    if (!installer.startDetached()) return fail(tr("the installer cannot be started"));
 #else
     Q_UNUSED(writeScript) Q_UNUSED(pid)
     fail(tr("this system cannot update itself"));

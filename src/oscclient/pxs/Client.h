@@ -11,6 +11,10 @@
 #include <QHash>
 #include <QSet>
 #include <QString>
+#include <QStringList>
+
+#include <functional>
+#include <map>
 
 namespace pxs::oscquery {
 
@@ -40,6 +44,9 @@ public:
     bool write(const QString &path, const pxs::core::ValueList &values);
     void watchRows(const QObject *view, const QSet<QString> &paths);
     void refresh(); // the tree again
+    // The values of these addresses, asked of the device now: tree() holds what it had when it was read, or last pushed. `done` says those
+    // that did not come within two and a half seconds; at once when there is nothing to ask. Those already followed are up to date
+    void readValues(const QStringList &paths, std::function<void(const QSet<QString> &missing)> done);
 
 signals:
     void ready();                                                  // the tree is here
@@ -49,6 +56,20 @@ signals:
     void failed(const QString &reason);
 
 private:
+    struct Reading {
+        QSet<QString> missing;
+        std::function<void(const QSet<QString> &)> done;
+    };
+    bool followed(const QString &path) const;
+    void askNext();
+    void arrived(const QString &path);
+    void end(quint64 reading);
+    void endReadings();
+
+    std::map<quint64, Reading> m_readings;
+    quint64 m_nextReading = 1;
+    QStringList m_toAsk;
+    QSet<QString> m_asked; // listened to until their value comes
     pxs::core::net::OscQueryClient m_core;
     QString m_host;
     QHash<const QObject *, QSet<QString>> m_views;

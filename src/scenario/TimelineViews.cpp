@@ -61,6 +61,11 @@ public:
             track.name = tr("Track %1").arg(m_edit.tracks.size() + 1).toStdString();
             track.keys = {{}, {m_edit.duration, 1}};
             m_edit.tracks.push_back(track);
+            if (const QString why = Scenario::tooLong(m_edit); !why.isEmpty()) {
+                m_edit.tracks.pop_back();
+                tell(this, tr("Add track"), why, QMessageBox::Information);
+                return;
+            }
             commit(tr("Add track"));
             rebuildRows();
             selectTrack(int(m_edit.tracks.size()) - 1);
@@ -117,6 +122,11 @@ protected:
         private:
             QString key;
         };
+        if (!Scenario::tooLong(after).isEmpty()) {
+            m_show.setAnimation(after.id, after); // refused, and said
+            QMetaObject::invokeMethod(this, [this] { reload(); }, Qt::QueuedConnection); // what is drawn is what is kept
+            return;
+        }
         if (m_undo) m_undo->push(new Edit(m_show, before, after, text, mergeKey));
         else m_show.setAnimation(after.id, after);
     }

@@ -130,11 +130,16 @@ QWidget *Scenario::sequenceEditor(QUndoStack *undo, QWidget *parent)
             item->setData(Qt::UserRole, QVariant::fromValue<qulonglong>(id));
         }
         dialogLayout->addWidget(list);
+        auto *limit = new QLabel(&dialog);
+        dialogLayout->addWidget(limit);
         auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
         dialogLayout->addWidget(buttons);
         buttons->button(QDialogButtonBox::Ok)->setEnabled(false);
         connect(list, &QListWidget::itemSelectionChanged, &dialog, [=] {
-            buttons->button(QDialogButtonBox::Ok)->setEnabled(list->selectedItems().size() > 1);
+            const auto chosen = std::size_t(list->selectedItems().size());
+            const bool tooMany = chosen > core::sequence::kMaxGroup;
+            buttons->button(QDialogButtonBox::Ok)->setEnabled(chosen > 1 && !tooMany);
+            limit->setText(tooMany ? tr("%1 timelines · a cue has %2 at most").arg(chosen).arg(core::sequence::kMaxGroup) : QString());
         });
         connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
         connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);

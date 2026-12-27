@@ -4,16 +4,31 @@
 // what it had been told)
 #include "DevicesInternal.h"
 
+#include <chrono>
+
 namespace pxs::devices {
 
 struct SendState
 {
     std::map<std::pair<quint64, std::string>, pxs::core::midi::Bytes> midi; // by device and path
+    // OSCQuery: when a value was last asked for, sent or not. Within kStream of the one before, the same value is a stream that rests
+    std::map<std::pair<quint64, std::string>, std::chrono::steady_clock::time_point> asked;
+    static constexpr std::chrono::milliseconds kStream{500};
+
+    bool streams(quint64 id, const std::string &path)
+    {
+        const auto now = std::chrono::steady_clock::now();
+        auto &last = asked[{id, path}];
+        const bool rests = now - last < kStream;
+        last = now;
+        return rests;
+    }
 
     void forget(pxs::core::device::Registry &registry, quint64 id)
     {
         registry.forgetSent(id);
-        for (auto it = midi.begin(); it != midi.end();) it = it->first.first == id ? midi.erase(it) : std::next(it);
+        std::erase_if(midi, [id](const auto &m) { return m.first.first == id; });
+        std::erase_if(asked, [id](const auto &a) { return a.first.first == id; });
     }
     void forgetEndpoint(pxs::core::device::Registry &registry, quint64 endpoint)
     {

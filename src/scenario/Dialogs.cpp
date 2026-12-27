@@ -260,22 +260,38 @@ void editPreset(Scenario &show, QWidget *parent, int index)
     auto *status = new QLabel(&dialog);
     status->setWordWrap(true);
     form->addRow(status);
-    const auto captureValues = [&] {
-        if (preset.scope == Preset::Scope::Full) preset.entries.clear();
+    const auto keepValues = [&](const QList<Address> &silent) {
+        // One that did not answer has only what it held before: not a current value
+        const auto now = [&](const Address &target) { return silent.contains(target) ? std::nullopt : show.captureValue(target); };
         int unavailable = 0;
         if (preset.scope == Preset::Scope::Full) {
+            preset.entries.clear();
             for (const auto &target : show.presetScope()) {
-                if (const auto current = show.captureValue(target)) preset.entries.append({target, *current});
+                if (const auto current = now(target)) preset.entries.append({target, *current});
                 else ++unavailable;
             }
         } else {
             for (auto &entry : preset.entries) {
-                if (const auto current = show.captureValue(entry.target)) entry.value = *current;
+                if (const auto current = now(entry.target)) entry.value = *current;
                 else ++unavailable;
             }
         }
         status->setText(unavailable ? tr("%1 targets have no current value.").arg(unavailable) : QString());
         refresh();
+    };
+    const auto captureValues = [&] {
+        QList<Address> targets;
+        if (preset.scope == Preset::Scope::Full) targets = show.presetScope();
+        else for (const auto &entry : std::as_const(preset.entries)) targets.append(entry.target);
+        status->setText(tr("Reading the devices…"));
+        // Not accepted before the values are there
+        auto *box = dialog.findChild<QDialogButtonBox *>();
+        if (box) box->setEnabled(false);
+        show.readValues(targets, [open = QPointer<QDialog>(&dialog), box, &keepValues](const QList<Address> &silent) {
+            if (!open || !open->isVisible()) return;
+            if (box) box->setEnabled(true);
+            keepValues(silent);
+        });
     };
     QObject::connect(scope, &QComboBox::currentIndexChanged, &dialog, [&](int selection) {
         preset.scope = Preset::Scope(selection);
