@@ -3,6 +3,7 @@
 // test turns them on: a value written is read back with value().
 #include <pxs/Scenario.h>
 #include <pxs/LoopPump.h>
+#include <pxs/core/net/server.h>
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -98,6 +99,8 @@ class ScenarioTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void aTimelineTooLongToBeOpenedAgainIsRefused();
+    void aPresetKeepsWhatTheConsoleHoldsNow();
     void aCancelledPresetCueAddsNothing();
     void aTimelineRenamedKeepsWhatChangedMeanwhile();
     void aTimelineRenamedIsUndone();
@@ -898,6 +901,65 @@ void ScenarioTest::aShowSurvivesARoundTrip()
     QVERIFY(other.scenario.fromJson(saved));
     QCOMPARE(QJsonDocument(other.scenario.toJson()).toJson(), QJsonDocument(saved).toJson());
     QCOMPARE(other.scenario.recordedSamples(), 1);
+}
+
+void ScenarioTest::aTimelineTooLongToBeOpenedAgainIsRefused()
+{
+    using core::animation::kMaxKeys;
+    using core::animation::kMaxTracks;
+    Show s;
+    const auto opens = [&s] { Show other; return other.scenario.fromJson(s.scenario.toJson()); };
+    const auto preset = [](std::size_t values) {
+        scenario::Preset p;
+        p.name = "Full";
+        for (std::size_t i = 0; i < values; ++i) p.entries.append({{2, QString("/out%1").arg(i)}, 0.5});
+        return p;
+    };
+    s.scenario.setPresets({preset(kMaxTracks), preset(kMaxTracks + 1)});
+    const auto id = s.scenario.timelineFromPreset(0, "Most");
+    QVERIFY(id && opens());
+    const auto said = s.scenario.events().size();
+    QCOMPARE(s.scenario.timelineFromPreset(1, "Too many"), quint64(0));
+    QCOMPARE(s.scenario.events().size(), said + 1);
+    QVERIFY(s.scenario.timelines().size() == 1 && opens());
+
+    auto edited = *s.scenario.animation(id);
+    edited.tracks.emplace_back();
+    s.scenario.setAnimation(id, edited);
+    QCOMPARE(s.scenario.animation(id)->tracks.size(), kMaxTracks);
+    edited.tracks.resize(1);
+    edited.tracks[0].keys.assign(kMaxKeys, {});
+    s.scenario.setAnimation(id, edited);
+    QVERIFY(s.scenario.animation(id)->tracks[0].keys.size() == kMaxKeys && opens());
+    edited.tracks[0].keys.emplace_back();
+    s.scenario.setAnimation(id, edited);
+    QVERIFY(s.scenario.animation(id)->tracks[0].keys.size() == kMaxKeys && opens());
+}
+
+// The console is moved by its own hands, and nobody looks at it here: the preset has where it is, not where it was when it was read
+void ScenarioTest::aPresetKeepsWhatTheConsoleHoldsNow()
+{
+    Show s;
+    core::tree::Tree tree;
+    float level = 0.5f;
+    auto &node = tree.add("/level");
+    node.type = "f";
+    node.access = 3;
+    node.get = [&level] { return core::ValueList{core::Value(level)}; };
+    node.set = [](const core::ValueList &) { return true; };
+    core::net::OscService server(s.loop, tree, "Mixer");
+    core::net::ServiceOptions options;
+    options.localOnly = true;
+    QVERIFY(server.start(options));
+    const quint64 id = s.devices.addOscQuery("127.0.0.1", server.httpPort());
+    QTRY_VERIFY(s.devices.online(id));
+    level = 0.75f;
+    tree.changed("/level");
+    const Address target{id, "/level"};
+    bool read = false;
+    s.scenario.readValues({target, {VariableHolder, "1"}}, [&read](const QList<Address> &missing) { read = missing.isEmpty(); });
+    QTRY_VERIFY(read);
+    QCOMPARE(s.scenario.captureValue(target), std::optional<double>(0.75));
 }
 
 // What can be made and saved can be read again, however long

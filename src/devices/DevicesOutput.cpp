@@ -68,8 +68,10 @@ bool Devices::send(quint64 id, const QString &path, double value, bool always)
     for (const core::Target &t : plan.targets)
         if (endpointOnline(t.patch.endpoint, Direction::Out)) online.push_back(t.patch.endpoint);
     if (online.empty()) return false;
-    // The same as the last one sent: not again (after the route, so that a device that is muted or offline says so)
-    if (const auto last = m_registry.last(id, p); !always && d->kind != Kind::Midi && last && std::abs(*last - value) < 1e-9) return true;
+    // The same as the last one sent: not again (after the route, so that a device that is muted or offline says so). An OSCQuery device may
+    // have been moved since: only a value repeated without a pause is held back
+    const bool repeated = d->kind != Kind::OscQuery || m_memory->streams(id, p);
+    if (const auto last = m_registry.last(id, p); !always && repeated && d->kind != Kind::Midi && last && std::abs(*last - value) < 1e-9) return true;
     bool done = false;
     if (d->kind == Kind::Midi) {
         if (!address) return false;
@@ -81,7 +83,7 @@ bool Devices::send(quint64 id, const QString &path, double value, bool always)
             if (!e) continue;
             done = m_transports->midi.send(*e, message) || done;
         }
-        last = message;
+        if (done) last = message; // else nobody has it: the next one is sent
     } else {
         for (const quint64 endpoint : online) {
             const Endpoint *e = endpointAt(endpoint);

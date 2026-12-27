@@ -35,6 +35,7 @@
 #include <optional>
 #include <set>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace pxs::oscquery {
@@ -169,7 +170,13 @@ public:
     std::shared_ptr<const std::vector<ParamInfo>> parameterSnapshot(quint64 id) const;
     std::shared_ptr<oscquery::Client> queryClient(quint64 endpoint) const;
     bool value(quint64 id, const QString &path, double *v) const; // the last one known (read from the device, or sent)
-    // Sends a value in the device's units. Sent again only when it changed (DMX: written in its universes, streamed by the outputs).
+    // The values of OSCQuery devices, asked of them now, for value() to say what they hold: the last one known may be old, a console is
+    // moved by its own hands too. `done` says those that did not come; at once when none is to be asked (another kind of device)
+    using Parameter = std::pair<quint64, QString>;
+    void readValues(const std::vector<Parameter> &wanted, std::function<void(const std::set<Parameter> &missing)> done);
+    // Sends a value in the device's units. Sent again only when it changed (DMX: written in its universes, streamed by the outputs). An
+    // OSCQuery device may have been moved by others since: the same value is held back only while it is repeated without a pause (a
+    // timeline that rests on it), and asked for again later it is sent
     // `always`: sent even when it is the same as the last one (an event fires: each time it fires).
     // False: no such device or address, or it cannot be reached now
     bool send(quint64 id, const QString &path, double value, bool always = false);
@@ -183,7 +190,8 @@ public:
     int sent() const { return m_sent; } // messages sent since the start (shown)
 
     // Why a device cannot be patched like this, or empty: a DMX fixture on a DMX output, a MIDI device on a MIDI port, an OSC device on
-    // an OSC endpoint. An output that is not there yet is not a problem: the device is offline until it is.
+    // an OSC endpoint, a universe that the protocol of its output has. An output that is not there yet is not a problem: the device is
+    // offline until it is.
     QString patchProblem(const pxs::core::device::Device &device) const;
 
     // The DMX level of a fixture's circuit on its first output patch, when it is patched
@@ -230,6 +238,7 @@ private:
     void rebuildDmxLater();                       // the same, once for all that changes in this turn of the event loop
     void sayDmx();                                // dmxChanged, if they changed since it was last said
     const Endpoint *endpointAt(quint64 id) const; // any endpoint, the DMX outputs' too
+    QString universeProblem(const Device &device) const;
     const Patch *firstOut(const Device &device) const; // the first patch on an output: what a value is sent on
     std::vector<const Endpoint *> endpointList() const;
     const pxs::dmx::Sender *m_dmxSender = nullptr;

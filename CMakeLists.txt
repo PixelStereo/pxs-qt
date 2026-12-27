@@ -426,6 +426,15 @@ if(PXS_BUILD_TESTS)
     if(Python3_FOUND)
         add_test(NAME design_tokens COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_design_tokens.py)
     endif()
+    # The Windows installer still compiles, where NSIS is there (what it does is only seen on Windows)
+    find_program(PXS_MAKENSIS makensis)
+    if(PXS_MAKENSIS)
+        file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/nsis/payload/App.exe "")
+        add_test(NAME windows_installer COMMAND ${PXS_MAKENSIS} -WX -DPRODUCT=App -DAPP_VERSION=1.2.3 -DAPP_EXE=App.exe
+                 -DPAYLOAD=${CMAKE_CURRENT_BINARY_DIR}/nsis/payload -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/nsis/App-Setup.exe
+                 ${CMAKE_CURRENT_SOURCE_DIR}/packaging/windows.nsi)
+        set_tests_properties(windows_installer PROPERTIES ENVIRONMENT "LC_ALL=en_US.UTF-8")
+    endif()
     add_test(NAME build_id COMMAND ${CMAKE_COMMAND} -DPXS_ROOT=${CMAKE_CURRENT_SOURCE_DIR}
              -P ${CMAKE_CURRENT_SOURCE_DIR}/test/build_id_test.cmake)
 endif()

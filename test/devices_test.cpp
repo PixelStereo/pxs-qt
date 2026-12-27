@@ -1069,6 +1069,119 @@ static void serverComesBack()
     CHECK(level == 0.5);
 }
 
+// A console that its own operator moves too
+struct Console
+{
+    pxs::core::tree::Tree tree;
+    std::map<std::string, double> levels;
+    int writes = 0;
+    pxs::core::net::OscService server;
+    explicit Console(int count = 1) : server(pxs::testing::testLoop(), tree, "Mixer")
+    {
+        for (int i = 0; i < count; ++i) {
+            const std::string path = "/level" + std::to_string(i);
+            auto &node = tree.add(path);
+            node.type = "f";
+            node.access = 3;
+            node.get = [this, path] { return pxs::core::ValueList{pxs::core::Value(float(levels[path]))}; };
+            node.set = [this, path](const pxs::core::ValueList &v) { ++writes; levels[path] = v.empty() ? 0 : v[0].number().value_or(0); return true; };
+        }
+        pxs::core::net::ServiceOptions options;
+        options.localOnly = true;
+        CHECK(server.start(options));
+    }
+    void moved(const std::string &path, double to) // by its own hands
+    {
+        levels[path] = to;
+        tree.changed(path);
+    }
+};
+
+// A cue sets the console, its operator moves it, the cue is played again: the value goes again. One that is repeated without a pause (a
+// timeline that rests on it) does not
+static void aConsoleMovedByItsOperatorIsSetAgain()
+{
+    Console console;
+    Devices devices(pxs::testing::testLoop());
+    const quint64 id = devices.addOscQuery("127.0.0.1", console.server.httpPort());
+    pump([&] { return devices.online(id); });
+    CHECK(devices.send(id, "/level0", 0.5));
+    pump([&] { return console.writes == 1; });
+    for (int i = 0; i < 40; ++i) {
+        CHECK(devices.send(id, "/level0", 0.5));
+        pump([] { return false; }, 20);
+    }
+    CHECK(console.writes == 1);
+    console.moved("/level0", 0.8);
+    pump([] { return false; }, 700);
+    CHECK(devices.send(id, "/level0", 0.5));
+    pump([&] { return console.writes == 2; });
+    CHECK(console.writes == 2 && console.levels["/level0"] == 0.5);
+}
+
+// Nobody follows the values: they are asked for, however many there are, and those that are not there are said
+static void valuesAreReadWhenTheyAreWanted()
+{
+    constexpr int kCount = 300; // more than an OSCQuery client follows
+    Console console(kCount);
+    Devices devices(pxs::testing::testLoop());
+    const quint64 id = devices.addOscQuery("127.0.0.1", console.server.httpPort());
+    pump([&] { return devices.online(id); });
+    std::vector<Devices::Parameter> wanted;
+    for (int i = 0; i < kCount; ++i) {
+        console.moved("/level" + std::to_string(i), 0.75);
+        wanted.emplace_back(id, QStringLiteral("/level%1").arg(i));
+    }
+    int answers = 0;
+    std::set<Devices::Parameter> missing;
+    const auto read = [&](std::vector<Devices::Parameter> what) {
+        const int before = answers;
+        devices.readValues(what, [&](const std::set<Devices::Parameter> &none) { ++answers; missing = none; });
+        pump([&] { return answers > before; });
+    };
+    read(wanted);
+    CHECK(answers == 1 && missing.empty());
+    for (const auto &[device, path] : wanted) {
+        double v = 0;
+        CHECK(devices.value(device, path, &v) && std::abs(v - 0.75) < 1e-6);
+    }
+    read({{id, "/nothing"}, {id, "/level0"}});
+    CHECK(answers == 2 && missing.size() == 1 && missing.begin()->second == "/nothing");
+    read({}); // at once
+    CHECK(answers == 3 && missing.empty());
+    console.server.stop();
+    pump([&] { return !devices.online(id); }, 9000);
+    read({{id, "/level0"}});
+    CHECK(answers == 4 && missing.size() == 1);
+}
+
+// The output changes its protocol under a fixture: said, and the fixture is still edited
+static void aUniverseOfTheOtherProtocol()
+{
+    Devices devices(pxs::testing::testLoop());
+    pxs::dmx::Output output;
+    output.id = 1;
+    devices.setDmxOutputs({output});
+    Device spot;
+    spot.kind = Kind::Dmx;
+    spot.name = "Spot";
+    spot.addresses.emplace_back().path = "/dimmer";
+    spot.patches = {pxs::core::device::Patch{Devices::dmxEndpointOf(1), Direction::Out, 0, 1, 1}};
+    const quint64 id = devices.add(spot);
+    CHECK(id && devices.online(id));
+    output.protocol = pxs::dmx::Protocol::Sacn;
+    devices.setDmxOutputs({output});
+    CHECK(!devices.online(id) && devices.status(id).contains("sACN"));
+    CHECK(!devices.add(spot));
+    Device edited = *devices.find(id);
+    edited.name = "Wash";
+    CHECK(devices.set(edited) && devices.nameOf(id) == "Wash");
+    edited.patches[0].universe = 64000;
+    CHECK(!devices.set(edited));
+    edited.patches[0].universe = 1;
+    CHECK(devices.set(edited) && devices.online(id));
+}
+
 // The ports of another application (this program again): it says what it hears, and moves a fader, until its input is closed
 static int midiApplication(const char *name)
 {
@@ -1274,6 +1387,9 @@ int main(int argc, char **argv)
     aDeviceCalledAsItsPort();
     aServerAddedByHandIsRemoved();
     serverComesBack();
+    aConsoleMovedByItsOperatorIsSetAgain();
+    valuesAreReadWhenTheyAreWanted();
+    aUniverseOfTheOtherProtocol();
     controllerComesBack();
     if (failures) std::fprintf(stderr, "devices: %d check(s) failed\n", failures);
     else std::printf("devices: ok\n");

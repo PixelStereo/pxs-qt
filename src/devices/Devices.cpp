@@ -47,6 +47,18 @@ QString Devices::patchProblem(const Device &d) const
         return QStringLiteral("%1 cannot be patched on %2 %3").arg(QString::fromLatin1(core::name(d.kind)), QString::fromLatin1(core::name(e->kind)),
                                                                    p.direction == Direction::In ? QStringLiteral("IN") : QStringLiteral("OUT"));
     }
+    return universeProblem(d);
+}
+
+// Universe 0 is Art-Net's, 40000 is sACN's: on an output of the other protocol nothing would ever leave
+QString Devices::universeProblem(const Device &d) const
+{
+    if (d.kind != Kind::Dmx) return {};
+    for (const Patch &p : d.patches)
+        for (const auto &o : m_board.outputs())
+            if (dmxEndpointOf(o.id) == p.endpoint && !o.wireUniverse(p.universe))
+                return (o.sacn() ? QStringLiteral("sACN has universes 1 to 63999, not %1") : QStringLiteral("Art-Net has universes 0 to 32767, not %1"))
+                    .arg(p.universe);
     return {};
 }
 
@@ -56,7 +68,7 @@ bool Devices::online(quint64 id) const
     if (!d) return false;
     if (d->kind == Kind::Dmx) {
         if (d->patches.empty()) return false;
-        if (!d->validate().empty()) return false;
+        if (!d->validate().empty() || !universeProblem(*d).isEmpty()) return false;
         return std::all_of(d->patches.begin(), d->patches.end(), [this](const Patch &p) {
             const Endpoint *e = endpointAt(p.endpoint);
             return e && e->kind == Kind::Dmx && patchOnline(p);
@@ -82,6 +94,7 @@ QString Devices::status(quint64 id) const
     if (!online(id)) {
         const Link *l = m_transports->linkOf(out->endpoint);
         if (l && !l->error.isEmpty()) return l->error;
+        if (const QString problem = universeProblem(*d); !problem.isEmpty()) return problem;
         return text(d->validate()).isEmpty() ? endpointStatus(out->endpoint) : text(d->validate());
     }
     if (d->kind == Kind::Timecode) return QStringLiteral("Sends timecode");
@@ -154,7 +167,9 @@ quint64 Devices::addOscQuery(const QString &host, quint16 httpPort)
 bool Devices::set(const Device &device)
 {
     const Device *was = m_registry.findDevice(device.id);
-    if (!was || !was->manual || was->kind != device.kind || !patchProblem(device).isEmpty()) return false;
+    if (!was || !was->manual || was->kind != device.kind) return false;
+    // One whose output has changed its protocol is still renamed
+    if (const QString why = patchProblem(device); !why.isEmpty() && (device.patches != was->patches || why != universeProblem(device))) return false;
     Device d = device;
     d.manual = true;
     if (d.kind != Kind::OscQuery) d.name = utf8(uniqueName(d));
@@ -287,6 +302,40 @@ bool Devices::value(quint64 id, const QString &path, double *v) const
         return true;
     }
     return false;
+}
+
+void Devices::readValues(const std::vector<Parameter> &wanted, std::function<void(const std::set<Parameter> &)> done)
+{
+    struct Asked {
+        std::shared_ptr<Client> client;
+        QStringList paths;
+    };
+    std::map<quint64, Asked> devices;
+    std::set<Parameter> unreachable;
+    for (const Parameter &p : wanted) {
+        const Device *d = m_registry.findDevice(p.first);
+        if (!d || d->kind != Kind::OscQuery) continue;
+        const Patch *out = firstOut(*d);
+        const auto client = out ? queryClient(out->endpoint) : nullptr;
+        if (!client) unreachable.insert(p);
+        else {
+            auto &asked = devices[p.first];
+            asked.client = client;
+            asked.paths.append(p.second);
+        }
+    }
+    struct Answers {
+        std::set<Parameter> missing;
+        std::size_t left = 0;
+        std::function<void(const std::set<Parameter> &)> done;
+    };
+    if (devices.empty()) return done(unreachable);
+    const auto answers = std::make_shared<Answers>(Answers{std::move(unreachable), devices.size(), std::move(done)});
+    for (const auto &[id, asked] : devices)
+        asked.client->readValues(asked.paths, [answers, device = id](const QSet<QString> &missing) {
+            for (const auto &path : missing) answers->missing.insert({device, path});
+            if (--answers->left == 0) answers->done(answers->missing);
+        });
 }
 
 std::optional<int> Devices::dmxLevel(quint64 id, const QString &path) const { return m_board.level(m_registry, id, utf8(path)); }
