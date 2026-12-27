@@ -47,10 +47,24 @@ const Scenario::Animation *Scenario::animation(quint64 id) const
     return found == m_animations.end() ? nullptr : &found->second;
 }
 
+QString Scenario::tooLong(const Animation &timeline)
+{
+    if (timeline.tracks.size() > anim::kMaxTracks)
+        return tr("%1 tracks · a timeline has %2 at most").arg(timeline.tracks.size()).arg(anim::kMaxTracks);
+    for (const auto &track : timeline.tracks)
+        if (track.keys.size() > anim::kMaxKeys)
+            return tr("%1 keys in “%2” · a track has %3 at most").arg(track.keys.size()).arg(QString::fromStdString(track.name)).arg(anim::kMaxKeys);
+    return {};
+}
+
 void Scenario::setAnimation(quint64 id, const Animation &definition)
 {
     auto found = m_animations.find(id);
     if (found == m_animations.end()) return;
+    if (const QString why = tooLong(definition); !why.isEmpty()) {
+        note(QString::fromStdString(definition.name), tr("Change rejected · %1").arg(why));
+        return;
+    }
     auto &live = found->second;
     live.name = definition.name;
     auto tracks = definition.tracks;
@@ -272,6 +286,18 @@ logic::CaptureScope::Result Scenario::capture(const logic::CaptureScope &scope) 
     });
 }
 
+void Scenario::readValues(const QList<Address> &targets, std::function<void(const QList<Address> &)> done)
+{
+    std::vector<devices::Devices::Parameter> wanted;
+    for (const auto &target : targets)
+        if (target.device && target.device < TimelineHolder) wanted.emplace_back(target.device, target.path);
+    m_context.devices.readValues(wanted, [done = std::move(done)](const std::set<devices::Devices::Parameter> &missing) {
+        QList<Address> silent;
+        for (const auto &[device, path] : missing) silent.append({device, path});
+        done(silent);
+    });
+}
+
 quint64 Scenario::timelineFromPreset(int index, const QString &name)
 {
     if (index < 0 || index >= m_presets.size() || name.trimmed().isEmpty()) return 0;
@@ -290,6 +316,10 @@ quint64 Scenario::timelineFromPreset(int index, const QString &name)
         key.v = entry.value;
     }
     if (definition.tracks.empty()) return 0;
+    if (const QString why = tooLong(definition); !why.isEmpty()) {
+        note(QString::fromStdString(definition.name), tr("Timeline not made · %1").arg(why));
+        return 0;
+    }
     const auto id = m_next++;
     definition.id = id;
     m_animations.emplace(id, std::move(definition));

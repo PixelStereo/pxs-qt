@@ -99,7 +99,9 @@ public:
     devicemanager::Context &context() const { return m_context; }
     Sequencer &sequencer() { return m_seq; }
     const Animation *animation(quint64 id) const;
-    void setAnimation(quint64 id, const Animation &animation);
+    // Why a timeline would keep the show from being opened again (a document has a limit of tracks, and of keys in each), or empty
+    static QString tooLong(const Animation &animation);
+    void setAnimation(quint64 id, const Animation &animation); // one that is too long changes nothing, and the events say so
     quint64 addTimeline(const QString &name);
     void removeTimeline(quint64 id);
     void setCurrentTimeline(quint64 id);
@@ -113,8 +115,11 @@ public:
     static bool capturable(const core::tree::ParamInfo &param);
     QList<Address> presetScope() const;
     core::scenario::CaptureScope::Result capture(const core::scenario::CaptureScope &scope) const;
+    // The values of the OSCQuery devices, asked of them now: before a capture, which would keep what they held when they were read.
+    // `done`: the targets that did not answer
+    void readValues(const QList<Address> &targets, std::function<void(const QList<Address> &missing)> done);
     std::optional<double> captureValue(const Address &target) const;
-    quint64 timelineFromPreset(int index, const QString &name);
+    quint64 timelineFromPreset(int index, const QString &name); // 0: none made (nothing in it for a timeline, or too much: the events say so)
     QWidget *setupView(QUndoStack *undo, QWidget *parent = nullptr);
     void appendPresetCue(int preset, QUndoStack *undo);
     void confirmRemoveTimeline(QWidget *parent, quint64 id, QUndoStack *undo);

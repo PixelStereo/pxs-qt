@@ -1,4 +1,5 @@
 // The set-up of a show: its devices, the parameters a preset captures, the presets.
+#include "Rules.h"
 #include "ViewKit.h"
 #include <pxs/Popup.h>
 #include <pxs/devicemanager/OscQueryView.h>
@@ -387,24 +388,40 @@ QWidget *Scenario::setupView(QUndoStack *undo, QWidget *parent)
     connect(delay, &QTimer::timeout, panel, [=] { reload(currentId()); });
 
     connect(save, &QPushButton::clicked, panel, [=, this] {
-        const auto result = capture(*scope);
-        if (scope->mode != Preset::Scope::Empty && result.entries.empty()) {
-            feedback->setText(tr("No values received. Check the connection and refresh parameters."));
-            return;
-        }
-        Preset preset;
-        preset.name = name->text().trimmed();
-        preset.scope = scope->mode;
-        for (const auto &entry : result.entries)
-            preset.entries.append({{entry.target.device, QString::fromStdString(entry.target.path)}, entry.value});
-        if (!result.missing.empty() && ask(panel, tr("Incomplete capture"),
-            tr("%1 unavailable. Save only the %2 received values?").arg(result.missing.size()).arg(result.entries.size())) != QMessageBox::Yes) return;
-        auto list = presets();
-        list.append(preset);
-        setPresets(list);
-        saved->selectRow(int(list.size()) - 1);
-        name->clear();
-        feedback->setText(tr("Saved %1 values").arg(result.entries.size()));
+        const auto chosen = std::make_shared<const core::scenario::CaptureScope>(*scope); // as it is now, whatever is ticked meanwhile
+        QList<Address> targets;
+        if (chosen->mode != Preset::Scope::Empty)
+            for (const auto &target : presetScope())
+                if (chosen->mode == Preset::Scope::Full || chosen->contains(coreAddress(target))) targets.append(target);
+        const auto keep = [=, this](const QList<Address> &silent) {
+            save->setEnabled(true);
+            auto result = capture(*chosen);
+            // One that did not answer has only what it held before: not a current value
+            std::erase_if(result.entries, [&](const auto &entry) {
+                if (!silent.contains(Address{entry.target.device, QString::fromStdString(entry.target.path)})) return false;
+                result.missing.push_back(entry.target);
+                return true;
+            });
+            if (chosen->mode != Preset::Scope::Empty && result.entries.empty()) {
+                feedback->setText(tr("No values received. Check the connection and refresh parameters."));
+                return;
+            }
+            Preset preset;
+            preset.name = name->text().trimmed();
+            preset.scope = chosen->mode;
+            for (const auto &entry : result.entries)
+                preset.entries.append({{entry.target.device, QString::fromStdString(entry.target.path)}, entry.value});
+            if (!result.missing.empty() && ask(panel, tr("Incomplete capture"),
+                tr("%1 unavailable. Save only the %2 received values?").arg(result.missing.size()).arg(result.entries.size())) != QMessageBox::Yes) return;
+            auto list = presets();
+            list.append(preset);
+            setPresets(list);
+            saved->selectRow(int(list.size()) - 1);
+            name->clear();
+            feedback->setText(tr("Saved %1 values").arg(result.entries.size()));
+        };
+        save->setEnabled(false);
+        readValues(targets, [alive = QPointer<QWidget>(panel), keep](const QList<Address> &silent) { if (alive) keep(silent); });
     });
     const auto selected = [=, this] {
         const int row = saved->currentRow();
@@ -435,6 +452,7 @@ QWidget *Scenario::setupView(QUndoStack *undo, QWidget *parent)
     connect(create, &QPushButton::clicked, panel, [=, this] {
         const int row = saved->currentRow();
         if (timelineFromPreset(row, m_presets.at(row).name)) emit timelineEditorRequested();
+        else feedback->setText(m_events.isEmpty() ? QString() : m_events.last().result);
     });
     connect(this, &Scenario::projectLoaded, panel, [=] {
         name->clear();

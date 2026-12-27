@@ -63,6 +63,14 @@ int main(int argc, char **argv)
     CHECK(UpdateInstaller::pick(assets, "windows", "x64", false).name == "Krumb-windows-x64-v1.0.0-Setup.exe");
     CHECK(!UpdateInstaller::pick(assets, "windows", "arm64", false).valid());
     CHECK(UpdateInstaller::pick(assets, "macos", "arm64", false).sha256 == QString(64, 'a'));
+
+    // Windows: over the installation that runs, once it has quit
+    const QStringList mine{"", R"(C:\Users\a b\AppData\Local\Programs\Krumb)"};
+    CHECK(UpdateInstaller::installedForThisUser(mine, "c:/users/A b/AppData/Local/Programs/Krumb/app"));
+    CHECK(!UpdateInstaller::installedForThisUser(mine, "C:/Program Files/Krumb/app"));
+    CHECK(!UpdateInstaller::installedForThisUser({""}, "/app"));
+    CHECK(UpdateInstaller::installerArguments(true, 42, "K 1.exe") == R"(/S /CurrentUser /PID=42 /RESTART="K 1.exe")");
+    CHECK(UpdateInstaller::installerArguments(false, 42, "K.exe").startsWith("/S /AllUsers /PID=42 "));
     QJsonArray noDigest{QJsonObject{{"name", "Krumb-macos-arm64-v1.0.0.zip"}, {"browser_download_url", "https://example.org/x"}}};
     CHECK(!UpdateInstaller::pick(noDigest, "macos", "arm64", false).valid()); // nothing to check it against: not installed
 
